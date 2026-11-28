@@ -305,6 +305,14 @@ jobs:
             exit 1
           fi
 
+          # Mask the manage key up front: AppDrop echoes it in its JSON, and
+          # workflow logs of a public repository are public.
+          key="${APPDROP_UPDATE_LINK##*#}"
+          [ "$key" = "$APPDROP_UPDATE_LINK" ] && key="${APPDROP_MANAGE_KEY:-}"
+          if [ -n "$key" ]; then
+            echo "::add-mask::$key"
+          fi
+
           case "$APPDROP_UPDATE_LINK" in
             *"#"*) echo "APPDROP_UPDATE_LINK carries its own manage key." ;;
             *)
@@ -312,7 +320,7 @@ jobs:
                 echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. AppDrop needs the manage key to publish. Either store the update link (.../d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or store just the key as APPDROP_MANAGE_KEY. Run 'npx appdrop links' on the machine that created the link to see it."
                 exit 1
               fi
-              echo "Using APPDROP_MANAGE_KEY with $APPDROP_UPDATE_LINK."
+              echo "Using APPDROP_MANAGE_KEY."
               ;;
           esac
 
@@ -523,7 +531,13 @@ jobs:
           fi
 
           raw="build/ios/appdrop-raw.json"
-          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" | tee "$raw"; then
+          # Redirected, never piped to stdout: AppDrop's JSON includes
+          # manageKey and claimUrl, and workflow logs of a public repository are
+          # public. Only the sanitised summary below is printed.
+          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" > "$raw" 2>&1; then
+            # Print the failure, but never the success payload: it carries
+            # manageKey and claimUrl. Mask anything key-shaped first.
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$raw"
             # The most common misconfiguration: the key and the link come from
             # different apps, so AppDrop answers 403 "This key can't update this
             # link". Say what to do rather than leaving the raw 403.
@@ -532,6 +546,7 @@ jobs:
             fi
             exit 1
           fi
+          jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' "$raw"
           # Drop manageUrl/manageKey: they grant update access and AppDrop only
           # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.
           jq '{url, id, name, bundleId, version, shortVersion}' "$raw" \
@@ -614,6 +629,8 @@ jobs:
             echo "::error::No manage key. Store the update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or the key as APPDROP_MANAGE_KEY."
             exit 1
           fi
+          # AppDrop echoes the key in its JSON; mask it in case anything prints it.
+          echo "::add-mask::$key"
 
           # The drop's public metadata says which app this link belongs to. The
           # id itself is masked in logs (it is part of a secret), so name,
@@ -668,7 +685,11 @@ jobs:
           if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
             args+=(--force)
           fi
-          npx --yes appdrop "$IPA" "${args[@]}" | tee appdrop-raw.json
+          npx --yes appdrop "$IPA" "${args[@]}" > appdrop-raw.json 2>&1 || {
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-raw.json
+            exit 1
+          }
+          jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' appdrop-raw.json
 
           jq '{url, id, name, bundleId, version, shortVersion}' appdrop-raw.json \
             > appdrop.json
