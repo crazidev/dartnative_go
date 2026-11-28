@@ -87,8 +87,9 @@ downloads, and usually `pod install`.
 | :--- | :--- | :--- | :--- |
 | DartNative SDK + engine | `~/zero` | `dn-sdk-<os>-<tarball sha256>` | The installer run and the first-run engine download (~900 MB). |
 | Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` | Downloading dependency tarballs. |
-| CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run. |
-| Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
+| CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run, and re-downloading pod archives. |
+| Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-mirror1-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
+| onnxruntime mirror archives | `~/.cache/dn-onnx-mirror` | `dn-onnx-<sha256 of both archives>` | The ~49 MB mirror download while the outage workaround is in place. |
 | npm | `~/.npm` | `dn-npm-<os>-<workflow file hash>` | Re-downloading the `appdrop` package for `npx`. |
 
 ### How the keys work
@@ -126,6 +127,58 @@ Change the key prefix in `.github/workflows/ios.yml` (for example
 `dn-pods-` → `dn-pods-v2-`), or delete the entry under **Actions → Caches**.
 GitHub evicts entries that are unused for 7 days and enforces a 10 GB limit per
 repository; the SDK cache is the largest entry at roughly 900 MB.
+
+## Upstream outage: onnxruntime pods (temporary workaround)
+
+Since **2026-11-17** iOS builds cannot download the `onnxruntime-c` and
+`onnxruntime-objc` pods:
+
+- `download.onnxruntime.ai` serves a `*.azureedge.net` certificate (so curl
+  fails with error 60) and returns **404 for every path**, including the root.
+- `microsoft/onnxruntime` and its releases return **404**; Microsoft says some
+  repositories were made private while they investigate malicious content.
+- CocoaPods trunk still publishes the pod specs (latest `1.30.0`), but every
+  version points at that dead host.
+
+The app needs these pods: `dartnative_supertonic_tts` (on-device TTS) depends on
+`dartnative_onnxruntime`, whose podspec requires `onnxruntime-objc ~> 1.21`.
+
+Until upstream recovers, the workflow:
+
+1. downloads both archives from a community mirror
+   (`BasedHardware/omi` release `mobile-build-deps-onnx-1.23.0`),
+2. verifies each against a pinned **sha256** in the workflow `env` block, and
+3. patches `ios/Podfile` (in the runner workspace only) to declare
+   `pod 'onnxruntime-c', '1.23.0', :http => …` and the `-objc` equivalent.
+
+Notes:
+
+- **1.23.0, not 1.30.0.** The only complete mirror of both pods is 1.23.0. It
+  satisfies the plugin's `~> 1.21` constraint, so it is a supported version,
+  but it is a downgrade from the `Podfile.lock` in the repo. CI's `pod install`
+  updates the lock in the workspace; the committed lock is untouched.
+- **The archives are re-zips, not Microsoft's original bytes.** The sha256 pins
+  guarantee CI always builds the same bytes, but they do not establish
+  Microsoft provenance. Treat this as a temporary measure, not a permanent
+  dependency, and prefer a mirror you control if you keep it for long.
+- The patch is CI-only: local `ios/Podfile` and `Podfile.lock` are unchanged, so
+  developer machines still need their own workaround (or a warm CocoaPods
+  cache) until upstream is fixed.
+
+### Removing the workaround
+
+When `https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.30.0.zip`
+returns 200 with a valid certificate:
+
+1. Delete the `DN_ONNX_*` entries from the workflow `env` block.
+2. Delete the three steps `Cache onnxruntime mirror archives`,
+   `Verify onnxruntime mirror archives`, and
+   `Pin onnxruntime pods to the verified mirror`.
+3. Bump `mirror1` in the installed-pods cache key (or leave it; it only
+   affects cache reuse).
+
+Track the upstream issue at `microsoft/onnxruntime` (repository currently
+404) or `BasedHardware/omi#25949`.
 
 ## Running the same build locally
 

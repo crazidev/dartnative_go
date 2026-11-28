@@ -494,7 +494,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRIP_STYLE = debugging;
@@ -524,7 +524,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -541,7 +541,7 @@
 				DEVELOPMENT_TEAM = 3MBZ4Z55GU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DartNativeWidgets/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -552,7 +552,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -571,7 +571,7 @@
 				DEVELOPMENT_TEAM = 3MBZ4Z55GU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DartNativeWidgets/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -582,7 +582,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -641,7 +641,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -693,7 +693,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				STRIP_STYLE = debugging;
@@ -725,7 +725,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -754,7 +754,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -771,7 +771,7 @@
 				DEVELOPMENT_TEAM = 3MBZ4Z55GU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DartNativeWidgets/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -782,7 +782,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = beatcode.studio.dartnative.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

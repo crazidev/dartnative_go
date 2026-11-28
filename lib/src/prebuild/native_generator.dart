@@ -732,7 +732,7 @@ $text''';
       var text = podfile.readAsStringSync();
       text = text.replaceFirst(
         RegExp(r"platform :ios, '[^']+'"),
-        "platform :ios, '${config.iosDeploymentTarget}.0'",
+        "platform :ios, '${config.iosDeploymentTargetString}'",
       );
       podfile.writeAsStringSync(text);
     }
@@ -758,7 +758,7 @@ $text''';
       );
       text = text.replaceAll(
         RegExp(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;'),
-        'IPHONEOS_DEPLOYMENT_TARGET = ${config.iosDeploymentTarget}.0;',
+        'IPHONEOS_DEPLOYMENT_TARGET = ${config.iosDeploymentTargetString};',
       );
       text = text.replaceAll(
         RegExp(r'TARGETED_DEVICE_FAMILY\s*=\s*[^;]+;'),
@@ -773,7 +773,20 @@ $text''';
     final dict = document.rootElement.getElement('dict');
     if (dict == null) return source;
     _setPlistValue(dict, 'CFBundleDisplayName', config.name);
-    _setPlistValue(dict, 'CFBundleShortVersionString', config.versionName);
+    // A project that drives the version from the build (`$(DN_BUILD_NAME)`,
+    // `$(DN_BUILD_NUMBER)` in the xcconfig) keeps it: `dn build --build-name`
+    // and `--build-number` set those, and hard-coding the config's value here
+    // would silently drop them from every release build.
+    _setPlistValueUnlessBuildVariable(
+      dict,
+      'CFBundleShortVersionString',
+      config.versionName,
+    );
+    _setPlistValueUnlessBuildVariable(
+      dict,
+      'CFBundleVersion',
+      '${config.buildNumber}',
+    );
     _setPlistArray(
       dict,
       'UISupportedInterfaceOrientations',
@@ -1010,6 +1023,26 @@ $text''';
       XmlElement(XmlName('key'))..children.add(XmlText(key)),
       XmlElement(XmlName('string'))..children.add(XmlText(value)),
     ]);
+  }
+
+  /// Sets a plist string unless the project already computes it from a build
+  /// setting, e.g. `$(DN_BUILD_NAME)`. Overwriting such a placeholder would
+  /// pin the value and drop `dn build --build-name/--build-number`.
+  void _setPlistValueUnlessBuildVariable(
+    XmlElement dict,
+    String key,
+    String value,
+  ) {
+    final keyElement = _findPlistKey(dict, key);
+    if (keyElement != null) {
+      final current = _nextElement(dict, keyElement);
+      if (current != null &&
+          current.name.local == 'string' &&
+          current.innerText.contains(r'$(')) {
+        return;
+      }
+    }
+    _setPlistValue(dict, key, value);
   }
 
   void _removePlistValue(XmlElement dict, String key) {
