@@ -115,10 +115,13 @@ jobs:
           set -euo pipefail
           sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
           bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
           echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
           echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
           echo "DartNative SDK tarball: $sdk_sha"
           echo "native_bottomsheet:     $bottomsheet_sha"
+          echo "Xcode:                  $xcode"
 
       - name: Set up Node.js for AppDrop
         uses: actions/setup-node@v4
@@ -186,6 +189,21 @@ jobs:
           key: dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
           restore-keys: |
             dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+
+      # Native build products (compiled pods, frameworks, .app bundles) so a
+      # rebuild only recompiles what changed. `build/ios/ipa` is deleted before
+      # the cache is saved (see the cleanup step), so no .ipa is stored — the
+      # upload artifacts are the only place the IPA lives.
+      #
+      # The key carries the Xcode version: a build directory produced by a
+      # different toolchain is worse than none.
+      - name: Cache iOS build products
+        uses: actions/cache@v4
+        with:
+          path: build/ios
+          key: dn-build-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-build-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
 
       # `pod install` is skipped only when Podfile.lock is not older than
       # Podfile. A fresh checkout makes their mtimes arbitrary, so align them.
@@ -464,3 +482,15 @@ jobs:
           name: dngo-appdrop-${{ env.BUILD_NUMBER }}
           path: build/ios/appdrop.json
           retention-days: 14
+
+      # Runs after every upload and before the cache is saved. Drops the
+      # packaged IPA and the Simulator zip from `build/ios` so the build
+      # cache holds native artifacts only, never the exported binaries.
+      - name: Trim exported binaries from the build cache
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf build/ios/ipa
+          rm -f build/ios/*.ipa build/ios/*.zip build/ios/appdrop.json
+          echo "build/ios now holds:"
+          ls -1 build/ios 2>/dev/null || true

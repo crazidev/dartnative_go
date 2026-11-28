@@ -127,6 +127,7 @@ downloads, and usually `pod install`.
 | Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` | Downloading dependency tarballs. |
 | CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run, and re-downloading pod archives. |
 | Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-mirror1-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
+| iOS build products | `build/ios` (without `ipa/`, `*.ipa`, `*.zip`) | `dn-build-<os>-<release>-<Xcode version>-<sdk sha>-<Podfile/lock/project/pubspec hash>` | Recompiling unchanged pods and frameworks; only changed sources rebuild. |
 | onnxruntime mirror archives | `~/.cache/dn-onnx-mirror` | `dn-onnx-<sha256 of both archives>` | The ~49 MB mirror download while the outage workaround is in place. |
 | npm | `~/.npm` | `dn-npm-<os>-<workflow file hash>` | Re-downloading the `appdrop` package for `npx`. |
 
@@ -149,12 +150,18 @@ downloads, and usually `pod install`.
 - `Normalize pod timestamps` aligns `Podfile.lock`'s mtime with `Podfile`'s.
   CocoaPods considers the lock stale when it is older than the Podfile, which
   a fresh checkout makes unpredictable.
+- The build-products key adds the **Xcode version** (`xcodebuild -version`),
+  because a build directory produced by a different toolchain is worse than no
+  cache at all. `restore-keys` fall back to an older build for the same Xcode
+  release, so a changed dependency still reuses the compiled pods.
 
 ### What is not cached, on purpose
 
-- `build/` (compiled `.app`, `.xcarchive`, pods build products): it is large,
-  mostly changes every run, and restoring stale Xcode output causes confusing
-  link errors.
+- **The exported binaries.** `build/ios` *is* cached (see above), but
+  `build/ios/ipa`, any `*.ipa` and the Simulator `*.zip` are deleted by the
+  "Trim exported binaries from the build cache" step, which runs after every
+  upload. The IPA lives in the Actions artifact only, so the build cache never
+  stores a distributable binary.
 - `.dart_tool/` and the generated plugin copies under it: they are cheap to
   regenerate with `dn pub get`, and a stale copy can silently shadow a
   dependency change.
