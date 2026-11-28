@@ -390,9 +390,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Publishing is skipped for pull requests. Set APPDROP_UPDATE_LINK to the
-      # app's private update link so every build lands on the same share link;
-      # without it AppDrop creates a new link for each run.
+      # Publishing is skipped for pull requests. APPDROP_UPDATE_LINK is
+      # required: AppDrop shows the app's update link only once, when the link
+      # is first created, and this workflow deliberately does not keep it (see
+      # docs/ci.md). Publishing without it would create a new share link that
+      # nobody could ever update, so fail instead.
       - name: Publish to AppDrop
         if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
         env:
@@ -401,10 +403,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          args=(--label "$APPDROP_LABEL" --json)
-          if [ -n "${APPDROP_UPDATE_LINK:-}" ]; then
-            args+=(--update "$APPDROP_UPDATE_LINK")
+          if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
+            echo "::error::APPDROP_UPDATE_LINK is not set. Publishing without it creates a share link whose update link is lost for good. Create the app once locally, then store its manageUrl as the secret (see docs/ci.md)."
+            exit 1
           fi
+
+          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
           # Re-running the same workflow reuses its run id; AppDrop needs --force
           # to accept the same build number again.
           if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then

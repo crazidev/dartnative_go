@@ -31,13 +31,20 @@ Add these under **Settings → Secrets and variables → Actions**.
 | Secret | Required | What it is |
 | :--- | :--- | :--- |
 | `DN_LICENSE_KEY` | Yes (release) | Your `dnk_…` key from [dartpub.dev/framework](https://dartpub.dev/framework). Fork PRs cannot read secrets, so those builds warn and fall back to the free demo token. |
-| `APPDROP_UPDATE_LINK` | Recommended | The app's **private update link** from AppDrop. When set, every build updates the same share link. When unset, AppDrop creates a new share link per run. |
+| `APPDROP_UPDATE_LINK` | Yes (publishing) | The app's **private update link** from AppDrop. Every published build updates the same share link. Publishing fails without it. |
 
 ### Getting the AppDrop update link
 
-Publish once from your machine (or take the update link of an existing app):
+AppDrop shows the update link **once**, when the app's link is first created, and
+never again except through `npx appdrop links` on the machine that created it.
+The workflow therefore never publishes without `APPDROP_UPDATE_LINK` — a run
+that created a fresh link would throw its update link away and leave a share
+link nobody could ever update.
+
+Create the link locally first, where you can save the update link:
 
 ```sh
+# Build locally (see "Running the same build locally" below), then:
 npx appdrop build/ios/ipa/dngo-unsigned.ipa --json
 ```
 
@@ -48,10 +55,7 @@ the machine that shared the app.
 
 The workflow deliberately strips `manageUrl`/`manageKey` from the AppDrop
 artifact: for a public repository, artifacts are downloadable by anyone, and
-leaking the manage link would let others release builds to your link. If
-`APPDROP_UPDATE_LINK` is not configured, a CI run can still create a new share
-link, but that link has no saved update key — create the link locally once and
-store its `manageUrl` as the secret before relying on CI updates.
+leaking the manage link would let others release builds to your link.
 
 ## How the build works
 
