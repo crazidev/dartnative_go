@@ -45,37 +45,40 @@ Add these under **Settings → Secrets and variables → Actions**.
 | Secret | Required | What it is |
 | :--- | :--- | :--- |
 | `DN_LICENSE_KEY` | Yes (release) | Your `dnk_…` key from [dartpub.dev/framework](https://dartpub.dev/framework). Fork PRs cannot read secrets, so those builds warn and fall back to the free demo token. |
-| `APPDROP_UPDATE_LINK` | Yes (publishing) | The app's **private update link** from AppDrop, ending in `/manage#<key>`. Every published build updates the same share link. |
-| `APPDROP_MANAGE_KEY` | Optional | The `<key>` part, if you prefer not to keep it inside the link. AppDrop reads this variable directly. |
+| `APPDROP_UPDATE_LINK` | Yes (publishing) | The app's link: the share link (`…/d/<id>`) or the update link (`…/d/<id>/manage#<key>`). Every published build updates that same link. |
+| `APPDROP_MANAGE_KEY` | Yes, unless the link carries `#<key>` | The `<key>` from the update link. AppDrop reads this variable itself, so it works with either link form. |
 
 ### Getting the AppDrop update link
 
-AppDrop shows the update link **once**, when the app's link is first created, and
-never again except through `npx appdrop links` on the machine that created it.
-The workflow therefore never publishes without `APPDROP_UPDATE_LINK` — a run
-that created a fresh link would throw its update link away and leave a share
-link nobody could ever update.
+AppDrop accepts either link for `--update`, but it always needs the **manage
+key** to authorize a release:
 
 ```sh
-npx appdrop links
-# My App (com.beatcodestudio.dngo)
-#   share:  https://appdrop.app/d/k3m9x2p7qa
-#   update (keep private): https://appdrop.app/d/k3m9x2p7qa/manage#Xq7…
+# from the CLI source (lib.mjs)
+const manageKey = key || linkKey || process.env.APPDROP_MANAGE_KEY || saved?.manageKey;
 ```
 
-Store the **update** link (the `/manage#…` one, not the share link) as
-`APPDROP_UPDATE_LINK`. It grants update access, so keep it private.
-
-The `#<key>` fragment matters. If it gets dropped on the way into the secret —
-a `#` starts a comment in an unquoted shell, and some UIs strip fragments —
-store just the key as `APPDROP_MANAGE_KEY` instead:
+That means a share link is fine as long as the key is supplied separately:
 
 ```sh
-gh secret set APPDROP_MANAGE_KEY   # paste Xq7…
+npx appdrop build/App.ipa --update https://appdrop.app/d/xd424iuzsd
 ```
 
-The workflow checks for this before calling AppDrop and fails with a specific
-message if neither the fragment nor the separate key is present.
+works in CI only because `APPDROP_MANAGE_KEY` is set in the environment; on a
+developer machine it works via the key saved when that machine created the link.
+
+So store both:
+
+```sh
+gh secret set APPDROP_UPDATE_LINK   # https://appdrop.app/d/xd424iuzsd
+gh secret set APPDROP_MANAGE_KEY    # the Xq7… key
+```
+
+Get the key from `npx appdrop links` **on the machine that created the link**;
+it prints the update link, whose `#…` fragment is the key.
+
+The workflow checks for the link and the key before calling AppDrop and fails
+with a specific message if either is missing or malformed.
 
 The workflow deliberately strips `manageUrl`/`manageKey` from the AppDrop
 artifact: for a public repository, artifacts are downloadable by anyone, and
@@ -288,7 +291,9 @@ npx appdrop build/ios/ipa/dngo-unsigned.ipa --label "$(git branch --show-current
 
 ### Publishing failures
 
-`AppDrop: No key for <link>` means the update link reached the runner without
-its `#<key>` fragment. Set `APPDROP_MANAGE_KEY` to the key part (see
-"Getting the AppDrop update link"), or re-store the whole link with the
-fragment. `npx appdrop links` on the machine that created the link prints both.
+`AppDrop: No key for <link>` means the link reached the runner without its
+`#<key>` fragment and `APPDROP_MANAGE_KEY` is empty. AppDrop resolves the key
+as `--key` → the link's `#` fragment → `$APPDROP_MANAGE_KEY` → the key saved on
+the machine that created the link; only the third of those exists in CI. Set
+`APPDROP_MANAGE_KEY` (see "Getting the AppDrop update link"), or store the whole
+update link with its fragment.
