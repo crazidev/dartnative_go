@@ -17,6 +17,48 @@ Run it with:
 dn test test/silly_benchmark
 ```
 
+## Building an iOS IPA for a phone
+
+[`.github/workflows/ios-ffi.yml`](../../.github/workflows/ios-ffi.yml) builds
+**only** the iPhone IPA of this app — no Android build, no Simulator build —
+and publishes it to AppDrop so the FFI PR can be installed on a real device.
+It runs on manual dispatch, on pushes to `feat/silly-benchmark`, and on pull
+requests touching `silly_benchmark/` or `third_party/`. The IPA is also
+uploaded as the `dn-silly-benchmark-ipa-<run id>` artifact.
+
+```sh
+gh workflow run ios-ffi.yml --ref feat/silly-benchmark
+```
+
+### One-time AppDrop setup
+
+The benchmark is a different app (`com.chinukb.dnSillyBenchmark`) from `dngo`,
+so it needs **its own** update-link secret, `APPDROP_BENCHMARK_UPDATE_LINK`.
+Do not reuse `APPDROP_UPDATE_LINK`. On a Mac with `dn` installed, make the
+first link once:
+
+```sh
+cd silly_benchmark
+dn pub get
+dn build ios --release --no-codesign
+mkdir -p build/ios/ipa/Payload
+cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
+ditto -c -k --sequesterRsrc --keepParent build/ios/ipa/Payload \
+  build/ios/ipa/dn-silly-benchmark.ipa
+npx appdrop build/ios/ipa/dn-silly-benchmark.ipa --label "ffi benchmark"
+```
+
+`npx appdrop links` prints the **update (keep private)** link for it, ending in
+`/manage#<key>`. Store that whole link as the secret:
+
+```sh
+gh secret set APPDROP_BENCHMARK_UPDATE_LINK
+```
+
+After that, every workflow run updates that same link with a new build number.
+The workflow checks the key against the link before building, so a mismatch
+fails in seconds.
+
 ## What the suites prove
 
 | Suite | Engine | Tests |
