@@ -74,6 +74,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
 
+    # Job-level so a step's `if:` can test it (`secrets` is not a valid context
+    # in `if:`). Empty on fork PRs, which cannot read repository secrets.
+    env:
+      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -410,38 +415,48 @@ jobs:
       - name: Build Simulator app
         run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
 
-      - name: Package Simulator app
+      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
+      # is already stored as a zip by upload-artifact, and keeping the bundle
+      # intact means it can be dragged straight into an iOS Simulator.
+      - name: Collect Simulator app
         id: simulator
         run: |
           set -euo pipefail
           app="build/ios/iphonesimulator/Runner.app"
           test -d "$app"
-          zip="build/ios/dngo-simulator-$BUILD_NUMBER.zip"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-          echo "path=$zip" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$zip")" >> "$GITHUB_OUTPUT"
-          ls -lh "$zip"
+          echo "path=$app" >> "$GITHUB_OUTPUT"
+          du -sh "$app"
 
-      - name: Upload iOS artifacts
+      # Two separate artifacts, one per deliverable: the unsigned IPA that
+      # AppDrop re-signs, and the Simulator bundle for local testing. They are
+      # downloaded independently instead of sharing one archive.
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: dngo-ios-${{ env.BUILD_NUMBER }}
-          path: |
-            ${{ steps.ipa.outputs.path }}
-            ${{ steps.simulator.outputs.path }}
+          name: dngo-ipa-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.ipa.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
-      # Publishing is skipped for pull requests. APPDROP_UPDATE_LINK is
+      - name: Upload Simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-simulator-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.simulator.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publishes on every event, including pull requests, so a branch build can
+      # be installed on a phone. It is skipped only when the secret is
+      # unavailable (fork PRs cannot read secrets). APPDROP_UPDATE_LINK is
       # required: AppDrop shows the app's update link only once, when the link
       # is first created, and this workflow deliberately does not keep it (see
       # docs/ci.md). Publishing without it would create a new share link that
-      # nobody could ever update, so fail instead.
+      # nobody could ever update, so a repository build fails instead.
       - name: Publish to AppDrop
-        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        if: ${{ env.APPDROP_UPDATE_LINK != '' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
         env:
-          APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
-          APPDROP_LABEL: ${{ inputs.label || github.ref_name }}
+          APPDROP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
 

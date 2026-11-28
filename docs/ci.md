@@ -1,12 +1,18 @@
 # iOS CI (unsigned IPA + Simulator)
 
-[`.github/workflows/ios.yml`](../.github/workflows/ios.yml) builds two artifacts
-on macOS:
+[`.github/workflows/ios.yml`](../.github/workflows/ios.yml) builds two separate
+artifacts on macOS, one per deliverable:
 
-| Artifact | Path | Purpose |
+| Artifact | Contents | Purpose |
 | :--- | :--- | :--- |
-| `dngo-unsigned-<build>.ipa` | `build/ios/ipa/` | Unsigned device build. [AppDrop](https://docs.appdrop.app) re-signs it with each installer's Apple ID. |
-| `dngo-simulator-<build>.zip` | `build/ios/` | Simulator `.app` (debug). Unzip and drag `Runner.app` into an iOS Simulator, or `xcrun simctl install booted Runner.app`. |
+| `dngo-ipa-<build>` | `dngo-unsigned-<build>.ipa` | Unsigned device build. [AppDrop](https://docs.appdrop.app) re-signs it with each installer's Apple ID. |
+| `dngo-simulator-<build>` | `Runner.app` (the bundle itself) | Simulator build (debug). Drag `Runner.app` into an iOS Simulator, or `xcrun simctl install booted Runner.app`. |
+
+They download independently, so taking the IPA never pulls the ~96 MB Simulator
+bundle with it. The Simulator artifact is the `.app` directory rather than a
+`.zip`: `upload-artifact` already stores its contents as a zip, so a `ditto`
+archive would only be a zip inside a zip, and the bundle keeps its layout for a
+direct drag-and-drop.
 
 The IPA is **never signed in CI**. The runner needs no certificates, no
 provisioning profiles and no Apple developer account — only the DartNative
@@ -18,11 +24,19 @@ license key, which is compiled into the app.
   inputs.
 - **Push to `main`** — builds and publishes every merge.
 - **Push a `v*` tag** — builds and publishes.
-- **Pull request** — builds and uploads both artifacts, but does **not**
-  publish to AppDrop.
+- **Pull request** — builds, uploads both artifacts, and publishes to AppDrop
+  (so a branch build can be installed on a phone). Publishing is skipped only
+  when the secret is unavailable, as on fork PRs.
 
 The build number is `github.run_id`, so each run produces a build AppDrop
 accepts as newer than the last.
+
+Every build publishes to the **same** share link through
+`APPDROP_UPDATE_LINK`. Two branches building at once therefore overwrite each
+other's build on that link; the most recent run wins. Use `--label` (the
+workflow labels PR builds with their branch) to tell them apart in AppDrop's
+history, or give a long-lived branch its own link and secret if it needs to
+stay installable independently.
 
 ## Required secrets
 
@@ -71,7 +85,7 @@ ditto -c -k --sequesterRsrc --keepParent build/ios/ipa/Payload dngo-unsigned-<n>
 
 # Simulator: release mode is not supported, so debug
 dn build ios --simulator --debug --build-number <n>
-ditto -c -k --sequesterRsrc --keepParent build/ios/iphonesimulator/Runner.app dngo-simulator-<n>.zip
+# build/ios/iphonesimulator/Runner.app is the artifact as-is
 ```
 
 `dn build ipa --no-codesign` is **not** used: it creates an `.xcarchive` but
