@@ -1,0 +1,207 @@
+name: iOS
+
+# Builds two artifacts on every run:
+#   * an unsigned device .ipa  -> re-signed and shared by AppDrop
+#   * a Simulator .app (zip)   -> for local/CI testing only
+#
+# AppDrop re-signs the IPA with each installer's Apple ID, so the runner needs
+# no certificates, provisioning profiles or Apple developer account. See
+# docs/ci.md for the required secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: AppDrop label (defaults to the branch or tag name)
+        required: false
+        type: string
+      publish:
+        description: Upload the IPA to AppDrop
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/ios.yml"
+      - "ios/**"
+      - "lib/**"
+      - "pkgs/**"
+      - "third_party/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "buildkit.yaml"
+      - "buildkit_ast.yaml"
+      - "dn_plugins.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Unique per workflow run, so AppDrop always sees a new build number.
+  BUILD_NUMBER: ${{ github.run_id }}
+  # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+
+jobs:
+  build:
+    name: Build unsigned IPA + Simulator
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`.
+      # GitHub only checks out this repository, so clone the dependency next to
+      # it. The default branch is the version this branch's lockfile expects.
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+      - name: Set up Node.js for AppDrop
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache DartNative SDK engine and pub cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/zero/bin/cache
+            ~/.pub-cache
+          key: ${{ runner.os }}-dn-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-dn-
+
+      - name: Install the DartNative SDK
+        run: |
+          set -euo pipefail
+          curl -fsSL https://cdn.dartnative.com/install.sh | sh
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          "$HOME/zero/bin/dn" --version
+
+      # The license key is compiled into the app. Without it a build still
+      # succeeds but shows the license screen on device, so release builds
+      # refuse to continue. Fork PRs cannot see secrets, so they only warn.
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::DN_LICENSE_KEY is not set; this PR build carries the free demo token and will show the license screen on device."
+            else
+              echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+              exit 1
+            fi
+          else
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
+      - name: Build unsigned device app
+        run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+
+      - name: Package unsigned IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          ipa_dir="build/ios/ipa"
+          ipa="$ipa_dir/dngo-unsigned-$BUILD_NUMBER.ipa"
+          rm -rf "$ipa_dir/Payload"
+          mkdir -p "$ipa_dir/Payload"
+          cp -R "$app" "$ipa_dir/Payload/Runner.app"
+          ditto -c -k --sequesterRsrc --keepParent "$ipa_dir/Payload" "$ipa"
+          echo "path=$ipa" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$ipa")" >> "$GITHUB_OUTPUT"
+          ls -lh "$ipa"
+
+      # Release mode cannot be built for the Simulator, so use debug.
+      - name: Build Simulator app
+        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
+
+      - name: Package Simulator app
+        id: simulator
+        run: |
+          set -euo pipefail
+          app="build/ios/iphonesimulator/Runner.app"
+          test -d "$app"
+          zip="build/ios/dngo-simulator-$BUILD_NUMBER.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          echo "path=$zip" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$zip")" >> "$GITHUB_OUTPUT"
+          ls -lh "$zip"
+
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-ios-${{ env.BUILD_NUMBER }}
+          path: |
+            ${{ steps.ipa.outputs.path }}
+            ${{ steps.simulator.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publishing is skipped for pull requests. Set APPDROP_UPDATE_LINK to the
+      # app's private update link so every build lands on the same share link;
+      # without it AppDrop creates a new link for each run.
+      - name: Publish to AppDrop
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        env:
+          APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+          APPDROP_LABEL: ${{ inputs.label || github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          args=(--label "$APPDROP_LABEL" --json)
+          if [ -n "${APPDROP_UPDATE_LINK:-}" ]; then
+            args+=(--update "$APPDROP_UPDATE_LINK")
+          fi
+          # Re-running the same workflow reuses its run id; AppDrop needs --force
+          # to accept the same build number again.
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
+            args+=(--force)
+          fi
+
+          raw="build/ios/appdrop-raw.json"
+          npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" | tee "$raw"
+
+          # Drop manageUrl/manageKey: they grant update access and AppDrop only
+          # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.
+          jq '{url, id, name, bundleId, version, shortVersion}' "$raw" \
+            > build/ios/appdrop.json
+          rm -f "$raw"
+
+          url="$(jq -r '.url // empty' build/ios/appdrop.json)"
+          if [ -n "$url" ]; then
+            {
+              echo "### AppDrop"
+              echo ""
+              echo "Install on iPhone: $url"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload AppDrop metadata
+        if: ${{ always() && hashFiles('build/ios/appdrop.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-appdrop-${{ env.BUILD_NUMBER }}
+          path: build/ios/appdrop.json
+          retention-days: 14
