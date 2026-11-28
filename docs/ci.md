@@ -77,6 +77,13 @@ The repository depends on `native_bottomsheet` through
 next to the checkout before `dn pub get`. Keep that in mind if you run the
 build in another CI system.
 
+The clone uses `NATIVE_BOTTOMSHEET_REF` (currently `dev`), **not** the default
+branch. `main` is 0.1.0 and omits `s.static_framework = true`; because
+FlexLayout ships a static binary, `pod install` then fails with "transitive
+dependencies that include statically linked binaries". The workflow compares the
+cloned version with the one in `pubspec.lock` and fails early with a clear
+message if they drift.
+
 ## Caching
 
 The workflow restores five caches before doing any work. The first cold run is

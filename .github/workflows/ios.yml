@@ -47,7 +47,12 @@ env:
   # Unique per workflow run, so AppDrop always sees a new build number.
   BUILD_NUMBER: ${{ github.run_id }}
   # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
+  # Its pubspec.lock pins 0.1.1, which only exists on `dev`; `main` is 0.1.0 and
+  # omits `static_framework = true`, so FlexLayout (a static binary) breaks
+  # `pod install` with "transitive dependencies that include statically linked
+  # binaries". The clone is checked against the lockfile below.
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # Temporary workaround for the onnxruntime pod outage (see docs/ci.md).
@@ -70,13 +75,29 @@ jobs:
 
       # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`.
       # GitHub only checks out this repository, so clone the dependency next to
-      # it. The default branch is the version this branch's lockfile expects.
+      # it, then make sure its version is the one pubspec.lock was resolved
+      # against: a path dependency records only the version, so a drift between
+      # the branch and the lockfile would otherwise surface as a confusing pod
+      # error much later in the build.
       - name: Check out native_bottomsheet path dependency
         run: |
           set -euo pipefail
           dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
           rm -rf "$dest"
-          git clone --depth 1 "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(python3 -c "
+          import yaml
+          lock = yaml.safe_load(open('pubspec.lock'))
+          print(lock['packages']['native_bottomsheet']['version'])
+          ")"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
+            exit 1
+          fi
 
       # Cache keys have to be known before the caches are restored. The SDK
       # sha256 is the identity of the published tool tarball; the
