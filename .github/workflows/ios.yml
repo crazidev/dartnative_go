@@ -588,7 +588,7 @@ jobs:
       REPO: ${{ github.repository }}
 
     steps:
-      - name: Check AppDrop publishing configuration
+      - name: Check the link, the key and the app
         run: |
           set -euo pipefail
           if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
@@ -599,23 +599,37 @@ jobs:
             echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id>)."
             exit 1
           fi
-          case "$APPDROP_UPDATE_LINK" in
-            *"#"*) echo "APPDROP_UPDATE_LINK carries its own manage key." ;;
-            *)
-              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
-                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. Store the update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or the key as APPDROP_MANAGE_KEY."
-                exit 1
-              fi
-              echo "Using APPDROP_MANAGE_KEY with $APPDROP_UPDATE_LINK."
-              ;;
-          esac
+
           id="${APPDROP_UPDATE_LINK#*/d/}"
           id="${id%%/*}"
           id="${id%%#*}"
-          echo "AppDrop drop id: $id"
-          # The drop's public metadata: proves which app this link publishes to.
-          curl -fsSL "https://appdrop.app/api/drops/$id" || true
-          echo
+          key="${APPDROP_UPDATE_LINK##*#}"
+          [ "$key" = "$APPDROP_UPDATE_LINK" ] && key="${APPDROP_MANAGE_KEY:-}"
+          if [ -z "$key" ]; then
+            echo "::error::No manage key. Store the update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or the key as APPDROP_MANAGE_KEY."
+            exit 1
+          fi
+
+          # The drop's public metadata says which app this link belongs to. The
+          # id itself is masked in logs (it is part of a secret), so name,
+          # bundle id and last version are what identify it.
+          meta="$(curl -fsSL "https://appdrop.app/api/drops/$id")"
+          echo "$meta" | jq -r '"link -> \(.name) (\(.bundleId)), last build \(.version)"'
+
+          # Authorize without uploading: this endpoint needs the manage key, so
+          # a 403 here is the same mismatch that would fail the upload, caught
+          # before any bytes are sent.
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "authorization: Bearer $key" \
+            "https://appdrop.app/api/drops/$id/crashes")"
+          case "$code" in
+            200) echo "The manage key belongs to this link." ;;
+            401|403)
+              echo "::error::The manage key does NOT belong to this link (HTTP $code). APPDROP_UPDATE_LINK points at $(echo "$meta" | jq -r '"\(.name) (\(.bundleId))"'), so the key must be that app's update key. Run 'npx appdrop links' on the machine that created the link and store the whole update link (…/manage#<key>) as APPDROP_UPDATE_LINK."
+              exit 1
+              ;;
+            *) echo "::warning::Could not verify the key (HTTP $code); continuing." ;;
+          esac
 
       - name: Download the IPA artifact
         run: |
