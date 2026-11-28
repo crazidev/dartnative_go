@@ -684,12 +684,10 @@ jobs:
       - name: Publish to AppDrop
         run: |
           set -euo pipefail
-          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
-          # A re-publish can carry the build number of the run that made it, so
-          # AppDrop may have seen it before.
-          if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
-            args+=(--force)
-          fi
+          # This job always re-publishes an artifact that was already built,
+          # so its CFBundleVersion is usually already live on the drop. AppDrop
+          # rejects a reused build number with 409 unless --force is passed.
+          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK" --force)
           # AppDrop writes progress to stderr, the JSON to stdout. Merging them
           # with 2>&1 puts a progress line in the JSON and breaks jq.
           npx --yes appdrop "$IPA" "${args[@]}" > appdrop-raw.json 2> appdrop-stderr.log || {
