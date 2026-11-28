@@ -1,0 +1,332 @@
+name: iOS unsigned IPA
+
+# Builds one thing: an unsigned iPhone `.ipa` to download and upload to AppDrop
+# by hand. No AppDrop credentials, no publishing, no Simulator build.
+#
+# AppDrop re-signs the IPA with each installer's Apple ID, so nothing here needs
+# certificates, provisioning profiles or an Apple developer account. The only
+# secret is the DartNative license key, which is compiled into the app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: CFBundleVersion to stamp (defaults to this run's id)
+        required: false
+        type: string
+      label:
+        description: Free-form note, shown in the run summary
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Its own group, so this never cancels (or is cancelled by) the full iOS run.
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Unique per run, so a manual AppDrop upload is always a new build number.
+  BUILD_NUMBER: ${{ inputs.build_number || github.run_id }}
+  # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`,
+  # and `pubspec.lock` pins 0.1.1, which only exists on `dev`. `main` is 0.1.0
+  # and omits `static_framework = true`, which breaks `pod install` on
+  # FlexLayout (a static binary).
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # The release the lockfiles were resolved against; the installer only fetches
+  # `latest`, so this is applied with `dn use`.
+  DN_RELEASE: "1.8.0"
+  # Temporary onnxruntime pod mirrors (upstream outage) — see docs/ci.md.
+  DN_ONNX_C_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-c-1.23.0.zip
+  DN_ONNX_OBJC_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-objc-1.23.0.zip
+  DN_ONNX_C_SHA256: 9da435985bbdc61af74ad39e932b036b748e25a9245d28aed251b2bcc0bd813d
+  DN_ONNX_OBJC_SHA256: 6b70a6fbb362ccc2100da1a3a99be8f048ed76ad269e472d1db58741f86dd330
+
+jobs:
+  ipa:
+    name: Unsigned iPhone IPA
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected."
+            exit 1
+          fi
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Cache CocoaPods specs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            dn-pods-specs-${{ runner.os }}-
+
+      - name: Cache installed pods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+
+      # The whole `build/` tree is cached; the cleanup step sweeps exported
+      # IPAs/zips out of it before the cache is saved.
+      - name: Cache iOS build products
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
+
+      - name: Normalize pod timestamps
+        run: |
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
+
+      - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *) echo "::error::dn is not on $DN_RELEASE after 'dn use'."; dn releases; exit 1 ;;
+          esac
+
+      # Compiled into the app. Without it the build still succeeds but shows the
+      # license screen on device, so fail rather than ship that.
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+            exit 1
+          fi
+          dn config --license-key "$DN_LICENSE_KEY"
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      # --- onnxruntime pod outage workaround (temporary) -------------------
+      # `download.onnxruntime.ai` serves a *.azureedge.net certificate and 404s
+      # every pod archive, and microsoft/onnxruntime is private, so CocoaPods
+      # cannot fetch onnxruntime-c/-objc. dartnative_supertonic_tts needs them
+      # through dartnative_onnxruntime. Delete these steps and the DN_ONNX_*
+      # env vars when upstream recovers.
+      - name: Cache onnxruntime mirror archives
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/dn-onnx-mirror
+          key: dn-onnx-${{ env.DN_ONNX_C_SHA256 }}-${{ env.DN_ONNX_OBJC_SHA256 }}
+
+      - name: Verify onnxruntime mirror archives
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/dn-onnx-mirror"
+          mkdir -p "$dir"
+
+          verify() { # <url> <sha256> <file name>
+            local out="$dir/$3"
+            if [ ! -f "$out" ]; then
+              curl -fsSL --retry 3 --retry-all-errors -o "$out" "$1"
+            fi
+            local got
+            got="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+            if [ "$got" != "$2" ]; then
+              echo "::error::$3 checksum mismatch: expected $2, got $got"
+              exit 1
+            fi
+            echo "verified $3"
+          }
+
+          verify "$DN_ONNX_C_URL" "$DN_ONNX_C_SHA256" pod-archive-onnxruntime-c-1.23.0.zip
+          verify "$DN_ONNX_OBJC_URL" "$DN_ONNX_OBJC_SHA256" pod-archive-onnxruntime-objc-1.23.0.zip
+
+      - name: Pin onnxruntime pods to the verified mirror
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          VERSION = "1.23.0"
+          UA = {"User-Agent": "CocoaPods/1.17.0"}
+          mirrors = {
+              "onnxruntime-c": os.environ["DN_ONNX_C_URL"],
+              "onnxruntime-objc": os.environ["DN_ONNX_OBJC_URL"],
+          }
+
+          out = Path("ios/dn-ci")
+          out.mkdir(exist_ok=True)
+          for name, mirror in mirrors.items():
+              digest = hashlib.md5(name.encode()).hexdigest()
+              url = (
+                  f"https://cdn.cocoapods.org/Specs/{digest[0]}/{digest[1]}/{digest[2]}"
+                  f"/{name}/{VERSION}/{name}.podspec.json"
+              )
+              spec = json.load(urllib.request.urlopen(
+                  urllib.request.Request(url, headers=UA), timeout=60))
+              if spec.get("version") != VERSION:
+                  raise SystemExit(f"{name}: unexpected version {spec.get('version')!r}")
+              spec["source"] = {"http": mirror}
+              (out / f"{name}.podspec.json").write_text(json.dumps(spec, indent=2) + "\n")
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text()
+          marker = "# dn-ci-onnxruntime-mirror"
+          if marker in text:
+              print("ios/Podfile already patched")
+          else:
+              anchor = "target 'Runner' do\n"
+              if anchor not in text:
+                  raise SystemExit("cannot find the target 'Runner' block")
+              lines = [
+                  "",
+                  f"  {marker}: upstream archives are unavailable; these podspecs",
+                  "  # point at checksum-verified mirrors and carry the version.",
+              ]
+              for name in mirrors:
+                  lines.append(
+                      f"  pod '{name}', :podspec => File.join(__dir__, 'dn-ci', '{name}.podspec.json')"
+                  )
+              podfile.write_text(text.replace(anchor, anchor + "\n".join(lines) + "\n", 1))
+              print("patched ios/Podfile")
+          PY
+
+      - name: Precache iOS engine artifacts
+        run: dn precache --ios
+
+      - name: Re-resolve onnxruntime pods
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          pod update onnxruntime-c onnxruntime-objc
+
+      # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
+      - name: Build unsigned device app
+        run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+
+      - name: Package unsigned IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          ipa_dir="build/ios/ipa"
+          ipa="$ipa_dir/dngo-unsigned-$BUILD_NUMBER.ipa"
+          rm -rf "$ipa_dir/Payload"
+          mkdir -p "$ipa_dir/Payload"
+          cp -R "$app" "$ipa_dir/Payload/Runner.app"
+          ditto -c -k --sequesterRsrc --keepParent "$ipa_dir/Payload" "$ipa"
+          echo "path=$ipa" >> "$GITHUB_OUTPUT"
+          ls -lh "$ipa"
+
+      - name: Upload the unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-unsigned-ipa-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summary
+        run: |
+          {
+            echo "### Unsigned iPhone IPA"
+            echo ""
+            echo "- Build number: \`$BUILD_NUMBER\`"
+            echo "- DartNative: \`$DN_RELEASE\`"
+            if [ -n "${{ inputs.label }}" ]; then
+              echo "- Label: ${{ inputs.label }}"
+            fi
+            echo ""
+            echo "Download the artifact, then upload it to AppDrop:"
+            echo ""
+            echo '```sh'
+            echo "npx appdrop dngo-unsigned-$BUILD_NUMBER.ipa"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the whole build/ tree in the cache but no exported binaries.
+      - name: Trim exported binaries from the build cache
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d build ]; then
+            find build -type f \( -name '*.ipa' -o -name '*.zip' \) -delete
+            find build -depth -type d -name ipa -exec rm -rf {} +
+          fi

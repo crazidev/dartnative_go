@@ -57,6 +57,17 @@ class IosConfig {
   /// Written to `com.apple.developer.associated-domains` in
   /// `ios/Runner/Runner.entitlements`.
   final Set<String> associatedDomains;
+
+  /// Usage-description strings written to `Info.plist`, for example
+  /// `{'NSCameraUsageDescription': 'Scan a QR code.'}`.
+  ///
+  /// iOS stores one string per permission for the whole app, not one per
+  /// caller, so this is the place to explain every capability the app offers —
+  /// including the ones a plugin brings in. A plugin's own
+  /// `build_config.dart` or `plugins:` entry supplies defaults; an entry here
+  /// wins over both. Keys removed from this map are removed from the plist.
+  final Map<String, String> permissions;
+
   final IosAppIcon? icon;
   final IosSplash? splash;
   const IosConfig({
@@ -68,6 +79,7 @@ class IosConfig {
     this.querySchemes = const {},
     this.urlSchemes = const {},
     this.associatedDomains = const {},
+    this.permissions = const {},
     this.icon,
     this.splash,
   });

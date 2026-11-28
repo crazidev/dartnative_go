@@ -147,36 +147,38 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
       detents: const [DNSheetDetent.medium],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
-      builder: (ctx, controller) => Consumer(
-        builder: (ctx, ref, _) {
-          final preference = ref.watch(themePreferenceProvider);
-          return HostDevToolSheet(
-            controller: controller,
-            appName: widget.appName,
-            appVersion: widget.appVersion,
-            serverUrl: widget.serverUrl,
-            isConnected: widget.isConnected,
-            runtimeModes: widget.runtimeModes,
-            selectedRuntimeModeIndex: widget.selectedRuntimeModeIndex,
-            onSelectRuntimeMode: widget.onSelectRuntimeMode,
-            themeModes: const ['System', 'Light', 'Dark'],
-            selectedThemeIndex: ThemePreference.values.indexOf(preference),
-            onSelectTheme: (index) => ref
-                .read(themePreferenceProvider.notifier)
-                .setPreference(ThemePreference.values[index]),
-            verbose: widget.verboseLogs,
-            onToggleVerbose: widget.onToggleVerbose,
-            cacheLabel: widget.cacheLabel,
-            onClearCache: widget.onClearCache,
-            onGoHome: widget.onGoHome,
-            onReload: widget.onReload,
-            extraSection: widget.extraSection,
-          );
-        },
+      // No `Consumer` here: `showBottomSheet` attaches this builder's widget as
+      // the root of its own reconciler tree, which sits outside the app's
+      // `ProviderScope`, so a `Consumer` inside it cannot resolve a container
+      // and the sheet presents blank. Read the preference once from this
+      // state's own `ref` (validly scoped) and hand the value down;
+      // `HostDevToolSheet` keeps the selection in its own `State` and repaints
+      // itself, so it needs no reactive rebuild.
+      builder: (ctx, controller) => HostDevToolSheet(
+        controller: controller,
+        appName: widget.appName,
+        appVersion: widget.appVersion,
+        serverUrl: widget.serverUrl,
+        isConnected: widget.isConnected,
+        runtimeModes: widget.runtimeModes,
+        selectedRuntimeModeIndex: widget.selectedRuntimeModeIndex,
+        onSelectRuntimeMode: widget.onSelectRuntimeMode,
+        themeModes: const ['System', 'Light', 'Dark'],
+        selectedThemeIndex: ThemePreference.values.indexOf(
+          ref.read(themePreferenceProvider),
+        ),
+        onSelectTheme: (index) => ref
+            .read(themePreferenceProvider.notifier)
+            .setPreference(ThemePreference.values[index]),
+        verbose: widget.verboseLogs,
+        onToggleVerbose: widget.onToggleVerbose,
+        cacheLabel: widget.cacheLabel,
+        onClearCache: widget.onClearCache,
+        onGoHome: widget.onGoHome,
+        onReload: widget.onReload,
+        extraSection: widget.extraSection,
       ),
-      onDetentChanged: (detent) => print('settled at ${detent.label}'),
       onDismissed: () {
-        print('sheet closed');
         if (mounted) {
           setState(() {
             _sheet = null;

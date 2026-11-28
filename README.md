@@ -71,6 +71,12 @@ dn build apk
 dn build ipa
 ```
 
+The iOS workflow ([`.github/workflows/ios.yml`](.github/workflows/ios.yml))
+builds an unsigned `.ipa` plus a Simulator build and publishes the IPA through
+[AppDrop](https://docs.appdrop.app), which signs it for each installer. See
+[docs/ci.md](docs/ci.md) for the required secrets and how to reproduce the
+build locally.
+
 Release apps ship the **full** icon fonts: icon-font tree shaking is disabled
 in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and
 [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig) because the
