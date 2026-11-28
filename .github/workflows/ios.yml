@@ -78,6 +78,9 @@ jobs:
     # in `if:`). Empty on fork PRs, which cannot read repository secrets.
     env:
       APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+      # AppDrop reads this itself when the update link carries no `#<key>`
+      # fragment. Keeping the key separate avoids a `#` being lost in transit.
+      APPDROP_MANAGE_KEY: ${{ secrets.APPDROP_MANAGE_KEY }}
 
     steps:
       - name: Check out repository
@@ -464,6 +467,23 @@ jobs:
             echo "::error::APPDROP_UPDATE_LINK is not set. Publishing without it creates a share link whose update link is lost for good. Create the app once locally, then store its manageUrl as the secret (see docs/ci.md)."
             exit 1
           fi
+
+          # AppDrop needs the update *key*, which is the `#<key>` fragment of
+          # the update link. Catch its absence here with an actionable message
+          # instead of letting AppDrop fail with "No key for <link>".
+          case "$APPDROP_UPDATE_LINK" in
+            *"/manage#"*) : ;;
+            *"/manage"*)
+              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
+                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. The update link ends in '/manage#<key>'. Either store the whole link, quoted, or store the key part as the APPDROP_MANAGE_KEY secret. Run 'npx appdrop links' on the machine that created the link to see it."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::APPDROP_UPDATE_LINK is not an AppDrop update link (expected '.../d/<id>/manage#<key>'). It looks like the share link; the update link is printed by 'npx appdrop links'."
+              exit 1
+              ;;
+          esac
 
           args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
           # Re-running the same workflow reuses its run id; AppDrop needs --force

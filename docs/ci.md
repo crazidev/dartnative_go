@@ -45,7 +45,8 @@ Add these under **Settings → Secrets and variables → Actions**.
 | Secret | Required | What it is |
 | :--- | :--- | :--- |
 | `DN_LICENSE_KEY` | Yes (release) | Your `dnk_…` key from [dartpub.dev/framework](https://dartpub.dev/framework). Fork PRs cannot read secrets, so those builds warn and fall back to the free demo token. |
-| `APPDROP_UPDATE_LINK` | Yes (publishing) | The app's **private update link** from AppDrop. Every published build updates the same share link. Publishing fails without it. |
+| `APPDROP_UPDATE_LINK` | Yes (publishing) | The app's **private update link** from AppDrop, ending in `/manage#<key>`. Every published build updates the same share link. |
+| `APPDROP_MANAGE_KEY` | Optional | The `<key>` part, if you prefer not to keep it inside the link. AppDrop reads this variable directly. |
 
 ### Getting the AppDrop update link
 
@@ -55,17 +56,26 @@ The workflow therefore never publishes without `APPDROP_UPDATE_LINK` — a run
 that created a fresh link would throw its update link away and leave a share
 link nobody could ever update.
 
-Create the link locally first, where you can save the update link:
-
 ```sh
-# Build locally (see "Running the same build locally" below), then:
-npx appdrop build/ios/ipa/dngo-unsigned.ipa --json
+npx appdrop links
+# My App (com.beatcodestudio.dngo)
+#   share:  https://appdrop.app/d/k3m9x2p7qa
+#   update (keep private): https://appdrop.app/d/k3m9x2p7qa/manage#Xq7…
 ```
 
-The JSON contains `url` (the share link) and, for a new link, `manageUrl` and
-`manageKey`. Save the **`manageUrl`** as the `APPDROP_UPDATE_LINK` secret. It
-grants update access, so keep it private. `npx appdrop links` prints it again on
-the machine that shared the app.
+Store the **update** link (the `/manage#…` one, not the share link) as
+`APPDROP_UPDATE_LINK`. It grants update access, so keep it private.
+
+The `#<key>` fragment matters. If it gets dropped on the way into the secret —
+a `#` starts a comment in an unquoted shell, and some UIs strip fragments —
+store just the key as `APPDROP_MANAGE_KEY` instead:
+
+```sh
+gh secret set APPDROP_MANAGE_KEY   # paste Xq7…
+```
+
+The workflow checks for this before calling AppDrop and fails with a specific
+message if neither the fragment nor the separate key is present.
 
 The workflow deliberately strips `manageUrl`/`manageKey` from the AppDrop
 artifact: for a public repository, artifacts are downloadable by anyone, and
@@ -275,3 +285,10 @@ npx appdrop build/ios/ipa/dngo-unsigned.ipa --label "$(git branch --show-current
 - Uploads are limited to 500 MB.
 - Updates require the same bundle identifier and a new build number, which the
   workflow guarantees through `github.run_id`.
+
+### Publishing failures
+
+`AppDrop: No key for <link>` means the update link reached the runner without
+its `#<key>` fragment. Set `APPDROP_MANAGE_KEY` to the key part (see
+"Getting the AppDrop update link"), or re-store the whole link with the
+fragment. `npx appdrop links` on the machine that created the link prints both.
