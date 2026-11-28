@@ -80,8 +80,10 @@ itself is masked in logs because it is part of a secret, so the name and bundle
 id are what identify the link.
 
 The build number of the re-published IPA is the one it was built with, not the
-current run's, so AppDrop may have seen that version before; a re-run of the
-same dispatch adds `--force`.
+current run's, so AppDrop has usually seen that version already. The job always
+passes `--force`, which AppDrop requires to reuse a build number; it prints a
+warning instead of failing. To publish a genuinely new build number, use the
+full build workflow (or `ios-unsigned.yml`) rather than `publish_only`.
 
 The build number is `github.run_id`, so each run produces a build AppDrop
 accepts as newer than the last.
