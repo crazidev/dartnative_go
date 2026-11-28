@@ -303,6 +303,18 @@ jobs:
           grep -n "onnxruntime" ios/Podfile
           grep -n '"http"' ios/dn-ci/*.podspec.json
 
+      # ios/Podfile.lock pins onnxruntime-c/-objc at 1.30.0, so a plain
+      # `pod install` refuses the 1.23.0 podspecs ("could not find compatible
+      # versions"). Re-resolve only those two pods; everything else keeps the
+      # versions from the committed lock. `dn build` then runs `pod install`,
+      # which finds the lock already consistent.
+      - name: Re-resolve onnxruntime pods
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          pod update onnxruntime-c onnxruntime-objc
+          grep -n "onnxruntime" Podfile.lock
+
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app
         run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
