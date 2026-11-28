@@ -126,13 +126,15 @@ jobs:
           restore-keys: |
             dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
 
+      # The whole `build/` tree is cached; the cleanup step sweeps exported
+      # IPAs/zips out of it before the cache is saved.
       - name: Cache iOS build products
         uses: actions/cache@v4
         with:
-          path: build/ios
-          key: dn-build-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          path: build
+          key: dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
           restore-keys: |
-            dn-build-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
+            dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
 
       - name: Normalize pod timestamps
         run: |
@@ -319,9 +321,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Keeps exported binaries out of the build cache saved at job end.
+      # Keeps the whole build/ tree in the cache but no exported binaries.
       - name: Trim exported binaries from the build cache
         if: always()
         run: |
-          rm -rf build/ios/ipa
-          rm -f build/ios/*.ipa
+          set -euo pipefail
+          if [ -d build ]; then
+            find build -type f \( -name '*.ipa' -o -name '*.zip' \) -delete
+            find build -depth -type d -name ipa -exec rm -rf {} +
+          fi

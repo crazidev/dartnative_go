@@ -48,14 +48,17 @@ license key, which is compiled into the app.
 
 ## Triggers
 
-- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish`,
-  `publish_only` and `artifact_build` inputs.
-- **Push to `main`** — builds and uploads artifacts. Does **not** publish.
-- **Push a `v*` tag** — builds and uploads artifacts. Does **not** publish.
-- **Pull request** — builds and uploads artifacts. Does **not** publish.
+- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish_only`
+  and `artifact_build` inputs.
+- **Push to `main`** — builds, uploads artifacts and publishes to AppDrop.
+- **Push a `v*` tag** — builds, uploads artifacts and publishes.
+- **Pull request** — builds, uploads artifacts and publishes, so a branch
+  build can be installed on a phone.
 
-Publishing only happens on a manual dispatch with `publish: true`, so an
-unattended build can never overwrite the AppDrop link.
+Every build publishes; there is no `publish` input to turn it off. The step is
+skipped only when `APPDROP_UPDATE_LINK` is unavailable (fork PRs cannot read
+repository secrets). For a build with no publishing at all, use
+`ios-unsigned.yml`.
 
 ### Re-publishing without rebuilding
 
@@ -210,7 +213,7 @@ downloads, and usually `pod install`.
 | Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` | Downloading dependency tarballs. |
 | CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run, and re-downloading pod archives. |
 | Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-mirror1-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
-| iOS build products | `build/ios` (without `ipa/`, `*.ipa`, `*.zip`) | `dn-build-<os>-<release>-<Xcode version>-<sdk sha>-<Podfile/lock/project/pubspec hash>` | Recompiling unchanged pods and frameworks; only changed sources rebuild. |
+| iOS build products | the whole `build/` tree, swept clean of `*.ipa`, `*.zip`, `ipa/` and AppDrop metadata before save | `dn-build-v2-<os>-<release>-<Xcode version>-<sdk sha>-<Podfile/lock/project/pubspec hash>` | Recompiling unchanged pods and frameworks; only changed sources rebuild. |
 | onnxruntime mirror archives | `~/.cache/dn-onnx-mirror` | `dn-onnx-<sha256 of both archives>` | The ~49 MB mirror download while the outage workaround is in place. |
 | npm | `~/.npm` | `dn-npm-<os>-<workflow file hash>` | Re-downloading the `appdrop` package for `npx`. |
 
@@ -240,11 +243,11 @@ downloads, and usually `pod install`.
 
 ### What is not cached, on purpose
 
-- **The exported binaries.** `build/ios` *is* cached (see above), but
-  `build/ios/ipa`, any `*.ipa` and the Simulator `*.zip` are deleted by the
-  "Trim exported binaries from the build cache" step, which runs after every
-  upload. The IPA lives in the Actions artifact only, so the build cache never
-  stores a distributable binary.
+- **The exported binaries.** The whole `build/` tree *is* cached (see above),
+  but every `*.ipa`, `*.zip`, packaging `ipa/` directory and AppDrop metadata
+  file is deleted by the "Trim exported binaries from the build cache" step,
+  which runs after every upload. The IPA lives in the Actions artifact only,
+  so the build cache never stores a distributable binary.
 - `.dart_tool/` and the generated plugin copies under it: they are cheap to
   regenerate with `dn pub get`, and a stale copy can silently shadow a
   dependency change.
