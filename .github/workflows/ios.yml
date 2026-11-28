@@ -87,11 +87,12 @@ jobs:
           git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
             "$NATIVE_BOTTOMSHEET_REPO" "$dest"
 
-          expected="$(python3 -c "
-          import yaml
-          lock = yaml.safe_load(open('pubspec.lock'))
-          print(lock['packages']['native_bottomsheet']['version'])
-          ")"
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
           actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
           echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
           if [ "$expected" != "$actual" ]; then
