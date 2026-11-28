@@ -1,5 +1,33 @@
 # iOS CI (unsigned IPA + Simulator)
 
+Two workflows:
+
+| Workflow | Builds | Publishes | Use it when |
+| :--- | :--- | :--- | :--- |
+| [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want a build to upload to AppDrop yourself |
+| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | only when asked | you want both artifacts, or CI publishing |
+
+## `ios-unsigned.yml` — unsigned iPhone IPA
+
+Manual dispatch only, one artifact, no AppDrop credentials:
+
+```sh
+gh workflow run ios-unsigned.yml --ref <branch>
+gh workflow run ios-unsigned.yml --ref <branch> -f build_number=1.0.4 -f label="beta"
+```
+
+It produces `dngo-unsigned-ipa-<build>` and ends with a summary telling you to
+run `npx appdrop dngo-unsigned-<build>.ipa`. The build number defaults to the
+run id, so each run is a build AppDrop accepts as newer than the last; pass
+`build_number` to control it yourself. The only secret it needs is
+`DN_LICENSE_KEY`.
+
+This is the workflow to use for a manual "build → download → upload to AppDrop
+→ install on the phone" loop. It also keeps its own concurrency group, so it
+never cancels the full iOS run.
+
+## `ios.yml` — both artifacts, optional publishing
+
 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml) builds two separate
 artifacts on macOS, one per deliverable:
 
@@ -20,13 +48,14 @@ license key, which is compiled into the app.
 
 ## Triggers
 
-- **`workflow_dispatch`** — run it by hand. Optional `label` and `publish`
-  inputs.
-- **Push to `main`** — builds and publishes every merge.
-- **Push a `v*` tag** — builds and publishes.
-- **Pull request** — builds, uploads both artifacts, and publishes to AppDrop
-  (so a branch build can be installed on a phone). Publishing is skipped only
-  when the secret is unavailable, as on fork PRs.
+- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish`,
+  `publish_only` and `artifact_build` inputs.
+- **Push to `main`** — builds and uploads artifacts. Does **not** publish.
+- **Push a `v*` tag** — builds and uploads artifacts. Does **not** publish.
+- **Pull request** — builds and uploads artifacts. Does **not** publish.
+
+Publishing only happens on a manual dispatch with `publish: true`, so an
+unattended build can never overwrite the AppDrop link.
 
 ### Re-publishing without rebuilding
 
@@ -57,12 +86,11 @@ same dispatch adds `--force`.
 The build number is `github.run_id`, so each run produces a build AppDrop
 accepts as newer than the last.
 
-Every build publishes to the **same** share link through
-`APPDROP_UPDATE_LINK`. Two branches building at once therefore overwrite each
-other's build on that link; the most recent run wins. Use `--label` (the
-workflow labels PR builds with their branch) to tell them apart in AppDrop's
-history, or give a long-lived branch its own link and secret if it needs to
-stay installable independently.
+Every published build updates the **same** share link through
+`APPDROP_UPDATE_LINK`. Two published builds in a row therefore overwrite each
+other on that link; the most recent wins. Use `label` to tell them apart in
+AppDrop's history, or give a long-lived branch its own link and secret if it
+needs to stay installable independently.
 
 ## Required secrets
 
@@ -302,6 +330,9 @@ Then package `build/ios/iphoneos/Runner.app` as above, and share it:
 ```sh
 npx appdrop build/ios/ipa/dngo-unsigned.ipa --label "$(git branch --show-current)"
 ```
+
+That is exactly what `ios-unsigned.yml` does on CI — useful when you have no
+macOS machine to build on.
 
 ## AppDrop notes
 

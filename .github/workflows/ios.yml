@@ -1,12 +1,17 @@
 name: iOS
 
 # Builds two artifacts on every run:
-#   * an unsigned device .ipa  -> re-signed and shared by AppDrop
-#   * a Simulator .app (zip)   -> for local/CI testing only
+#   * an unsigned device .ipa   -> re-signed and shared by AppDrop
+#   * a Simulator .app          -> for local/CI testing only
 #
 # AppDrop re-signs the IPA with each installer's Apple ID, so the runner needs
-# no certificates, provisioning profiles or Apple developer account. See
-# docs/ci.md for the required secrets.
+# no certificates, provisioning profiles or Apple developer account.
+#
+# Publishing is opt-in: pass `publish: true` on a manual dispatch. Builds from
+# `main`, tags and pull requests only build and upload artifacts. For an
+# unsigned iPhone IPA with no publishing at all, see ios-unsigned.yml.
+#
+# See docs/ci.md for the required secrets.
 
 on:
   workflow_dispatch:
@@ -16,9 +21,9 @@ on:
         required: false
         type: string
       publish:
-        description: Upload the IPA to AppDrop
+        description: Upload the IPA to AppDrop (leave off to build only)
         required: false
-        default: true
+        default: false
         type: boolean
       publish_only:
         description: Skip the build and re-publish an existing IPA artifact
@@ -291,7 +296,7 @@ jobs:
       # manage *key*, from the link's `#<key>` fragment or from
       # APPDROP_MANAGE_KEY (AppDrop reads that variable itself).
       - name: Check AppDrop publishing configuration
-        if: ${{ env.APPDROP_UPDATE_LINK != '' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        if: ${{ inputs.publish && env.APPDROP_UPDATE_LINK != '' }}
         run: |
           set -euo pipefail
 
@@ -504,7 +509,7 @@ jobs:
       # docs/ci.md). Publishing without it would create a new share link that
       # nobody could ever update, so a repository build fails instead.
       - name: Publish to AppDrop
-        if: ${{ env.APPDROP_UPDATE_LINK != '' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        if: ${{ inputs.publish && env.APPDROP_UPDATE_LINK != '' }}
         env:
           APPDROP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
         run: |
