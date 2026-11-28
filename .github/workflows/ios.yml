@@ -48,6 +48,8 @@ env:
   BUILD_NUMBER: ${{ github.run_id }}
   # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
 
 jobs:
   build:
@@ -69,25 +71,106 @@ jobs:
           rm -rf "$dest"
           git clone --depth 1 "$NATIVE_BOTTOMSHEET_REPO" "$dest"
 
+      # Cache keys have to be known before the caches are restored. The SDK
+      # sha256 is the identity of the published tool tarball; the
+      # native_bottomsheet commit is part of the pod inputs because the repo is
+      # cloned from its default branch rather than pinned.
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "DartNative SDK tarball: $sdk_sha"
+          echo "native_bottomsheet:     $bottomsheet_sha"
+
       - name: Set up Node.js for AppDrop
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Cache DartNative SDK engine and pub cache
+      # `npx appdrop` re-downloads its package on every run otherwise.
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: dn-npm-${{ runner.os }}-${{ hashFiles('.github/workflows/ios.yml') }}
+          restore-keys: |
+            dn-npm-${{ runner.os }}-
+
+      # `~/zero` is the SDK root: the dn tool, its bundled Dart SDK and the
+      # engine artifacts downloaded on first run (~900 MB). Keying on the
+      # tarball sha256 keeps the tool and its engine cache in sync. On a
+      # restore-key hit (SDK updated) the installer replaces the tool but keeps
+      # `bin/cache`, which is the expensive part.
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-
+
+      # Resolved package tarballs. A new lockfile only adds to this cache, so
+      # restore-keys let a miss still reuse everything unchanged.
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      # CocoaPods spec metadata, used only when pod install actually runs.
+      - name: Cache CocoaPods specs
         uses: actions/cache@v4
         with:
           path: |
-            ~/zero/bin/cache
-            ~/.pub-cache
-          key: ${{ runner.os }}-dn-${{ hashFiles('pubspec.lock') }}
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
           restore-keys: |
-            ${{ runner.os }}-dn-
+            dn-pods-specs-${{ runner.os }}-
 
+      # Installed pods plus the tool's pod fingerprint
+      # (build/ios/pod_inputs.fingerprint, written by `dn build`). When the
+      # fingerprint still matches, `dn build` skips `pod install` entirely.
+      # Every input the fingerprint hashes is in this key, so a stale entry can
+      # only cause a cache miss, never a wrong build.
+      - name: Cache installed pods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-
+
+      # `pod install` is skipped only when Podfile.lock is not older than
+      # Podfile. A fresh checkout makes their mtimes arbitrary, so align them.
+      - name: Normalize pod timestamps
+        run: |
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
+
+      # A full SDK cache hit needs no installer run at all; a partial hit keeps
+      # the engine cache while the installer swaps in the new tool.
       - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          curl -fsSL https://cdn.dartnative.com/install.sh | sh
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
           echo "$HOME/zero/bin" >> "$GITHUB_PATH"
           "$HOME/zero/bin/dn" --version
 
