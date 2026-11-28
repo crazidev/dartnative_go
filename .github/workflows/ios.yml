@@ -55,6 +55,11 @@ env:
   NATIVE_BOTTOMSHEET_REF: dev
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # The DartNative release this app is built with. `pubspec.lock` and
+  # `dn_plugins.lock` record 1.8.0, and the plugin versions resolved against
+  # it, so CI must not build with whatever `latest` happens to be: that
+  # silently re-stamps the app with a newer SDK and can change native output.
+  DN_RELEASE: "1.8.0"
   # Temporary workaround for the onnxruntime pod outage (see docs/ci.md).
   # Remove this block and the three "onnxruntime" steps below once
   # https://download.onnxruntime.ai serves the pod archives again.
@@ -130,18 +135,20 @@ jobs:
             dn-npm-${{ runner.os }}-
 
       # `~/zero` is the SDK root: the dn tool, its bundled Dart SDK and the
-      # engine artifacts downloaded on first run (~900 MB). Keying on the
-      # tarball sha256 keeps the tool and its engine cache in sync. On a
-      # restore-key hit (SDK updated) the installer replaces the tool but keeps
-      # `bin/cache`, which is the expensive part.
+      # engine artifacts downloaded on first run (~900 MB). The key includes
+      # the pinned release, so a cache written while on another release is
+      # never reused as if it were this one. An exact hit skips the installer
+      # entirely; a restore-key hit (newer `latest` tarball) still reinstalls
+      # the tool but the installer keeps `bin/cache`, which is the expensive
+      # part, and `dn use` below puts it back on the pinned release.
       - name: Cache DartNative SDK and engine
         id: sdk-cache
         uses: actions/cache@v4
         with:
           path: ~/zero
-          key: dn-sdk-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
           restore-keys: |
-            dn-sdk-${{ runner.os }}-
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
 
       # Resolved package tarballs. A new lockfile only adds to this cache, so
       # restore-keys let a miss still reuse everything unchanged.
@@ -189,19 +196,36 @@ jobs:
           fi
 
       # A full SDK cache hit needs no installer run at all; a partial hit keeps
-      # the engine cache while the installer swaps in the new tool.
+      # the engine cache while the installer swaps in the new tool. Either way
+      # `dn use` finishes the job: the tarball is always `latest`, so the
+      # pinned release is selected explicitly. It exits immediately when that
+      # release is already in use, so a cache hit stays fast.
       - name: Install the DartNative SDK
         env:
           SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
           if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
             echo "Using the cached DartNative SDK."
           else
             curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
           fi
           echo "$HOME/zero/bin" >> "$GITHUB_PATH"
-          "$HOME/zero/bin/dn" --version
+
+          dn use "$DN_RELEASE"
+
+          # Fail loudly rather than build with an unintended release.
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
 
       # The license key is compiled into the app. Without it a build still
       # succeeds but shows the license screen on device, so release builds

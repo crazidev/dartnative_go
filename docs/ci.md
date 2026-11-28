@@ -60,6 +60,9 @@ leaking the manage link would let others release builds to your link.
 ## How the build works
 
 ```sh
+# Pin the release the repo is built with (see below)
+dn use 1.8.0
+
 # Device: unsigned release .app
 dn build ios --release --no-codesign --build-number <n>
 
@@ -88,6 +91,30 @@ dependencies that include statically linked binaries". The workflow compares the
 cloned version with the one in `pubspec.lock` and fails early with a clear
 message if they drift.
 
+## DartNative release pin
+
+The workflow builds with **DartNative 1.8.0**, set as `DN_RELEASE` in the
+workflow `env` block. The installer only ever fetches `dn-sdk/latest`, so the
+release is selected explicitly after installing:
+
+```sh
+dn use 1.8.0
+```
+
+This matters because `pubspec.lock` and `dn_plugins.lock` record 1.8.0 and the
+plugin versions resolved against it. Building with `latest` silently re-stamps
+the app with a newer SDK — a previous run logged:
+
+> This app was last built with DartNative 1.8.0; this SDK is 1.10.0, and the app
+> now records 1.10.0.
+
+The step then verifies `dn releases` reports the pinned release as in use and
+fails with an explicit error otherwise, so a broken switch can never produce a
+build from an unintended SDK.
+
+To move the pin, change `DN_RELEASE` **and** re-resolve the lockfiles
+(`dn use <release> && dn pub get`) so the committed state matches.
+
 ## Caching
 
 The workflow restores five caches before doing any work. The first cold run is
@@ -96,7 +123,7 @@ downloads, and usually `pod install`.
 
 | Cache | Paths | Key | What it saves |
 | :--- | :--- | :--- | :--- |
-| DartNative SDK + engine | `~/zero` | `dn-sdk-<os>-<tarball sha256>` | The installer run and the first-run engine download (~900 MB). |
+| DartNative SDK + engine | `~/zero` | `dn-sdk-<os>-<release>-<tarball sha256>` | The installer run and the first-run engine download (~900 MB). |
 | Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` | Downloading dependency tarballs. |
 | CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run, and re-downloading pod archives. |
 | Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-mirror1-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
@@ -105,10 +132,12 @@ downloads, and usually `pod install`.
 
 ### How the keys work
 
-- The SDK key is the sha256 of the published `dn-sdk.tar.gz`, resolved from the
-  `.sha256` sidecar before the cache is restored. An exact hit skips the
-  installer entirely. A partial hit (a newer SDK) still reinstalls the tool but
-  the installer keeps `~/zero/bin/cache`, which is where the engine lives.
+- The SDK key is the pinned release plus the sha256 of the published
+  `dn-sdk.tar.gz` (resolved from the `.sha256` sidecar before the cache is
+  restored). An exact hit skips the installer entirely. A partial hit (a newer
+  `latest` tarball) still reinstalls the tool but the installer keeps
+  `~/zero/bin/cache`, which is where the engine lives; `dn use` then returns the
+  SDK to the pinned release.
 - The pub key hashes the lockfiles, so a changed dependency produces a new key;
   `restore-keys` still reuses every unchanged tarball.
 - The pod key includes every input the tool's own pod fingerprint hashes
