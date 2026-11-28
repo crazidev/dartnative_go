@@ -148,8 +148,16 @@ Until upstream recovers, the workflow:
 1. downloads both archives from a community mirror
    (`BasedHardware/omi` release `mobile-build-deps-onnx-1.23.0`),
 2. verifies each against a pinned **sha256** in the workflow `env` block, and
-3. patches `ios/Podfile` (in the runner workspace only) to declare
-   `pod 'onnxruntime-c', '1.23.0', :http => …` and the `-objc` equivalent.
+3. generates `ios/dn-ci/onnxruntime-{c,objc}.podspec.json` from the immutable
+   trunk specs, rewriting only their `source` to the mirror, and patches
+   `ios/Podfile` (in the runner workspace only) to use them:
+   `pod 'onnxruntime-c', :podspec => File.join(__dir__, 'dn-ci', …)`.
+
+The podspec route is required because CocoaPods rejects a version together with
+an external source (`A dependency with an external source may not specify
+version requirements`), and the mirror archives contain no podspec of their
+own. The podspec carries the version instead, so `Podfile.lock` still records
+`1.23.0`.
 
 Notes:
 

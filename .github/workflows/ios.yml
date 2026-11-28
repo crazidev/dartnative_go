@@ -240,37 +240,68 @@ jobs:
           verify "$DN_ONNX_C_URL" "$DN_ONNX_C_SHA256" pod-archive-onnxruntime-c-1.23.0.zip
           verify "$DN_ONNX_OBJC_URL" "$DN_ONNX_OBJC_SHA256" pod-archive-onnxruntime-objc-1.23.0.zip
 
-      # The archives carry no podspec, so the version is pinned explicitly:
-      # CocoaPods resolves the 1.23.0 podspec from trunk (metadata is still
-      # published) and takes only the source URL from here.
+      # The archives carry no podspec, and CocoaPods forbids a version together
+      # with an external source ("A dependency with an external source may not
+      # specify version requirements"). So generate each podspec from trunk,
+      # point only its `source` at the verified mirror, and let the podspec
+      # carry the version. Trunk specs are immutable, so this is deterministic.
       - name: Pin onnxruntime pods to the verified mirror
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import urllib.request
           from pathlib import Path
+
+          VERSION = "1.23.0"
+          UA = {"User-Agent": "CocoaPods/1.17.0"}
+          mirrors = {
+              "onnxruntime-c": os.environ["DN_ONNX_C_URL"],
+              "onnxruntime-objc": os.environ["DN_ONNX_OBJC_URL"],
+          }
+
+          out = Path("ios/dn-ci")
+          out.mkdir(exist_ok=True)
+          for name, mirror in mirrors.items():
+              digest = hashlib.md5(name.encode()).hexdigest()
+              url = (
+                  f"https://cdn.cocoapods.org/Specs/{digest[0]}/{digest[1]}/{digest[2]}"
+                  f"/{name}/{VERSION}/{name}.podspec.json"
+              )
+              request = urllib.request.Request(url, headers=UA)
+              spec = json.load(urllib.request.urlopen(request, timeout=60))
+              if spec.get("version") != VERSION:
+                  raise SystemExit(f"{name}: unexpected version {spec.get('version')!r}")
+              spec["source"] = {"http": mirror}
+              path = out / f"{name}.podspec.json"
+              path.write_text(json.dumps(spec, indent=2) + "\n")
+              print(f"wrote {path}")
 
           podfile = Path("ios/Podfile")
           text = podfile.read_text()
           marker = "# dn-ci-onnxruntime-mirror"
           if marker in text:
               print("ios/Podfile already patched")
-              raise SystemExit(0)
-
-          anchor = "target 'Runner' do\n"
-          if anchor not in text:
-              raise SystemExit("cannot find the target 'Runner' block in ios/Podfile")
-
-          pin = (
-              anchor
-              + "\n"
-              + f"  {marker}: upstream archives are unavailable; use verified mirrors.\n"
-              + "  pod 'onnxruntime-c', '1.23.0', :http => ENV.fetch('DN_ONNX_C_URL')\n"
-              + "  pod 'onnxruntime-objc', '1.23.0', :http => ENV.fetch('DN_ONNX_OBJC_URL')\n"
-          )
-          podfile.write_text(text.replace(anchor, pin, 1))
-          print("patched ios/Podfile")
+          else:
+              anchor = "target 'Runner' do\n"
+              if anchor not in text:
+                  raise SystemExit("cannot find the target 'Runner' block in ios/Podfile")
+              lines = [
+                  "",
+                  f"  {marker}: upstream archives are unavailable; these podspecs",
+                  "  # point at checksum-verified mirrors and carry the version.",
+              ]
+              for name in mirrors:
+                  lines.append(
+                      f"  pod '{name}', :podspec => File.join(__dir__, 'dn-ci', '{name}.podspec.json')"
+                  )
+              podfile.write_text(text.replace(anchor, anchor + "\n".join(lines) + "\n", 1))
+              print("patched ios/Podfile")
           PY
           grep -n "onnxruntime" ios/Podfile
+          grep -n '"http"' ios/dn-ci/*.podspec.json
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app
