@@ -35,8 +35,7 @@ DngoConfig get dngoConfig => DngoConfig(
         'NSCameraUsageDescription':
             'Scan a QR code or take a photo to use in an app.',
         'NSMicrophoneUsageDescription':
-            'Record audio, including video sound, in apps that use the '
-            'microphone.',
+            'Record audio, including video sound, in apps that use the microphone.',
         'NSPhotoLibraryUsageDescription':
             'Pick photos and videos to use in an app.',
         'NSPhotoLibraryAddUsageDescription':
@@ -48,8 +47,7 @@ DngoConfig get dngoConfig => DngoConfig(
         'NSLocationWhenInUseUsageDescription':
             'Let apps you open use your location while you are using them.',
         'NSLocationAlwaysAndWhenInUseUsageDescription':
-            'Let apps you open use your location, including in the '
-            'background.',
+            'Let apps you open use your location, including in the background.',
       },
     ),
     android: AndroidConfig(

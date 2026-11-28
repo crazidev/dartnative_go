@@ -160,6 +160,7 @@ DngoConfig get dngoConfig => DngoConfig(
 | `querySchemes` | `Set<String>` | URL schemes written to `LSApplicationQueriesSchemes` in `Info.plist`. |
 | `urlSchemes` | `Set<String>` | Custom URL schemes merged into `CFBundleURLTypes` in `Info.plist`. |
 | `associatedDomains` | `Set<String>` | Universal Links domains written to `ios/Runner/Runner.entitlements`. |
+| `permissions` | `Map<String, String>` | Usage-description strings written to `Info.plist`, e.g. `{'NSCameraUsageDescription': 'Scan a QR code.'}`. iOS keeps one string per permission for the whole app, so this is where you explain every capability at once. An entry here wins over a plugin's `build_config.dart` or `plugins:` copy, and a key removed from the map is removed from the plist. |
 | `icon`, `splash` | `IosAppIcon?`, `IosSplash?` | Platform-specific overrides for `AppConfig.icon` and `AppConfig.splash`. |
 
 ### Android (`AndroidConfig`)

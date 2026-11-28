@@ -91,11 +91,11 @@
 		<key>NSCameraUsageDescription</key>
 		<string>Scan a QR code or take a photo to use in an app.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Record audio, including video sound, in apps that use the</string>
+		<string>Record audio, including video sound, in apps that use the microphone.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Let apps you open use your location while you are using them.</string>
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-		<string>Let apps you open use your location, including in the</string>
+		<string>Let apps you open use your location, including in the background.</string>
 		<key>NSContactsUsageDescription</key>
 		<string>Let apps you open read your contacts.</string>
 	</dict>
