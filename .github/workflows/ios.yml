@@ -330,6 +330,13 @@ jobs:
       # versions"). Re-resolve only those two pods; everything else keeps the
       # versions from the committed lock. `dn build` then runs `pod install`,
       # which finds the lock already consistent.
+      #
+      # The Podfile's post-install hook needs the engine artifacts, and `dn
+      # build` normally precaches them itself; running `pod update` first means
+      # fetching them here instead.
+      - name: Precache iOS engine artifacts
+        run: dn precache --ios
+
       - name: Re-resolve onnxruntime pods
         working-directory: ios
         run: |
