@@ -41,9 +41,14 @@ gh workflow run ios.yml --ref <branch> -f publish_only=true -f artifact_build=<r
 ```
 
 `artifact_build` picks a specific build number (the run id it was built in);
-without it the newest unexpired `dngo-ipa-*` artifact is used. The job prints
-the AppDrop drop id and its public metadata before uploading, so a key/link
-mismatch is visible immediately.
+without it the newest unexpired `dngo-ipa-*` artifact is used.
+
+Before downloading anything, the job fetches the drop's public metadata (name,
+bundle id, last build) and authorizes the manage key against that same link
+using AppDrop's crash-report endpoint, which requires it. A key that belongs to
+a different app fails in seconds instead of after an upload attempt. The drop id
+itself is masked in logs because it is part of a secret, so the name and bundle
+id are what identify the link.
 
 The build number of the re-published IPA is the one it was built with, not the
 current run's, so AppDrop may have seen that version before; a re-run of the
