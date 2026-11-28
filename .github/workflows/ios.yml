@@ -299,6 +299,14 @@ jobs:
               ;;
           esac
 
+          # The drop id is public (it is in the share URL), so print it: when a
+          # key belongs to another app, this is what identifies the mismatch.
+          id="${APPDROP_UPDATE_LINK#*/d/}"
+          id="${id%%/*}"
+          id="${id%%#*}"
+          echo "AppDrop drop id: $id"
+          echo "The key must belong to that id. Compare it with the app you expect."
+
       - name: Fetch dependencies
         run: dn pub get
 
