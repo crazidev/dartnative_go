@@ -531,21 +531,26 @@ jobs:
           fi
 
           raw="build/ios/appdrop-raw.json"
-          # Redirected, never piped to stdout: AppDrop's JSON includes
-          # manageKey and claimUrl, and workflow logs of a public repository are
-          # public. Only the sanitised summary below is printed.
-          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" > "$raw" 2>&1; then
+          err="build/ios/appdrop-stderr.log"
+          # AppDrop writes progress to stderr and the JSON to stdout. Keep the
+          # two streams apart: merging them with 2>&1 makes the first progress
+          # line ("DartNative Go (...), version ...") land in the JSON file and
+          # jq fails with "Invalid numeric literal". AppDrop's JSON includes
+          # manageKey and claimUrl, so only the sanitised summary is printed.
+          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" > "$raw" 2> "$err"; then
             # Print the failure, but never the success payload: it carries
             # manageKey and claimUrl. Mask anything key-shaped first.
-            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$raw"
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$err" "$raw"
             # The most common misconfiguration: the key and the link come from
             # different apps, so AppDrop answers 403 "This key can't update this
             # link". Say what to do rather than leaving the raw 403.
-            if grep -q "can't update this link" "$raw" 2>/dev/null; then
+            if grep -q "can't update this link" "$err" "$raw" 2>/dev/null; then
               echo "::error::AppDrop rejected the key (403): it does not belong to the app in APPDROP_UPDATE_LINK. Store that app's update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK — it carries its own key, so the two cannot mismatch — or set APPDROP_MANAGE_KEY to the key of that same link. Run 'npx appdrop links' on the machine that created the link."
             fi
             exit 1
           fi
+          sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$err"
+          rm -f "$err"
           jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' "$raw"
           # Drop manageUrl/manageKey: they grant update access and AppDrop only
           # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.
@@ -685,10 +690,13 @@ jobs:
           if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
             args+=(--force)
           fi
-          npx --yes appdrop "$IPA" "${args[@]}" > appdrop-raw.json 2>&1 || {
-            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-raw.json
+          # AppDrop writes progress to stderr, the JSON to stdout. Merging them
+          # with 2>&1 puts a progress line in the JSON and breaks jq.
+          npx --yes appdrop "$IPA" "${args[@]}" > appdrop-raw.json 2> appdrop-stderr.log || {
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-stderr.log appdrop-raw.json
             exit 1
           }
+          sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-stderr.log
           jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' appdrop-raw.json
 
           jq '{url, id, name, bundleId, version, shortVersion}' appdrop-raw.json \
