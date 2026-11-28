@@ -272,6 +272,33 @@ jobs:
             dn config --license-key "$DN_LICENSE_KEY"
           fi
 
+      # Validated here, not in the publish step: a bad AppDrop configuration
+      # should fail in seconds rather than after a full Xcode build. AppDrop
+      # accepts either link form for `--update` — the share link (.../d/<id>)
+      # or the update link (.../d/<id>/manage#<key>) — but it always needs the
+      # manage *key*, from the link's `#<key>` fragment or from
+      # APPDROP_MANAGE_KEY (AppDrop reads that variable itself).
+      - name: Check AppDrop publishing configuration
+        if: ${{ env.APPDROP_UPDATE_LINK != '' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
+            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id> or .../manage#<key>)."
+            exit 1
+          fi
+
+          case "$APPDROP_UPDATE_LINK" in
+            *"#"*) echo "APPDROP_UPDATE_LINK carries its own manage key." ;;
+            *)
+              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
+                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. AppDrop needs the manage key to publish. Either store the update link (.../d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or store just the key as APPDROP_MANAGE_KEY. Run 'npx appdrop links' on the machine that created the link to see it."
+                exit 1
+              fi
+              echo "Using APPDROP_MANAGE_KEY with $APPDROP_UPDATE_LINK."
+              ;;
+          esac
+
       - name: Fetch dependencies
         run: dn pub get
 
@@ -462,32 +489,6 @@ jobs:
           APPDROP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-
-          if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
-            echo "::error::APPDROP_UPDATE_LINK is not set. Publishing without it creates a share link whose update link is lost for good. Create the app once locally, then store its manageUrl as the secret (see docs/ci.md)."
-            exit 1
-          fi
-
-          # AppDrop accepts either link form for `--update`: the share link
-          # (.../d/<id>) or the update link (.../d/<id>/manage#<key>). What it
-          # needs is the manage *key*: from the link's `#<key>` fragment, or
-          # from APPDROP_MANAGE_KEY (AppDrop reads that variable itself).
-          # Validate here so a bad link fails with a specific message instead of
-          # AppDrop's generic "No key for …".
-          if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
-            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id> or .../manage#<key>)."
-            exit 1
-          fi
-
-          case "$APPDROP_UPDATE_LINK" in
-            *"#"*) : ;;  # the link carries its own key
-            *)
-              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
-                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. AppDrop needs the manage key to publish. Either store the update link (.../d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or store just the key as APPDROP_MANAGE_KEY. Run 'npx appdrop links' on the machine that created the link to see it."
-                exit 1
-              fi
-              ;;
-          esac
 
           args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
           # Re-running the same workflow reuses its run id; AppDrop needs --force
