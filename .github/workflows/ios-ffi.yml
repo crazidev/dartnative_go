@@ -5,9 +5,9 @@ name: iOS IPA (FFI benchmark)
 # can be installed on a phone. No Android build, no Simulator build, no
 # certificates or provisioning profiles on the runner.
 #
-# The benchmark is a different app from `dngo`, so it needs its own AppDrop
-# update link in the APPDROP_BENCHMARK_UPDATE_LINK secret (see
-# docs/architecture/silly-benchmark.md).
+# It shares the official AppDrop update link (APPDROP_UPDATE_LINK): every build
+# replaces the app on that link, so this is for solo testing only, not for
+# distributing `dngo` alongside the benchmark.
 
 on:
   workflow_dispatch:
@@ -54,8 +54,8 @@ jobs:
     timeout-minutes: 60
 
     env:
-      # Full update link, .../<id>/manage#<key>, for the benchmark app only.
-      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_BENCHMARK_UPDATE_LINK }}
+      # The same full update link (.../<id>/manage#<key>) the official app uses.
+      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
 
     steps:
       # Fail before the expensive build if the benchmark cannot be published.
@@ -63,17 +63,17 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
-            echo "::error::APPDROP_BENCHMARK_UPDATE_LINK is not set. Build the benchmark once on a Mac, share it with 'npx appdrop <ipa>', and store the full update link (.../d/<id>/manage#<key>) as that secret. See docs/architecture/silly-benchmark.md."
+            echo "::error::APPDROP_UPDATE_LINK is not set. Store the app's full update link (.../d/<id>/manage#<key>) as that repository secret."
             exit 1
           fi
           if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
-            echo "::error::APPDROP_BENCHMARK_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id>/manage#<key>)."
+            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id>/manage#<key>)."
             exit 1
           fi
 
           key="${APPDROP_UPDATE_LINK##*#}"
           if [ "$key" = "$APPDROP_UPDATE_LINK" ]; then
-            echo "::error::APPDROP_BENCHMARK_UPDATE_LINK has no '#<key>' fragment; AppDrop needs that key to publish."
+            echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment; AppDrop needs that key to publish."
             exit 1
           fi
           # AppDrop echoes the key in its JSON, and this repo's logs are public.
@@ -93,7 +93,7 @@ jobs:
           case "$code" in
             200) echo "The manage key belongs to this link." ;;
             401|403)
-              echo "::error::The manage key does not belong to APPDROP_BENCHMARK_UPDATE_LINK (HTTP $code). Store this benchmark app's own update link as the secret."
+              echo "::error::The manage key does not belong to APPDROP_UPDATE_LINK (HTTP $code). Store the update link that carries the matching key as the secret."
               exit 1
               ;;
             *) echo "::warning::Could not verify the key (HTTP $code); continuing." ;;
@@ -250,7 +250,7 @@ jobs:
           if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" > appdrop-raw.json 2> appdrop-stderr.log; then
             sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-stderr.log appdrop-raw.json
             if grep -q "can't update this link" appdrop-stderr.log appdrop-raw.json 2>/dev/null; then
-              echo "::error::The key in APPDROP_BENCHMARK_UPDATE_LINK does not belong to that link. Store this benchmark app's own full update link as the secret."
+              echo "::error::The key in APPDROP_UPDATE_LINK does not belong to that link. Store the full update link that carries the matching key as the secret."
             fi
             exit 1
           fi

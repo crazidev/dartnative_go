@@ -30,34 +30,20 @@ uploaded as the `dn-silly-benchmark-ipa-<run id>` artifact.
 gh workflow run ios-ffi.yml --ref feat/silly-benchmark
 ```
 
-### One-time AppDrop setup
+### AppDrop link
 
-The benchmark is a different app (`com.chinukb.dnSillyBenchmark`) from `dngo`,
-so it needs **its own** update-link secret, `APPDROP_BENCHMARK_UPDATE_LINK`.
-Do not reuse `APPDROP_UPDATE_LINK`. On a Mac with `dn` installed, make the
-first link once:
+This workflow reuses the repository's existing `APPDROP_UPDATE_LINK` secret —
+the same link the official `dngo` builds update. No extra secret or AppDrop
+setup is needed.
 
-```sh
-cd silly_benchmark
-dn pub get
-dn build ios --release --no-codesign
-mkdir -p build/ios/ipa/Payload
-cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
-ditto -c -k --sequesterRsrc --keepParent build/ios/ipa/Payload \
-  build/ios/ipa/dn-silly-benchmark.ipa
-npx appdrop build/ios/ipa/dn-silly-benchmark.ipa --label "ffi benchmark"
-```
+That means each benchmark build **replaces** the app on that link
+(`com.chinukb.dnSillyBenchmark` instead of `com.beatcodestudio.dngo`). It is
+fine while only one person is testing; do not use it alongside a `dngo` build
+you expect to keep installed. The branch name is passed as the AppDrop label so
+the two kinds of build can be told apart in its history.
 
-`npx appdrop links` prints the **update (keep private)** link for it, ending in
-`/manage#<key>`. Store that whole link as the secret:
-
-```sh
-gh secret set APPDROP_BENCHMARK_UPDATE_LINK
-```
-
-After that, every workflow run updates that same link with a new build number.
-The workflow checks the key against the link before building, so a mismatch
-fails in seconds.
+The workflow still checks the key against the link before building, so a
+misconfigured secret fails in seconds.
 
 ## What the suites prove
 
