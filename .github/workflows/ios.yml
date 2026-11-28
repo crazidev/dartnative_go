@@ -498,7 +498,15 @@ jobs:
           fi
 
           raw="build/ios/appdrop-raw.json"
-          npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" | tee "$raw"
+          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" | tee "$raw"; then
+            # The most common misconfiguration: the key and the link come from
+            # different apps, so AppDrop answers 403 "This key can't update this
+            # link". Say what to do rather than leaving the raw 403.
+            if grep -q "can't update this link" "$raw" 2>/dev/null; then
+              echo "::error::AppDrop rejected the key (403): it does not belong to the app in APPDROP_UPDATE_LINK. Store that app's update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK — it carries its own key, so the two cannot mismatch — or set APPDROP_MANAGE_KEY to the key of that same link. Run 'npx appdrop links' on the machine that created the link."
+            fi
+            exit 1
+          fi
 
           # Drop manageUrl/manageKey: they grant update access and AppDrop only
           # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.

@@ -297,3 +297,16 @@ as `--key` → the link's `#` fragment → `$APPDROP_MANAGE_KEY` → the key sav
 the machine that created the link; only the third of those exists in CI. Set
 `APPDROP_MANAGE_KEY` (see "Getting the AppDrop update link"), or store the whole
 update link with its fragment.
+
+`HTTP 403: This key can't update this link` means the key **is** present but
+belongs to a **different app** than the link. `APPDROP_UPDATE_LINK` and
+`APPDROP_MANAGE_KEY` must come from the same app. The simplest way to make that
+impossible to get wrong is to store the self-contained update link instead:
+
+```sh
+gh secret set APPDROP_UPDATE_LINK   # https://appdrop.app/d/<id>/manage#<key>
+```
+
+The fragment carries the key, so a link/key mismatch cannot happen. Run
+`npx appdrop links` **on the machine that created the link** to read it —
+AppDrop keeps the key there and nowhere else.
