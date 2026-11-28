@@ -168,6 +168,20 @@ platforms: PlatformsConfig(
 These win over a plugin's `build_config.dart` or `plugins:` entry, and keys
 removed from the map are removed from `Info.plist`.
 
+### Targets, extensions and versions
+
+- **Bundle ids.** Prebuild rewrites the app target's id and keeps each
+  extension's own suffix, so `com.example.app` and `com.example.app.Widgets`
+  stay distinct. If an extension already carries the app's id, prebuild warns:
+  Xcode rejects two targets with the same identifier.
+- **Versions.** `CFBundleShortVersionString` and `CFBundleVersion` are left
+  alone when the project computes them from a build setting
+  (`$(DN_BUILD_NAME)` / `$(DN_BUILD_NUMBER)`), so `dn build --build-name` and
+  `--build-number` still reach the bundle.
+- **App Group and Live Activities.** `appGroup` and `supportsLiveActivities`
+  are written only when set; leaving them unset never removes a value the
+  project already has.
+
 ### Removal
 
 When the app drops the plugin (or you delete `build_config.dart`) and runs

@@ -22,6 +22,7 @@ DngoConfig get dngoConfig => DngoConfig(
     ios: IosConfig(
       minimumDeploymentTarget: IosVersion(16, 1),
       supportedOrientations: IosOrientation.defaults,
+      appGroup: 'group.beatcode.studio.dartnative',
       // Probed with canOpenURL(_:) by the launcher and url_launcher.
       querySchemes: {'dngo', 'dartnativego'},
       // Handled by the app: `dartnativego://open?url=host:port`.
@@ -42,8 +43,7 @@ DngoConfig get dngoConfig => DngoConfig(
             'Save photos and videos you create in an app.',
         'NSFaceIDUsageDescription':
             'Unlock saved passwords and confirm it is you.',
-        'NSContactsUsageDescription':
-            'Let apps you open read your contacts.',
+        'NSContactsUsageDescription': 'Let apps you open read your contacts.',
         'NSLocationWhenInUseUsageDescription':
             'Let apps you open use your location while you are using them.',
         'NSLocationAlwaysAndWhenInUseUsageDescription':

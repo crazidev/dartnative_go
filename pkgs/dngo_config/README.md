@@ -155,8 +155,8 @@ DngoConfig get dngoConfig => DngoConfig(
 | `minimumDeploymentTarget` | `IosVersion` | Minimum iOS version via `IosVersion(major, [minor])` (defaults to `16.1`). |
 | `supportedOrientations` | `Set<IosOrientation>` | Allowed orientations (`portrait`, `portraitUpsideDown`, `landscapeLeft`, `landscapeRight`, `IosOrientation.defaults`, `IosOrientation.all`). |
 | `supportsIpad` | `bool` | Whether the app supports iPad (defaults to `true`). |
-| `appGroup` | `String?` | Optional App Group identifier. |
-| `supportsLiveActivities` | `bool` | Enables Live Activities (`NSSupportsLiveActivities`, defaults to `false`). |
+| `appGroup` | `String?` | Optional App Group identifier, written to `DartNativeAppGroup` in `Info.plist`. Left untouched when `null`. |
+| `supportsLiveActivities` | `bool` | Enables Live Activities (`NSSupportsLiveActivities`, defaults to `false`). Only written when `true`; `false` does not remove an existing value. |
 | `querySchemes` | `Set<String>` | URL schemes written to `LSApplicationQueriesSchemes` in `Info.plist`. |
 | `urlSchemes` | `Set<String>` | Custom URL schemes merged into `CFBundleURLTypes` in `Info.plist`. |
 | `associatedDomains` | `Set<String>` | Universal Links domains written to `ios/Runner/Runner.entitlements`. |

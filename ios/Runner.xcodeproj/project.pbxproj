@@ -552,7 +552,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -582,7 +582,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -782,7 +782,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

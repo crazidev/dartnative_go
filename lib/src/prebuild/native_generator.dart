@@ -746,16 +746,21 @@ $text''';
     _updateIosEntitlements(config);
   }
 
+  /// One build-settings block's Info.plist path and its bundle id.
+  ///
+  /// `(?:(?!\};)[\s\S])*?` keeps the search inside the block, so a target that
+  /// has no bundle id cannot borrow the next target's.
+  static final RegExp _infoPlistAndBundleId = RegExp(
+    r'(?<![A-Za-z0-9_])INFOPLIST_FILE = ([^;]+);(?:(?!\};)[\s\S])*?PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);',
+  );
+
   void _generateIosProjectSettings(DngoConfig config) {
     final iosRoot = Directory('${projectDir.path}/ios');
     if (!iosRoot.existsSync()) return;
     for (final entity in iosRoot.listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.pbxproj')) continue;
       var text = entity.readAsStringSync();
-      text = text.replaceAll(
-        RegExp(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*[^;]+;'),
-        'PRODUCT_BUNDLE_IDENTIFIER = ${config.iosBundleId};',
-      );
+      text = _rewriteBundleIds(text, config.iosBundleId);
       text = text.replaceAll(
         RegExp(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;'),
         'IPHONEOS_DEPLOYMENT_TARGET = ${config.iosDeploymentTargetString};',
@@ -766,6 +771,69 @@ $text''';
       );
       entity.writeAsStringSync(text);
     }
+  }
+
+  /// Rewrites the app's bundle id while keeping each extension's own suffix.
+  ///
+  /// An app extension needs an identifier of its own, prefixed by the app's
+  /// (`com.example.app` and `com.example.app.Widgets`). Replacing every
+  /// `PRODUCT_BUNDLE_IDENTIFIER` with the app id would give the extension the
+  /// app's id, which Xcode rejects when it validates embedded bundles.
+  String _rewriteBundleIds(String text, String bundleId) {
+    final base = _currentAppBundleId(text) ?? bundleId;
+    final rewritten = base == bundleId
+        ? text
+        : text.replaceAllMapped(
+            RegExp(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;]+);'),
+            (match) {
+              final current = match.group(1)!.trim();
+              final String next;
+              if (current == base) {
+                next = bundleId;
+              } else if (current.startsWith('$base.')) {
+                next = '$bundleId${current.substring(base.length)}';
+              } else {
+                // A target with an unrelated identifier: not ours to rename.
+                return match.group(0)!;
+              }
+              return 'PRODUCT_BUNDLE_IDENTIFIER = $next;';
+            },
+          );
+    _warnAboutCollidingExtensionIds(rewritten, bundleId);
+    return rewritten;
+  }
+
+  /// Warns when an extension target carries the app's own bundle id.
+  ///
+  /// Prebuild keeps an extension's suffix, but it cannot invent one: if the id
+  /// was flattened before (for example by an older prebuild), Xcode fails at
+  /// signing with a duplicate identifier and the message does not point here.
+  void _warnAboutCollidingExtensionIds(String pbxproj, String bundleId) {
+    final colliding = <String>{};
+    for (final match in _infoPlistAndBundleId.allMatches(pbxproj)) {
+      final plist = match.group(1)!.trim();
+      if (plist.endsWith('Runner/Info.plist')) continue;
+      if (match.group(2)!.trim() == bundleId) colliding.add(plist);
+    }
+    for (final plist in colliding) {
+      print(
+        'warning: $plist shares the app bundle id $bundleId. '
+        'Give the extension its own id (for example $bundleId.Widgets); '
+        'Xcode rejects two targets with the same identifier.',
+      );
+    }
+  }
+
+  /// The app target's current bundle id: the one belonging to the Runner
+  /// `Info.plist`. Extensions point at their own plist, so this stays stable
+  /// however often prebuild runs.
+  String? _currentAppBundleId(String pbxproj) {
+    for (final match in _infoPlistAndBundleId.allMatches(pbxproj)) {
+      if (match.group(1)!.trim().endsWith('Runner/Info.plist')) {
+        return match.group(2)!.trim();
+      }
+    }
+    return null;
   }
 
   String _updateInfoPlist(String source, DngoConfig config) {
@@ -816,6 +884,16 @@ $text''';
       );
     }
     _updateIosUrlTypes(dict, config);
+    // Only written when the config asks for them: a project that carries an
+    // App Group or the Live Activities flag by hand keeps it, because `null`
+    // and `false` here mean "not managed", not "remove".
+    final appGroup = config.platforms.ios.appGroup;
+    if (appGroup != null) {
+      _setPlistValue(dict, 'DartNativeAppGroup', appGroup);
+    }
+    if (config.platforms.ios.supportsLiveActivities) {
+      _setPlistBool(dict, 'NSSupportsLiveActivities', true);
+    }
     final iosPermissionKeys = {
       ...config.managedIosPermissionKeys,
       ..._previousIosPermissionKeys(),
@@ -1022,6 +1100,26 @@ $text''';
     dict.children.addAll([
       XmlElement(XmlName('key'))..children.add(XmlText(key)),
       XmlElement(XmlName('string'))..children.add(XmlText(value)),
+    ]);
+  }
+
+  /// Sets a plist `<true/>` / `<false/>` value.
+  void _setPlistBool(XmlElement dict, String key, bool value) {
+    final name = value ? 'true' : 'false';
+    final keyElement = _findPlistKey(dict, key);
+    if (keyElement != null) {
+      final current = _nextElement(dict, keyElement);
+      if (current != null && current.name.local == name) return;
+      if (current != null) {
+        dict.children[dict.children.indexOf(current)] = XmlElement(
+          XmlName(name),
+        );
+        return;
+      }
+    }
+    dict.children.addAll([
+      XmlElement(XmlName('key'))..children.add(XmlText(key)),
+      XmlElement(XmlName(name)),
     ]);
   }
 
