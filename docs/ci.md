@@ -28,6 +28,27 @@ license key, which is compiled into the app.
   (so a branch build can be installed on a phone). Publishing is skipped only
   when the secret is unavailable, as on fork PRs.
 
+### Re-publishing without rebuilding
+
+Checking the AppDrop configuration (link, key, label) should not cost a
+20-minute macOS build. Dispatch the workflow with **`publish_only: true`** and
+it runs the `publish-only` job instead: a Linux runner downloads the newest
+`dngo-ipa-*` artifact from an earlier run and publishes that, in about a minute.
+
+```sh
+gh workflow run ios.yml --ref <branch> -f publish_only=true
+gh workflow run ios.yml --ref <branch> -f publish_only=true -f artifact_build=<run id>
+```
+
+`artifact_build` picks a specific build number (the run id it was built in);
+without it the newest unexpired `dngo-ipa-*` artifact is used. The job prints
+the AppDrop drop id and its public metadata before uploading, so a key/link
+mismatch is visible immediately.
+
+The build number of the re-published IPA is the one it was built with, not the
+current run's, so AppDrop may have seen that version before; a re-run of the
+same dispatch adds `--force`.
+
 The build number is `github.run_id`, so each run produces a build AppDrop
 accepts as newer than the last.
 

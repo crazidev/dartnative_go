@@ -20,6 +20,15 @@ on:
         required: false
         default: true
         type: boolean
+      publish_only:
+        description: Skip the build and re-publish an existing IPA artifact
+        required: false
+        default: false
+        type: boolean
+      artifact_build:
+        description: Build number of the IPA artifact to re-publish (defaults to the newest)
+        required: false
+        type: string
   push:
     branches: [main]
     tags: ["v*"]
@@ -71,6 +80,9 @@ env:
 jobs:
   build:
     name: Build unsigned IPA + Simulator
+    # `publish_only` re-publishes an existing artifact instead (see the
+    # `publish-only` job), so the expensive build is skipped entirely.
+    if: ${{ !inputs.publish_only }}
     runs-on: macos-latest
     timeout-minutes: 90
 
@@ -515,7 +527,6 @@ jobs:
             fi
             exit 1
           fi
-
           # Drop manageUrl/manageKey: they grant update access and AppDrop only
           # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.
           jq '{url, id, name, bundleId, version, shortVersion}' "$raw" \
@@ -550,3 +561,103 @@ jobs:
           rm -f build/ios/*.ipa build/ios/*.zip build/ios/appdrop.json
           echo "build/ios now holds:"
           ls -1 build/ios 2>/dev/null || true
+
+  # Re-publishes an IPA this workflow already built, without rebuilding it.
+  #
+  # A full build is ~20 minutes on macOS; checking the AppDrop configuration —
+  # the link, the manage key, the label — should not cost that. Dispatch the
+  # workflow with `publish_only: true` and it downloads the newest
+  # `dngo-ipa-*` artifact (or the one named by `artifact_build`) on a Linux
+  # runner and publishes it, in about a minute.
+  publish-only:
+    name: Re-publish an existing IPA
+    if: ${{ inputs.publish_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read # download the IPA artifact from an earlier run
+
+    env:
+      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+      APPDROP_MANAGE_KEY: ${{ secrets.APPDROP_MANAGE_KEY }}
+      APPDROP_LABEL: ${{ inputs.label || github.ref_name }}
+      ARTIFACT_BUILD: ${{ inputs.artifact_build }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Check AppDrop publishing configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
+            echo "::error::APPDROP_UPDATE_LINK is not set (see docs/ci.md)."
+            exit 1
+          fi
+          if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
+            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id>)."
+            exit 1
+          fi
+          case "$APPDROP_UPDATE_LINK" in
+            *"#"*) echo "APPDROP_UPDATE_LINK carries its own manage key." ;;
+            *)
+              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
+                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. Store the update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or the key as APPDROP_MANAGE_KEY."
+                exit 1
+              fi
+              echo "Using APPDROP_MANAGE_KEY with $APPDROP_UPDATE_LINK."
+              ;;
+          esac
+          id="${APPDROP_UPDATE_LINK#*/d/}"
+          id="${id%%/*}"
+          id="${id%%#*}"
+          echo "AppDrop drop id: $id"
+          # The drop's public metadata: proves which app this link publishes to.
+          curl -fsSL "https://appdrop.app/api/drops/$id" || true
+          echo
+
+      - name: Download the IPA artifact
+        run: |
+          set -euo pipefail
+          if [ -n "${ARTIFACT_BUILD:-}" ]; then
+            name="dngo-ipa-$ARTIFACT_BUILD"
+            id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
+              --jq ".artifacts[]|select(.name==\"$name\")|.id" | head -1)"
+          else
+            id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
+              --jq '.artifacts[]|select(.expired==false and (.name|startswith("dngo-ipa-")))|.id' | head -1)"
+          fi
+          if [ -z "${id:-}" ]; then
+            echo "::error::No IPA artifact found. Run the build first, or pass artifact_build."
+            exit 1
+          fi
+          echo "Downloading artifact $id"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > ipa.zip
+          unzip -o -q ipa.zip -d ipa
+          ipa="$(find ipa -name '*.ipa' | head -1)"
+          test -n "$ipa"
+          ls -lh "$ipa"
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - name: Publish to AppDrop
+        run: |
+          set -euo pipefail
+          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
+          # A re-publish can carry the build number of the run that made it, so
+          # AppDrop may have seen it before.
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
+            args+=(--force)
+          fi
+          npx --yes appdrop "$IPA" "${args[@]}" | tee appdrop-raw.json
+
+          jq '{url, id, name, bundleId, version, shortVersion}' appdrop-raw.json \
+            > appdrop.json
+          url="$(jq -r '.url // empty' appdrop.json)"
+          if [ -n "$url" ]; then
+            {
+              echo "### AppDrop"
+              echo ""
+              echo "Install on iPhone: $url"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
