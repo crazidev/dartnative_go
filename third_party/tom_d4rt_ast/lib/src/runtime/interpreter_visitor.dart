@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:tom_d4rt_ast/runtime.dart';
 
 import 'declaration_registry.dart';
-import 'fast_compiler.dart';
 import 'frozen_name_map.dart';
 import 'package:tom_d4rt_ast/src/runtime/unbridged_reasons.dart';
 import 'package:tom_d4rt_ast/src/runtime/library_property.dart';
@@ -8285,6 +8284,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         _constListCache[node] = _kNotCacheableList;
       }
+    }
+
+    if (!node.isConst &&
+        node.elements.length == 1 &&
+        node.elements.first is SForElement) {
+      final fast = AstFastCompiler.tryEvalSingleForListLiteral(
+        this,
+        node.elements.first as SForElement,
+      );
+      if (fast != null) return fast;
     }
 
     final List<Object?> list = [];

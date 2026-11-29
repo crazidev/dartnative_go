@@ -990,6 +990,36 @@ class D4 {
       return value;
     }
 
+    // Fast path: when all elements are already T (or BridgedInstance wrapping T)
+    // and non-null, pre-size the output List<T> in a single pass with zero
+    // WhereIterable/MappedIterable closures and zero _GrowableList reallocations.
+    final len = value.length;
+    if (len == 0) return <T>[];
+    final allowNull = null is T;
+    var allDirect = true;
+    for (var i = 0; i < len; i++) {
+      final e = value[i];
+      if (e is T) {
+        if (!allowNull && e == null) {
+          allDirect = false;
+          break;
+        }
+        continue;
+      }
+      if (e is BridgedInstance && e.nativeObject is T) {
+        continue;
+      }
+      allDirect = false;
+      break;
+    }
+    if (allDirect) {
+      return List<T>.generate(len, (i) {
+        final e = value[i];
+        if (e is T) return e;
+        return (e as BridgedInstance).nativeObject as T;
+      });
+    }
+
     // GEN-080: when T is non-nullable, drop null elements before coercion.
     // This matches Dart's collection-if semantics (`if (false) widget` adds
     // nothing to the resulting list) and prevents the interpreter — which

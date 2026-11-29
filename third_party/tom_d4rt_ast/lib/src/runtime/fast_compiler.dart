@@ -1,16 +1,31 @@
 import 'package:tom_d4rt_ast/runtime.dart';
 
-/// Compiled statement runner operating on a flat slot array [frame].
-typedef _StmtFn =
-    void Function(InterpreterVisitor v, List<Object?> frame, Object? thisVal);
-
 /// Compiled expression evaluator operating on a flat slot array [frame].
-typedef _ExprFn =
+typedef FastExprFn =
     Object? Function(
       InterpreterVisitor v,
       List<Object?> frame,
       Object? thisVal,
     );
+
+/// Builder for a zero-map direct native constructor fast path.
+///
+/// Called once per call site when a bridged constructor is first resolved.
+/// Returns a direct [FastExprFn] producing the unwrapped native object, or
+/// `null` to fall back to the generic bridged constructor path.
+typedef FastCtorBuilder =
+    FastExprFn? Function(
+      List<FastExprFn> posFns,
+      List<String> namedNames,
+      List<FastExprFn> namedFns,
+    );
+
+/// Compiled statement runner operating on a flat slot array [frame].
+typedef _StmtFn =
+    void Function(InterpreterVisitor v, List<Object?> frame, Object? thisVal);
+
+/// Compiled expression evaluator operating on a flat slot array [frame].
+typedef _ExprFn = FastExprFn;
 
 /// Compiled collection-element emitter appending into [out].
 typedef _ElemFn =
@@ -27,6 +42,9 @@ typedef CompiledForLoop = bool Function(InterpreterVisitor v);
 /// Compiled collection-for entry point for `SForElement`.
 typedef CompiledForElement =
     bool Function(InterpreterVisitor v, List<Object?> out);
+
+/// Compiled single-for list literal entry point (`[for (final x in iter) expr]`).
+typedef CompiledSingleForList = List<Object?>? Function(InterpreterVisitor v);
 
 /// Lightweight closure-based JIT for hot AST loops (`SForStatement` and
 /// `SForElement`) inside `tom_d4rt_ast`.
@@ -52,6 +70,31 @@ class AstFastCompiler {
 
   static final Expando<_CacheBox<CompiledForLoop>> _forLoopCache = Expando();
   static final Expando<_CacheBox<CompiledForElement>> _forElemCache = Expando();
+  static final Expando<_CacheBox<CompiledSingleForList>> _singleForListCache =
+      Expando();
+
+  /// Embedder-registered zero-map direct native constructor builders, keyed by
+  /// `(nativeType, ctorName)`.
+  static final Map<Type, Map<String, FastCtorBuilder>> _fastCtors = {};
+
+  /// Registers a zero-map direct native constructor builder for [nativeType]
+  /// and constructor [ctorName] (use `''` for the default unnamed constructor).
+  ///
+  /// Embedders use this to bypass argument map allocation and `D4` named-arg
+  /// extraction for hot constructors without coupling `tom_d4rt_ast` to any
+  /// specific UI framework.
+  static void registerFastCtor(
+    Type nativeType,
+    String ctorName,
+    FastCtorBuilder builder,
+  ) {
+    (_fastCtors[nativeType] ??= <String, FastCtorBuilder>{})[ctorName] =
+        builder;
+  }
+
+  static FastCtorBuilder? _lookupFastCtor(Type nativeType, String ctorName) {
+    return _fastCtors[nativeType]?[ctorName];
+  }
 
   /// Attempts to run [node] via its compiled fast path.
   /// Returns `true` if executed, or `false` to fall back to the interpreter.
@@ -84,6 +127,24 @@ class AstFastCompiler {
     final fn = box.value;
     if (fn == null) return false;
     return fn(v, out);
+  }
+
+  /// Attempts to evaluate a list literal `[for (final x in iter) expr]` directly
+  /// into a pre-sized `List<Object?>` (eliminating `_GrowableList` resize
+  /// reallocations when `iter` is a `List` or `list.skip().take()`).
+  /// Returns `null` to fall back to standard list evaluation.
+  static List<Object?>? tryEvalSingleForListLiteral(
+    InterpreterVisitor v,
+    SForElement node,
+  ) {
+    var box = _singleForListCache[node];
+    if (box == null) {
+      box = _CacheBox(_compileSingleForListLiteral(node));
+      _singleForListCache[node] = box;
+    }
+    final fn = box.value;
+    if (fn == null) return null;
+    return fn(v);
   }
 
   // ---------------------------------------------------------------------------
@@ -209,6 +270,134 @@ class AstFastCompiler {
       } on _BailoutException {
         out.length = startLen;
         return false;
+      } finally {
+        D4.popActiveVisitor(prevVisitor);
+        inUse = prevInUse;
+      }
+    };
+  }
+
+  static CompiledSingleForList? _compileSingleForListLiteral(SForElement node) {
+    final body = node.body;
+    final parts = node.forLoopParts;
+    if (body == null || parts == null) return null;
+    if (body is SForElement || body is SIfElement) return null;
+    if (parts is! SForEachPartsWithDeclaration || parts.isAwait) return null;
+
+    final varName = parts.loopVariable?.identifier?.name;
+    final iterNode = parts.iterable;
+    if (varName == null || iterNode == null) return null;
+
+    final assigned = <String>{};
+    if (!_scanSafety(iterNode, assigned) || !_scanSafety(body, assigned)) {
+      return null;
+    }
+
+    final ctx = _CompileCtx(assignedInLoop: assigned);
+    final slice = _tryMatchSkipTake(iterNode, ctx);
+    final iterExpr = slice == null
+        ? _compileExpr(iterNode, ctx, unwrapNative: false)
+        : null;
+    if (slice == null && iterExpr == null) return null;
+
+    ctx.pushScope();
+    final varSlot = ctx.declareLocal(varName, isDouble: false);
+    final bodyExpr = _compileExpr(body, ctx, unwrapNative: true);
+    ctx.popScope();
+    if (bodyExpr == null) return null;
+
+    final frameSize = ctx.slotCount;
+    final outerEntries = ctx.outerCaptures.entries.toList(growable: false);
+    final reusableFrame = List<Object?>.filled(frameSize, null);
+    var inUse = false;
+
+    if (slice != null) {
+      final (baseExpr, skipExpr, takeExpr) = slice;
+      return (InterpreterVisitor v) {
+        final thisVal = v.environment.lookup('this');
+        final effectiveThis = identical(thisVal, Environment.kNotFound)
+            ? null
+            : thisVal;
+        final frame = inUse
+            ? List<Object?>.filled(frameSize, null)
+            : reusableFrame;
+        final prevInUse = inUse;
+        inUse = true;
+        final prevVisitor = D4.pushActiveVisitor(v);
+        try {
+          if (!_loadOuterCaptures(v, frame, outerEntries)) return null;
+          final rawBase = baseExpr(v, frame, effectiveThis);
+          final base = rawBase is BridgedInstance
+              ? rawBase.nativeObject
+              : rawBase;
+          final rawSkip = skipExpr(v, frame, effectiveThis);
+          final rawTake = takeExpr(v, frame, effectiveThis);
+          if (base is List && rawSkip is int && rawTake is int) {
+            final len = base.length;
+            final start = rawSkip <= 0 ? 0 : (rawSkip > len ? len : rawSkip);
+            final end = rawTake <= 0
+                ? start
+                : (start + rawTake > len ? len : start + rawTake);
+            final count = end - start;
+            if (count == 0) return <Object?>[];
+            final out = List<Object?>.filled(count, null, growable: true);
+            for (var i = 0; i < count; i++) {
+              frame[varSlot] = base[start + i];
+              out[i] = bodyExpr(v, frame, effectiveThis);
+            }
+            return out;
+          }
+          if (base is Iterable && rawSkip is int && rawTake is int) {
+            final out = <Object?>[];
+            for (final item in base.skip(rawSkip).take(rawTake)) {
+              frame[varSlot] = item;
+              out.add(bodyExpr(v, frame, effectiveThis));
+            }
+            return out;
+          }
+          return null;
+        } on _BailoutException {
+          return null;
+        } finally {
+          D4.popActiveVisitor(prevVisitor);
+          inUse = prevInUse;
+        }
+      };
+    }
+
+    return (InterpreterVisitor v) {
+      final thisVal = v.environment.lookup('this');
+      final effectiveThis = identical(thisVal, Environment.kNotFound)
+          ? null
+          : thisVal;
+      final frame = inUse
+          ? List<Object?>.filled(frameSize, null)
+          : reusableFrame;
+      final prevInUse = inUse;
+      inUse = true;
+      final prevVisitor = D4.pushActiveVisitor(v);
+      try {
+        if (!_loadOuterCaptures(v, frame, outerEntries)) return null;
+        final iter = _asIterable(iterExpr!(v, frame, effectiveThis));
+        if (iter == null) return null;
+        if (iter is List) {
+          final len = iter.length;
+          if (len == 0) return <Object?>[];
+          final out = List<Object?>.filled(len, null, growable: true);
+          for (var i = 0; i < len; i++) {
+            frame[varSlot] = iter[i];
+            out[i] = bodyExpr(v, frame, effectiveThis);
+          }
+          return out;
+        }
+        final out = <Object?>[];
+        for (final item in iter) {
+          frame[varSlot] = item;
+          out.add(bodyExpr(v, frame, effectiveThis));
+        }
+        return out;
+      } on _BailoutException {
+        return null;
       } finally {
         D4.popActiveVisitor(prevVisitor);
         inUse = prevInUse;
@@ -687,6 +876,20 @@ class AstFastCompiler {
 
     if (node is SInstanceCreationExpression) {
       if (node.isConst) {
+        if (node.constructorName?.type?.typeArguments == null) {
+          InterpreterVisitor? icVisitor;
+          Object? icVal;
+          return (v, _, _) {
+            if (identical(v, icVisitor)) return icVal;
+            final raw = v.visitInstanceCreationExpression(node);
+            final res = (unwrapNative && raw is BridgedInstance)
+                ? raw.nativeObject
+                : raw;
+            icVisitor = v;
+            icVal = res;
+            return res;
+          };
+        }
         return (v, _, _) {
           final res = v.visitInstanceCreationExpression(node);
           if (unwrapNative && res is BridgedInstance) return res.nativeObject;
@@ -721,8 +924,9 @@ class AstFastCompiler {
         final k = thisVal.klass;
         if (identical(k, icKlass)) {
           if (icFieldSlot >= 0) return thisVal.fastGetSlot(k, icFieldSlot);
-          if (icInlinedGetter != null)
+          if (icInlinedGetter != null) {
             return icInlinedGetter!(v, frame, thisVal);
+          }
           if (icGetterFn != null) {
             return thisVal
                 .bindMethodCached(icGetterFn!)
@@ -1064,7 +1268,9 @@ class AstFastCompiler {
     if (methodName == null) return null;
     final argNodes = node.argumentList?.arguments ?? const <SAstNode>[];
 
-    // 1. Targetless call: bridged class default constructor `Offset(...)`, `Positioned(...)`, `Stack(...)`.
+    // 1. Targetless call: bridged class default constructor (`Offset(...)`,
+    //    `Positioned(...)`, `Stack(...)`) OR callable field/method/function
+    //    (e.g. `colorFor(v)` in a StatelessWidget build loop).
     if (node.target == null) {
       if (ctx.lookupLocal(methodName) != null ||
           ctx.assignedInLoop.contains(methodName)) {
@@ -1072,11 +1278,13 @@ class AstFastCompiler {
       }
       final calleeSlot = ctx.captureOuter(methodName);
       return _compileBridgedCtorCall(
+        calleeName: methodName,
         calleeSlot: calleeSlot,
         ctorName: '',
         argNodes: argNodes,
         ctx: ctx,
         unwrapNative: unwrapNative,
+        allowCallable: true,
       );
     }
 
@@ -1139,24 +1347,38 @@ class AstFastCompiler {
         !ctx.assignedInLoop.contains(targetNode.name)) {
       final calleeSlot = ctx.captureOuter(targetNode.name);
       return _compileBridgedCtorCall(
+        calleeName: targetNode.name,
         calleeSlot: calleeSlot,
         ctorName: methodName,
         argNodes: argNodes,
         ctx: ctx,
         unwrapNative: unwrapNative,
+        allowCallable: false,
       );
     }
 
     return null;
   }
 
+  static bool _looksLikeTypeName(String name) {
+    for (var i = 0; i < name.length; i++) {
+      final cu = name.codeUnitAt(i);
+      if (cu == 95) continue; // '_'
+      return cu >= 65 && cu <= 90; // 'A'..'Z'
+    }
+    return false;
+  }
+
   static _ExprFn? _compileBridgedCtorCall({
+    required String calleeName,
     required int calleeSlot,
     required String ctorName,
     required List<SAstNode> argNodes,
     required _CompileCtx ctx,
     required bool unwrapNative,
+    required bool allowCallable,
   }) {
+    final argUnwrap = ctorName.isNotEmpty || _looksLikeTypeName(calleeName);
     final posFns = <_ExprFn>[];
     final namedNames = <String>[];
     final namedFns = <_ExprFn>[];
@@ -1164,12 +1386,16 @@ class AstFastCompiler {
     for (final arg in argNodes) {
       if (arg is SNamedArgument) {
         final n = arg.name.name;
-        final e = _compileExpr(arg.argumentExpression, ctx, unwrapNative: true);
+        final e = _compileExpr(
+          arg.argumentExpression,
+          ctx,
+          unwrapNative: argUnwrap,
+        );
         if (e == null) return null;
         namedNames.add(n);
         namedFns.add(e);
       } else {
-        final e = _compileExpr(arg, ctx, unwrapNative: true);
+        final e = _compileExpr(arg, ctx, unwrapNative: argUnwrap);
         if (e == null) return null;
         posFns.add(e);
       }
@@ -1186,21 +1412,113 @@ class AstFastCompiler {
     var bufInUse = false;
 
     BridgedClass? icBridge;
+    FastExprFn? icFastDirect;
     BridgedConstructorCallable? icCtor;
+
+    InterpretedClass? icThisKlass;
+    int icThisFieldSlot = -1;
+    InterpretedFunction? icThisMethod;
 
     return (v, frame, thisVal) {
       final callee = frame[calleeSlot];
-      if (callee is! BridgedClass) throw const _BailoutException();
+      if (callee is BridgedClass) {
+        BridgedConstructorCallable? ctor;
+        if (identical(callee, icBridge)) {
+          final fast = icFastDirect;
+          if (fast != null) {
+            final result = fast(v, frame, thisVal);
+            if (unwrapNative || result == null) return result;
+            if (result is BridgedInstance) return result;
+            return BridgedInstance(callee, result);
+          }
+          ctor = icCtor;
+        } else {
+          final builder = _lookupFastCtor(callee.nativeType, ctorName);
+          final fast = builder?.call(posFns, namedNames, namedFns);
+          if (fast != null) {
+            icBridge = callee;
+            icFastDirect = fast;
+            icCtor = null;
+            final result = fast(v, frame, thisVal);
+            if (unwrapNative || result == null) return result;
+            if (result is BridgedInstance) return result;
+            return BridgedInstance(callee, result);
+          }
+          ctor = callee.findConstructorAdapter(ctorName);
+          if (ctor == null) throw const _BailoutException();
+          icBridge = callee;
+          icFastDirect = null;
+          icCtor = ctor;
+        }
 
-      BridgedConstructorCallable? ctor;
-      if (identical(callee, icBridge)) {
-        ctor = icCtor;
-      } else {
-        ctor = callee.findConstructorAdapter(ctorName);
-        if (ctor == null) throw const _BailoutException();
-        icBridge = callee;
-        icCtor = ctor;
+        final List<Object?> pos = posCount == 0
+            ? posBuf
+            : (bufInUse ? List<Object?>.filled(posCount, null) : posBuf);
+        final Map<String, Object?> named = namedCount == 0
+            ? namedBuf
+            : (bufInUse ? <String, Object?>{} : namedBuf);
+        final prevInUse = bufInUse;
+        bufInUse = true;
+        try {
+          for (var i = 0; i < posCount; i++) {
+            final raw = posFns[i](v, frame, thisVal);
+            pos[i] = raw is BridgedInstance
+                ? raw.nativeObject
+                : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+          }
+          for (var i = 0; i < namedCount; i++) {
+            final raw = namedFns[i](v, frame, thisVal);
+            named[namedNames[i]] = raw is BridgedInstance
+                ? raw.nativeObject
+                : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+          }
+          final result = ctor!(v, pos, named);
+          if (unwrapNative || result == null) return result;
+          if (result is BridgedInstance) return result;
+          return BridgedInstance(callee, result);
+        } finally {
+          bufInUse = prevInUse;
+        }
       }
+
+      if (!allowCallable) throw const _BailoutException();
+
+      Object? fnObj;
+      if (identical(callee, _kImplicitThisSentinel)) {
+        if (thisVal is! InterpretedInstance) throw const _BailoutException();
+        final k = thisVal.klass;
+        if (identical(k, icThisKlass)) {
+          if (icThisFieldSlot >= 0) {
+            fnObj = thisVal.fastGetSlot(k, icThisFieldSlot);
+          } else if (icThisMethod != null) {
+            fnObj = thisVal.bindMethodCached(icThisMethod!);
+          } else {
+            fnObj = thisVal.get(calleeName, visitor: v);
+          }
+        } else {
+          final slot = k.fastFieldSlotOf(calleeName);
+          if (slot != null) {
+            icThisKlass = k;
+            icThisFieldSlot = slot;
+            icThisMethod = null;
+            fnObj = thisVal.fastGetSlot(k, slot);
+          } else {
+            final method = k.findInstanceMethod(calleeName);
+            if (method != null) {
+              icThisKlass = k;
+              icThisFieldSlot = -1;
+              icThisMethod = method;
+              fnObj = thisVal.bindMethodCached(method);
+            } else {
+              fnObj = thisVal.get(calleeName, visitor: v);
+            }
+          }
+        }
+      } else {
+        fnObj = callee;
+      }
+
+      if (fnObj is! Callable) throw const _BailoutException();
 
       final List<Object?> pos = posCount == 0
           ? posBuf
@@ -1212,21 +1530,18 @@ class AstFastCompiler {
       bufInUse = true;
       try {
         for (var i = 0; i < posCount; i++) {
-          final raw = posFns[i](v, frame, thisVal);
-          pos[i] = raw is BridgedInstance
-              ? raw.nativeObject
-              : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+          pos[i] = posFns[i](v, frame, thisVal);
         }
         for (var i = 0; i < namedCount; i++) {
-          final raw = namedFns[i](v, frame, thisVal);
-          named[namedNames[i]] = raw is BridgedInstance
-              ? raw.nativeObject
-              : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+          named[namedNames[i]] = namedFns[i](v, frame, thisVal);
         }
-        final result = ctor!(v, pos, named);
-        if (unwrapNative || result == null) return result;
-        if (result is BridgedInstance) return result;
-        return BridgedInstance(callee, result);
+        final result = fnObj.call(v, pos, named);
+        if (result is AsyncSuspensionRequest) throw const _BailoutException();
+        if (unwrapNative) {
+          if (result is BridgedInstance) return result.nativeObject;
+          if (result is BridgedEnumValue) return result.nativeValue;
+        }
+        return result;
       } finally {
         bufInUse = prevInUse;
       }
