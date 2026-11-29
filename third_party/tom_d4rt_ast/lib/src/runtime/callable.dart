@@ -223,7 +223,13 @@ class InterpretedFunction implements Callable {
   }
 
   SFormalParameterList? get _parameters => currentCode.parameters;
+  bool get hasNoParameters {
+    final p = _parameters;
+    return p == null || p.parameters.isEmpty;
+  }
+
   SAstNode get _body => currentCode.body;
+  SAstNode get body => currentCode.body;
   String? get _name => currentCode.name;
   List<SAstNode>? get _constructorInitializers =>
       currentCode.constructorInitializers;
@@ -2252,6 +2258,37 @@ class InterpretedFunction implements Callable {
     Map<String, Object?> namedArguments,
     List<RuntimeType>? typeArguments,
   ) {
+    // Fast path: synchronous 0-parameter expression-body getter/method
+    // (e.g. `double get _w => widget.width;`). Needs no per-call Environment
+    // or parameter binding — runs directly in `_closure`.
+    if (!isAsync &&
+        !isGenerator &&
+        !isAsyncGenerator &&
+        !isFactory &&
+        !isInitializer &&
+        !isAbstract &&
+        hasNoParameters &&
+        positionalArguments.isEmpty &&
+        namedArguments.isEmpty &&
+        (typeArguments == null || typeArguments.isEmpty) &&
+        _body is SExpressionFunctionBody) {
+      final expr = (_body as SExpressionFunctionBody).expression;
+      if (expr != null) {
+        final prevEnv = visitor.environment;
+        final prevFn = visitor.currentFunction;
+        visitor.environment = _closure;
+        visitor.currentFunction = this;
+        try {
+          return expr.accept<Object?>(visitor);
+        } on ReturnException catch (e) {
+          return e.value;
+        } finally {
+          visitor.environment = prevEnv;
+          visitor.currentFunction = prevFn;
+        }
+      }
+    }
+
     // Parent links are only consulted by the async / generator state machine;
     // skipping the Expando probe on every synchronous function call avoids
     // wasted hash lookups on every widget build/method invocation.
@@ -2663,15 +2700,19 @@ class InterpretedFunction implements Callable {
         // Case: While loop
         if (currentNode is SWhileStatement) {
           final whileNode = currentNode;
-          Logger.debug("[StateMachine] Handling SWhileStatement condition.");
+          if (Logger.isDebug) {
+            Logger.debug("[StateMachine] Handling SWhileStatement condition.");
+          }
           // Evaluate the condition
           final conditionResult = whileNode.condition!.accept<Object?>(visitor);
 
           if (conditionResult is AsyncSuspensionRequest) {
             // The condition itself is asynchronous, suspend
-            Logger.debug(
-              " [StateMachine] While condition suspended. Waiting...",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [StateMachine] While condition suspended. Waiting...",
+              );
+            }
             lastResult =
                 conditionResult; // Update lastResult for the processing below
           } else if (conditionResult is bool) {
@@ -2701,9 +2742,11 @@ class InterpretedFunction implements Callable {
               continue; // Restart the while loop of the state machine with the new node
             } else {
               // False condition: skip the loop, find the next node after the while
-              Logger.debug(
-                "[StateMachine] While condition FALSE. Finding node after while.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[StateMachine] While condition FALSE. Finding node after while.",
+                );
+              }
               currentNode = _findNextSequentialNode(visitor, whileNode);
               currentState.nextStateIdentifier = currentNode;
               continue; // Restart the while loop of the state machine
@@ -2732,9 +2775,11 @@ class InterpretedFunction implements Callable {
           // interpreter's own synchronous visitor, answer 1. A loop whose
           // condition is true on entry was unaffected, which is why it survived.
           if (!currentState.doBodiesStarted.contains(doNode)) {
-            Logger.debug(
-              "[StateMachine] Entering DoStatement body for the first time.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[StateMachine] Entering DoStatement body for the first time.",
+              );
+            }
             currentState.doBodiesStarted.add(doNode);
             if (doNode.body is SBlock) {
               currentNode = (doNode.body as SBlock).statements.firstOrNull;
@@ -2753,17 +2798,21 @@ class InterpretedFunction implements Callable {
             continue;
           }
 
-          Logger.debug(
-            "[StateMachine] Handling SDoStatement. Evaluating condition.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[StateMachine] Handling SDoStatement. Evaluating condition.",
+            );
+          }
           // Evaluate the condition
           final conditionResult = doNode.condition!.accept<Object?>(visitor);
 
           if (conditionResult is AsyncSuspensionRequest) {
             // The condition is asynchronous, suspend
-            Logger.debug(
-              " [StateMachine] DoWhile condition suspended. Waiting...",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [StateMachine] DoWhile condition suspended. Waiting...",
+              );
+            }
             lastResult =
                 conditionResult; // Update lastResult for the processing below
           } else if (conditionResult is bool) {
@@ -2792,9 +2841,11 @@ class InterpretedFunction implements Callable {
               continue; // Restart the state machine loop with the beginning of the body
             } else {
               // False condition: exit the loop, find the next node after the do-while
-              Logger.debug(
-                "[StateMachine] DoWhile condition FALSE. Finding node after do-while.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[StateMachine] DoWhile condition FALSE. Finding node after do-while.",
+                );
+              }
               // SCE19: the loop is over, so the next arrival at this node is a
               // fresh entry. A `do` nested in another loop runs again on the
               // outer loop's next iteration, and would otherwise check its
@@ -2829,9 +2880,11 @@ class InterpretedFunction implements Callable {
               (parts is SForEachPartsWithIdentifier && parts.isAwait);
           if (isAwaitFor) {
             // This is an await for loop - handle it natively in the state machine
-            Logger.debug(
-              "[StateMachine] Detected await for loop, handling natively.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[StateMachine] Detected await for loop, handling natively.",
+              );
+            }
 
             // SCE16: `await for` is driven by a StreamIterator — one
             // suspension on `moveNext()` per element — rather than by reading
@@ -2854,15 +2907,19 @@ class InterpretedFunction implements Callable {
 
             if (!isExistingAwaitForLoop) {
               // ── Case 1: first encounter ───────────────────────────────────
-              Logger.debug("[StateMachine] AwaitForIn: Evaluating stream.");
+              if (Logger.isDebug) {
+                Logger.debug("[StateMachine] AwaitForIn: Evaluating stream.");
+              }
               final streamResult = partsIterable!.accept<Object?>(visitor);
 
               if (streamResult is AsyncSuspensionRequest) {
                 // `await for (x in await f())` — the stream expression itself
                 // suspends. Resuming re-enters this handler, still in case 1.
-                Logger.debug(
-                  "[StateMachine] AwaitForIn stream evaluation suspended. Waiting...",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] AwaitForIn stream evaluation suspended. Waiting...",
+                  );
+                }
                 lastResult = streamResult;
               } else {
                 Object? streamValue;
@@ -2995,9 +3052,11 @@ class InterpretedFunction implements Callable {
                 continue;
               } else {
                 // ── Case 3: ask for the next element ───────────────────────
-                Logger.debug(
-                  "[StateMachine] AwaitForIn: Requesting next element.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] AwaitForIn: Requesting next element.",
+                  );
+                }
                 currentState.awaitingStreamMoveNext = true;
                 lastResult = AsyncSuspensionRequest(
                   iterator.moveNext(),
@@ -3043,16 +3102,20 @@ class InterpretedFunction implements Callable {
             // First time OR node in stack but no iterator yet?
             if (iterator == null && loopIndex == -1) {
               // First time seeing this loop - evaluate iterable and create iterator
-              Logger.debug(
-                " [StateMachine] Handling ForIn: Evaluating iterable (first time).",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  " [StateMachine] Handling ForIn: Evaluating iterable (first time).",
+                );
+              }
               final iterableResult = partsIterable!.accept<Object?>(visitor);
 
               // Handle if the iterable evaluation is suspended
               if (iterableResult is AsyncSuspensionRequest) {
-                Logger.debug(
-                  "[StateMachine] ForIn iterable suspended. Waiting...",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] ForIn iterable suspended. Waiting...",
+                  );
+                }
                 lastResult = iterableResult;
                 // The suspension logic below will handle it.
               } else if (iterableResult is Iterable) {
@@ -3240,7 +3303,9 @@ class InterpretedFunction implements Callable {
           currentState.resumedFromInitializer = false;
 
           if (!currentLoopInitialized) {
-            Logger.debug(" [StateMachine] Handling For: Initializing.");
+            if (Logger.isDebug) {
+              Logger.debug(" [StateMachine] Handling For: Initializing.");
+            }
             // Create the loop environment once using the currently active environment as parent
             final newLoopEnvironment = Environment(
               enclosing: visitor.environment,
@@ -3271,9 +3336,11 @@ class InterpretedFunction implements Callable {
 
               if (lastResult is AsyncSuspensionRequest) {
                 // Suspended during initialization
-                Logger.debug(
-                  "[StateMachine] For loop initialization suspended. Will resume.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] For loop initialization suspended. Will resume.",
+                  );
+                }
                 // Mark as initialized so the suspension logic will resume
                 if (currentState.loopInitializedStack.isNotEmpty) {
                   currentState.loopInitializedStack[currentState
@@ -3326,7 +3393,9 @@ class InterpretedFunction implements Callable {
           if (cameFromBody &&
               currentLoopInitialized2 &&
               lastResult is! AsyncSuspensionRequest) {
-            Logger.debug(" [StateMachine] Handling For: Running updaters.");
+            if (Logger.isDebug) {
+              Logger.debug(" [StateMachine] Handling For: Running updaters.");
+            }
             // Use the current loop environment from the stack
             if (currentState.loopEnvironmentStack.isNotEmpty) {
               visitor.environment = currentState.loopEnvironmentStack.last;
@@ -3378,7 +3447,9 @@ class InterpretedFunction implements Callable {
                 ); // Execute in forLoopEnvironment
                 if (lastResult is AsyncSuspensionRequest) {
                   // Suspended during the update
-                  Logger.debug("[StateMachine] For loop updater suspended.");
+                  if (Logger.isDebug) {
+                    Logger.debug("[StateMachine] For loop updater suspended.");
+                  }
                   // Keep the environment for the suspension logic
                   break; // Exit the updaters loop, the suspension will be handled
                 }
@@ -3399,7 +3470,11 @@ class InterpretedFunction implements Callable {
               : currentState.forLoopInitialized;
           if (currentLoopInitialized3 &&
               lastResult is! AsyncSuspensionRequest) {
-            Logger.debug(" [StateMachine] Handling For: Evaluating condition.");
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [StateMachine] Handling For: Evaluating condition.",
+              );
+            }
             // Use the current loop environment from the stack
             if (currentState.loopEnvironmentStack.isNotEmpty) {
               visitor.environment = currentState.loopEnvironmentStack.last;
@@ -3420,7 +3495,9 @@ class InterpretedFunction implements Callable {
               ); // Execute in forLoopEnvironment
               if (lastResult is AsyncSuspensionRequest) {
                 // Suspended during the condition
-                Logger.debug("[StateMachine] For loop condition suspended.");
+                if (Logger.isDebug) {
+                  Logger.debug("[StateMachine] For loop condition suspended.");
+                }
                 // ghissues62: resumed by re-evaluating the condition.
                 currentState.forConditionsSuspended.add(forNode);
                 // Keep the environment for the suspension logic
@@ -3454,9 +3531,11 @@ class InterpretedFunction implements Callable {
                 }
                 // If the body is empty, we loop directly to the updaters
                 if (currentNode == null) {
-                  Logger.debug(
-                    "[StateMachine] For loop body is empty. Proceeding to updaters/condition.",
-                  );
+                  if (Logger.isDebug) {
+                    Logger.debug(
+                      "[StateMachine] For loop body is empty. Proceeding to updaters/condition.",
+                    );
+                  }
                   // Simulate that we came from the body to trigger the updaters
                   visitor.environment =
                       currentState.environment; // Restore before continuing
@@ -3476,9 +3555,11 @@ class InterpretedFunction implements Callable {
                 }
               } else {
                 // Condition false: exit the loop
-                Logger.debug(
-                  "[StateMachine] For condition FALSE. Finding node after loop.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] For condition FALSE. Finding node after loop.",
+                  );
+                }
                 // Clean the loop state and pop from all stacks
                 if (currentState.loopInitializedStack.isNotEmpty) {
                   currentState.loopInitializedStack.removeLast();
@@ -3546,14 +3627,18 @@ class InterpretedFunction implements Callable {
           currentNode = currentNode.body!.statements.firstOrNull;
           // If the try block is empty, find the next node after the try
           if (currentNode == null) {
-            Logger.debug(
-              " [StateMachine] Try block is empty. Finding node after STryStatement.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [StateMachine] Try block is empty. Finding node after STryStatement.",
+              );
+            }
             // Is there a finally? If yes, go to it.
             if (currentState.activeTryStatement?.finallyBlock != null) {
-              Logger.debug(
-                "[StateMachine] Empty try block, jumping to finally.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[StateMachine] Empty try block, jumping to finally.",
+                );
+              }
               currentState.pendingFinallyBlock =
                   currentState.activeTryStatement!.finallyBlock;
               currentNode =
@@ -3573,7 +3658,9 @@ class InterpretedFunction implements Callable {
           continue; // Continue with the first state of the try (or finally or after)
         } else if (currentNode is SIfStatement) {
           final ifNode = currentNode;
-          Logger.debug("[StateMachine] Handling SIfStatement condition.");
+          if (Logger.isDebug) {
+            Logger.debug("[StateMachine] Handling SIfStatement condition.");
+          }
           // Evaluate the condition
           Object? conditionResult = ifNode.condition!.accept<Object?>(visitor);
           // ghissues62: an if-case matches its pattern (and guard) against
@@ -3597,7 +3684,11 @@ class InterpretedFunction implements Callable {
 
           if (conditionResult is AsyncSuspensionRequest) {
             // The condition is asynchronous, suspend
-            Logger.debug(" [StateMachine] If condition suspended. Waiting...");
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [StateMachine] If condition suspended. Waiting...",
+              );
+            }
             lastResult =
                 conditionResult; // Update lastResult for the processing below
             // The general suspension logic will handle the await and resume
@@ -3620,9 +3711,11 @@ class InterpretedFunction implements Callable {
               }
               // If the 'then' branch is empty, go to the next instruction
               if (currentNode == null) {
-                Logger.debug(
-                  "[StateMachine] If 'then' branch is empty. Finding node after SIfStatement.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] If 'then' branch is empty. Finding node after SIfStatement.",
+                  );
+                }
                 currentNode = _findNextSequentialNode(visitor, ifNode);
               }
               currentState.nextStateIdentifier = currentNode;
@@ -3644,16 +3737,20 @@ class InterpretedFunction implements Callable {
                 }
                 // If the 'else' branch is empty, go to the next instruction
                 if (currentNode == null) {
-                  Logger.debug(
-                    "[StateMachine] If 'else' branch is empty. Finding node after SIfStatement.",
-                  );
+                  if (Logger.isDebug) {
+                    Logger.debug(
+                      "[StateMachine] If 'else' branch is empty. Finding node after SIfStatement.",
+                    );
+                  }
                   currentNode = _findNextSequentialNode(visitor, ifNode);
                 }
               } else {
                 // No 'else' branch, find the next instruction after the if
-                Logger.debug(
-                  "[StateMachine] If condition FALSE, no else branch. Finding node after SIfStatement.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[StateMachine] If condition FALSE, no else branch. Finding node after SIfStatement.",
+                  );
+                }
                 currentNode = _findNextSequentialNode(visitor, ifNode);
               }
               currentState.nextStateIdentifier = currentNode;
@@ -3708,9 +3805,11 @@ class InterpretedFunction implements Callable {
           } catch (error, stackTrace) {
             if (error is InternalInterpreterD4rtException) {
               // This is a thrown exception (from throw statement). Try to handle it.
-              Logger.debug(
-                " [StateMachine] Caught InternalInterpreterException from accept(). Attempting to handle with try/catch.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  " [StateMachine] Caught InternalInterpreterException from accept(). Attempting to handle with try/catch.",
+                );
+              }
               // Store the error and try to find a catch block
               currentState.currentError = error;
               currentState.currentStackTrace = stackTrace;
@@ -3784,9 +3883,11 @@ class InterpretedFunction implements Callable {
                   currentState.currentStackTrace = null;
 
                   if (currentState.pendingFinallyBlock != null) {
-                    Logger.debug(
-                      "[StateMachine] Resuming after await, pending finally found. Executing finally block first.",
-                    );
+                    if (Logger.isDebug) {
+                      Logger.debug(
+                        "[StateMachine] Resuming after await, pending finally found. Executing finally block first.",
+                      );
+                    }
                     // The next state is the beginning of the finally block
                     final finallyBlock = currentState.pendingFinallyBlock!;
                     currentState.pendingFinallyBlock = null; // Consumed
@@ -3794,9 +3895,11 @@ class InterpretedFunction implements Callable {
                         finallyBlock.statements.firstOrNull;
                     if (currentState.nextStateIdentifier == null) {
                       // The finally block is empty, find the node after the try
-                      Logger.debug(
-                        "[StateMachine] Pending finally block was empty. Finding node after STryStatement.",
-                      );
+                      if (Logger.isDebug) {
+                        Logger.debug(
+                          "[StateMachine] Pending finally block was empty. Finding node after STryStatement.",
+                        );
+                      }
                       if (currentState.activeTryStatement != null) {
                         currentState.nextStateIdentifier =
                             _findNextSequentialNode(
@@ -3990,9 +4093,11 @@ class InterpretedFunction implements Callable {
         }
         if (currentTry != null && currentTry.finallyBlock != null) {
           // Check currentTry != null
-          Logger.debug(
-            "[StateMachine] Return caught inside try with finally. Executing finally first.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[StateMachine] Return caught inside try with finally. Executing finally first.",
+            );
+          }
           currentState.returnAfterFinally = e.value; // Use currentState
           // Reset rethrow state if jumping to finally
           currentState.isHandlingErrorForRethrow = false;
@@ -4084,9 +4189,11 @@ class InterpretedFunction implements Callable {
         if (error is InternalInterpreterD4rtException) {
           // This is an exception rethrown by rethrow. Do not handle it here.
           // Propagate it by completing the Future with the original error.
-          Logger.debug(
-            " [StateMachine] Caught InternalInterpreterException from rethrow. Propagating.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              " [StateMachine] Caught InternalInterpreterException from rethrow. Propagating.",
+            );
+          }
           // Reset rethrow state before completing with error
           currentState.isHandlingErrorForRethrow = false;
           currentState.originalErrorForRethrow = null;
@@ -4260,9 +4367,11 @@ class InterpretedFunction implements Callable {
   ) {
     // Check if the completer is already completed to avoid unnecessary executions
     if (state.completer.isCompleted) {
-      Logger.debug(
-        " [_scheduleStateMachineRun] Completer already completed. Skipping schedule.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          " [_scheduleStateMachineRun] Completer already completed. Skipping schedule.",
+        );
+      }
       return;
     }
 
@@ -4389,9 +4498,11 @@ class InterpretedFunction implements Callable {
         enclosingTry != null &&
         (identical(enclosingTry, rethrowOwner) ||
             (rethrowOwner == null && enclosingTry == currentTry))) {
-      Logger.debug(
-        " [_handleAsyncError] Rethrow detected - skipping current try/catch and looking for outer one",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          " [_handleAsyncError] Rethrow detected - skipping current try/catch and looking for outer one",
+        );
+      }
       // SCE205: NOT past a try that still has a finally to run. Dart runs a
       // try's finally before an exception leaves it, including one leaving by
       // `rethrow` from that try's own catch; stepping over the owner skipped
@@ -4467,10 +4578,12 @@ class InterpretedFunction implements Callable {
             _isInsideCatchClauseOf(nodeWhereErrorOccurred, enclosingTry)) &&
         (enclosingTry.finallyBlock == null ||
             enclosingTry.finallyBlock!.statements.isEmpty)) {
-      Logger.debug(
-        " [_handleAsyncError] STryStatement has no catch and no finally; "
-        "looking further out.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          " [_handleAsyncError] STryStatement has no catch and no finally; "
+          "looking further out.",
+        );
+      }
       enclosingTry = _findEnclosingTryStatement(_parentOf(enclosingTry));
     }
 
@@ -4503,17 +4616,21 @@ class InterpretedFunction implements Callable {
       if (enclosingTry.catchClauses.isNotEmpty &&
           !_isInsideCatchClauseOf(nodeWhereErrorOccurred, enclosingTry)) {
         matchingCatchClause = visitor.selectCatchClause(enclosingTry, caught);
-        Logger.debug(
-          matchingCatchClause == null
-              ? " [_handleAsyncError] No clause of the TryStatement handles "
-                    "this error."
-              : " [_handleAsyncError] Selected the catch clause whose type "
-                    "matches.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            matchingCatchClause == null
+                ? " [_handleAsyncError] No clause of the TryStatement handles "
+                      "this error."
+                : " [_handleAsyncError] Selected the catch clause whose type "
+                      "matches.",
+          );
+        }
       } else {
-        Logger.debug(
-          " [_handleAsyncError] No CatchClauses found in the STryStatement.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_handleAsyncError] No CatchClauses found in the STryStatement.",
+          );
+        }
       }
     }
 
@@ -4535,15 +4652,19 @@ class InterpretedFunction implements Callable {
       if (state.nextStateIdentifier == null) {
         final finallyBlock = enclosingTry.finallyBlock;
         if (finallyBlock != null && finallyBlock.statements.isNotEmpty) {
-          Logger.debug(
-            " [_handleAsyncError] Empty catch block, jumping to finally.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              " [_handleAsyncError] Empty catch block, jumping to finally.",
+            );
+          }
           state.nextStateIdentifier = finallyBlock.statements.first;
         } else {
-          Logger.debug(
-            " [_handleAsyncError] Empty catch block and no finally; "
-            "continuing after the STryStatement.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              " [_handleAsyncError] Empty catch block and no finally; "
+              "continuing after the STryStatement.",
+            );
+          }
           state.nextStateIdentifier = _findNextSequentialNode(
             visitor,
             enclosingTry,
@@ -4617,9 +4738,11 @@ class InterpretedFunction implements Callable {
       state.currentStackTrace = null;
 
       // Reschedule the execution to start the catch block
-      Logger.debug(
-        " [_handleAsyncError] Scheduling run for SCatchClause block.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          " [_handleAsyncError] Scheduling run for SCatchClause block.",
+        );
+      }
       _scheduleStateMachineRun(visitor, state);
     } else {
       // 4. Error not caught or no try:
@@ -4629,9 +4752,11 @@ class InterpretedFunction implements Callable {
         state.isHandlingErrorForRethrow = false;
         state.originalErrorForRethrow = null;
 
-        Logger.debug(
-          " [_handleAsyncError] Error not caught, but finally block exists. Jumping to finally.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_handleAsyncError] Error not caught, but finally block exists. Jumping to finally.",
+          );
+        }
         // The next state is the start of the finally block
         state.nextStateIdentifier =
             enclosingTry.finallyBlock!.statements.firstOrNull;
@@ -4654,9 +4779,11 @@ class InterpretedFunction implements Callable {
         state.isHandlingErrorForRethrow = false;
         state.originalErrorForRethrow = null;
 
-        Logger.debug(
-          " [_handleAsyncError] Error not caught and no finally block. Propagating error.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_handleAsyncError] Error not caught and no finally block. Propagating error.",
+          );
+        }
         if (!state.completer.isCompleted) {
           // Unwrap BridgedInstance exceptions to get native objects
           final errorToComplete = _unwrapExceptionForPropagation(
@@ -5243,23 +5370,29 @@ class InterpretedFunction implements Callable {
       // Special case: the await was in the arguments of a method invocation
       awaitContextNode = nodeThatCausedSuspension;
       awaitExpression = null; // The await is nested in arguments
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Await context is SMethodInvocation with arguments containing await.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Await context is SMethodInvocation with arguments containing await.",
+        );
+      }
     } else if (nodeThatCausedSuspension is SFunctionExpressionInvocation) {
       // Special case: the await was in the arguments of a function expression invocation
       awaitContextNode = nodeThatCausedSuspension;
       awaitExpression = null; // The await is nested in arguments
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Await context is SFunctionExpressionInvocation with arguments containing await.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Await context is SFunctionExpressionInvocation with arguments containing await.",
+        );
+      }
     } else if (nodeThatCausedSuspension is SInstanceCreationExpression) {
       // Special case: the await was in the arguments of a constructor call
       awaitContextNode = nodeThatCausedSuspension;
       awaitExpression = null; // The await is nested in arguments
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Await context is SInstanceCreationExpression with arguments containing await.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Await context is SInstanceCreationExpression with arguments containing await.",
+        );
+      }
     } else {
       // Try to find await context by analyzing the node structure
       SAstNode? foundInvocation = _findInvocationWithAwaitInArguments(
@@ -5300,10 +5433,12 @@ class InterpretedFunction implements Callable {
     // `write`.
     final cascadeOwner = _enclosingCascadeOf(awaitContextNode);
     if (cascadeOwner != null) {
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Await context is a cascade section; "
-        "re-executing the enclosing CascadeExpression instead.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Await context is a cascade section; "
+          "re-executing the enclosing CascadeExpression instead.",
+        );
+      }
       awaitContextNode = cascadeOwner;
     }
 
@@ -5399,9 +5534,11 @@ class InterpretedFunction implements Callable {
         visitor.environment = previousVisitorEnv;
 
         if (result is AsyncSuspensionRequest) {
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] Another await encountered during invocation continuation.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] Another await encountered during invocation continuation.",
+            );
+          }
           // SCC40: keep the per-site results — the next pass over this node has
           // to replay them, or the awaits already resolved would suspend again
           // and the statement would never finish.
@@ -5466,9 +5603,11 @@ class InterpretedFunction implements Callable {
           return _findNextSequentialNode(visitor, parentStatement);
         } else {
           // For other cases, continue with finding the next node
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] Invocation in other context. Finding next node.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] Invocation in other context. Finding next node.",
+            );
+          }
           return _findNextSequentialNode(visitor, awaitContextNode);
         }
       } catch (e, s) {
@@ -5678,17 +5817,21 @@ class InterpretedFunction implements Callable {
 
       if (expression is SAwaitExpression) {
         // Simple case: await f(); The result is ignored.
-        Logger.debug(
-          " [_determineNextNodeAfterAwait] Resumed from SExpressionStatement (SAwaitExpression). Finding next sequential node.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_determineNextNodeAfterAwait] Resumed from SExpressionStatement (SAwaitExpression). Finding next sequential node.",
+          );
+        }
         return _findNextSequentialNode(visitor, awaitContextNode);
       } else if (expression is SVariableDeclarationList) {
         // Case: var awaitedValue = await getValue(i);
         // The suspension actually happened *during* the visitVariableDeclarationList call,
         // but _determineNextNodeAfterAwait sees the SExpressionStatement as the context.
-        Logger.debug(
-          " [_determineNextNodeAfterAwait] Resumed from SExpressionStatement (SVariableDeclarationList). Defining variable.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_determineNextNodeAfterAwait] Resumed from SExpressionStatement (SVariableDeclarationList). Defining variable.",
+          );
+        }
 
         // Cast expression to SVariableDeclarationList to access variables
         // Note: SVariableDeclarationList extends SDeclaration, not SExpression,
@@ -5759,10 +5902,12 @@ class InterpretedFunction implements Callable {
         final rhsIsHandledPropertyAccess =
             rhs is SPropertyAccess && rhs.target is SParenthesizedExpression;
         if (!rhsIsTheAwait && !rhsIsHandledPropertyAccess) {
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] Assignment RHS contains more than "
-            "the await; re-running the statement so the resolved sites replay.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] Assignment RHS contains more than "
+              "the await; re-running the statement so the resolved sites replay.",
+            );
+          }
           state.resumingStatementHasMoreAwaits = true;
           if (visitor.environment != currentExecutionEnvironment) {
             visitor.environment = currentExecutionEnvironment;
@@ -5838,9 +5983,11 @@ class InterpretedFunction implements Callable {
             // resolves the await from the cached result, so the RHS is not
             // re-run and the LHS is evaluated once (pinned by F-SCE223-1..3).
             // It used to log "not implemented" on every such assignment.
-            Logger.debug(
-              "[_determineNextNodeAfterAwait] Resuming assignment to a non-identifier LHS by re-visiting it with the awaited value cached (Case 2).",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[_determineNextNodeAfterAwait] Resuming assignment to a non-identifier LHS by re-visiting it with the awaited value cached (Case 2).",
+              );
+            }
             // Attempt: Re-execute the assignment now that RHS is known (may fail)
             // This approach is risky because it re-evaluates the LHS.
             final originalVisitorEnv = visitor.environment;
@@ -5964,10 +6111,12 @@ class InterpretedFunction implements Callable {
         // finally: `try { return "${await f()}"; } finally { ... }` never ran
         // its finally. `visitReturnStatement` throws for real on the pass where
         // nothing suspends, and that handler routes the return correctly.
-        Logger.debug(
-          "[_determineNextNodeAfterAwait] Resuming SReturnStatement with nested "
-          "await; re-running the statement so the resolved sites replay.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            "[_determineNextNodeAfterAwait] Resuming SReturnStatement with nested "
+            "await; re-running the statement so the resolved sites replay.",
+          );
+        }
         state.resumingStatementHasMoreAwaits = true;
         if (visitor.environment != currentExecutionEnvironment) {
           visitor.environment = currentExecutionEnvironment;
@@ -6146,9 +6295,11 @@ class InterpretedFunction implements Callable {
         }
       } else {
         // Condition false -> Exit loop
-        Logger.debug(
-          " [_determineNextNodeAfterAwait] While condition FALSE. Finding node after loop.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_determineNextNodeAfterAwait] While condition FALSE. Finding node after loop.",
+          );
+        }
         return _findNextSequentialNode(visitor, awaitContextNode);
       }
     } else if (awaitContextNode is SDoStatement) {
@@ -6195,9 +6346,11 @@ class InterpretedFunction implements Callable {
         }
       } else {
         // Condition false: find the next instruction after the do-while
-        Logger.debug(
-          " [_determineNextNodeAfterAwait] DoWhile condition FALSE. Finding node after do-while.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_determineNextNodeAfterAwait] DoWhile condition FALSE. Finding node after do-while.",
+          );
+        }
         return _findNextSequentialNode(visitor, awaitContextNode);
       }
     } else if (awaitContextNode is SIfStatement) {
@@ -6258,9 +6411,11 @@ class InterpretedFunction implements Callable {
           }
         } else {
           // No 'else' branch, find the next instruction after the if
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] If condition FALSE, no else branch. Finding node after SIfStatement.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] If condition FALSE, no else branch. Finding node after SIfStatement.",
+            );
+          }
           return _findNextSequentialNode(visitor, ifNode);
         }
       }
@@ -6305,9 +6460,11 @@ class InterpretedFunction implements Callable {
           !state.resumedFromInitializer; // Haven't resumed the init part yet
 
       if (resumingFromInitializer) {
-        Logger.debug(
-          " [_determineNextNodeAfterAwait] Detected resumption from For initializer. Assigning result and proceeding to condition.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_determineNextNodeAfterAwait] Detected resumption from For initializer. Assigning result and proceeding to condition.",
+          );
+        }
 
         // Assign the result to the loop variable
         if (state.loopEnvironmentStack.isEmpty) {
@@ -6342,9 +6499,11 @@ class InterpretedFunction implements Callable {
         } else if (parts is SForPartsWithExpression) {
           // If init is an expression like `i = await f()`, SAssignmentExpression should handle it.
           // If init is just `await f()`, the result is discarded, just proceed.
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] Resumed from SForPartsWithExpression initializer (await result ignored or handled by SAssignmentExpression).",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] Resumed from SForPartsWithExpression initializer (await result ignored or handled by SAssignmentExpression).",
+            );
+          }
         }
 
         // Mark that we have now processed the initializer resumption
@@ -6403,9 +6562,11 @@ class InterpretedFunction implements Callable {
           }
           if (awaitResult) {
             // Condition true -> Go to body
-            Logger.debug(
-              " [_determineNextNodeAfterAwait] For condition TRUE. Next node is body.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_determineNextNodeAfterAwait] For condition TRUE. Next node is body.",
+              );
+            }
             if (forNode.body is SBlock) {
               return (forNode.body as SBlock).statements.firstOrNull;
             } else {
@@ -6413,9 +6574,11 @@ class InterpretedFunction implements Callable {
             }
           } else {
             // Condition false -> Exit loop
-            Logger.debug(
-              " [_determineNextNodeAfterAwait] For condition FALSE. Finding node after loop.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_determineNextNodeAfterAwait] For condition FALSE. Finding node after loop.",
+              );
+            }
             state.forLoopInitialized = false; // Clean up state
             state.forLoopEnvironment = null;
             if (state.loopEnvironmentStack.isNotEmpty) {
@@ -6427,9 +6590,11 @@ class InterpretedFunction implements Callable {
             return _findNextSequentialNode(visitor, forNode);
           }
         } else if (inUpdater) {
-          Logger.debug(
-            "[_determineNextNodeAfterAwait] Resumed from For updater. Proceeding to condition check.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_determineNextNodeAfterAwait] Resumed from For updater. Proceeding to condition check.",
+            );
+          }
           // After updater, always go back to SForStatement for condition check
           return forNode;
         } else {
@@ -6472,9 +6637,11 @@ class InterpretedFunction implements Callable {
           } else {
             // Could not find the statement in the body, maybe await was the body itself?
             if (forNode.body == nodeThatCausedSuspension) {
-              Logger.debug(
-                "[_determineNextNodeAfterAwait] Await was the single statement body of the For loop.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[_determineNextNodeAfterAwait] Await was the single statement body of the For loop.",
+                );
+              }
               // After single statement body, go back to SForStatement for updater/condition
               return forNode;
             } else {
@@ -6505,9 +6672,11 @@ class InterpretedFunction implements Callable {
             (awaitContextNode.forLoopParts is SForEachPartsWithIdentifier &&
                 (awaitContextNode.forLoopParts as SForEachPartsWithIdentifier)
                     .isAwait))) {
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Handling await for loop suspension.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Handling await for loop suspension.",
+        );
+      }
 
       // SCE16: every await-for suspension — the stream expression, and each
       // `moveNext()` — resumes at the ForStatement itself, which decides what
@@ -6547,10 +6716,12 @@ class InterpretedFunction implements Callable {
       awaitExpression ?? nodeThatCausedSuspension,
     );
     if (enclosingExpressionBody != null) {
-      Logger.debug(
-        "[_determineNextNodeAfterAwait] Await inside an expression body; "
-        "re-running the body expression so the resolved sites replay.",
-      );
+      if (Logger.isDebug) {
+        Logger.debug(
+          "[_determineNextNodeAfterAwait] Await inside an expression body; "
+          "re-running the body expression so the resolved sites replay.",
+        );
+      }
       state.resumingStatementHasMoreAwaits = true;
       if (visitor.environment != currentExecutionEnvironment) {
         visitor.environment = currentExecutionEnvironment;
@@ -6670,27 +6841,35 @@ class InterpretedFunction implements Callable {
         return block.statements[index + 1];
       } else if (isLastStatement) {
         // It was the last instruction in the block. What next?
-        Logger.debug(" [_findNextSequentialNode] Reached end of a SBlock.");
+        if (Logger.isDebug) {
+          Logger.debug(" [_findNextSequentialNode] Reached end of a SBlock.");
+        }
 
         SAstNode? blockParent = _parentOf(block);
 
         // Case 1: End of a Try block
         if (blockParent is STryStatement && blockParent.body == block) {
-          Logger.debug("[_findNextSequentialNode] End of Try block.");
+          if (Logger.isDebug) {
+            Logger.debug("[_findNextSequentialNode] End of Try block.");
+          }
           // Are there any catch clauses?
           if (blockParent.catchClauses.isNotEmpty) {
             // If there are catch clauses, normal execution skips them.
             // They are only reached by an exception handled by _handleAsyncError.
             // So, after the try, we look for the finally or the next code.
-            Logger.debug(
-              " [_findNextSequentialNode] Try block finished normally, skipping catches.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_findNextSequentialNode] Try block finished normally, skipping catches.",
+              );
+            }
           }
           // Check if there is a finally block
           if (blockParent.finallyBlock != null) {
-            Logger.debug(
-              " [_findNextSequentialNode] Found finally block after Try. Jumping to finally.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_findNextSequentialNode] Found finally block after Try. Jumping to finally.",
+              );
+            }
             // The next node is the beginning of the finally block
             final firstFinallyStmt =
                 blockParent.finallyBlock!.statements.firstOrNull;
@@ -6698,9 +6877,11 @@ class InterpretedFunction implements Callable {
               return firstFinallyStmt;
             } else {
               // Finally block is empty, find what follows the STryStatement
-              Logger.debug(
-                "[_findNextSequentialNode] Finally block is empty. Finding node after STryStatement.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[_findNextSequentialNode] Finally block is empty. Finding node after STryStatement.",
+                );
+              }
               if (state != null) {
                 state.activeTryStatement = null; // End of try handling
               }
@@ -6708,9 +6889,11 @@ class InterpretedFunction implements Callable {
             }
           } else {
             // No catch (normally skipped) and no finally, skip after the STryStatement
-            Logger.debug(
-              " [_findNextSequentialNode] No finally block after Try. Finding node after STryStatement.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_findNextSequentialNode] No finally block after Try. Finding node after STryStatement.",
+              );
+            }
             if (state != null) {
               state.activeTryStatement = null; // End of try handling
             }
@@ -6719,13 +6902,17 @@ class InterpretedFunction implements Callable {
         }
         // Case 2: End of a Catch block
         else if (blockParent is SCatchClause) {
-          Logger.debug("[_findNextSequentialNode] End of Catch block.");
+          if (Logger.isDebug) {
+            Logger.debug("[_findNextSequentialNode] End of Catch block.");
+          }
           STryStatement? tryStatement = _findEnclosingTryStatement(blockParent);
           // After a catch, we must ALWAYS execute the finally if it exists
           if (tryStatement != null && tryStatement.finallyBlock != null) {
-            Logger.debug(
-              " [_findNextSequentialNode] Found finally block after Catch. Jumping to finally.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_findNextSequentialNode] Found finally block after Catch. Jumping to finally.",
+              );
+            }
             // The next node is the beginning of the finally block
             final firstFinallyStmt =
                 tryStatement.finallyBlock!.statements.firstOrNull;
@@ -6733,9 +6920,11 @@ class InterpretedFunction implements Callable {
               return firstFinallyStmt;
             } else {
               // Finally block is empty, find what follows the STryStatement
-              Logger.debug(
-                "[_findNextSequentialNode] Finally block is empty (after catch). Finding node after STryStatement.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[_findNextSequentialNode] Finally block is empty (after catch). Finding node after STryStatement.",
+                );
+              }
               if (state != null) {
                 state.activeTryStatement = null; // End of try handling
               }
@@ -6743,9 +6932,11 @@ class InterpretedFunction implements Callable {
             }
           } else {
             // No finally, skip after the STryStatement
-            Logger.debug(
-              " [_findNextSequentialNode] No finally block after Catch. Finding node after STryStatement.",
-            );
+            if (Logger.isDebug) {
+              Logger.debug(
+                " [_findNextSequentialNode] No finally block after Catch. Finding node after STryStatement.",
+              );
+            }
             if (state != null) {
               state.activeTryStatement = null; // End of try handling
             }
@@ -6758,7 +6949,9 @@ class InterpretedFunction implements Callable {
         // Case 3: End of a Finally block
         else if (blockParent is STryStatement &&
             blockParent.finallyBlock == block) {
-          Logger.debug("[_findNextSequentialNode] End of Finally block.");
+          if (Logger.isDebug) {
+            Logger.debug("[_findNextSequentialNode] End of Finally block.");
+          }
           // After a finally, we look for the next node after the STryStatement
           if (state != null) {
             state.activeTryStatement = null; // End of try handling
@@ -6789,17 +6982,21 @@ class InterpretedFunction implements Callable {
             if (state.returnAfterFinally != null) {
               final nextFinally = _nextEnclosingFinallyTry(blockParent);
               if (nextFinally != null) {
-                Logger.debug(
-                  "[_findNextSequentialNode] Return pending; running the next "
-                  "enclosing finally before completing.",
-                );
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[_findNextSequentialNode] Return pending; running the next "
+                    "enclosing finally before completing.",
+                  );
+                }
                 state.activeTryStatement = nextFinally;
                 return nextFinally.finallyBlock!.statements.first;
               }
-              Logger.debug(
-                "[_findNextSequentialNode] Return pending and no finally left; "
-                "stopping so the loop completes with the stored value.",
-              );
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[_findNextSequentialNode] Return pending and no finally left; "
+                  "stopping so the loop completes with the stored value.",
+                );
+              }
               return null;
             }
 
@@ -6812,28 +7009,36 @@ class InterpretedFunction implements Callable {
         }
         // Case 4: End of a loop block (While, DoWhile, For, ForIn)
         else if (blockParent is SWhileStatement && blockParent.body == block) {
-          Logger.debug(
-            "[_findNextSequentialNode] End of While body SBlock. Returning SWhileStatement node.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_findNextSequentialNode] End of While body SBlock. Returning SWhileStatement node.",
+            );
+          }
           return blockParent; // Go back to the SWhileStatement to re-evaluate the condition
         } else if (blockParent is SDoStatement && blockParent.body == block) {
-          Logger.debug(
-            "[_findNextSequentialNode] End of DoWhile body SBlock. Returning SDoStatement node.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_findNextSequentialNode] End of DoWhile body SBlock. Returning SDoStatement node.",
+            );
+          }
           return blockParent; // Go back to the SDoStatement to re-evaluate the condition
         } else if (blockParent is SForStatement && blockParent.body == block) {
           // Applies to both standard For and For-In
-          Logger.debug(
-            "[_findNextSequentialNode] End of For/For-In body SBlock. Returning SForStatement node.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_findNextSequentialNode] End of For/For-In body SBlock. Returning SForStatement node.",
+            );
+          }
           return blockParent; // Go back to the SForStatement to evaluate the next iteration/condition
         }
         // Case 5: End of an If/Else block
         else if (blockParent is SIfStatement) {
           // Whether it's the end of the 'then' or the 'else', we look after the entire SIfStatement
-          Logger.debug(
-            "[_findNextSequentialNode] End of If/Else SBlock. Finding node after SIfStatement.",
-          );
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[_findNextSequentialNode] End of If/Else SBlock. Finding node after SIfStatement.",
+            );
+          }
           return _findNextSequentialNode(visitor, blockParent);
         }
         // Generic case: end of an unhandled block
@@ -6862,25 +7067,31 @@ class InterpretedFunction implements Callable {
 
       // Handle the end of the body (single statement) of a While loop
       if (parent is SWhileStatement && parent.body == currentSearchNode) {
-        Logger.debug(
-          " [_findNextSequentialNode] End of While body (single statement). Returning SWhileStatement node.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] End of While body (single statement). Returning SWhileStatement node.",
+          );
+        }
         return parent;
       }
 
       // Handle the end of the body (single statement) of a DoWhile loop
       if (parent is SDoStatement && parent.body == currentSearchNode) {
-        Logger.debug(
-          " [_findNextSequentialNode] End of DoWhile body (single statement). Returning SDoStatement node.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] End of DoWhile body (single statement). Returning SDoStatement node.",
+          );
+        }
         return parent;
       }
 
       // Handle the end of the body (single statement) of a standard For loop or For-In loop
       if (parent is SForStatement && parent.body == currentSearchNode) {
-        Logger.debug(
-          " [_findNextSequentialNode] End of standard For/For-In body (single statement). Returning SForStatement node.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] End of standard For/For-In body (single statement). Returning SForStatement node.",
+          );
+        }
         return parent;
       }
 
@@ -6906,19 +7117,23 @@ class InterpretedFunction implements Callable {
         //
         // In a loop body it was worse than a wrong value — the loop never
         // advanced and the function answered null.
-        Logger.debug(
-          "[_findNextSequentialNode] End of If 'then' (single statement). "
-          "Finding node after SIfStatement.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            "[_findNextSequentialNode] End of If 'then' (single statement). "
+            "Finding node after SIfStatement.",
+          );
+        }
         return _findNextSequentialNode(visitor, parent);
       }
 
       // Handle the end of the 'else' branch (single statement) of an SIfStatement
       if (parent is SIfStatement && parent.elseStatement == currentSearchNode) {
         // After the 'else', we always look for the node AFTER the entire SIfStatement.
-        Logger.debug(
-          " [_findNextSequentialNode] End of If 'else' (single statement). Finding node after SIfStatement.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] End of If 'else' (single statement). Finding node after SIfStatement.",
+          );
+        }
         return _findNextSequentialNode(visitor, parent);
       }
 
@@ -6932,9 +7147,11 @@ class InterpretedFunction implements Callable {
         // rest of the block — SCD4 found it through `label: for (...)`, the
         // first shape that climbs to a block from a statement nested in
         // another statement.
-        Logger.debug(
-          " [_findNextSequentialNode] Ascending into a SBlock. Re-evaluating block logic for the statement in it.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] Ascending into a SBlock. Re-evaluating block logic for the statement in it.",
+          );
+        }
         return _findNextSequentialNode(
           visitor,
           currentSearchNode is SStatement ? currentSearchNode : parent,
@@ -6944,9 +7161,11 @@ class InterpretedFunction implements Callable {
           parent is SEmptyFunctionBody ||
           parent is SCompilationUnit) {
         // Reached the limit of the function or file
-        Logger.debug(
-          " [_findNextSequentialNode] Reached FunctionBody or SCompilationUnit. Returning null.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] Reached FunctionBody or SCompilationUnit. Returning null.",
+          );
+        }
         return null;
       } else if (parent is SAstNode) {
         // If the parent is another statement, continue ascending
@@ -6959,16 +7178,20 @@ class InterpretedFunction implements Callable {
         currentSearchNode = parent;
       } else if (parent == null) {
         // Reached the root of the AST
-        Logger.debug(
-          " [_findNextSequentialNode] Reached top level (null parent). Returning null.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            " [_findNextSequentialNode] Reached top level (null parent). Returning null.",
+          );
+        }
         return null;
       }
     }
 
-    Logger.debug(
-      "[_findNextSequentialNode] Could not determine next sequential node (fell through). Returning null.",
-    );
+    if (Logger.isDebug) {
+      Logger.debug(
+        "[_findNextSequentialNode] Could not determine next sequential node (fell through). Returning null.",
+      );
+    }
     return null; // Fallback
   }
 

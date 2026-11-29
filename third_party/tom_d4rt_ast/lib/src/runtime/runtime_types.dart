@@ -108,6 +108,103 @@ class InterpretedClass implements Callable, RuntimeType {
   };
   Set<String>? _doubleFieldNames;
 
+  // Dense hidden-class field-slot layout for O(1) array-backed field access.
+  // Eligible fields are non-static, non-late instance fields on classes with
+  // no generic type parameters, no bridged superclass, and no getter/setter
+  // shadowing the field. Computed lazily once per class generation.
+  Map<String, int>? _fastFieldSlots;
+  List<String>? _fastFieldNames;
+  List<bool>? _fastFieldIsDouble;
+
+  void _initFastFieldLayout() {
+    if (_fastFieldSlots != null) return;
+    if (typeParameterNames.isNotEmpty) {
+      _fastFieldSlots = const {};
+      _fastFieldNames = const [];
+      _fastFieldIsDouble = const [];
+      return;
+    }
+    // Collect any bridged superclasses so we skip fields shadowed by a native setter.
+    final bridgedSupers = <BridgedClass>[];
+    InterpretedClass? walk = this;
+    while (walk != null) {
+      if (walk.bridgedMixins.isNotEmpty) {
+        _fastFieldSlots = const {};
+        _fastFieldNames = const [];
+        _fastFieldIsDouble = const [];
+        return;
+      }
+      if (walk.bridgedSuperclass != null) {
+        bridgedSupers.add(walk.bridgedSuperclass!);
+      }
+      walk = walk.superclass;
+    }
+
+    final slots = <String, int>{};
+    final names = <String>[];
+    final isDouble = <bool>[];
+    final doubles = doubleFieldNames;
+
+    void collect(InterpretedClass c) {
+      if (c.superclass != null) collect(c.superclass!);
+      for (final m in c.mixins) {
+        collect(m);
+      }
+      for (final decl in c.fieldDeclarations) {
+        if (decl.isStatic) continue;
+        if (decl.fields?.isLate == true) continue;
+        for (final v in decl.fields?.variables ?? const []) {
+          final fname = v.name?.name;
+          if (fname == null || fname.isEmpty || slots.containsKey(fname)) {
+            continue;
+          }
+          // Skip if any setter in the hierarchy or own getter overrides it.
+          if (findInstanceSetter(fname) != null) continue;
+          if (getters.containsKey(fname) && !declaresInstanceField(fname)) {
+            continue;
+          }
+          var hasBridgedSetter = false;
+          for (final bs in bridgedSupers) {
+            if (bs.findInstanceSetterAdapter(fname) != null) {
+              hasBridgedSetter = true;
+              break;
+            }
+          }
+          if (hasBridgedSetter) continue;
+          slots[fname] = names.length;
+          names.add(fname);
+          isDouble.add(doubles.contains(fname));
+        }
+      }
+    }
+
+    collect(this);
+    _fastFieldSlots = slots;
+    _fastFieldNames = names;
+    _fastFieldIsDouble = isDouble;
+  }
+
+  /// Dense field slot index for [name], or null if not fast-slotted.
+  @pragma('vm:prefer-inline')
+  int? fastFieldSlotOf(String name) {
+    final map = _fastFieldSlots;
+    if (map == null) {
+      _initFastFieldLayout();
+      return _fastFieldSlots![name];
+    }
+    return map[name];
+  }
+
+  List<String> get fastFieldNames {
+    if (_fastFieldNames == null) _initFastFieldLayout();
+    return _fastFieldNames!;
+  }
+
+  List<bool> get fastFieldIsDouble {
+    if (_fastFieldIsDouble == null) _initFastFieldLayout();
+    return _fastFieldIsDouble!;
+  }
+
   // Support for bridged mixins
   List<BridgedClass> bridgedMixins;
 
@@ -847,16 +944,21 @@ class InterpretedClass implements Callable, RuntimeType {
                 // Handle late instance field
                 if (variable.initializer != null) {
                   // Late instance field with lazy initializer
-                  final lateVar = LateVariable(fieldName, () {
-                    // Create a closure that will evaluate the initializer when accessed
-                    final savedEnv = visitor.environment;
-                    try {
-                      visitor.environment = fieldInitEnv;
-                      return variable.initializer!.accept<Object?>(visitor);
-                    } finally {
-                      visitor.environment = savedEnv;
-                    }
-                  }, isFinal: isFinal, declaredDouble: declaredDouble);
+                  final lateVar = LateVariable(
+                    fieldName,
+                    () {
+                      // Create a closure that will evaluate the initializer when accessed
+                      final savedEnv = visitor.environment;
+                      try {
+                        visitor.environment = fieldInitEnv;
+                        return variable.initializer!.accept<Object?>(visitor);
+                      } finally {
+                        visitor.environment = savedEnv;
+                      }
+                    },
+                    isFinal: isFinal,
+                    declaredDouble: declaredDouble,
+                  );
                   instance._fields[fieldName] = lateVar;
                   if (Logger.isDebug) {
                     Logger.debug(
@@ -1324,22 +1426,13 @@ class InterpretedClass implements Callable, RuntimeType {
       // Note: Static members are NOT part of the interface contract.
       currentClass.methods.forEach((name, func) {
         // Abstract methods from superclasses also count as required signatures
-        requiredMembers.putIfAbsent(
-          name,
-          () => 'method',
-        );
+        requiredMembers.putIfAbsent(name, () => 'method');
       });
       currentClass.getters.forEach((name, func) {
-        requiredMembers.putIfAbsent(
-          name,
-          () => 'getter',
-        );
+        requiredMembers.putIfAbsent(name, () => 'getter');
       });
       currentClass.setters.forEach((name, func) {
-        requiredMembers.putIfAbsent(
-          name,
-          () => 'setter',
-        );
+        requiredMembers.putIfAbsent(name, () => 'setter');
       });
 
       // Add interfaces implemented by this class to the queue
@@ -1380,22 +1473,13 @@ class InterpretedClass implements Callable, RuntimeType {
 
       // Add members from the current interface
       currentInterface.methods.forEach((name, func) {
-        requiredInterfaceMembers.putIfAbsent(
-          name,
-          () => 'method',
-        );
+        requiredInterfaceMembers.putIfAbsent(name, () => 'method');
       });
       currentInterface.getters.forEach((name, func) {
-        requiredInterfaceMembers.putIfAbsent(
-          name,
-          () => 'getter',
-        );
+        requiredInterfaceMembers.putIfAbsent(name, () => 'getter');
       });
       currentInterface.setters.forEach((name, func) {
-        requiredInterfaceMembers.putIfAbsent(
-          name,
-          () => 'setter',
-        );
+        requiredInterfaceMembers.putIfAbsent(name, () => 'setter');
       });
 
       // Add its super-interfaces to the queue
@@ -1686,6 +1770,40 @@ class InterpretedInstance implements RuntimeValue {
   // Fields are stored here, mapping name to value
   final Map<String, Object?> _fields = {};
 
+  // Dense slot array synced lazily from `_fields` for O(1) indexed field access.
+  // Valid whenever `identical(_slotKlass, klass)` (auto-invalidates on hot reload).
+  List<Object?>? _slotValues;
+  InterpretedClass? _slotKlass;
+
+  @pragma('vm:prefer-inline')
+  List<Object?> ensureFastSlots(InterpretedClass k) {
+    if (identical(_slotKlass, k)) return _slotValues!;
+    final names = k.fastFieldNames;
+    final arr = List<Object?>.filled(names.length, null);
+    for (var i = 0; i < names.length; i++) {
+      arr[i] = _fields[names[i]];
+    }
+    _slotValues = arr;
+    _slotKlass = k;
+    return arr;
+  }
+
+  @pragma('vm:prefer-inline')
+  Object? fastGetSlot(InterpretedClass k, int slot) {
+    final arr = identical(_slotKlass, k) ? _slotValues! : ensureFastSlots(k);
+    return arr[slot];
+  }
+
+  @pragma('vm:prefer-inline')
+  void fastSetSlot(InterpretedClass k, int slot, Object? value) {
+    final arr = identical(_slotKlass, k) ? _slotValues! : ensureFastSlots(k);
+    if (value is int && k.fastFieldIsDouble[slot]) {
+      arr[slot] = value.toDouble();
+    } else {
+      arr[slot] = value;
+    }
+  }
+
   /// The native object created by a bridged superclass constructor.
   ///
   /// SCF31: setting it records the pair, so a native object handed back by
@@ -1793,7 +1911,10 @@ class InterpretedInstance implements RuntimeValue {
   /// ghissues77: the receiver proxy, created with [visitor], else the
   /// visitor that declared the class, else the active one - a member lookup
   /// made without a visitor (`l..add(1)`) still reaches it.
-  Object? _receiverProxyFor(String bridgedTypeName, InterpreterVisitor? visitor) {
+  Object? _receiverProxyFor(
+    String bridgedTypeName,
+    InterpreterVisitor? visitor,
+  ) {
     final effective = visitor ?? klass.declaringVisitor ?? D4.activeVisitor;
     return effective == null
         ? null
@@ -2265,6 +2386,15 @@ class InterpretedInstance implements RuntimeValue {
   /// goes to an instance member or an extension (Slang's
   /// `static setLocale(...) => instance.setLocale(...)`, whose instance
   /// `setLocale` is an extension method, called the static itself).
+  static bool _hasBridgedSuperInChain(InterpretedClass? k) {
+    InterpretedClass? walk = k;
+    while (walk != null) {
+      if (walk.bridgedSuperclass != null) return true;
+      walk = walk.superclass;
+    }
+    return false;
+  }
+
   Object? _get(
     String name,
     InterpreterVisitor? visitor, {
@@ -2277,56 +2407,43 @@ class InterpretedInstance implements RuntimeValue {
       );
     }
 
-    // Cluster J #29: returns true when `klass` itself or any of its
-    // ancestors via `superclass` registers a `bridgedSuperclass`. Used by
-    // the GEN-128 bridged-mixin skip below to decide whether falling
-    // through to the bridged-super walk can resolve the call.
-    bool hasBridgedSuperInChain(InterpretedClass? k) {
-      InterpretedClass? walk = k;
-      while (walk != null) {
-        if (walk.bridgedSuperclass != null) return true;
-        walk = walk.superclass;
-      }
-      return false;
-    }
-
     // Handle Object properties that all objects have
-    switch (name) {
-      case 'runtimeType':
-        return runtimeTypeValue;
-      case 'hashCode':
-        return hashCode;
+    if (name == 'runtimeType') return runtimeTypeValue;
+    if (name == 'hashCode') return hashCode;
+
+    // Fast slot hit when this instance already uses array-backed slots.
+    final k = klass;
+    if (identical(_slotKlass, k)) {
+      final slot = k.fastFieldSlotOf(name);
+      if (slot != null) {
+        return _slotValues![slot];
+      }
     }
 
-    // Check fields in the current instance first — but a field inherited from
-    // a mixin or superclass is *overridden* by this class's own getter of the
-    // same name. `_fields` is flattened storage and cannot tell which
-    // declaration owns the slot, so a mixin field would otherwise shadow the
-    // more-derived getter. That is the shape dio uses in
-    // `InterceptorsWrapper` (`__onRequest` field plus a `_onRequest` getter
-    // overriding the wrapper mixin's `_onRequest` field); reading the getter
-    // returned the mixin field's null and interceptor callbacks never fired.
-    final fieldOverriddenByOwnGetter =
-        _fields.containsKey(name) &&
-        klass.getters.containsKey(name) &&
-        !klass.declaresInstanceField(name);
-    if (_fields.containsKey(name) && !fieldOverriddenByOwnGetter) {
-      final fieldValue = _fields[name];
-      if (fieldValue is LateVariable) {
-        // Return the value of the late variable (will initialize if needed)
+    // Single-probe field lookup (avoids 3× redundant `_fields.containsKey` probes
+    // and only checks getter-override when the class actually declares getters).
+    final fieldValue = _fields[name];
+    if (fieldValue != null || _fields.containsKey(name)) {
+      final overridden =
+          k.getters.isNotEmpty &&
+          k.getters.containsKey(name) &&
+          !k.declaresInstanceField(name);
+      if (!overridden) {
+        if (fieldValue is LateVariable) {
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[Instance.get] Found late field '$name', accessing value...",
+            );
+          }
+          return fieldValue.value;
+        }
         if (Logger.isDebug) {
           Logger.debug(
-            "[Instance.get] Found late field '$name', accessing value...",
+            "[Instance.get] Found field '$name' with value: $fieldValue",
           );
         }
-        return fieldValue.value;
+        return fieldValue;
       }
-      if (Logger.isDebug) {
-        Logger.debug(
-          "[Instance.get] Found field '$name' with value: $fieldValue",
-        );
-      }
-      return fieldValue;
     }
 
     if (Logger.isDebug) {
@@ -2664,7 +2781,7 @@ class InterpretedInstance implements RuntimeValue {
                       visitor,
                     ) ==
                     null) &&
-            hasBridgedSuperInChain(klass)) {
+            _hasBridgedSuperInChain(klass)) {
           if (Logger.isDebug) {
             Logger.debug(
               "[Instance.get] Skipping bridged mixin '${bridgedMixin.name}' "
@@ -2701,9 +2818,11 @@ class InterpretedInstance implements RuntimeValue {
     if (visitor != null) {
       final helper = SdkMixinHelpers.resolve(this, klass, name, visitor);
       if (helper != null) {
-        Logger.debug(
-          "[Instance.get] Resolved '$name' via SDK mixin helper for '${klass.name}'.",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            "[Instance.get] Resolved '$name' via SDK mixin helper for '${klass.name}'.",
+          );
+        }
         return helper;
       }
     }
@@ -2721,7 +2840,10 @@ class InterpretedInstance implements RuntimeValue {
     // Check for noSuchMethod before throwing an error. ghissues46: a
     // bridged superclass's or mixin's noSuchMethod answers too.
     if (answerMissWithNoSuchMethod && visitor != null) {
-      final answer = invokeNoSuchMethod(visitor, Invocation.getter(Symbol(name)));
+      final answer = invokeNoSuchMethod(
+        visitor,
+        Invocation.getter(Symbol(name)),
+      );
       if (!identical(answer, noNoSuchMethod)) return answer;
     }
 
@@ -2878,6 +3000,19 @@ class InterpretedInstance implements RuntimeValue {
         "[Instance.set] called for '${klass.name}.$name' with value: $value on instance $hashCode",
       );
     }
+    // Fast slot hit when this instance already uses array-backed slots.
+    final k = klass;
+    if (identical(_slotKlass, k)) {
+      final slot = k.fastFieldSlotOf(name);
+      if (slot != null) {
+        if (value is int && k.fastFieldIsDouble[slot]) {
+          _slotValues![slot] = value.toDouble();
+        } else {
+          _slotValues![slot] = value;
+        }
+        return;
+      }
+    }
     // Look for a setter in the current class and superclasses
     InterpretedClass? currentClass = klass;
     while (currentClass != null) {
@@ -2974,6 +3109,11 @@ class InterpretedInstance implements RuntimeValue {
 
   // Added to allow explicit field access, bypassing getters/methods for super
   Object? getField(String name) {
+    final k = klass;
+    if (identical(_slotKlass, k)) {
+      final slot = k.fastFieldSlotOf(name);
+      if (slot != null) return _slotValues![slot];
+    }
     // Check if the field exists directly on this instance
     if (_fields.containsKey(name)) {
       return _fields[name];
@@ -3638,8 +3778,7 @@ class InterpretedExtension {
 
   final bool
   isOnNullableType; // G-DOV-10/11: Whether the extension is on T? (nullable)
-  final Map<String, Callable>
-  members; // Instance methods, getters, operators
+  final Map<String, Callable> members; // Instance methods, getters, operators
 
   /// ghissues56: the instance setters, apart from [members], so a getter and
   /// a setter of one name (`int get w` / `set w(int v)`) are both kept - in
@@ -4189,10 +4328,7 @@ class _SinglePassIterable extends Iterable<Object?> {
 /// a native iterator is used directly, an interpreted one is driven through
 /// [InterpretedIteratorFacade]. Returns null when the value is not iterable,
 /// letting each call site raise its own established error.
-Iterable<Object?>? forInIterableOf(
-  Object? value,
-  InterpreterVisitor visitor,
-) {
+Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
   final native = value is BridgedInstance ? value.nativeObject : value;
   if (native is Iterable) return native.cast<Object?>();
   if (value is InterpretedInstance) {
@@ -4208,9 +4344,7 @@ Iterable<Object?>? forInIterableOf(
       return _SinglePassIterable(iterator as Iterator<Object?>);
     }
     if (iterator is InterpretedInstance) {
-      return _SinglePassIterable(
-        InterpretedIteratorFacade(visitor, iterator),
-      );
+      return _SinglePassIterable(InterpretedIteratorFacade(visitor, iterator));
     }
     return null;
   }

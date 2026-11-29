@@ -531,6 +531,8 @@ class D4 {
   /// first. If found, the factory handles the construction with proper
   /// generic type arguments. Otherwise, the regular constructor adapter runs.
   static final Map<String, GenericConstructorFactory> _genericConstructors = {};
+  static final Map<String, Map<String, GenericConstructorFactory>>
+  _genericConstructorsByClass = {};
 
   /// Per-key identity tracking for [registerGenericConstructor]. The
   /// chained-factory closure captures and grows on every call, which is
@@ -566,22 +568,19 @@ class D4 {
     final identities = _genericConstructorIdentities.putIfAbsent(key, () => {});
     if (!identities.add(factory)) return;
     final existing = _genericConstructors[key];
+    final GenericConstructorFactory resolved;
     if (existing != null) {
       // Chain: try new factory first, fall back to existing
-      _genericConstructors[key] =
-          (visitor, positionalArgs, namedArgs, typeArgs) {
-            final result = factory(
-              visitor,
-              positionalArgs,
-              namedArgs,
-              typeArgs,
-            );
-            if (result != null) return result;
-            return existing(visitor, positionalArgs, namedArgs, typeArgs);
-          };
+      resolved = (visitor, positionalArgs, namedArgs, typeArgs) {
+        final result = factory(visitor, positionalArgs, namedArgs, typeArgs);
+        if (result != null) return result;
+        return existing(visitor, positionalArgs, namedArgs, typeArgs);
+      };
     } else {
-      _genericConstructors[key] = factory;
+      resolved = factory;
     }
+    _genericConstructors[key] = resolved;
+    (_genericConstructorsByClass[className] ??= {})[constructorName] = resolved;
   }
 
   /// Look up a registered generic constructor factory.
@@ -591,7 +590,9 @@ class D4 {
     String className,
     String constructorName,
   ) {
-    return _genericConstructors['$className.$constructorName'];
+    final byCtor = _genericConstructorsByClass[className];
+    if (byCtor == null) return null;
+    return byCtor[constructorName];
   }
 
   // ==========================================================================
@@ -1231,19 +1232,18 @@ class D4 {
   }
 
   /// Check if T is double or double? (nullable double)
+  static Type _typeOf<X>() => X;
+  static final Type _nullableDoubleType = _typeOf<double?>();
+  static final Type _nullableNumType = _typeOf<num?>();
+
   static bool _isDoubleType<T>() {
-    // Check non-nullable double
-    if (T == double) return true;
-    // Check nullable double by examining type string
-    final tName = typeName(T);
-    return tName == 'double?' || tName == 'double?';
+    // O(1) identity check for both double and double? (avoids typeName map lookup).
+    return T == double || T == _nullableDoubleType;
   }
 
   /// Check if T is num or num? (nullable num)
   static bool _isNumType<T>() {
-    if (T == num) return true;
-    final tName = typeName(T);
-    return tName == 'num?' || tName == 'num?';
+    return T == num || T == _nullableNumType;
   }
 
   /// GEN-075: Unwrap a single element from BridgedInstance/BridgedEnumValue.
@@ -1978,6 +1978,20 @@ class D4 {
         }
       }
       return unwrapped;
+    }
+
+    // INTER-003: int→double promotion (handles both double and double?).
+    // Must run BEFORE the nullable `as T` try/catch fallback below: otherwise
+    // passing an int literal (e.g. `Positioned(left: 0, top: 0)`) to a `double?`
+    // parameter throws & catches a TypeError (with full stack trace capture) on
+    // every single call.
+    if (unwrapped is int) {
+      if (_isDoubleType<T>()) {
+        return unwrapped.toDouble() as T;
+      }
+      if (_isNumType<T>()) {
+        return unwrapped as T;
+      }
     }
 
     // ENG-007: Nullable type fallback.
