@@ -205,6 +205,45 @@ class InterpretedClass implements Callable, RuntimeType {
     return _fastFieldIsDouble!;
   }
 
+  // Fast-init metadata for simple classes with no superclass, no mixins, no
+  // type parameters, and no field initializers or late fields (e.g. data/model
+  // classes constructed inside hot loops). Avoids hierarchy list + temporary
+  // Environment + Map allocation on every `createAndInitializeInstance`.
+  bool? _isSimpleNoInitClass;
+  List<String>? _simpleFieldNames;
+
+  bool _checkSimpleNoInitClass() {
+    final cached = _isSimpleNoInitClass;
+    if (cached != null) return cached;
+    if (superclass != null ||
+        mixins.isNotEmpty ||
+        typeParameterNames.isNotEmpty) {
+      _isSimpleNoInitClass = false;
+      return false;
+    }
+    final names = <String>[];
+    for (final decl in fieldDeclarations) {
+      if (decl.isStatic) continue;
+      if (decl.fields?.isLate == true) {
+        _isSimpleNoInitClass = false;
+        return false;
+      }
+      for (final variable in decl.fields?.variables ?? const []) {
+        if (variable.initializer != null) {
+          _isSimpleNoInitClass = false;
+          return false;
+        }
+        final fname = variable.name?.name;
+        if (fname != null && fname.isNotEmpty) {
+          names.add(fname);
+        }
+      }
+    }
+    _simpleFieldNames = names;
+    _isSimpleNoInitClass = true;
+    return true;
+  }
+
   // Support for bridged mixins
   List<BridgedClass> bridgedMixins;
 
@@ -873,6 +912,18 @@ class InterpretedClass implements Callable, RuntimeType {
     // Prevent direct instantiation of abstract classes
     if (isAbstract) {
       throw RuntimeD4rtException("Cannot instantiate abstract class '$name'.");
+    }
+
+    // Fast path for simple classes without superclass, mixins, type params,
+    // or field initializers (skips hierarchy list + temp Environment alloc).
+    if ((typeArguments == null || typeArguments.isEmpty) &&
+        _checkSimpleNoInitClass()) {
+      final instance = InterpretedInstance(this);
+      final names = _simpleFieldNames!;
+      for (var i = 0; i < names.length; i++) {
+        instance._fields[names[i]] = null;
+      }
+      return instance;
     }
 
     // Get validated effective type arguments

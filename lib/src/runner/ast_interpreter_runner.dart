@@ -10,6 +10,7 @@ import 'guest_runner.dart';
 import 'logger.dart';
 import '../cli/server_components/server_annotation_scanner.dart';
 import '../interpreter/ast/ast_asset_bridge.dart';
+import '../interpreter/ast/ast_chunked_stack_bridge.dart';
 import '../interpreter/ast/ast_dartnative_sub_barrels.dart';
 import '../interpreter/ast/host_api_bridge.dart';
 import '../interpreter/ast/ast_widget_proxies.dart';
@@ -217,6 +218,9 @@ class AstInterpreterRunner {
       runner,
       serverUrlProvider: () => currentServerUrl,
     );
+    // Auto-chunk large Positioned-only Stacks to avoid DartNative < 1.10.1
+    // O(N^2) native subview add stalls in IOSNativeBindings._flushBatch.
+    registerAstChunkedStackBridge(runner);
     // Host ServerComponentView for guest code
     // (`package:dartnative_go/server_component.dart`). The loader reads the
     // live server URL per fetch, so URL changes after init are picked up.
