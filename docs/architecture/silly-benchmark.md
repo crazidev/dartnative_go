@@ -28,34 +28,6 @@ show the slow adds again. The headless suites cover layout and metrics, not
 frame rate. Provenance is in
 [`silly_benchmark/VENDORED.md`](../../silly_benchmark/VENDORED.md).
 
-## Building an iOS IPA for a phone
-
-[`.github/workflows/ios-ffi.yml`](../../.github/workflows/ios-ffi.yml) builds
-**only** the iPhone IPA of this app — no Android build, no Simulator build —
-and publishes it to AppDrop so the FFI PR can be installed on a real device.
-It runs on manual dispatch, on pushes to `feat/silly-benchmark`, and on pull
-requests touching `silly_benchmark/` or `third_party/`. The IPA is also
-uploaded as the `dn-silly-benchmark-ipa-<run id>` artifact.
-
-```sh
-gh workflow run ios-ffi.yml --ref feat/silly-benchmark
-```
-
-### AppDrop link
-
-This workflow reuses the repository's existing `APPDROP_UPDATE_LINK` secret —
-the same link the official `dngo` builds update. No extra secret or AppDrop
-setup is needed.
-
-That means each benchmark build **replaces** the app on that link
-(`com.chinukb.dnSillyBenchmark` instead of `com.beatcodestudio.dngo`). It is
-fine while only one person is testing; do not use it alongside a `dngo` build
-you expect to keep installed. The branch name is passed as the AppDrop label so
-the two kinds of build can be told apart in its history.
-
-The workflow still checks the key against the link before building, so a
-misconfigured secret fails in seconds.
-
 ## What the suites prove
 
 | Suite | Engine | Tests |
