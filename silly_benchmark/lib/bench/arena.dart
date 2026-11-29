@@ -118,26 +118,18 @@ class _BallArenaState extends State<BallArena> {
 
   @override
   Widget build(BuildContext context) {
-    const group = BenchController.batch;
     return SizedBox(
       width: _sized ? _w : 0,
       height: _sized ? _h : 0,
       child: Stack(
         children: [
-          for (var start = 0; start < _balls.length; start += group)
-            Positioned.fill(
-              child: Stack(
-                children: [
-                  for (final b in _balls.skip(start).take(group))
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      child: Transform.translate(
-                        offset: Offset(b.x, b.y),
-                        child: b.view,
-                      ),
-                    ),
-                ],
+          for (final b in _balls)
+            Positioned(
+              left: 0,
+              top: 0,
+              child: Transform.translate(
+                offset: Offset(b.x, b.y),
+                child: b.view,
               ),
             ),
         ],

@@ -6,7 +6,7 @@ Every ball is a real native view (a `UIView` on iOS, a `View` on Android), not a
 
 ## Run
 
-Use a real phone and a release build. Debug numbers mean nothing.
+Use a real phone and a release build. Debug numbers mean nothing. Use DartNative 1.10.1 or newer: older versions are slow to add views to a big `Stack` (see Findings).
 
 ```sh
 dn pub get
@@ -15,12 +15,14 @@ dn run --release
 
 ## Findings
 
-All runs were on an iPhone 12 (60 Hz), release build.
+All runs were on an iPhone 12 (60 Hz), release build, with DartNative 1.10.0.
 
-- **Adding views to one big parent is the slow part.** With every ball in a single `Stack`, each frame that adds balls costs about 0.23 µs × N², where N is the number of balls already there. Ramping to 1000 balls over 30 s, the frame rate fell to 20 fps at 360 balls, 7 fps at 680 and 4 fps at 1000. CPU stayed near 100%, and 1076 frames were missed. Giving the balls keys made no difference.
+- **Adding views to one big parent was the slow part.** With every ball in a single `Stack`, each frame that added balls cost about 0.23 µs × N², where N is the number of balls already there. Ramping to 1000 balls over 30 s, the frame rate fell to 20 fps at 360 balls, 7 fps at 680 and 4 fps at 1000. CPU stayed near 100%, and 1076 frames were missed. Giving the balls keys made no difference.
 - **Moving views is cheap.** Once nothing is being added, 1000 to 1500 balls hold 60 fps at about 38% CPU.
-- **Grouping fixes it.** Putting the balls in small `Stack`s of 50 keeps each parent small. The same 1000-ball ramp then held 60 fps the whole way, with 0 missed frames and a peak CPU of 47%.
+- **Grouping worked around it.** Putting the balls in small `Stack`s of 50 kept each parent small. The same 1000-ball ramp then held 60 fps the whole way, with 0 missed frames and a peak CPU of 47%.
 - **Memory stays low.** RSS was about 70 MB with 1000 balls.
+
+DartNative 1.10.1 fixes the slow adds, so the balls are in one `Stack` again and the groups are gone. The numbers above have not been measured again on the iPhone 12 since.
 
 ## The panel
 

@@ -17,6 +17,17 @@ Run it with:
 dn test test/silly_benchmark
 ```
 
+## Upstream PR #1
+
+Upstream [`dn-silly-benchmark#1`](https://github.com/Chinmay-KB/dn-silly-benchmark/pull/1)
+("One Stack for all the balls") is applied to `silly_benchmark/`: the balls are
+back in one `Stack` and the grouped stacks of 50 are gone. PR #1 targets
+DartNative 1.10.1, which fixes the slow view adds those groups worked around;
+this repo pins 1.8.0 (1.10.1 is not released here), so high ball counts will
+show the slow adds again. The headless suites cover layout and metrics, not
+frame rate. Provenance is in
+[`silly_benchmark/VENDORED.md`](../../silly_benchmark/VENDORED.md).
+
 ## Building an iOS IPA for a phone
 
 [`.github/workflows/ios-ffi.yml`](../../.github/workflows/ios-ffi.yml) builds
