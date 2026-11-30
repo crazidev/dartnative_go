@@ -36,6 +36,7 @@ export 'src/runtime/callable.dart';
 export 'src/runtime/declaration_registry.dart';
 export 'src/runtime/declaration_visitor.dart';
 export 'src/runtime/library_property.dart';
+export 'src/runtime/fast_compiler.dart';
 export 'src/runtime/interpreter_visitor.dart';
 
 // Async execution support

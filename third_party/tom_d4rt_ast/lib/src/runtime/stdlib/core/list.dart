@@ -237,9 +237,24 @@ class ListCore {
       'forEach': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'List.forEach', atMost: 1);
         final callback = positionalArgs[0];
-        // Bug-95 FIX: Accept both InterpretedFunction/Callable and native
-        // Dart Function tear-offs (like `print`).
-        for (final element in target as List) {
+        final list = target as List;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, callback);
+        if (fast != null) {
+          final prev = identical(D4.activeVisitor, visitor)
+              ? visitor
+              : D4.pushActiveVisitor(visitor);
+          final pushed = !identical(prev, visitor);
+          try {
+            final len = list.length;
+            for (var i = 0; i < len; i++) {
+              fast(list[i]);
+            }
+          } finally {
+            if (pushed) D4.popActiveVisitor(prev);
+          }
+          return null;
+        }
+        for (final element in list) {
           if (callback is Callable) {
             D4.enterInterpreted(visitor, callback, [element], {});
           } else if (callback is Function) {
@@ -271,6 +286,8 @@ class ListCore {
       'map': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'List.map', atMost: 1);
         final toElement = positionalArgs[0] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, toElement);
+        if (fast != null) return (target as List).map(fast);
         return (target as List).map(
           (element) => D4.enterInterpreted(visitor, toElement, [element], {}),
         );
@@ -278,6 +295,10 @@ class ListCore {
       'where': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'List.where', atMost: 1);
         final test = positionalArgs[0] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, test);
+        if (fast != null) {
+          return (target as List).where((element) => fast(element) as bool);
+        }
         return (target as List).where(
           (element) =>
               D4.enterInterpreted(visitor, test, [element], {}) as bool,
@@ -309,6 +330,24 @@ class ListCore {
         D4.checkArity(positionalArgs, 'List.fold', atMost: 2);
         final initialValue = positionalArgs[0];
         final combine = positionalArgs[1] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback2(visitor, combine);
+        if (fast != null) {
+          final prev = identical(D4.activeVisitor, visitor)
+              ? visitor
+              : D4.pushActiveVisitor(visitor);
+          final pushed = !identical(prev, visitor);
+          try {
+            final list = target as List;
+            var acc = initialValue;
+            final len = list.length;
+            for (var i = 0; i < len; i++) {
+              acc = fast(acc, list[i]);
+            }
+            return acc;
+          } finally {
+            if (pushed) D4.popActiveVisitor(prev);
+          }
+        }
         return (target as List).fold(
           initialValue,
           (previousValue, element) => D4.enterInterpreted(visitor, combine, [
@@ -566,9 +605,23 @@ class ListCore {
           }
         } else {
           final compare = positionalArgs[0] as Callable;
-          (target as List).sort(
-            (a, b) => D4.enterInterpreted(visitor, compare, [a, b], {}) as int,
-          );
+          final fast = AstFastCompiler.tryBuildCallback2(visitor, compare);
+          if (fast != null) {
+            final prev = identical(D4.activeVisitor, visitor)
+                ? visitor
+                : D4.pushActiveVisitor(visitor);
+            final pushed = !identical(prev, visitor);
+            try {
+              (target as List).sort((a, b) => fast(a, b) as int);
+            } finally {
+              if (pushed) D4.popActiveVisitor(prev);
+            }
+          } else {
+            (target as List).sort(
+              (a, b) =>
+                  D4.enterInterpreted(visitor, compare, [a, b], {}) as int,
+            );
+          }
         }
         return null;
       },
