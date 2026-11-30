@@ -66,10 +66,7 @@ class DngoConfigParser {
       app: appConfig,
       platforms: PlatformsConfig(
         ios: IosConfig(
-          minimumDeploymentTarget: IosVersion(
-            _int(ios, 'major') ?? 16,
-            _int(ios, 'minor') ?? 0,
-          ),
+          minimumDeploymentTarget: _parseIosVersion(ios),
           supportedOrientations: _parseIosOrientations(ios),
           supportsIpad: _bool(ios, 'supportsIpad') ?? true,
           appGroup: _string(ios, 'appGroup'),
@@ -77,6 +74,7 @@ class DngoConfigParser {
           querySchemes: _parseStringCollection(ios, 'querySchemes'),
           urlSchemes: _parseStringCollection(ios, 'urlSchemes'),
           associatedDomains: _parseStringCollection(ios, 'associatedDomains'),
+          permissions: _parseStringMap(ios, 'permissions'),
           icon: iosIcon,
           splash: iosSplash,
         ),
@@ -121,6 +119,21 @@ String _stripComments(String source) {
     out.write(char);
   }
   return out.toString();
+}
+
+/// Reads `minimumDeploymentTarget: IosVersion(16, 1)` (positional, the form
+/// `prebuild:init` writes) and the named `major:` / `minor:` form.
+IosVersion _parseIosVersion(String source) {
+  final positional = RegExp(
+    r'IosVersion\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)',
+  ).firstMatch(source);
+  if (positional != null) {
+    return IosVersion(
+      int.parse(positional.group(1)!),
+      int.parse(positional.group(2) ?? '0'),
+    );
+  }
+  return IosVersion(_int(source, 'major') ?? 16, _int(source, 'minor') ?? 0);
 }
 
 Set<IosOrientation> _parseIosOrientations(String source) {

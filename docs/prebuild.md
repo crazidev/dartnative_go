@@ -147,6 +147,41 @@ plugins: [
 First-party helpers such as `mediaPickerConfig()` and `notificationsConfig()`
 work the same way: if they appear in `plugins:`, they are the source of truth.
 
+### App-wide iOS strings
+
+iOS stores **one** purpose string per permission for the whole app, not one per
+caller. When the app offers a capability through several plugins, or the shell
+wants a single voice across all of them, write the strings once under
+`platforms.ios.permissions` instead of repeating them per plugin:
+
+```dart
+platforms: PlatformsConfig(
+  ios: IosConfig(
+    permissions: {
+      'NSCameraUsageDescription': 'Scan a QR code or take a photo.',
+      'NSMicrophoneUsageDescription': 'Record audio in apps you open.',
+    },
+  ),
+),
+```
+
+These win over a plugin's `build_config.dart` or `plugins:` entry, and keys
+removed from the map are removed from `Info.plist`.
+
+### Targets, extensions and versions
+
+- **Bundle ids.** Prebuild rewrites the app target's id and keeps each
+  extension's own suffix, so `com.example.app` and `com.example.app.Widgets`
+  stay distinct. If an extension already carries the app's id, prebuild warns:
+  Xcode rejects two targets with the same identifier.
+- **Versions.** `CFBundleShortVersionString` and `CFBundleVersion` are left
+  alone when the project computes them from a build setting
+  (`$(DN_BUILD_NAME)` / `$(DN_BUILD_NUMBER)`), so `dn build --build-name` and
+  `--build-number` still reach the bundle.
+- **App Group and Live Activities.** `appGroup` and `supportsLiveActivities`
+  are written only when set; leaving them unset never removes a value the
+  project already has.
+
 ### Removal
 
 When the app drops the plugin (or you delete `build_config.dart`) and runs

@@ -1,0 +1,710 @@
+name: iOS
+
+# Builds two artifacts on every run:
+#   * an unsigned device .ipa   -> re-signed and shared by AppDrop
+#   * a Simulator .app          -> for local/CI testing only
+#
+# AppDrop re-signs the IPA with each installer's Apple ID, so the runner needs
+# no certificates, provisioning profiles or Apple developer account.
+#
+# Every build publishes its IPA to the same AppDrop link, including builds from
+# `main`, tags and pull requests, so a branch build can always be installed on
+# a phone. For an unsigned iPhone IPA with no publishing at all, see
+# ios-unsigned.yml.
+#
+# See docs/ci.md for the required secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: AppDrop label (defaults to the branch or tag name)
+        required: false
+        type: string
+      publish_only:
+        description: Skip the build and re-publish an existing IPA artifact
+        required: false
+        default: false
+        type: boolean
+      artifact_build:
+        description: Build number of the IPA artifact to re-publish (defaults to the newest)
+        required: false
+        type: string
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/ios.yml"
+      - "ios/**"
+      - "lib/**"
+      - "pkgs/**"
+      - "third_party/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "buildkit.yaml"
+      - "buildkit_ast.yaml"
+      - "dn_plugins.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Unique per workflow run, so AppDrop always sees a new build number.
+  BUILD_NUMBER: ${{ github.run_id }}
+  # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
+  # Its pubspec.lock pins 0.1.1, which only exists on `dev`; `main` is 0.1.0 and
+  # omits `static_framework = true`, so FlexLayout (a static binary) breaks
+  # `pod install` with "transitive dependencies that include statically linked
+  # binaries". The clone is checked against the lockfile below.
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+  # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # The DartNative release this app is built with. `pubspec.lock` and
+  # `dn_plugins.lock` record 1.8.0, and the plugin versions resolved against
+  # it, so CI must not build with whatever `latest` happens to be: that
+  # silently re-stamps the app with a newer SDK and can change native output.
+  DN_RELEASE: "1.8.0"
+  # Temporary workaround for the onnxruntime pod outage (see docs/ci.md).
+  # Remove this block and the three "onnxruntime" steps below once
+  # https://download.onnxruntime.ai serves the pod archives again.
+  DN_ONNX_C_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-c-1.23.0.zip
+  DN_ONNX_OBJC_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-objc-1.23.0.zip
+  DN_ONNX_C_SHA256: 9da435985bbdc61af74ad39e932b036b748e25a9245d28aed251b2bcc0bd813d
+  DN_ONNX_OBJC_SHA256: 6b70a6fbb362ccc2100da1a3a99be8f048ed76ad269e472d1db58741f86dd330
+
+jobs:
+  build:
+    name: Build unsigned IPA + Simulator
+    # `publish_only` re-publishes an existing artifact instead (see the
+    # `publish-only` job), so the expensive build is skipped entirely.
+    if: ${{ !inputs.publish_only }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    # Job-level so a step's `if:` can test it (`secrets` is not a valid context
+    # in `if:`). Empty on fork PRs, which cannot read repository secrets.
+    env:
+      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+      # AppDrop reads this itself when the update link carries no `#<key>`
+      # fragment. Keeping the key separate avoids a `#` being lost in transit.
+      APPDROP_MANAGE_KEY: ${{ secrets.APPDROP_MANAGE_KEY }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`.
+      # GitHub only checks out this repository, so clone the dependency next to
+      # it, then make sure its version is the one pubspec.lock was resolved
+      # against: a path dependency records only the version, so a drift between
+      # the branch and the lockfile would otherwise surface as a confusing pod
+      # error much later in the build.
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
+            exit 1
+          fi
+
+      # Cache keys have to be known before the caches are restored. The SDK
+      # sha256 is the identity of the published tool tarball; the
+      # native_bottomsheet commit is part of the pod inputs because the repo is
+      # cloned from its default branch rather than pinned.
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+          echo "DartNative SDK tarball: $sdk_sha"
+          echo "native_bottomsheet:     $bottomsheet_sha"
+          echo "Xcode:                  $xcode"
+
+      - name: Set up Node.js for AppDrop
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # `npx appdrop` re-downloads its package on every run otherwise.
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: dn-npm-${{ runner.os }}-${{ hashFiles('.github/workflows/ios.yml') }}
+          restore-keys: |
+            dn-npm-${{ runner.os }}-
+
+      # `~/zero` is the SDK root: the dn tool, its bundled Dart SDK and the
+      # engine artifacts downloaded on first run (~900 MB). The key includes
+      # the pinned release, so a cache written while on another release is
+      # never reused as if it were this one. An exact hit skips the installer
+      # entirely; a restore-key hit (newer `latest` tarball) still reinstalls
+      # the tool but the installer keeps `bin/cache`, which is the expensive
+      # part, and `dn use` below puts it back on the pinned release.
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      # Resolved package tarballs. A new lockfile only adds to this cache, so
+      # restore-keys let a miss still reuse everything unchanged.
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      # CocoaPods spec metadata, used only when pod install actually runs.
+      - name: Cache CocoaPods specs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            dn-pods-specs-${{ runner.os }}-
+
+      # Installed pods plus the tool's pod fingerprint
+      # (build/ios/pod_inputs.fingerprint, written by `dn build`). When the
+      # fingerprint still matches, `dn build` skips `pod install` entirely.
+      # Every input the fingerprint hashes is in this key, so a stale entry can
+      # only cause a cache miss, never a wrong build.
+      - name: Cache installed pods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+
+      # The whole `build/` tree (not just `build/ios`): compiled pods,
+      # frameworks, .app bundles and intermediate objects, so a rebuild only
+      # recompiles what changed. Exported IPAs/zips are swept out before the
+      # cache is saved (see the cleanup step); the upload artifacts are the
+      # only place they live.
+      #
+      # The key carries the Xcode version: a build directory produced by a
+      # different toolchain is worse than none. `v2` marks the wider path.
+      - name: Cache iOS build products
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
+
+      # `pod install` is skipped only when Podfile.lock is not older than
+      # Podfile. A fresh checkout makes their mtimes arbitrary, so align them.
+      - name: Normalize pod timestamps
+        run: |
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
+
+      # A full SDK cache hit needs no installer run at all; a partial hit keeps
+      # the engine cache while the installer swaps in the new tool. Either way
+      # `dn use` finishes the job: the tarball is always `latest`, so the
+      # pinned release is selected explicitly. It exits immediately when that
+      # release is already in use, so a cache hit stays fast.
+      - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+
+          # Fail loudly rather than build with an unintended release.
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
+
+      # The license key is compiled into the app. Without it a build still
+      # succeeds but shows the license screen on device, so release builds
+      # refuse to continue. Fork PRs cannot see secrets, so they only warn.
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::DN_LICENSE_KEY is not set; this PR build carries the free demo token and will show the license screen on device."
+            else
+              echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+              exit 1
+            fi
+          else
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      # Validated here, not in the publish step: a bad AppDrop configuration
+      # should fail in seconds rather than after a full Xcode build. AppDrop
+      # accepts either link form for `--update` — the share link (.../d/<id>)
+      # or the update link (.../d/<id>/manage#<key>) — but it always needs the
+      # manage *key*, from the link's `#<key>` fragment or from
+      # APPDROP_MANAGE_KEY (AppDrop reads that variable itself).
+      - name: Check AppDrop publishing configuration
+        if: ${{ env.APPDROP_UPDATE_LINK != '' }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
+            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id> or .../manage#<key>)."
+            exit 1
+          fi
+
+          # Mask the manage key up front: AppDrop echoes it in its JSON, and
+          # workflow logs of a public repository are public.
+          key="${APPDROP_UPDATE_LINK##*#}"
+          [ "$key" = "$APPDROP_UPDATE_LINK" ] && key="${APPDROP_MANAGE_KEY:-}"
+          if [ -n "$key" ]; then
+            echo "::add-mask::$key"
+          fi
+
+          case "$APPDROP_UPDATE_LINK" in
+            *"#"*) echo "APPDROP_UPDATE_LINK carries its own manage key." ;;
+            *)
+              if [ -z "${APPDROP_MANAGE_KEY:-}" ]; then
+                echo "::error::APPDROP_UPDATE_LINK has no '#<key>' fragment and APPDROP_MANAGE_KEY is not set. AppDrop needs the manage key to publish. Either store the update link (.../d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or store just the key as APPDROP_MANAGE_KEY. Run 'npx appdrop links' on the machine that created the link to see it."
+                exit 1
+              fi
+              echo "Using APPDROP_MANAGE_KEY."
+              ;;
+          esac
+
+          # The drop id is public (it is in the share URL), so print it: when a
+          # key belongs to another app, this is what identifies the mismatch.
+          id="${APPDROP_UPDATE_LINK#*/d/}"
+          id="${id%%/*}"
+          id="${id%%#*}"
+          echo "AppDrop drop id: $id"
+          echo "The key must belong to that id. Compare it with the app you expect."
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      # --- onnxruntime pod outage workaround (temporary) -------------------
+      # `download.onnxruntime.ai` serves a *.azureedge.net certificate and
+      # 404s every pod archive, and microsoft/onnxruntime is private, so
+      # CocoaPods cannot fetch onnxruntime-c/-objc. dartnative_supertonic_tts
+      # needs them through dartnative_onnxruntime, so the app cannot build
+      # without them. Pin both pods to checksum-verified mirrors until
+      # upstream recovers. Delete these three steps and the DN_ONNX_* env
+      # vars when it does.
+      - name: Cache onnxruntime mirror archives
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/dn-onnx-mirror
+          key: dn-onnx-${{ env.DN_ONNX_C_SHA256 }}-${{ env.DN_ONNX_OBJC_SHA256 }}
+
+      - name: Verify onnxruntime mirror archives
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/dn-onnx-mirror"
+          mkdir -p "$dir"
+
+          verify() { # <url> <sha256> <file name>
+            local out="$dir/$3"
+            if [ ! -f "$out" ]; then
+              curl -fsSL --retry 3 --retry-all-errors -o "$out" "$1"
+            fi
+            local got
+            got="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+            if [ "$got" != "$2" ]; then
+              echo "::error::$3 checksum mismatch: expected $2, got $got"
+              exit 1
+            fi
+            echo "verified $3"
+          }
+
+          verify "$DN_ONNX_C_URL" "$DN_ONNX_C_SHA256" pod-archive-onnxruntime-c-1.23.0.zip
+          verify "$DN_ONNX_OBJC_URL" "$DN_ONNX_OBJC_SHA256" pod-archive-onnxruntime-objc-1.23.0.zip
+
+      # The archives carry no podspec, and CocoaPods forbids a version together
+      # with an external source ("A dependency with an external source may not
+      # specify version requirements"). So generate each podspec from trunk,
+      # point only its `source` at the verified mirror, and let the podspec
+      # carry the version. Trunk specs are immutable, so this is deterministic.
+      - name: Pin onnxruntime pods to the verified mirror
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+
+          VERSION = "1.23.0"
+          UA = {"User-Agent": "CocoaPods/1.17.0"}
+          mirrors = {
+              "onnxruntime-c": os.environ["DN_ONNX_C_URL"],
+              "onnxruntime-objc": os.environ["DN_ONNX_OBJC_URL"],
+          }
+
+          out = Path("ios/dn-ci")
+          out.mkdir(exist_ok=True)
+          for name, mirror in mirrors.items():
+              digest = hashlib.md5(name.encode()).hexdigest()
+              url = (
+                  f"https://cdn.cocoapods.org/Specs/{digest[0]}/{digest[1]}/{digest[2]}"
+                  f"/{name}/{VERSION}/{name}.podspec.json"
+              )
+              request = urllib.request.Request(url, headers=UA)
+              spec = json.load(urllib.request.urlopen(request, timeout=60))
+              if spec.get("version") != VERSION:
+                  raise SystemExit(f"{name}: unexpected version {spec.get('version')!r}")
+              spec["source"] = {"http": mirror}
+              path = out / f"{name}.podspec.json"
+              path.write_text(json.dumps(spec, indent=2) + "\n")
+              print(f"wrote {path}")
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text()
+          marker = "# dn-ci-onnxruntime-mirror"
+          if marker in text:
+              print("ios/Podfile already patched")
+          else:
+              anchor = "target 'Runner' do\n"
+              if anchor not in text:
+                  raise SystemExit("cannot find the target 'Runner' block in ios/Podfile")
+              lines = [
+                  "",
+                  f"  {marker}: upstream archives are unavailable; these podspecs",
+                  "  # point at checksum-verified mirrors and carry the version.",
+              ]
+              for name in mirrors:
+                  lines.append(
+                      f"  pod '{name}', :podspec => File.join(__dir__, 'dn-ci', '{name}.podspec.json')"
+                  )
+              podfile.write_text(text.replace(anchor, anchor + "\n".join(lines) + "\n", 1))
+              print("patched ios/Podfile")
+          PY
+          grep -n "onnxruntime" ios/Podfile
+          grep -n '"http"' ios/dn-ci/*.podspec.json
+
+      # ios/Podfile.lock pins onnxruntime-c/-objc at 1.30.0, so a plain
+      # `pod install` refuses the 1.23.0 podspecs ("could not find compatible
+      # versions"). Re-resolve only those two pods; everything else keeps the
+      # versions from the committed lock. `dn build` then runs `pod install`,
+      # which finds the lock already consistent.
+      #
+      # The Podfile's post-install hook needs the engine artifacts, and `dn
+      # build` normally precaches them itself; running `pod update` first means
+      # fetching them here instead.
+      - name: Precache iOS engine artifacts
+        run: dn precache --ios
+
+      - name: Re-resolve onnxruntime pods
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          pod update onnxruntime-c onnxruntime-objc
+          grep -n "onnxruntime" Podfile.lock
+
+      # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
+      - name: Build unsigned device app
+        run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+
+      - name: Package unsigned IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          ipa_dir="build/ios/ipa"
+          ipa="$ipa_dir/dngo-unsigned-$BUILD_NUMBER.ipa"
+          rm -rf "$ipa_dir/Payload"
+          mkdir -p "$ipa_dir/Payload"
+          cp -R "$app" "$ipa_dir/Payload/Runner.app"
+          ditto -c -k --sequesterRsrc --keepParent "$ipa_dir/Payload" "$ipa"
+          echo "path=$ipa" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$ipa")" >> "$GITHUB_OUTPUT"
+          ls -lh "$ipa"
+
+      # Release mode cannot be built for the Simulator, so use debug.
+      - name: Build Simulator app
+        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
+
+      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
+      # is already stored as a zip by upload-artifact, and keeping the bundle
+      # intact means it can be dragged straight into an iOS Simulator.
+      - name: Collect Simulator app
+        id: simulator
+        run: |
+          set -euo pipefail
+          app="build/ios/iphonesimulator/Runner.app"
+          test -d "$app"
+          echo "path=$app" >> "$GITHUB_OUTPUT"
+          du -sh "$app"
+
+      # Two separate artifacts, one per deliverable: the unsigned IPA that
+      # AppDrop re-signs, and the Simulator bundle for local testing. They are
+      # downloaded independently instead of sharing one archive.
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-ipa-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-simulator-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.simulator.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publishes on every event, including pull requests, so a branch build can
+      # be installed on a phone. No dispatch input can skip it; it is skipped
+      # only when the secret is unavailable (fork PRs cannot read secrets).
+      # APPDROP_UPDATE_LINK is
+      # required: AppDrop shows the app's update link only once, when the link
+      # is first created, and this workflow deliberately does not keep it (see
+      # docs/ci.md). Publishing without it would create a new share link that
+      # nobody could ever update, so a repository build fails instead.
+      - name: Publish to AppDrop
+        if: ${{ env.APPDROP_UPDATE_LINK != '' }}
+        env:
+          APPDROP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
+          # Re-running the same workflow reuses its run id; AppDrop needs --force
+          # to accept the same build number again.
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
+            args+=(--force)
+          fi
+
+          raw="build/ios/appdrop-raw.json"
+          err="build/ios/appdrop-stderr.log"
+          # AppDrop writes progress to stderr and the JSON to stdout. Keep the
+          # two streams apart: merging them with 2>&1 makes the first progress
+          # line ("DartNative Go (...), version ...") land in the JSON file and
+          # jq fails with "Invalid numeric literal". AppDrop's JSON includes
+          # manageKey and claimUrl, so only the sanitised summary is printed.
+          if ! npx --yes appdrop "${{ steps.ipa.outputs.path }}" "${args[@]}" > "$raw" 2> "$err"; then
+            # Print the failure, but never the success payload: it carries
+            # manageKey and claimUrl. Mask anything key-shaped first.
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$err" "$raw"
+            # The most common misconfiguration: the key and the link come from
+            # different apps, so AppDrop answers 403 "This key can't update this
+            # link". Say what to do rather than leaving the raw 403.
+            if grep -q "can't update this link" "$err" "$raw" 2>/dev/null; then
+              echo "::error::AppDrop rejected the key (403): it does not belong to the app in APPDROP_UPDATE_LINK. Store that app's update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK — it carries its own key, so the two cannot mismatch — or set APPDROP_MANAGE_KEY to the key of that same link. Run 'npx appdrop links' on the machine that created the link."
+            fi
+            exit 1
+          fi
+          sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' "$err"
+          rm -f "$err"
+          jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' "$raw"
+          # Drop manageUrl/manageKey: they grant update access and AppDrop only
+          # shows them once. Keep that link in the APPDROP_UPDATE_LINK secret.
+          jq '{url, id, name, bundleId, version, shortVersion}' "$raw" \
+            > build/ios/appdrop.json
+          rm -f "$raw"
+
+          url="$(jq -r '.url // empty' build/ios/appdrop.json)"
+          if [ -n "$url" ]; then
+            {
+              echo "### AppDrop"
+              echo ""
+              echo "Install on iPhone: $url"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload AppDrop metadata
+        if: ${{ always() && hashFiles('build/ios/appdrop.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-appdrop-${{ env.BUILD_NUMBER }}
+          path: build/ios/appdrop.json
+          retention-days: 14
+
+      # Runs after every upload and before the cache is saved. Keeps the whole
+      # `build/` tree but removes every packaged IPA/zip and AppDrop metadata
+      # file from it, so the cache never contains an exported binary.
+      - name: Trim exported binaries from the build cache
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d build ]; then
+            find build -type f \( -name '*.ipa' -o -name '*.zip' -o -name 'appdrop*.json' \) -delete
+            find build -depth -type d -name ipa -exec rm -rf {} +
+          fi
+          echo "build/ tree now holds:"
+          du -sh build 2>/dev/null || true
+          find build -type f \( -name '*.ipa' -o -name '*.zip' \) 2>/dev/null || true
+
+  # Re-publishes an IPA this workflow already built, without rebuilding it.
+  #
+  # A full build is ~20 minutes on macOS; checking the AppDrop configuration —
+  # the link, the manage key, the label — should not cost that. Dispatch the
+  # workflow with `publish_only: true` and it downloads the newest
+  # `dngo-ipa-*` artifact (or the one named by `artifact_build`) on a Linux
+  # runner and publishes it, in about a minute.
+  publish-only:
+    name: Re-publish an existing IPA
+    if: ${{ inputs.publish_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      actions: read # download the IPA artifact from an earlier run
+
+    env:
+      APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+      APPDROP_MANAGE_KEY: ${{ secrets.APPDROP_MANAGE_KEY }}
+      APPDROP_LABEL: ${{ inputs.label || github.ref_name }}
+      ARTIFACT_BUILD: ${{ inputs.artifact_build }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: Check the link, the key and the app
+        run: |
+          set -euo pipefail
+          if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
+            echo "::error::APPDROP_UPDATE_LINK is not set (see docs/ci.md)."
+            exit 1
+          fi
+          if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
+            echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id>)."
+            exit 1
+          fi
+
+          id="${APPDROP_UPDATE_LINK#*/d/}"
+          id="${id%%/*}"
+          id="${id%%#*}"
+          key="${APPDROP_UPDATE_LINK##*#}"
+          [ "$key" = "$APPDROP_UPDATE_LINK" ] && key="${APPDROP_MANAGE_KEY:-}"
+          if [ -z "$key" ]; then
+            echo "::error::No manage key. Store the update link (…/d/<id>/manage#<key>) as APPDROP_UPDATE_LINK, or the key as APPDROP_MANAGE_KEY."
+            exit 1
+          fi
+          # AppDrop echoes the key in its JSON; mask it in case anything prints it.
+          echo "::add-mask::$key"
+
+          # The drop's public metadata says which app this link belongs to. The
+          # id itself is masked in logs (it is part of a secret), so name,
+          # bundle id and last version are what identify it.
+          meta="$(curl -fsSL "https://appdrop.app/api/drops/$id")"
+          echo "$meta" | jq -r '"link -> \(.name) (\(.bundleId)), last build \(.version)"'
+
+          # Authorize without uploading: this endpoint needs the manage key, so
+          # a 403 here is the same mismatch that would fail the upload, caught
+          # before any bytes are sent.
+          code="$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "authorization: Bearer $key" \
+            "https://appdrop.app/api/drops/$id/crashes")"
+          case "$code" in
+            200) echo "The manage key belongs to this link." ;;
+            401|403)
+              echo "::error::The manage key does NOT belong to this link (HTTP $code). APPDROP_UPDATE_LINK points at $(echo "$meta" | jq -r '"\(.name) (\(.bundleId))"'), so the key must be that app's update key. Run 'npx appdrop links' on the machine that created the link and store the whole update link (…/manage#<key>) as APPDROP_UPDATE_LINK."
+              exit 1
+              ;;
+            *) echo "::warning::Could not verify the key (HTTP $code); continuing." ;;
+          esac
+
+      - name: Download the IPA artifact
+        run: |
+          set -euo pipefail
+          if [ -n "${ARTIFACT_BUILD:-}" ]; then
+            name="dngo-ipa-$ARTIFACT_BUILD"
+            id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
+              --jq ".artifacts[]|select(.name==\"$name\")|.id" | head -1)"
+          else
+            id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
+              --jq '.artifacts[]|select(.expired==false and (.name|startswith("dngo-ipa-")))|.id' | head -1)"
+          fi
+          if [ -z "${id:-}" ]; then
+            echo "::error::No IPA artifact found. Run the build first, or pass artifact_build."
+            exit 1
+          fi
+          echo "Downloading artifact $id"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > ipa.zip
+          unzip -o -q ipa.zip -d ipa
+          ipa="$(find ipa -name '*.ipa' | head -1)"
+          test -n "$ipa"
+          ls -lh "$ipa"
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      - name: Publish to AppDrop
+        run: |
+          set -euo pipefail
+          # This job always re-publishes an artifact that was already built,
+          # so its CFBundleVersion is usually already live on the drop. AppDrop
+          # rejects a reused build number with 409 unless --force is passed.
+          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK" --force)
+          # AppDrop writes progress to stderr, the JSON to stdout. Merging them
+          # with 2>&1 puts a progress line in the JSON and breaks jq.
+          npx --yes appdrop "$IPA" "${args[@]}" > appdrop-raw.json 2> appdrop-stderr.log || {
+            sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-stderr.log appdrop-raw.json
+            exit 1
+          }
+          sed -E 's/(manageKey"?[: ]+"?)[A-Za-z0-9_-]{8,}/\1***/g; s/(#key=)[A-Za-z0-9_-]{8,}/\1***/g' appdrop-stderr.log
+          jq -r '"published \(.name) (\(.bundleId)) build \(.version) to \(.url) revision \(.revision // "?")"' appdrop-raw.json
+
+          jq '{url, id, name, bundleId, version, shortVersion}' appdrop-raw.json \
+            > appdrop.json
+          url="$(jq -r '.url // empty' appdrop.json)"
+          if [ -n "$url" ]; then
+            {
+              echo "### AppDrop"
+              echo ""
+              echo "Install on iPhone: $url"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

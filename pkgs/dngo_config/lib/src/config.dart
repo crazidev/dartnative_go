@@ -31,6 +31,11 @@ class DngoConfig {
   int? get androidMinSdk => platforms.android.minSdk;
   int? get androidTargetSdk => platforms.android.targetSdk;
   int get iosDeploymentTarget => platforms.ios.minimumDeploymentTarget.major;
+
+  /// `major.minor`, for the places that want the full deployment target
+  /// (`platform :ios, '16.1'`, `IPHONEOS_DEPLOYMENT_TARGET = 16.1`).
+  String get iosDeploymentTargetString =>
+      platforms.ios.minimumDeploymentTarget.toString();
   AndroidAppIcon? get androidIcon =>
       platforms.android.icon ?? app.icon?.toAndroid();
   IosAppIcon? get iosIcon => platforms.ios.icon ?? app.icon?.toIOS();
@@ -40,12 +45,16 @@ class DngoConfig {
 
   Map<String, String> get iosPermissions => {
     for (final plugin in plugins) ...plugin.iosPermissions,
+    // App-level strings win: iOS has one purpose string per permission for
+    // the whole app, so the app's own wording is the authoritative one.
+    ...platforms.ios.permissions,
   };
 
   Set<String> get managedIosPermissionKeys => {
     for (final plugin in defaultPluginConfigs.values)
       ...plugin.managedIosPermissionKeys,
     for (final plugin in plugins) ...plugin.managedIosPermissionKeys,
+    ...platforms.ios.permissions.keys,
   };
 
   Set<String> get androidPermissions => {

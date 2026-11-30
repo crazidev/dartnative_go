@@ -25,7 +25,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.dartnative_go"
+        applicationId = "com.beatcodestudio.dngo"
         // You can update the following values to match your application needs.
         minSdk = 26
         targetSdk = dartnative.targetSdkVersion
