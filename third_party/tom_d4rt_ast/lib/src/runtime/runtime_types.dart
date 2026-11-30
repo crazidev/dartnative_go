@@ -205,12 +205,27 @@ class InterpretedClass implements Callable, RuntimeType {
     return _fastFieldIsDouble!;
   }
 
+  Set<String>? _staticConstFieldNames;
+
+  /// Records that [name] is a `static const` field on this class (immutable
+  /// for the lifetime of this class generation).
+  void markStaticConstField(String name) {
+    (_staticConstFieldNames ??= <String>{}).add(name);
+  }
+
+  /// True when [name] is declared `static const` on this class.
+  @pragma('vm:prefer-inline')
+  bool isStaticConstField(String name) =>
+      _staticConstFieldNames?.contains(name) ?? false;
+
   // Fast-init metadata for simple classes with no superclass, no mixins, no
   // type parameters, and no field initializers or late fields (e.g. data/model
   // classes constructed inside hot loops). Avoids hierarchy list + temporary
   // Environment + Map allocation on every `createAndInitializeInstance`.
   bool? _isSimpleNoInitClass;
   List<String>? _simpleFieldNames;
+
+  bool get isSimpleNoInitClass => _checkSimpleNoInitClass();
 
   bool _checkSimpleNoInitClass() {
     final cached = _isSimpleNoInitClass;
@@ -1818,8 +1833,9 @@ class InterpretedInstance implements RuntimeValue {
   /// The class version this instance dispatches through.
   InterpretedClass get klass => _classCell?.current ?? _classObject;
 
-  // Fields are stored here, mapping name to value
-  final Map<String, Object?> _fields = {};
+  // Fields map allocated lazily so fast-slotted instances avoid HashMap allocs.
+  Map<String, Object?>? _fieldsRaw;
+  Map<String, Object?> get _fields => _fieldsRaw ??= <String, Object?>{};
 
   // Dense slot array synced lazily from `_fields` for O(1) indexed field access.
   // Valid whenever `identical(_slotKlass, klass)` (auto-invalidates on hot reload).
@@ -1829,10 +1845,24 @@ class InterpretedInstance implements RuntimeValue {
   @pragma('vm:prefer-inline')
   List<Object?> ensureFastSlots(InterpretedClass k) {
     if (identical(_slotKlass, k)) return _slotValues!;
+    // Hot-reload safety: if this instance was previously fast-slotted under an
+    // older class generation, flush its slot values into `_fields` first.
+    final prevKlass = _slotKlass;
+    final prevSlots = _slotValues;
+    if (prevKlass != null && prevSlots != null) {
+      final prevNames = prevKlass.fastFieldNames;
+      final fields = _fields;
+      for (var i = 0; i < prevNames.length && i < prevSlots.length; i++) {
+        fields[prevNames[i]] = prevSlots[i];
+      }
+    }
     final names = k.fastFieldNames;
     final arr = List<Object?>.filled(names.length, null);
-    for (var i = 0; i < names.length; i++) {
-      arr[i] = _fields[names[i]];
+    final fieldsRaw = _fieldsRaw;
+    if (fieldsRaw != null) {
+      for (var i = 0; i < names.length; i++) {
+        arr[i] = fieldsRaw[names[i]];
+      }
     }
     _slotValues = arr;
     _slotKlass = k;
@@ -1853,6 +1883,14 @@ class InterpretedInstance implements RuntimeValue {
     } else {
       arr[slot] = value;
     }
+  }
+
+  /// Returns the backing [LateVariable] if [name] is a `late` field stored
+  /// directly on this instance.
+  @pragma('vm:prefer-inline')
+  LateVariable? rawLateField(String name) {
+    final raw = _fieldsRaw?[name];
+    return raw is LateVariable ? raw : null;
   }
 
   /// The native object created by a bridged superclass constructor.
@@ -2066,6 +2104,19 @@ class InterpretedInstance implements RuntimeValue {
   InterpretedInstance(InterpretedClass klass, {this.typeArguments})
     : _classObject = klass,
       _classCell = klass.classCell {
+    D4rtDiag.instanceAllocs++;
+  }
+
+  /// Fast-path constructor for simple classes whose fields are initialized
+  /// directly into the dense [_slotValues] array (zero HashMap allocation).
+  InterpretedInstance.fastSlotted(
+    InterpretedClass klass,
+    List<Object?> slotValues,
+  ) : _classObject = klass,
+      _classCell = klass.classCell,
+      typeArguments = null,
+      _slotValues = slotValues,
+      _slotKlass = klass {
     D4rtDiag.instanceAllocs++;
   }
 
@@ -2389,7 +2440,11 @@ class InterpretedInstance implements RuntimeValue {
   /// [InterpretedClass.findInstanceMethod]); deliberately ignores statics and
   /// the universal `Object` members so it only reports genuine instance state.
   bool hasInstanceMember(String name) {
-    if (_fields.containsKey(name)) return true;
+    final k = klass;
+    if (identical(_slotKlass, k) && k.fastFieldSlotOf(name) != null) {
+      return true;
+    }
+    if (_fieldsRaw != null && _fieldsRaw!.containsKey(name)) return true;
     if (klass.findInstanceGetter(name) != null) return true;
     if (klass.findInstanceMethod(name) != null) return true;
     return false;

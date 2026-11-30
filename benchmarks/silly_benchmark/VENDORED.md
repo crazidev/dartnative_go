@@ -6,7 +6,7 @@ Applied upstream PR: [`Chinmay-KB/dn-silly-benchmark#1`](https://github.com/Chin
 ("One Stack for all the balls", 2026-11-29)
 
 The bouncing-balls benchmark is kept here as a second headless fixture, beside
-`playground/`: where the playground proves *breadth* (every first-party plugin,
+`playground/` (now under `benchmarks/silly_benchmark/`): where the playground proves *breadth* (every first-party plugin,
 43 routes), this proves *depth* — a guest that keeps its own frame clock alive,
 reads `ProcessInfo.currentRss` every 500 ms and calls `clock()` through
 `dart:ffi` to compute CPU%.
@@ -41,10 +41,10 @@ Outside `lib/bench/arena.dart` (PR #1), `lib/`, `assets/`, `ios/` and
 ## Running it
 
 ```sh
-cd silly_benchmark && dn pub get
-dngo start --project=silly_benchmark          # dev server, hot reload
-dn test test/silly_benchmark                  # headless coverage, both engines
+cd benchmarks/silly_benchmark && dn pub get
+dngo start --project=benchmarks/silly_benchmark   # dev server, hot reload
+dn test test/benchmarks/silly_benchmark              # headless coverage, both engines
 ```
 
 Headless coverage lives outside this directory, in
-`test/silly_benchmark/` — the app itself stays a faithful copy of upstream.
+`test/benchmarks/silly_benchmark/` — the app itself stays a faithful copy of upstream.

@@ -110,6 +110,8 @@ class IterableCore {
       'map': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Iterable.map', atMost: 1);
         final f = positionalArgs[0] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, f);
+        if (fast != null) return (target as Iterable).map(fast);
         return (target as Iterable).map((element) {
           return D4.enterInterpreted(visitor, f, [element]);
         });
@@ -117,6 +119,10 @@ class IterableCore {
       'where': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Iterable.where', atMost: 1);
         final test = positionalArgs[0] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, test);
+        if (fast != null) {
+          return (target as Iterable).where((element) => fast(element) as bool);
+        }
         return (target as Iterable).where((element) {
           return D4.enterInterpreted(visitor, test, [element]) as bool;
         });
@@ -135,6 +141,21 @@ class IterableCore {
       'forEach': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Iterable.forEach', atMost: 1);
         final action = positionalArgs[0] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback1(visitor, action);
+        if (fast != null) {
+          final prev = identical(D4.activeVisitor, visitor)
+              ? visitor
+              : D4.pushActiveVisitor(visitor);
+          final pushed = !identical(prev, visitor);
+          try {
+            for (final element in target as Iterable) {
+              fast(element);
+            }
+          } finally {
+            if (pushed) D4.popActiveVisitor(prev);
+          }
+          return null;
+        }
         for (var element in (target as Iterable)) {
           D4.enterInterpreted(visitor, action, [element]);
         }
@@ -156,6 +177,22 @@ class IterableCore {
         D4.checkArity(positionalArgs, 'Iterable.fold', atMost: 2);
         final initialValue = positionalArgs[0];
         final combine = positionalArgs[1] as Callable;
+        final fast = AstFastCompiler.tryBuildCallback2(visitor, combine);
+        if (fast != null) {
+          final prev = identical(D4.activeVisitor, visitor)
+              ? visitor
+              : D4.pushActiveVisitor(visitor);
+          final pushed = !identical(prev, visitor);
+          try {
+            var acc = initialValue;
+            for (final element in target as Iterable) {
+              acc = fast(acc, element);
+            }
+            return acc;
+          } finally {
+            if (pushed) D4.popActiveVisitor(prev);
+          }
+        }
         return (target as Iterable).fold(initialValue, (
           previousValue,
           element,

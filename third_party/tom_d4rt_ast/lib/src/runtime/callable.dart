@@ -193,12 +193,19 @@ class InterpretedFunction implements Callable {
 
   /// Bound copy: shares [cell] with the unbound shell so body swaps are seen
   /// through tear-offs, and pins the receiver in [boundClosure].
-  InterpretedFunction._bound(FunctionCell cell, Environment boundClosure)
-    : _cell = cell,
-      _detachedCode = null,
-      _boundClosure = boundClosure {
+  InterpretedFunction._bound(
+    FunctionCell cell,
+    Environment boundClosure, {
+    Object? boundThis,
+  }) : _cell = cell,
+       _detachedCode = null,
+       _boundClosure = boundClosure,
+       _cachedBoundThis = boundThis ?? _kBoundThisUnresolved {
     D4rtDiag.closureAllocs++;
   }
+
+  static final Object _kBoundThisUnresolved = Object();
+  Object? _cachedBoundThis = _kBoundThisUnresolved;
 
   /// The executable payload currently backing this shell.
   FunctionCode get currentCode {
@@ -210,6 +217,16 @@ class InterpretedFunction implements Callable {
   /// Registry cell for this shell, or null when unregistered. Diagnostics.
   FunctionCell? get codeCell => _cell;
 
+  /// Bound `this` receiver when this shell was produced by [bind] (or closes
+  /// over an enclosing `this`), else null. Cached per shell for O(1) calls.
+  @pragma('vm:prefer-inline')
+  Object? get boundThis {
+    final c = _cachedBoundThis;
+    if (!identical(c, _kBoundThisUnresolved)) return c;
+    final t = _closure.lookup('this');
+    return _cachedBoundThis = identical(t, Environment.kNotFound) ? null : t;
+  }
+
   /// Call-shape identity of the current payload. Two declarations with equal
   /// shapes may share a cell across generations.
   String get signatureKey => currentCode.signatureKey;
@@ -219,6 +236,7 @@ class InterpretedFunction implements Callable {
   void adoptCell(FunctionCell cell) {
     _cell = cell;
     _detachedCode = null;
+    _cachedBoundThis = _kBoundThisUnresolved;
     cell.attach(this);
   }
 
@@ -614,6 +632,53 @@ class InterpretedFunction implements Callable {
     Object? value, {
     String? describedAs,
   }) {
+    if (typeNode == null) return value;
+    // O(1) zero-allocation fast path for common unprefixed, non-generic core
+    // types. Falls through to [resolveBinding] on any mismatch so exact
+    // [D4rtTypeError] diagnostics and shadowing remain unchanged.
+    if (typeNode is SNamedType &&
+        typeNode.typeArguments == null &&
+        typeNode.importPrefix == null) {
+      final typeName = typeNode.name?.name;
+      if (typeName != null) {
+        switch (typeName) {
+          case 'dynamic':
+          case 'void':
+            return value;
+          case 'int':
+            if (value is int || (value == null && typeNode.isNullable)) {
+              return value;
+            }
+            break;
+          case 'double':
+            if (value is double || (value == null && typeNode.isNullable)) {
+              return value;
+            }
+            if (value is int) return value.toDouble();
+            break;
+          case 'num':
+            if (value is num || (value == null && typeNode.isNullable)) {
+              return value;
+            }
+            break;
+          case 'bool':
+            if (value is bool || (value == null && typeNode.isNullable)) {
+              return value;
+            }
+            break;
+          case 'String':
+            if (value is String || (value == null && typeNode.isNullable)) {
+              return value;
+            }
+            break;
+          case 'Object':
+            if (value != null || typeNode.isNullable) {
+              return value;
+            }
+            break;
+        }
+      }
+    }
     final binding = resolveBinding(env, typeNode, describedAs: describedAs);
     return binding == null ? value : binding.bind(env, value);
   }
@@ -1150,7 +1215,11 @@ class InterpretedFunction implements Callable {
     // cached bound methods and tear-offs instead of being frozen at bind time.
     final cell = _cell;
     if (cell != null) {
-      return InterpretedFunction._bound(cell, boundEnvironment);
+      return InterpretedFunction._bound(
+        cell,
+        boundEnvironment,
+        boundThis: instance,
+      );
     }
 
     // An unregistered shell (a closure, a function expression, a
@@ -1176,6 +1245,7 @@ class InterpretedFunction implements Callable {
       typeParameterNames: typeParameterNames, // Copy type parameter names
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
     );
+    boundFunction._cachedBoundThis = instance;
     return boundFunction;
   }
 
@@ -1189,37 +1259,45 @@ class InterpretedFunction implements Callable {
   ) {
     final executionEnvironment = Environment(enclosing: _closure);
 
-    // For static methods, add static members of the owner class to the execution environment
-    // This allows static methods to call other static methods without prefixing the class name
-    bool hasThis = false;
-    try {
-      _closure.get('this');
-      hasThis = true;
-    } on RuntimeD4rtException {
-      hasThis = false;
-    }
+    // For static methods, add static members of the owner class to the execution environment.
+    // Use O(1) non-throwing `lookup('this')` instead of `try { get('this') }`:
+    // every top-level, closure, static, and factory call has no `this`, so
+    // throwing a `RuntimeD4rtException` here captured a native stack trace on
+    // every single call (especially costly in Dart AOT).
+    final Object? closureThis = _closure.lookup('this');
+    final bool hasThis = !identical(closureThis, Environment.kNotFound);
 
     // DARTNATIVE (Phase 3c): an enum's own static members resolve unqualified
     // inside its methods, exactly like a class's. Statics are cell-backed so a
     // bare write mutates the authoritative storage.
     if (ownerType is InterpretedEnum && !isInitializer && !hasThis) {
       final ownerEnum = ownerType as InterpretedEnum;
-      ownerEnum.staticMethods.forEach((name, method) {
-        executionEnvironment.define(name, method);
-      });
-      ownerEnum.staticGetters.forEach((name, getter) {
-        executionEnvironment.define(name, getter);
-      });
-      ownerEnum.staticSetters.forEach((name, setter) {
-        executionEnvironment.define(name, setter);
-      });
-      ownerEnum.staticCells.forEach((name, cell) {
-        if (cell is VariableCell) executionEnvironment.defineCell(name, cell);
-      });
-      ownerEnum.staticFields.forEach((name, value) {
-        if (ownerEnum.staticCells.containsKey(name)) return;
-        executionEnvironment.define(name, value);
-      });
+      if (ownerEnum.staticMethods.isNotEmpty) {
+        ownerEnum.staticMethods.forEach((name, method) {
+          executionEnvironment.define(name, method);
+        });
+      }
+      if (ownerEnum.staticGetters.isNotEmpty) {
+        ownerEnum.staticGetters.forEach((name, getter) {
+          executionEnvironment.define(name, getter);
+        });
+      }
+      if (ownerEnum.staticSetters.isNotEmpty) {
+        ownerEnum.staticSetters.forEach((name, setter) {
+          executionEnvironment.define(name, setter);
+        });
+      }
+      if (ownerEnum.staticCells.isNotEmpty) {
+        ownerEnum.staticCells.forEach((name, cell) {
+          if (cell is VariableCell) executionEnvironment.defineCell(name, cell);
+        });
+      }
+      if (ownerEnum.staticFields.isNotEmpty) {
+        ownerEnum.staticFields.forEach((name, value) {
+          if (ownerEnum.staticCells.containsKey(name)) return;
+          executionEnvironment.define(name, value);
+        });
+      }
     }
 
     if (ownerType is InterpretedClass && !isInitializer && !hasThis) {
@@ -1230,78 +1308,42 @@ class InterpretedFunction implements Callable {
         );
       }
 
-      // Add all static methods
-      for (final entry in ownerClass.staticMethods.entries) {
-        final methodName = entry.key;
-        final method = entry.value;
-        executionEnvironment.define(methodName, method);
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[InterpretedFunction._prepareExecutionEnvironment] Added static method '$methodName' to execution environment.",
+      if (ownerClass.staticMethods.isNotEmpty) {
+        for (final entry in ownerClass.staticMethods.entries) {
+          executionEnvironment.define(entry.key, entry.value);
+        }
+      }
+      if (ownerClass.staticGetters.isNotEmpty) {
+        for (final entry in ownerClass.staticGetters.entries) {
+          executionEnvironment.define(entry.key, entry.value);
+        }
+      }
+      if (ownerClass.staticSetters.isNotEmpty) {
+        for (final entry in ownerClass.staticSetters.entries) {
+          executionEnvironment.define(
+            Environment.setterKey(entry.key),
+            entry.value,
           );
         }
       }
-
-      // Add all static getters
-      for (final entry in ownerClass.staticGetters.entries) {
-        final getterName = entry.key;
-        final getter = entry.value;
-        executionEnvironment.define(getterName, getter);
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[InterpretedFunction._prepareExecutionEnvironment] Added static getter '$getterName' to execution environment.",
-          );
-        }
+      if (ownerClass.staticCells.isNotEmpty) {
+        ownerClass.staticCells.forEach((fieldName, cell) {
+          if (cell is VariableCell) {
+            executionEnvironment.defineCell(fieldName, cell);
+          }
+        });
       }
-
-      // Add all static setters
-      for (final entry in ownerClass.staticSetters.entries) {
-        final setterName = entry.key;
-        final setter = entry.value;
-        // SCF25: under its setter name, `v=`, so a static getter of the same
-        // name keeps its binding and a bare `v = x` finds the setter.
-        executionEnvironment.define(Environment.setterKey(setterName), setter);
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[InterpretedFunction._prepareExecutionEnvironment] Added static setter '$setterName' to execution environment.",
-          );
+      if (ownerClass.staticFields.isNotEmpty) {
+        for (final entry in ownerClass.staticFields.entries) {
+          final fieldName = entry.key;
+          if (ownerClass.staticCells.containsKey(fieldName)) continue;
+          executionEnvironment.define(fieldName, entry.value);
         }
+        executionEnvironment.markStaticFieldSnapshot(
+          ownerClass,
+          ownerClass.staticFields.keys,
+        );
       }
-
-      // DARTNATIVE (Phase 3): cell-backed statics are installed as their CELL,
-      // not as a copied value, so a bare-identifier read sees the authoritative
-      // storage and a bare write mutates it directly — no snapshot write-back
-      // needed. Without this a method's `hits++` on a static field failed with
-      // "Assigning to undefined variable 'hits'".
-      ownerClass.staticCells.forEach((fieldName, cell) {
-        if (cell is VariableCell) {
-          executionEnvironment.defineCell(fieldName, cell);
-        }
-      });
-
-      // Add all static fields
-      for (final entry in ownerClass.staticFields.entries) {
-        final fieldName = entry.key;
-        if (ownerClass.staticCells.containsKey(fieldName)) continue;
-        final fieldValue = entry.value;
-        executionEnvironment.define(fieldName, fieldValue);
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[InterpretedFunction._prepareExecutionEnvironment] Added static field '$fieldName' to execution environment.",
-          );
-        }
-      }
-
-      // OPEN B.9 — mark this scope as the static-field snapshot owner so that a
-      // bare-identifier write to a snapshotted field (`value = value + 1`) is
-      // propagated back to the class's authoritative static slot, not just the
-      // discarded local snapshot. See [Environment.staticFieldSnapshotOwner].
-      // QR1: the parameters and locals defined after this replace the
-      // snapshot binding of their name, and are not propagated.
-      executionEnvironment.markStaticFieldSnapshot(
-        ownerClass,
-        ownerClass.staticFields.keys,
-      );
     }
 
     // Handle type parameters (generics) if provided
@@ -1348,13 +1390,14 @@ class InterpretedFunction implements Callable {
     final params = _parameters?.parameters;
     int positionalArgIndex = 0;
     final providedNamedArgs = namedArguments;
-    final processedParamNames = <String>{};
+    final Set<String>? processedParamNames = providedNamedArgs.isNotEmpty
+        ? <String>{}
+        : null;
 
-    // Bug-96 FIX: Track super.param forwarding values.
-    // These are collected during parameter processing and forwarded
-    // to the super constructor call.
-    final superPositionalForwards = <Object?>[];
-    final superNamedForwards = <String, Object?>{};
+    // Bug-96 FIX: Track super.param forwarding values lazily (only allocated
+    // when a constructor actually has super-forwarding parameters).
+    List<Object?>? superPositionalForwards;
+    Map<String, Object?>? superNamedForwards;
 
     if (params != null) {
       for (final param in params) {
@@ -1388,7 +1431,7 @@ class InterpretedFunction implements Callable {
         if (paramName == null) {
           throw StateD4rtException("Parameter missing name");
         }
-        processedParamNames.add(paramName);
+        processedParamNames?.add(paramName);
 
         // Find corresponding argument and value
         Object? valueToDefine;
@@ -1467,38 +1510,22 @@ class InterpretedFunction implements Callable {
           // to forward to the super constructor call.
           if (!omittedOptionalSuperParam) {
             if (isNamed || isRequiredNamed) {
-              superNamedForwards[paramName] = valueToDefine;
+              (superNamedForwards ??= <String, Object?>{})[paramName] =
+                  valueToDefine;
             } else {
-              superPositionalForwards.add(valueToDefine);
+              (superPositionalForwards ??= <Object?>[]).add(valueToDefine);
             }
           }
           // Also define it in the local scope so it can be referenced in the body
           executionEnvironment.define(paramName, valueToDefine);
-          // Bug-96b: also store on `this` so plain `this.<paramName>` access
-          // works in the script body. Real Dart's super-formal-parameter
-          // shorthand is sugar for forwarding to the bridged super
-          // constructor that holds the value as a field; for an interpreted
-          // subclass of a bridged class with no realised bridgedSuperObject
-          // (typical for `super.key` on Widget subclasses), no native
-          // store-site exists, so the value would otherwise be unreachable
-          // from the body. Mirroring `this.<paramName>` field-initializing
-          // semantics keeps `this.key`, `this.child`, etc. resolvable.
-          try {
-            final thisValue = _closure.get('this');
-            if (thisValue is RuntimeValue) {
-              thisValue.set(paramName, valueToDefine);
-            }
-          } catch (_) {
-            // No 'this' in scope (top-level constructor of unrelated owner);
-            // forwarding alone is enough.
+          if (hasThis && closureThis is RuntimeValue) {
+            closureThis.set(paramName, valueToDefine);
           }
         } else if (isFieldInitializing) {
           // It's a `this.fieldName` parameter. Initialize the field directly.
-          final thisValue =
-              _closure.get('this')
-                  as RuntimeValue; // Get 'this' as RuntimeValue
-          // Directly call set on the RuntimeValue (works for both Instance and EnumValue)
-          // We don't need the visitor here, as field init parameters don't call setters.
+          final thisValue = hasThis
+              ? closureThis as RuntimeValue
+              : _closure.get('this') as RuntimeValue;
           if (Logger.isDebug) {
             Logger.debug(
               "[_prepareEnv] Attempting to set this.$paramName = $valueToDefine for instance ${thisValue.hashCode}",
@@ -1522,11 +1549,13 @@ class InterpretedFunction implements Callable {
           "Too many positional arguments. Expected at most $maxPositionalArity, got ${positionalArguments.length}.",
         );
       }
-      for (final providedName in providedNamedArgs.keys) {
-        if (!processedParamNames.contains(providedName)) {
-          throw RuntimeD4rtException(
-            "Function '${_name ?? '<anonymous>'}' does not have a parameter named '$providedName'.",
-          );
+      if (processedParamNames != null) {
+        for (final providedName in providedNamedArgs.keys) {
+          if (!processedParamNames.contains(providedName)) {
+            throw RuntimeD4rtException(
+              "Function '${_name ?? '<anonymous>'}' does not have a parameter named '$providedName'.",
+            );
+          }
         }
       }
     } else if (positionalArguments.isNotEmpty || providedNamedArgs.isNotEmpty) {
@@ -1630,13 +1659,18 @@ class InterpretedFunction implements Callable {
                 // Positional forwards prepend (Dart spec: super-formals
                 // occupy the leading positions); named forwards fill in only
                 // if not already explicitly supplied.
-                final mergedPositional = List<Object?>.from(
-                  superPositionalForwards,
-                )..addAll(superPositionalArgs);
-                final mergedNamed = Map<String, Object?>.from(superNamedArgs);
-                for (final entry in superNamedForwards.entries) {
-                  mergedNamed.putIfAbsent(entry.key, () => entry.value);
-                }
+                final mergedPositional = superPositionalForwards == null
+                    ? superPositionalArgs
+                    : (List<Object?>.from(superPositionalForwards)
+                        ..addAll(superPositionalArgs));
+                final mergedNamed = superNamedForwards == null
+                    ? superNamedArgs
+                    : (Map<String, Object?>.from(superNamedArgs)
+                        ..addEntries(
+                          superNamedForwards.entries.where(
+                            (e) => !superNamedArgs.containsKey(e.key),
+                          ),
+                        ));
                 // Call Dart super constructor (existing logic)
                 final superCallResult = superConstructor
                     .bind(thisValue)
@@ -1708,15 +1742,19 @@ class InterpretedFunction implements Callable {
                         }
                         // Merge in super-formal forwards (super.foo
                         // parameters declared in the user constructor).
-                        capturedPositional.insertAll(
-                          0,
-                          superPositionalForwards,
-                        );
-                        for (final entry in superNamedForwards.entries) {
-                          capturedNamed.putIfAbsent(
-                            entry.key,
-                            () => entry.value,
+                        if (superPositionalForwards != null) {
+                          capturedPositional.insertAll(
+                            0,
+                            superPositionalForwards,
                           );
+                        }
+                        if (superNamedForwards != null) {
+                          for (final entry in superNamedForwards.entries) {
+                            capturedNamed.putIfAbsent(
+                              entry.key,
+                              () => entry.value,
+                            );
+                          }
                         }
                         thisValue.superCallPositionalArgs = capturedPositional;
                         thisValue.superCallNamedArgs = capturedNamed;
@@ -1930,7 +1968,11 @@ class InterpretedFunction implements Callable {
           // NOTE: Default super constructor call CANNOT suspend
           final defaultSuperResult = defaultSuperConstructor
               .bind(thisValue)
-              .call(visitor, superPositionalForwards, superNamedForwards);
+              .call(
+                visitor,
+                superPositionalForwards ?? const <Object?>[],
+                superNamedForwards ?? const <String, Object?>{},
+              );
           if (defaultSuperResult is AsyncSuspensionRequest) {
             // Should not happen as constructors are not async
             throw StateD4rtException(
@@ -2204,6 +2246,24 @@ class InterpretedFunction implements Callable {
     Map<String, Object?> namedArguments = const {},
     List<RuntimeType>? typeArguments,
   ]) {
+    // Whole-function closure JIT fast path (zero Environment/Map/CallFrame
+    // allocation). Falls through seamlessly on any mismatch or bailout.
+    if (namedArguments.isEmpty &&
+        (typeArguments == null || typeArguments.isEmpty) &&
+        !Logger.isDebug) {
+      final compiled = AstFastCompiler.tryGetCompiledFunction(this);
+      if (compiled != null &&
+          positionalArguments.length == compiled.paramCount) {
+        final fastResult = compiled.tryInvokeExternal(
+          visitor,
+          this,
+          positionalArguments,
+        );
+        if (!identical(fastResult, AstFastCompiler.kNotHandled)) {
+          return fastResult;
+        }
+      }
+    }
     // Establish `D4.activeVisitor` for the duration of every interpreted
     // function call. This makes the visitor available to any native code
     // path that the user function triggers — most importantly the
@@ -2410,6 +2470,15 @@ class InterpretedFunction implements Callable {
         } else {
           Object? syncResult;
           final previousVisitorEnv = visitor.environment; // Save env
+          final prevSyncReturn = visitor.syncReturnActive;
+          final prevLoopDepth = visitor.syncLoopDepth;
+          final prevOpaqueDepth = visitor.exceptionControlFlowDepth;
+          final prevControlFlow = visitor.controlFlow;
+          final prevControlFlowValue = visitor.controlFlowValue;
+          visitor.controlFlow = InterpreterVisitor.kFlowNormal;
+          visitor.controlFlowValue = null;
+          visitor.syncLoopDepth = 0;
+          visitor.exceptionControlFlowDepth = 0;
           try {
             if (isAbstract) {
               throw RuntimeD4rtException(
@@ -2421,20 +2490,22 @@ class InterpretedFunction implements Callable {
 
             if (!redirected) {
               if (bodyToExecute is SBlockFunctionBody) {
-                // PR #6: a block body that runs off its end returns null; only
-                // `return` yields a value, and it arrives as a
-                // ReturnException. executeBlock's own result is the LAST
-                // STATEMENT's value, which used to leak (`Object? f() {
-                // probe(); }` returned probe's result). A suspension request
-                // is kept for the check below.
+                visitor.syncReturnActive = true;
                 final completion = visitor.executeBlock(
                   bodyToExecute.block!.statements,
                   executionEnvironment,
                 );
-                syncResult = completion is AsyncSuspensionRequest
-                    ? completion
-                    : null;
+                if (visitor.controlFlow == InterpreterVisitor.kFlowReturn) {
+                  syncResult = visitor.controlFlowValue;
+                  visitor.controlFlow = InterpreterVisitor.kFlowNormal;
+                  visitor.controlFlowValue = null;
+                } else {
+                  syncResult = completion is AsyncSuspensionRequest
+                      ? completion
+                      : null;
+                }
               } else if (bodyToExecute is SExpressionFunctionBody) {
+                visitor.syncReturnActive = false;
                 visitor.environment = executionEnvironment;
                 syncResult = bodyToExecute.expression!.accept<Object?>(visitor);
               } else if (bodyToExecute is SEmptyFunctionBody) {
@@ -2461,6 +2532,11 @@ class InterpretedFunction implements Callable {
           } on ReturnException catch (returnExc) {
             syncResult = returnExc.value;
           } finally {
+            visitor.syncReturnActive = prevSyncReturn;
+            visitor.syncLoopDepth = prevLoopDepth;
+            visitor.exceptionControlFlowDepth = prevOpaqueDepth;
+            visitor.controlFlow = prevControlFlow;
+            visitor.controlFlowValue = prevControlFlowValue;
             visitor.currentFunction =
                 previousCurrentFunction; // Restore function
             visitor.environment = previousVisitorEnv; // Restore environment
@@ -8786,6 +8862,15 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
       );
     }
 
+    final prevSyncReturn = visitor.syncReturnActive;
+    final prevLoopDepth = visitor.syncLoopDepth;
+    final prevOpaqueDepth = visitor.exceptionControlFlowDepth;
+    final prevControlFlow = visitor.controlFlow;
+    final prevControlFlowValue = visitor.controlFlowValue;
+    visitor.controlFlow = InterpreterVisitor.kFlowNormal;
+    visitor.controlFlowValue = null;
+    visitor.syncLoopDepth = 0;
+    visitor.exceptionControlFlowDepth = 0;
     try {
       // ghissues77: an async body, or a sync* / async* one, runs as such.
       final suspending = method.runAsBoundBody(visitor, executionEnvironment);
@@ -8794,14 +8879,20 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
       }
       final body = declaration.body;
       if (body is SBlockFunctionBody) {
-        // A `return` arrives as a ReturnException (caught below); running off
-        // the end returns null, not the last statement's value (PR #6).
+        visitor.syncReturnActive = true;
         final completion = visitor.executeBlock(
           body.block!.statements,
           executionEnvironment,
         );
+        if (visitor.controlFlow == InterpreterVisitor.kFlowReturn) {
+          final result = visitor.controlFlowValue;
+          visitor.controlFlow = InterpreterVisitor.kFlowNormal;
+          visitor.controlFlowValue = null;
+          return result;
+        }
         return completion is AsyncSuspensionRequest ? completion : null;
       } else if (body is SExpressionFunctionBody) {
+        visitor.syncReturnActive = false;
         // For an expression body, evaluate and return the value
         final result = body.expression!.accept<Object?>(visitor);
         // No need to raise ReturnException here, we return directly
@@ -8824,6 +8915,11 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
       }
       return e.value;
     } finally {
+      visitor.syncReturnActive = prevSyncReturn;
+      visitor.syncLoopDepth = prevLoopDepth;
+      visitor.exceptionControlFlowDepth = prevOpaqueDepth;
+      visitor.controlFlow = prevControlFlow;
+      visitor.controlFlowValue = prevControlFlowValue;
       if (Logger.isDebug) {
         Logger.debug(
           " [InterpretedExtensionMethod.call] Restoring visitor environment from (${visitor.environment.hashCode}) to (${previousEnvironment.hashCode}).",

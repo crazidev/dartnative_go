@@ -184,6 +184,96 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   /// held by the run's loader), so this list is named for what it is.
   final List<InterpretedCallFrame> guestFrames = [];
 
+  /// Zero-throw synchronous control-flow signals (avoids throwing and
+  /// capturing native stack traces on every `return` / `break` / `continue`
+  /// in normal synchronous functions and loops).
+  static const int kFlowNormal = 0;
+  static const int kFlowReturn = 1;
+  static const int kFlowBreak = 2;
+  static const int kFlowContinue = 3;
+
+  int controlFlow = kFlowNormal;
+  Object? controlFlowValue;
+
+  /// True while inside a synchronous block-bodied [InterpretedFunction] or
+  /// [InterpretedExtensionMethod] that consumes [kFlowReturn].
+  bool syncReturnActive = false;
+
+  /// Depth of active synchronous loops (`for`, `for-in`, `while`, `do-while`)
+  /// that consume unlabeled [kFlowBreak] / [kFlowContinue].
+  int syncLoopDepth = 0;
+
+  /// Depth of enclosing `try`, `switch`, or `labeled` statements where
+  /// exception-based control flow (`ReturnException`/`BreakException`/
+  /// `ContinueException`) is still used for exact `finally`/switch/label
+  /// unwinding semantics.
+  int exceptionControlFlowDepth = 0;
+
+  /// Control-flow signal used inside [AstFastCompiler]-compiled loops & functions:
+  /// 0 = normal, 1 = break, 2 = continue, 3 = return.
+  int fastFlow = 0;
+  Object? fastReturnValue;
+
+  /// Completes a `return` executed inside an [AstFastCompiler]-compiled loop.
+  /// Runs the exact same return-type fast path as [visitReturnStatement] and
+  /// delivers the return via [controlFlow] (or [ReturnException] inside
+  /// `try`/`switch`/`labeled`/`async`).
+  void performCompiledReturn(Object? returnValue) {
+    final currentCallable = currentFunction;
+    if (currentCallable != null && !Logger.isDebug) {
+      final declaredType = currentCallable.declaredReturnType;
+      final isNullable = currentCallable.isNullable;
+      final hasApplied = currentCallable.declaredReturnTypeApplied != null;
+      bool ok = false;
+      if (!hasApplied) {
+        if (declaredType == null ||
+            declaredType.name == 'dynamic' ||
+            (declaredType.name == 'void' && returnValue == null) ||
+            (declaredType.name == 'Object' && returnValue != null) ||
+            (isNullable && returnValue == null)) {
+          ok = true;
+        } else if (returnValue is InterpretedInstance &&
+            declaredType is InterpretedClass &&
+            identical(returnValue.klass, declaredType)) {
+          ok = true;
+        } else if (returnValue != null &&
+            declaredType is BridgedClass &&
+            returnValue is! InterpretedInstance &&
+            returnValue is! InterpretedEnumValue &&
+            returnValue is! BridgedEnumValue) {
+          final check = declaredType.isAssignable;
+          if (check != null) {
+            final native = returnValue is BridgedInstance
+                ? returnValue.nativeObject
+                : returnValue;
+            if (check(native)) ok = true;
+          }
+        }
+      }
+      if (!ok) {
+        // Defer full diagnostic validation to visitReturnStatement on mismatch
+        // or applied generic return.
+        if (returnValue == null &&
+            declaredType != null &&
+            !isNullable &&
+            declaredType.name != 'void' &&
+            declaredType.name != 'dynamic') {
+          throw RuntimeD4rtException(
+            "A value of type 'Null' can't be returned from function because it has a non-nullable return type '\${declaredType.name}'.",
+          );
+        }
+      }
+    }
+    if (syncReturnActive &&
+        exceptionControlFlowDepth == 0 &&
+        currentAsyncState == null) {
+      controlFlow = kFlowReturn;
+      controlFlowValue = returnValue;
+      return;
+    }
+    throw ReturnException(returnValue);
+  }
+
   /// The run's interpreted call stack, used to snapshot the frames an error
   /// left so `toString()`/`onError` can report where it was raised.
   D4rtCallStack get callStack => moduleContext.callStack;
@@ -638,6 +728,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (lastValue is AsyncSuspensionRequest) {
             return lastValue; // Propagate suspension
           }
+          if (controlFlow != kFlowNormal) return null;
           lastValue = null; // Declarations don't produce a carry value
         } else {
           lastValue = statement.accept<Object?>(this);
@@ -646,6 +737,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (lastValue is AsyncSuspensionRequest) {
             return lastValue;
           }
+          if (controlFlow != kFlowNormal) return null;
         }
         // Handle ReturnException, BreakException, ContinueException if needed (propagate or consume)
         // This simple version just propagates them implicitly by not catching them here.
@@ -1538,56 +1630,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     if (prefixValue is InterpretedClass) {
-      // Static access
+      // Static access: check field maps before calling getStaticField so
+      // static method/getter accesses never throw a RuntimeD4rtException.
+      if (prefixValue.staticCells.containsKey(memberName) ||
+          prefixValue.staticFields.containsKey(memberName)) {
+        return prefixValue.getStaticField(memberName);
+      }
+      InterpretedFunction? staticMember = prefixValue.findStaticGetter(
+        memberName,
+      );
+      staticMember ??= prefixValue.findStaticMethod(memberName);
+      if (staticMember != null) {
+        if (staticMember.isGetter) {
+          return staticMember.call(this, const [], const {});
+        } else {
+          return staticMember;
+        }
+      }
       try {
         return prefixValue.getStaticField(memberName);
       } on RuntimeD4rtException catch (_) {
-        InterpretedFunction? staticMember = prefixValue.findStaticGetter(
-          memberName,
-        );
-        staticMember ??= prefixValue.findStaticMethod(memberName);
-        if (staticMember != null) {
-          if (staticMember.isGetter) {
-            return staticMember.call(this, [], {});
-          } else {
-            return staticMember;
-          }
-        } else {
-          // G-DOV-5 FIX: Handle constructor tear-offs (Class.new)
-          // Return the class itself as it implements Callable and its call()
-          // method properly creates an instance and calls the constructor.
-          if (memberName == 'new') {
-            final constructor = prefixValue.findConstructor('');
-            if (constructor != null) return prefixValue;
-            // Dart allows `Class.new` even if the class has an implicit default constructor (no explicit constructor defined)
-            if (prefixValue.constructors.isEmpty) return prefixValue;
-          }
-          // G-DOV2-2 FIX: Handle named constructor tear-offs (Class.fromMap, etc.)
-          // Named constructors can be used as tear-offs when passed to higher-order functions
-          final namedConstructor = prefixValue.findConstructor(memberName);
-          if (namedConstructor != null) {
-            // Return a callable that will invoke this named constructor
-            return _NamedConstructorTearOff(
-              prefixValue,
-              namedConstructor,
-              memberName,
-            );
-          }
-          // Cluster C33: class-as-value (Type literal) semantics. A
-          // PrefixedIdentifier like `slotType.hashCode` where `slotType`
-          // is bound to an InterpretedClass should dispatch
-          // `Object.hashCode`/`Object.runtimeType` on the Type instance,
-          // not look up a static member. Fall back before throwing.
-          if (memberName == 'hashCode') {
-            return prefixValue.hashCode;
-          }
-          if (memberName == 'runtimeType') {
-            return prefixValue.runtimeType;
-          }
-          throw RuntimeD4rtException(
-            "Undefined static member '$memberName' on class '${prefixValue.name}'.",
+        if (memberName == 'new') {
+          final constructor = prefixValue.findConstructor('');
+          if (constructor != null) return prefixValue;
+          if (prefixValue.constructors.isEmpty) return prefixValue;
+        }
+        final namedConstructor = prefixValue.findConstructor(memberName);
+        if (namedConstructor != null) {
+          return _NamedConstructorTearOff(
+            prefixValue,
+            namedConstructor,
+            memberName,
           );
         }
+        if (memberName == 'hashCode') {
+          return prefixValue.hashCode;
+        }
+        if (memberName == 'runtimeType') {
+          return prefixValue.runtimeType;
+        }
+        throw RuntimeD4rtException(
+          "Undefined static member '$memberName' on class '${prefixValue.name}'.",
+        );
       }
     } else if (prefixValue is InterpretedEnum) {
       if (memberName == 'values') {
@@ -3188,12 +3272,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           final thisInstance = environment.get('this');
           if (thisInstance is InterpretedInstance) {
             if (operatorType == '=') {
+              final k = thisInstance.klass;
+              final fastSlot = k.fastFieldSlotOf(variableName);
+              if (fastSlot != null) {
+                thisInstance.fastSetSlot(k, fastSlot, rhsValue);
+                return rhsValue;
+              }
               if (Logger.isDebug) {
                 Logger.debug(
                   "[Assignment - implicit this] Checking for direct setter '$variableName' on ${thisInstance.runtimeType}",
                 );
               }
-              final setter = thisInstance.klass.findInstanceSetter(
+              final setter = k.findInstanceSetter(
                 variableName,
               );
               if (setter != null) {
@@ -7228,69 +7318,61 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitWhileStatement(SWhileStatement node) {
     final labels = _labelsOf(node);
-    while (true) {
-      // Handle condition being BridgedInstance<bool>
-      final conditionValue = node.condition!.accept<Object?>(this);
-      bool conditionResult;
-      final bridgedInstance = toBridgedInstance(conditionValue);
-      if (conditionValue is bool) {
-        conditionResult = conditionValue;
-      } else if (bridgedInstance.$2 &&
-          bridgedInstance.$1?.nativeObject is bool) {
-        conditionResult = bridgedInstance.$1!.nativeObject as bool;
-      } else {
-        throw RuntimeD4rtException(
-          "The condition of a 'while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
-        );
-      }
-
-      if (!conditionResult) {
-        break;
-      }
-
-      try {
-        // Condition is true, execute the body
-        node.body!.accept<Object?>(this);
-      } on BreakException catch (e) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[While] Caught BreakException (label: ${e.label}) with labels: $labels",
-          );
-        }
-        if (e.label == null || labels.contains(e.label)) {
-          // Unlabeled break OR labeled break targeting this loop.
-          if (Logger.isDebug) {
-            Logger.debug("[While] Breaking loop.");
-          }
-          break; // Exit the while loop
+    if (labels.isEmpty && AstFastCompiler.tryRunWhileStatement(this, node)) {
+      return null;
+    }
+    syncLoopDepth++;
+    try {
+      while (true) {
+        final conditionValue = node.condition!.accept<Object?>(this);
+        bool conditionResult;
+        if (conditionValue is bool) {
+          conditionResult = conditionValue;
         } else {
-          // Labeled break targeting an outer construct.
-          if (Logger.isDebug) {
-            Logger.debug("[While] Rethrowing outer break...");
+          final bridgedInstance = toBridgedInstance(conditionValue);
+          if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
+            conditionResult = bridgedInstance.$1!.nativeObject as bool;
+          } else {
+            throw RuntimeD4rtException(
+              "The condition of a 'while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
+            );
           }
-          rethrow;
         }
-      } on ContinueException catch (e) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[While] Caught ContinueException (label: ${e.label}) with labels: $labels",
-          );
+
+        if (!conditionResult) {
+          break;
         }
-        if (e.label == null || labels.contains(e.label)) {
-          // Unlabeled continue OR labeled continue targeting this loop.
-          if (Logger.isDebug) {
-            Logger.debug("[While] Continuing loop.");
+
+        try {
+          node.body!.accept<Object?>(this);
+        } on BreakException catch (e) {
+          if (e.label == null || labels.contains(e.label)) {
+            break;
+          } else {
+            rethrow;
           }
-          continue; // Skip to the next iteration
-        } else {
-          // Labeled continue targeting an outer loop.
-          if (Logger.isDebug) {
-            Logger.debug("[While] Rethrowing outer continue...");
+        } on ContinueException catch (e) {
+          if (e.label == null || labels.contains(e.label)) {
+            continue;
+          } else {
+            rethrow;
           }
-          rethrow;
+        }
+
+        if (controlFlow != kFlowNormal) {
+          if (controlFlow == kFlowBreak) {
+            controlFlow = kFlowNormal;
+            break;
+          }
+          if (controlFlow == kFlowContinue) {
+            controlFlow = kFlowNormal;
+            continue;
+          }
+          return null;
         }
       }
-      // Other exceptions will propagate up
+    } finally {
+      syncLoopDepth--;
     }
     return null;
   }
@@ -7298,73 +7380,62 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitDoStatement(SDoStatement node) {
     final labels = _labelsOf(node);
-    do {
-      try {
-        // Execute the body first
-        node.body!.accept<Object?>(this);
-      } on BreakException catch (e) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[DoWhile] Caught BreakException (label: ${e.label}) with labels: $labels",
-          );
-        }
-        if (e.label == null || labels.contains(e.label)) {
-          if (Logger.isDebug) {
-            Logger.debug("[DoWhile] Breaking loop.");
+    if (labels.isEmpty && AstFastCompiler.tryRunDoStatement(this, node)) {
+      return null;
+    }
+    syncLoopDepth++;
+    try {
+      do {
+        try {
+          node.body!.accept<Object?>(this);
+        } on BreakException catch (e) {
+          if (e.label == null || labels.contains(e.label)) {
+            break;
+          } else {
+            rethrow;
           }
-          break; // Exit the do-while loop
-        } else {
-          if (Logger.isDebug) {
-            Logger.debug("[DoWhile] Rethrowing outer break...");
+        } on ContinueException catch (e) {
+          if (e.label == null || labels.contains(e.label)) {
+            // Fall through to condition check.
+          } else {
+            rethrow;
           }
-          rethrow;
         }
-      } on ContinueException catch (e) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[DoWhile] Caught ContinueException (label: ${e.label}) with labels: $labels",
-          );
-        }
-        if (e.label == null || labels.contains(e.label)) {
-          if (Logger.isDebug) {
-            Logger.debug("[DoWhile] Continuing loop condition check.");
-          }
-          // For do-while, continue still needs to check the condition
-          // So we fall through to the condition check below
-        } else {
-          if (Logger.isDebug) {
-            Logger.debug("[DoWhile] Rethrowing outer continue...");
-          }
-          rethrow;
-        }
-      }
 
-      // Then evaluate the condition
-      // Handle condition being BridgedInstance<bool>
-      final conditionValue = node.condition!.accept<Object?>(this);
-      if (Logger.isDebug) {
-        Logger.debug("[DoWhile] Condition value: $conditionValue");
-      }
-      bool conditionResult;
-      final bridgedInstance = toBridgedInstance(conditionValue);
-      if (Logger.isDebug) {
-        Logger.debug("[DoWhile] Bridged instance: $bridgedInstance");
-      }
-      if (conditionValue is bool) {
-        conditionResult = conditionValue;
-      } else if (bridgedInstance.$2 &&
-          bridgedInstance.$1?.nativeObject is bool) {
-        conditionResult = bridgedInstance.$1!.nativeObject as bool;
-      } else {
-        throw RuntimeD4rtException(
-          "The condition of a 'do-while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
-        );
-      }
+        if (controlFlow != kFlowNormal) {
+          if (controlFlow == kFlowBreak) {
+            controlFlow = kFlowNormal;
+            break;
+          }
+          if (controlFlow == kFlowContinue) {
+            controlFlow = kFlowNormal;
+          } else {
+            return null;
+          }
+        }
 
-      if (!conditionResult) {
-        break;
-      }
-    } while (true);
+        final conditionValue = node.condition!.accept<Object?>(this);
+        bool conditionResult;
+        if (conditionValue is bool) {
+          conditionResult = conditionValue;
+        } else {
+          final bridgedInstance = toBridgedInstance(conditionValue);
+          if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
+            conditionResult = bridgedInstance.$1!.nativeObject as bool;
+          } else {
+            throw RuntimeD4rtException(
+              "The condition of a 'do-while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
+            );
+          }
+        }
+
+        if (!conditionResult) {
+          break;
+        }
+      } while (true);
+    } finally {
+      syncLoopDepth--;
+    }
 
     return null;
   }
@@ -7549,6 +7620,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         loopEnv.define(name, currentValues[name]);
       }
       environment = loopEnv;
+      syncLoopDepth++;
       try {
         while (true) {
           if (condition != null && !_evalForCondition(condition)) break;
@@ -7564,7 +7636,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             if (e.label != null && !labels.contains(e.label)) {
               rethrow;
             }
-            // Fall through to updaters.
+          }
+
+          if (controlFlow != kFlowNormal) {
+            if (controlFlow == kFlowBreak) {
+              controlFlow = kFlowNormal;
+              break;
+            }
+            if (controlFlow == kFlowContinue) {
+              controlFlow = kFlowNormal;
+            } else {
+              return;
+            }
           }
 
           if (updaters != null && updaters.isNotEmpty) {
@@ -7578,11 +7661,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         }
       } finally {
+        syncLoopDepth--;
         environment = outerEnv;
       }
       return;
     }
 
+    syncLoopDepth++;
     try {
       while (true) {
         final iterEnv = Environment(enclosing: outerEnv);
@@ -7613,6 +7698,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         }
 
+        if (controlFlow != kFlowNormal) {
+          if (controlFlow == kFlowBreak) {
+            controlFlow = kFlowNormal;
+            break;
+          }
+          if (controlFlow == kFlowContinue) {
+            controlFlow = kFlowNormal;
+          } else {
+            return;
+          }
+        }
+
         for (final name in loopVarNames) {
           currentValues[name] = iterEnv.get(name);
         }
@@ -7636,6 +7733,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
     } finally {
+      syncLoopDepth--;
       environment = outerEnv;
     }
   }
@@ -7711,71 +7809,62 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             : null;
 
         // Iterate over the native list
-        for (final element in iterableValue) {
-          if (declaresVariable) {
-            if (capturesClosure) {
-              // Each declared for-in variable has a fresh binding so closures
-              // created in this iteration retain this element.
-              final iterationEnvironment = Environment(
-                enclosing: loopEnvironment,
-              )..define(variableName, element);
-              environment = iterationEnvironment;
-            } else {
-              loopEnvironment.setLoopLocal(variableName, element);
-              environment = loopEnvironment;
-            }
-          } else {
-            // An identifier loop updates the binding that already exists.
-            environment.assign(variableName, element);
-          }
-
-          // Execute the body
-          try {
-            if (reusableBlock != null) {
-              if (reusableBlockEnv != null) {
-                reusableBlockEnv.clearLocals();
-                executeBlock(reusableBlock.statements, reusableBlockEnv);
+        syncLoopDepth++;
+        try {
+          for (final element in iterableValue) {
+            if (declaresVariable) {
+              if (capturesClosure) {
+                final iterationEnvironment = Environment(
+                  enclosing: loopEnvironment,
+                )..define(variableName, element);
+                environment = iterationEnvironment;
               } else {
-                executeBlock(reusableBlock.statements, environment);
+                loopEnvironment.setLoopLocal(variableName, element);
+                environment = loopEnvironment;
               }
             } else {
-              body.accept<Object?>(this);
+              environment.assign(variableName, element);
             }
-          } on BreakException catch (e) {
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[ForIn] Caught BreakException (label: ${e.label}) with labels: $labels",
-              );
+
+            try {
+              if (reusableBlock != null) {
+                if (reusableBlockEnv != null) {
+                  reusableBlockEnv.clearLocals();
+                  executeBlock(reusableBlock.statements, reusableBlockEnv);
+                } else {
+                  executeBlock(reusableBlock.statements, environment);
+                }
+              } else {
+                body.accept<Object?>(this);
+              }
+            } on BreakException catch (e) {
+              if (e.label == null || labels.contains(e.label)) {
+                break;
+              } else {
+                rethrow;
+              }
+            } on ContinueException catch (e) {
+              if (e.label == null || labels.contains(e.label)) {
+                continue;
+              } else {
+                rethrow;
+              }
             }
-            if (e.label == null || labels.contains(e.label)) {
-              if (Logger.isDebug) {
-                Logger.debug("[ForIn] Breaking loop.");
+
+            if (controlFlow != kFlowNormal) {
+              if (controlFlow == kFlowBreak) {
+                controlFlow = kFlowNormal;
+                break;
               }
-              break; // Exit the for-in loop
-            } else {
-              if (Logger.isDebug) {
-                Logger.debug("[ForIn] Rethrowing outer break...");
+              if (controlFlow == kFlowContinue) {
+                controlFlow = kFlowNormal;
+                continue;
               }
-              rethrow;
-            }
-          } on ContinueException catch (e) {
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[ForIn] Caught ContinueException (label: ${e.label}) with labels: $labels",
-              );
-            }
-            if (e.label == null || labels.contains(e.label)) {
-              if (Logger.isDebug) {
-                Logger.debug("[ForIn] Continuing loop.");
-              }
-              continue; // Go to the next element
-            } else {
-              if (Logger.isDebug) {
-                Logger.debug("[ForIn] Rethrowing outer continue...");
-              }
-              rethrow;
+              return;
             }
           }
+        } finally {
+          syncLoopDepth--;
         }
       } finally {
         // Restore previous environment
@@ -7825,40 +7914,42 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     final previousEnvironment = environment;
+    syncLoopDepth++;
     try {
       for (final element in iterableValue) {
-        // Fresh environment per iteration so pattern-declared variables are
-        // scoped to a single trip through the body.
         final iterationEnv = Environment(enclosing: previousEnvironment);
         environment = iterationEnv;
         try {
           _matchAndBind(pattern, element, iterationEnv);
           body.accept<Object?>(this);
         } on BreakException catch (e) {
-          if (Logger.isDebug) {
-            Logger.debug(
-              "[ForInPattern] Caught BreakException (label: ${e.label}) with labels: $labels",
-            );
-          }
           if (e.label == null || labels.contains(e.label)) {
             break;
           } else {
             rethrow;
           }
         } on ContinueException catch (e) {
-          if (Logger.isDebug) {
-            Logger.debug(
-              "[ForInPattern] Caught ContinueException (label: ${e.label}) with labels: $labels",
-            );
-          }
           if (e.label == null || labels.contains(e.label)) {
             continue;
           } else {
             rethrow;
           }
         }
+
+        if (controlFlow != kFlowNormal) {
+          if (controlFlow == kFlowBreak) {
+            controlFlow = kFlowNormal;
+            break;
+          }
+          if (controlFlow == kFlowContinue) {
+            controlFlow = kFlowNormal;
+            continue;
+          }
+          return;
+        }
       }
     } finally {
+      syncLoopDepth--;
       environment = previousEnvironment;
     }
   }
@@ -8156,12 +8247,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitBreakStatement(SBreakStatement node) {
     final label = node.label?.name.name;
+    if (label == null &&
+        syncLoopDepth > 0 &&
+        exceptionControlFlowDepth == 0 &&
+        currentAsyncState == null) {
+      controlFlow = kFlowBreak;
+      return null;
+    }
     if (Logger.isDebug) {
       Logger.debug(
         "[SBreakStatement] BREAKING: About to throw BreakException (label: $label). Current async state: ${currentAsyncState?.hashCode}",
       );
-    }
-    if (Logger.isDebug) {
       Logger.debug(
         "[SBreakStatement] Stack trace for break: ${StackTrace.current}",
       );
@@ -8172,6 +8268,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitContinueStatement(SContinueStatement node) {
     final label = node.label?.name.name;
+    if (label == null &&
+        syncLoopDepth > 0 &&
+        exceptionControlFlowDepth == 0 &&
+        currentAsyncState == null) {
+      controlFlow = kFlowContinue;
+      return null;
+    }
     if (Logger.isDebug) {
       Logger.debug(
         "[SContinueStatement] Throwing ContinueException (label: $label)",
@@ -9575,6 +9678,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             (declaredType.name == 'Object' && returnValue != null) ||
             (isNullable && returnValue == null)) {
           fastPathMatched = true;
+        } else if (returnValue is InterpretedInstance &&
+            declaredType is InterpretedClass &&
+            identical(returnValue.klass, declaredType)) {
+          fastPathMatched = true;
         } else if (returnValue != null &&
             declaredType is BridgedClass &&
             returnValue is! InterpretedInstance &&
@@ -9727,7 +9834,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
-    // For non-suspended results, throw the exception to unwind the stack.
+    // Zero-throw synchronous return fast path: avoids native exception throw +
+    // stack-trace capture on every normal `return` (especially expensive in AOT).
+    if (syncReturnActive &&
+        exceptionControlFlowDepth == 0 &&
+        currentAsyncState == null) {
+      controlFlow = kFlowReturn;
+      controlFlowValue = returnValue;
+      return null;
+    }
     throw ReturnException(returnValue);
   }
 
@@ -10583,54 +10698,68 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       InterpretedInstance? thisInstance;
       bool isInstanceField = false;
 
-      // Try lexical scope first, then implicit 'this'
-      try {
-        operandValue = environment.get(variableName); // Try lexical scope
-      } on RuntimeD4rtException {
-        // Not found lexically, try implicit 'this'
-        try {
-          final potentialThis = environment.get('this');
-          if (potentialThis is InterpretedInstance) {
-            thisInstance = potentialThis;
-            operandValue = thisInstance.get(variableName); // Get from instance
-            isInstanceField = true;
+      // Non-throwing single-pass lexical + implicit-`this` lookup.
+      final looked = environment.lookupForIdentifier(variableName);
+      int fastFieldSlot = -1;
+      if (identical(looked, Environment.kImplicitThisHit) ||
+          identical(looked, Environment.kNotFound)) {
+        final potentialThis = Environment.lastSeenThis;
+        if (potentialThis is InterpretedInstance) {
+          thisInstance = potentialThis;
+          isInstanceField = true;
+          final k = potentialThis.klass;
+          final slot = k.fastFieldSlotOf(variableName);
+          if (slot != null) {
+            fastFieldSlot = slot;
+            operandValue = potentialThis.fastGetSlot(k, slot);
           } else {
-            throw undefinedNameError(variableName);
+            try {
+              operandValue = potentialThis.get(variableName, visitor: this);
+            } on LateInitializationError {
+              rethrow;
+            } on RuntimeD4rtException {
+              throw undefinedNameError(variableName);
+            }
           }
-        } on LateInitializationError {
-          // Plan H: surface unwrapped — matches native Dart behaviour.
-          rethrow;
-        } on RuntimeD4rtException {
+        } else {
           throw undefinedNameError(variableName);
         }
+      } else {
+        operandValue = looked;
       }
-      final bridgedInstance = toBridgedInstance(operandValue);
-      final currentValue = bridgedInstance.$2
-          ? bridgedInstance.$1!.nativeObject
-          : operandValue;
+
+      final Object? currentValue;
+      if (operandValue is num) {
+        currentValue = operandValue;
+      } else {
+        final bridgedInstance = toBridgedInstance(operandValue);
+        currentValue = bridgedInstance.$2
+            ? bridgedInstance.$1!.nativeObject
+            : operandValue;
+      }
 
       if (currentValue is num) {
         final newValue = operatorType == '++'
             ? currentValue + 1
             : currentValue - 1;
 
-        // Assign back to correct target (lexical or instance)
         if (isInstanceField && thisInstance != null) {
-          final setter = thisInstance.klass.findInstanceSetter(variableName);
-          if (setter != null) {
-            setter.bind(thisInstance).call(this, [newValue], {});
-          } else {
-            thisInstance.set(
-              variableName,
+          if (fastFieldSlot >= 0) {
+            thisInstance.fastSetSlot(
+              thisInstance.klass,
+              fastFieldSlot,
               newValue,
-              this,
-            ); // Assign to instance field
+            );
+          } else {
+            final setter = thisInstance.klass.findInstanceSetter(variableName);
+            if (setter != null) {
+              setter.bind(thisInstance).call(this, [newValue], {});
+            } else {
+              thisInstance.set(variableName, newValue, this);
+            }
           }
         } else {
-          environment.assign(
-            variableName,
-            newValue,
-          ); // Assign to lexical variable
+          environment.assign(variableName, newValue);
         }
 
         return operandValue; // Return the original value
@@ -11108,13 +11237,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       Logger.debug("[SLabeledStatement] Entering with labels: $labelNames");
     }
 
+    exceptionControlFlowDepth++;
     try {
       return node.statement!.accept<Object?>(this);
     } on BreakException catch (e) {
       if (e.label != null && labelNames.contains(e.label)) {
-        // A labelled break naming this statement leaves it — the only way to
-        // leave a labelled block, and harmless for a loop, which consumed its
-        // own labelled break already.
         if (Logger.isDebug) {
           Logger.debug(
             "[SLabeledStatement] Consuming labeled break: '${e.label}'.",
@@ -11124,8 +11251,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
       rethrow;
     }
-    // A labelled continue is caught by the loop the label is written on.
     finally {
+      exceptionControlFlowDepth--;
       if (Logger.isDebug) {
         Logger.debug("[SLabeledStatement] Exiting labels: $labelNames");
       }
@@ -11533,6 +11660,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             variable.initializer,
           );
           staticFieldFlags[fieldName] = '$isFinal|$isConst|$isLate';
+          if (isConst) {
+            klass.markStaticConstField(fieldName);
+          }
           // Pre-register all static fields so they can reference each other.
           // With a registry the storage is a stable cell (Phase 3); without one
           // this keeps the legacy null pre-registration.
@@ -12980,6 +13110,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   @override
   Object? visitTryStatement(STryStatement node) {
+    exceptionControlFlowDepth++;
+    try {
+      return _visitTryStatementImpl(node);
+    } finally {
+      exceptionControlFlowDepth--;
+    }
+  }
+
+  Object? _visitTryStatementImpl(STryStatement node) {
     // Store the internal exception if caught
     InternalInterpreterD4rtException? caughtInternalException;
     StackTrace? caughtStackTrace;
@@ -15244,6 +15383,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         false; // Should we execute statements in the current/next section?
     int startIndex = 0; // Starting index for processing members
 
+    exceptionControlFlowDepth++;
     try {
       while (true) {
         // outer loop for continue with label
@@ -15490,6 +15630,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
     } finally {
+      exceptionControlFlowDepth--;
       environment = previousEnvironment;
     }
 

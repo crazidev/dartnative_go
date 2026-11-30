@@ -172,11 +172,11 @@ class BenchMetrics {
     );
 
     // ignore: avoid_print
-    // print(
-    //   '[bench] ${(nowUs / 1e6).toStringAsFixed(1)},$balls,'
-    //   '${fps.toStringAsFixed(1)},${cpu?.toStringAsFixed(1) ?? 'na'},'
-    //   '${rssMb.toStringAsFixed(1)},$_missed,${hz ?? 'na'}',
-    // );
+    print(
+      '[bench] ${(nowUs / 1e6).toStringAsFixed(1)},$balls,'
+      '${fps.toStringAsFixed(1)},${cpu?.toStringAsFixed(1) ?? 'na'},'
+      '${rssMb.toStringAsFixed(1)},$_missed,${hz ?? 'na'}',
+    );
   }
 
   static void _push(List<double> list, double v) {

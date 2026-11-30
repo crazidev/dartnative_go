@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
+  suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the
+  Go AST interpreter on JIT and AOT with exact checksum parity, on the headless host, the
+  iOS Simulator and physical devices (`tool/benchmark_interpreter.dart`,
+  `tool/benchmark_device_app.dart`). The vendored `benchmarks/silly_benchmark` app is its
+  sibling. See `docs/architecture/benchmarks.md`.
+
+### Changed
+- **`tom_d4rt_ast` performance.** Closure compiler for hot loops and whole functions,
+  hidden-class field slots, zero-throw control flow, fused loop and operand
+  superinstructions, callback trampolines and bridge fast paths. Headless Go-AOT ÷ native
+  AOT geometric mean improved from 317x to about 11x – 13x.
+
 ### Performance & Runtime Optimizations
 - **AST interpreter hot-path acceleration (`third_party/tom_d4rt_ast`)** — reduced interpreter share of frame CPU from ~89% to ~23% in both AOT and JIT:
   - **O(1) parameter & return type checking**: `ResolvedBinding.bind` (`callable.dart`), `visitReturnStatement` (`interpreter_visitor.dart`), and `BridgedClass.isSubtypeOf` (`bridged_types.dart`) now fast-path non-generic bridged types via `BridgedClass.isAssignable` before falling back to `Environment.getRuntimeType` or supertype walks.
@@ -106,7 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fake_connectivity_ast.dart` and `fake_audio_player_ast.dart` (each covering
   both engines) shadow the plugins whose FFI asserts on a host.
 - **`dn-silly-benchmark` runs headless on both engines** (vendored under
-  `silly_benchmark/`, coverage in `test/silly_benchmark/`). The bouncing-balls
+  `benchmarks/silly_benchmark/`, coverage in `test/benchmarks/silly_benchmark/`). The bouncing-balls
   benchmark is the second fixture beside `playground/` and the first that owns
   its own frame clock (`Ticker(callback)..start()`,
   `DartNativePerformance.addFrameTimingCallback`, `Timer.periodic`), reads

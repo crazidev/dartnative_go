@@ -7,7 +7,7 @@
 /// `bench/metrics.dart` module unloadable rather than throwing inside the
 /// guest's `try`.
 ///
-/// Run: `dn test test/silly_benchmark/silly_benchmark_source_test.dart`
+/// Run: `dn test test/benchmarks/silly_benchmark/silly_benchmark_source_test.dart`
 library;
 
 import 'dart:io';
@@ -15,7 +15,7 @@ import 'dart:io';
 import 'package:dartnative/dartnative.dart';
 import 'package:test/test.dart';
 
-import '../test_lab/harness.dart';
+import '../../test_lab/harness.dart';
 
 class _FakeContext implements BuildContext {
   @override
@@ -23,7 +23,7 @@ class _FakeContext implements BuildContext {
 }
 
 void main() {
-  final app = Directory('silly_benchmark');
+  final app = Directory('benchmarks/silly_benchmark');
   final logs = <String>[];
   late DnHarness harness;
   late Widget root;
@@ -31,16 +31,16 @@ void main() {
   setUpAll(() async {
     if (!app.existsSync()) {
       throw StateError(
-        'silly_benchmark/ missing — clone '
+        'benchmarks/silly_benchmark/ missing — clone '
         'https://github.com/Chinmay-KB/dn-silly-benchmark into this repo',
       );
     }
     final files = <String, String>{};
-    for (final entity in Directory('silly_benchmark/lib').listSync(
+    for (final entity in Directory('benchmarks/silly_benchmark/lib').listSync(
       recursive: true,
     )) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      files[entity.path.substring('silly_benchmark/lib/'.length)] =
+      files[entity.path.substring('benchmarks/silly_benchmark/lib/'.length)] =
           await entity.readAsString();
     }
     harness = DnHarness(

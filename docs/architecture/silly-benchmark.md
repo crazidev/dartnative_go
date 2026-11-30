@@ -1,8 +1,8 @@
 # Silly benchmark (headless fixture)
 
 The upstream [`Chinmay-KB/dn-silly-benchmark`](https://github.com/Chinmay-KB/dn-silly-benchmark)
-app is vendored under `silly_benchmark/` (provenance and local changes in
-[`silly_benchmark/VENDORED.md`](../../silly_benchmark/VENDORED.md)). It is the
+app is vendored under `benchmarks/silly_benchmark/` (provenance and local changes in
+[`benchmarks/silly_benchmark/VENDORED.md`](../../benchmarks/silly_benchmark/VENDORED.md)). It is the
 bouncing-balls benchmark: every ball is a real native view in a `Stack`,
 positioned by a `Ticker`, with a HUD that reports frame rate, CPU, RSS and
 missed frames.
@@ -14,19 +14,19 @@ the host process.
 Run it with:
 
 ```sh
-dn test test/silly_benchmark
+dn test test/benchmarks/silly_benchmark
 ```
 
 ## Upstream PR #1
 
 Upstream [`dn-silly-benchmark#1`](https://github.com/Chinmay-KB/dn-silly-benchmark/pull/1)
-("One Stack for all the balls") is applied to `silly_benchmark/`: the balls are
+("One Stack for all the balls") is applied to `benchmarks/silly_benchmark/`: the balls are
 back in one `Stack` and the grouped stacks of 50 are gone. PR #1 targets
 DartNative 1.10.1, which fixes the slow view adds those groups worked around;
 this repo pins 1.8.0 (1.10.1 is not released here), so high ball counts will
 show the slow adds again. The headless suites cover layout and metrics, not
 frame rate. Provenance is in
-[`silly_benchmark/VENDORED.md`](../../silly_benchmark/VENDORED.md).
+[`benchmarks/silly_benchmark/VENDORED.md`](../../benchmarks/silly_benchmark/VENDORED.md).
 
 ## What the suites prove
 

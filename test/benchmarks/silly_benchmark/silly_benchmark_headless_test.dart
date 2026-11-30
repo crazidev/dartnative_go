@@ -1,6 +1,6 @@
 /// Headless coverage of the upstream `dn-silly-benchmark` app.
 ///
-/// The app is vendored under `silly_benchmark/` as a fixture — the bouncing
+/// The app is vendored under `benchmarks/silly_benchmark/` as a fixture — the bouncing
 /// balls benchmark: every ball is a real native view in a `Stack`, driven by a
 /// `Ticker`, with a HUD reading frame rate, CPU and RSS.
 ///
@@ -17,7 +17,7 @@
 ///  * `LayoutBuilder` feeding live constraints into a child, and a
 ///    `ValueListenableBuilder`-driven HUD.
 ///
-/// Run: `dn test test/silly_benchmark/`
+/// Run: `dn test test/benchmarks/silly_benchmark/`
 library;
 
 import 'dart:io';
@@ -129,14 +129,14 @@ List<Widget> _childrenOf(Widget w) {
 }
 
 void main() {
-  final app = Directory('silly_benchmark');
+  final app = Directory('benchmarks/silly_benchmark');
   late AstInterpreterRunner runner;
   late Widget root;
 
   setUpAll(() async {
     if (!app.existsSync()) {
       throw StateError(
-        'silly_benchmark/ missing — clone '
+        'benchmarks/silly_benchmark/ missing — clone '
         'https://github.com/Chinmay-KB/dn-silly-benchmark into this repo',
       );
     }
