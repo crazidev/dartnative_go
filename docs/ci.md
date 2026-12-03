@@ -70,8 +70,10 @@ license key, which is compiled into the app.
 
 ## Triggers
 
-- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish_only`
-  and `artifact_build` inputs.
+- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish_only`,
+  `artifact_build` and `skip_simulator` inputs. Set `skip_simulator: true` to
+  build only the IPA and skip the debug Simulator `.app` (and its artifact):
+  `gh workflow run ios.yml --ref <branch> -f skip_simulator=true`.
 - **Push to `main`** — starts `test.yml`; once it succeeds, this workflow
   builds, uploads artifacts and publishes to AppDrop.
 - **Push a `v*` tag** — builds, uploads artifacts and publishes.
