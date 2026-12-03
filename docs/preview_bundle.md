@@ -77,11 +77,13 @@ returns 404), so dependency resolution fails in Vercel's build image.
 The example app therefore ships its compiled bundle at `example/preview/`, and
 Vercel only assembles and serves it.
 
-**Vercel project settings** (the same values live in `example/vercel.json`):
+**Vercel project settings** (the same values live in `example/vercel.json`).
+`vercel.json` deliberately omits `framework`: its schema only accepts known
+framework ids, and a static site needs none — pick **Other** in the dashboard.
 
 | Setting | Value |
 | :--- | :--- |
-| Framework Preset | Other |
+| Framework Preset | Other (dashboard only — not set in `vercel.json`) |
 | Root Directory | `example` |
 | Install Command | `npm install --no-audit --no-fund` |
 | Build Command | `node scripts/build-preview.mjs` |
