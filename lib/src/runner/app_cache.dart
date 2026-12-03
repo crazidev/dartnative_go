@@ -1,8 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'bundle_loader.dart';
 import 'logger.dart';
+
+/// Default LRU ceiling for cached guest assets (256 MB).
+const int kDefaultAssetCacheMaxBytes = 256 * 1024 * 1024;
 
 /// On-device persistent cache for guest application bundles (enables offline mode).
 class AppCache {
@@ -46,6 +50,10 @@ class AppCache {
 
   /// Saves a complete [ProjectBundle] to disk for offline execution.
   /// Incremental patches are ignored to avoid corrupting the full base bundle.
+  ///
+  /// AST bytes are intentionally **not** persisted: a cached `guest.ast` can
+  /// shadow a rebuilt bundle and run stale code. The interpreter always fetches
+  /// the AST from the server; only sources/fonts/assets are cached offline.
   Future<void> saveBundle(ProjectBundle bundle) async {
     if (bundle.isPatch) return;
     try {
@@ -68,6 +76,7 @@ class AppCache {
         'breakpoints': bundle.breakpoints,
         'assets': bundle.assets,
         'assetEtags': bundle.assetEtags,
+        'assetHashes': bundle.assetHashes,
         'astEntryPoint': bundle.astEntryPoint,
         'astModuleFingerprints': bundle.astModuleFingerprints,
         'hasAst': bundle.hasAst,
@@ -81,10 +90,13 @@ class AppCache {
         await sourcesFile.writeAsString(jsonEncode(bundle.sources));
       }
 
-      // AST bytes (for AST mode)
+      // Drop any legacy cached AST from an older build: it must never be
+      // replayed over a freshly built bundle.
       final astFile = File(p.join(dir.path, 'guest.ast'));
-      if (bundle.astBytes != null && bundle.astBytes!.isNotEmpty) {
-        await astFile.writeAsBytes(bundle.astBytes!);
+      if (astFile.existsSync()) {
+        try {
+          astFile.deleteSync();
+        } catch (_) {}
       }
 
       DartGoLogger.info(
@@ -118,11 +130,9 @@ class AppCache {
         }
       }
 
-      List<int>? astBytes;
-      final astFile = File(p.join(dir.path, 'guest.ast'));
-      if (astFile.existsSync()) {
-        astBytes = await astFile.readAsBytes();
-      }
+      // AST bytes are never loaded from disk — always fetched from the server
+      // so a cached bundle can't shadow a rebuild.
+      const List<int>? astBytes = null;
 
       final rawBreakpoints = metaJson['breakpoints'];
       final breakpoints = <Map<String, dynamic>>[];
@@ -156,6 +166,14 @@ class AppCache {
         );
       }
 
+      final rawAssetHashes = metaJson['assetHashes'];
+      final assetHashes = <String, String>{};
+      if (rawAssetHashes is Map) {
+        rawAssetHashes.forEach(
+          (k, v) => assetHashes[k.toString()] = v.toString(),
+        );
+      }
+
       return ProjectBundle(
         appName: metaJson['appName']?.toString() ?? 'DartNative App',
         appVersion: metaJson['appVersion']?.toString(),
@@ -174,6 +192,7 @@ class AppCache {
         breakpoints: breakpoints,
         assets: assets,
         assetEtags: assetEtags,
+        assetHashes: assetHashes,
         astBytes: astBytes,
         isPatch: false,
         astEntryPoint: metaJson['astEntryPoint']?.toString(),
@@ -371,12 +390,153 @@ class AppCache {
   }
 
   /// Returns a cached asset [File] for [assetPath] if present on disk.
-  File? getCachedAssetFile(String serverUrl, String assetPath) {
+  ///
+  /// When [expectedVersion] is provided, a cached copy whose stored version
+  /// (content hash) differs is treated as a miss, so a rebuilt preview never
+  /// serves stale bytes even if the file's mtime was preserved.
+  File? getCachedAssetFile(
+    String serverUrl,
+    String assetPath, {
+    String? expectedVersion,
+  }) {
     final norm = _normalizeAssetPath(assetPath);
     if (norm.contains('..')) return null;
     final dir = _dirForUrl(serverUrl);
     final file = File(p.join(dir.path, norm));
-    return file.existsSync() ? file : null;
+    if (!file.existsSync()) return null;
+    if (expectedVersion != null && expectedVersion.isNotEmpty) {
+      final stored = getCachedAssetVersion(serverUrl, assetPath);
+      if (stored != null && stored != expectedVersion) return null;
+    }
+    return file;
+  }
+
+  /// Stored content version (hash) for a cached asset, if any.
+  String? getCachedAssetVersion(String serverUrl, String assetPath) {
+    final norm = _normalizeAssetPath(assetPath);
+    final dir = _dirForUrl(serverUrl);
+    final meta = _readJsonMap(File(p.join(dir.path, 'assets_meta.json')));
+    final entry = meta[norm];
+    if (entry is! Map) return null;
+    return entry['version']?.toString() ?? entry['etag']?.toString();
+  }
+
+  /// Whether the cached copy of [assetPath] matches [version].
+  bool isAssetCurrent(String serverUrl, String assetPath, String? version) {
+    if (version == null || version.isEmpty) {
+      return getCachedAssetFile(serverUrl, assetPath) != null;
+    }
+    return getCachedAssetFile(
+          serverUrl,
+          assetPath,
+          expectedVersion: version,
+        ) !=
+        null;
+  }
+
+  /// Records an access for LRU eviction. Best-effort and never throws.
+  Future<void> touchAsset(String serverUrl, String assetPath) async {
+    final norm = _normalizeAssetPath(assetPath);
+    if (norm.contains('..')) return;
+    try {
+      final dir = _dirForUrl(serverUrl);
+      await _withMetaLock(() async {
+        final metaFile = File(p.join(dir.path, 'assets_meta.json'));
+        final meta = _readJsonMap(metaFile);
+        final entry = meta[norm];
+        if (entry is! Map) return;
+        entry['lastAccess'] = DateTime.now().millisecondsSinceEpoch;
+        await metaFile.writeAsString(jsonEncode(meta));
+      });
+    } catch (_) {}
+  }
+
+  /// Re-reads a cached asset and verifies it against its stored SHA-256.
+  ///
+  /// Returns false (and deletes the corrupt file) on a mismatch, so the caller
+  /// re-downloads instead of rendering garbage.
+  bool verifyCachedAsset(String serverUrl, String assetPath) {
+    final norm = _normalizeAssetPath(assetPath);
+    final dir = _dirForUrl(serverUrl);
+    final meta = _readJsonMap(File(p.join(dir.path, 'assets_meta.json')));
+    final entry = meta[norm];
+    if (entry is! Map) return false;
+    final expected = entry['sha256']?.toString();
+    if (expected == null || expected.isEmpty) return true;
+    final file = File(p.join(dir.path, norm));
+    if (!file.existsSync()) return false;
+    try {
+      final actual = sha256.convert(file.readAsBytesSync()).toString();
+      if (actual == expected) return true;
+      file.deleteSync();
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Evicts least-recently-used assets until the cache fits in [maxBytes].
+  ///
+  /// Returns the evicted asset paths. Meta entries are removed with the files
+  /// so a later `getCachedAssetFile` correctly reports a miss.
+  Future<List<String>> evictAssetsToLimit(
+    String serverUrl, {
+    int maxBytes = kDefaultAssetCacheMaxBytes,
+  }) async {
+    final evicted = <String>[];
+    if (maxBytes <= 0) return evicted;
+    try {
+      final dir = _dirForUrl(serverUrl);
+      final metaFile = File(p.join(dir.path, 'assets_meta.json'));
+      final meta = _readJsonMap(metaFile);
+      if (meta.isEmpty) return evicted;
+
+      final entries = <({String path, int size, int access})>[];
+      var total = 0;
+      for (final entry in meta.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        final size = int.tryParse('${value['size'] ?? 0}') ?? 0;
+        final access =
+            int.tryParse('${value['lastAccess'] ?? value['savedAt'] ?? 0}') ??
+            0;
+        entries.add((path: entry.key, size: size, access: access));
+        total += size;
+      }
+      if (total <= maxBytes) return evicted;
+
+      entries.sort((a, b) => a.access.compareTo(b.access));
+      for (final e in entries) {
+        if (total <= maxBytes) break;
+        evicted.add(e.path);
+        total -= e.size;
+        final file = File(p.join(dir.path, e.path));
+        if (file.existsSync()) {
+          try {
+            file.deleteSync();
+          } catch (_) {}
+        }
+        meta.remove(e.path);
+      }
+      if (evicted.isNotEmpty) {
+        await metaFile.writeAsString(jsonEncode(meta));
+      }
+    } catch (_) {}
+    return evicted;
+  }
+
+  /// Cached asset counts and bytes for a server.
+  ({int count, int bytes}) assetCacheStats(String serverUrl) {
+    final dir = _dirForUrl(serverUrl);
+    final meta = _readJsonMap(File(p.join(dir.path, 'assets_meta.json')));
+    var count = 0;
+    var bytes = 0;
+    for (final value in meta.values) {
+      if (value is! Map) continue;
+      count++;
+      bytes += int.tryParse('${value['size'] ?? 0}') ?? 0;
+    }
+    return (count: count, bytes: bytes);
   }
 
   /// Stored ETag for a cached asset (for `If-None-Match` revalidation).
@@ -395,6 +555,7 @@ class AppCache {
     String assetPath,
     List<int> bytes, {
     String? etag,
+    String? version,
   }) async {
     try {
       final norm = _normalizeAssetPath(assetPath);
@@ -404,13 +565,18 @@ class AppCache {
       if (!file.parent.existsSync()) file.parent.createSync(recursive: true);
       await file.writeAsBytes(bytes, flush: true);
 
+      final digest = sha256.convert(bytes).toString();
       await _withMetaLock(() async {
         final metaFile = File(p.join(dir.path, 'assets_meta.json'));
         final meta = _readJsonMap(metaFile);
+        final now = DateTime.now().millisecondsSinceEpoch;
         meta[norm] = {
           if (etag != null && etag.isNotEmpty) 'etag': etag,
+          if (version != null && version.isNotEmpty) 'version': version,
+          'sha256': digest,
           'size': bytes.length,
           'savedAt': DateTime.now().toIso8601String(),
+          'lastAccess': now,
         };
         await metaFile.writeAsString(jsonEncode(meta));
       });
@@ -421,13 +587,44 @@ class AppCache {
     }
   }
 
+  /// Updates a cached asset's stored version/etag without rewriting its bytes.
+  ///
+  /// Used after a `304 Not Modified`: the file on disk is already correct, only
+  /// its validation metadata advances.
+  Future<void> markAssetValid(
+    String serverUrl,
+    String assetPath, {
+    String? etag,
+    String? version,
+  }) async {
+    final norm = _normalizeAssetPath(assetPath);
+    if (norm.contains('..')) return;
+    try {
+      final dir = _dirForUrl(serverUrl);
+      await _withMetaLock(() async {
+        final metaFile = File(p.join(dir.path, 'assets_meta.json'));
+        final meta = _readJsonMap(metaFile);
+        final entry = meta[norm];
+        if (entry is! Map) return;
+        if (etag != null && etag.isNotEmpty) entry['etag'] = etag;
+        if (version != null && version.isNotEmpty) entry['version'] = version;
+        entry['lastAccess'] = DateTime.now().millisecondsSinceEpoch;
+        await metaFile.writeAsString(jsonEncode(meta));
+      });
+    } catch (_) {}
+  }
+
   /// Compares cached assets against [serverEtags] (`path -> etag`). Any
   /// cached asset whose ETag changed or that was removed on the server is
   /// deleted from disk and returned so callers can evict in-memory caches.
+  ///
+  /// When [serverVersions] (content hashes) is supplied it wins over the ETag:
+  /// a hash change invalidates even if the mtime-derived ETag happens to match.
   Future<List<String>> invalidateStaleAssets(
     String serverUrl,
-    Map<String, String> serverEtags,
-  ) async {
+    Map<String, String> serverEtags, {
+    Map<String, String>? serverVersions,
+  }) async {
     final invalidated = <String>[];
     try {
       final dir = _dirForUrl(serverUrl);
@@ -438,12 +635,16 @@ class AppCache {
       final keysToRemove = <String>[];
       for (final entry in meta.entries) {
         final path = entry.key;
-        final cachedEtag = (entry.value is Map)
-            ? (entry.value as Map)['etag']?.toString()
-            : null;
+        final value = entry.value is Map ? entry.value as Map : const {};
+        final cachedVersion = value['version']?.toString();
+        final cachedEtag = value['etag']?.toString();
+        final serverVersion = serverVersions?[path];
         final serverEtag = serverEtags[path];
-        if (serverEtag == null ||
-            (cachedEtag != null && cachedEtag != serverEtag)) {
+        final changed = serverVersion != null && serverVersion.isNotEmpty
+            ? cachedVersion != serverVersion
+            : (serverEtag == null ||
+                  (cachedEtag != null && cachedEtag != serverEtag));
+        if (changed) {
           keysToRemove.add(path);
           invalidated.add(path);
           final file = File(p.join(dir.path, path));

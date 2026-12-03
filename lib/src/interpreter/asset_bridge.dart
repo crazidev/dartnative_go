@@ -15,6 +15,13 @@ class AssetResolver {
   /// (used for offline mode and disk-cached assets).
   static File? Function(String assetPath)? cachedAssetFileProvider;
 
+  /// Optional provider mapping an asset path to its content version (hash).
+  ///
+  /// When set, resolved URLs carry `?v=<hash>`, so a static preview can serve
+  /// them with an immutable cache policy and the device can reuse a cached
+  /// copy without revalidation.
+  static String? Function(String assetPath)? assetVersionProvider;
+
   /// Rewrites a guest asset path (e.g. `assets/logo.png` or `logo.png`) onto
   /// [serverUrl]. Preserves `http://` / `https://` URLs unchanged.
   static String resolveAssetUrl(String serverUrl, String assetName) {
@@ -26,10 +33,11 @@ class AssetResolver {
         ? serverUrl.substring(0, serverUrl.length - 1)
         : serverUrl;
     final clean = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
-    if (clean.startsWith('assets/')) {
-      return '$base/$clean';
-    }
-    return '$base/assets/$clean';
+    final path = clean.startsWith('assets/') ? clean : 'assets/$clean';
+    final version =
+        assetVersionProvider?.call(path) ?? assetVersionProvider?.call(clean);
+    if (version == null || version.isEmpty) return '$base/$path';
+    return '$base/$path?v=$version';
   }
 }
 

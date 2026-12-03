@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:app_links_kit/app_links_kit.dart';
 import 'package:dartnative/dartnative.dart';
@@ -22,6 +21,7 @@ import 'interpreter/ast/ast_asset_bridge.dart';
 import 'interpreter/widget_generation_tracker.dart';
 import 'preview/preview_route.dart';
 import 'runner/app_cache.dart';
+import 'runner/asset_cache_controller.dart';
 import 'runner/bundle_loader.dart';
 import 'runner/guest_error_format.dart';
 import 'runner/guest_runner.dart';
@@ -235,19 +235,42 @@ class _DartNativeGoState extends State<DartNativeGo> {
 
   void _initAppCache() {
     File? resolveCachedAsset(String assetPath) {
-      final url = _activeBundle?.serverUrl;
+      final bundle = _activeBundle;
+      final url = bundle?.serverUrl;
       if (url == null || url.isEmpty) return null;
-      return _appCache?.getCachedAssetFile(url, assetPath);
+      return _appCache?.getCachedAssetFile(
+        url,
+        assetPath,
+        expectedVersion: bundle?.assetHashes[assetPath],
+      );
     }
 
     AstAssetResolver.cachedAssetFileProvider = resolveCachedAsset;
     AssetResolver.cachedAssetFileProvider = resolveCachedAsset;
+    // Content-addressed asset URLs (`?v=<hash>`) so a static preview can
+    // serve them immutably and the device can reuse its cached copy.
+    String? resolveAssetVersion(String assetPath) {
+      final hashes = _activeBundle?.assetHashes;
+      if (hashes == null || hashes.isEmpty) return null;
+      final clean = assetPath.replaceFirst(RegExp(r'^/'), '');
+      return hashes[clean] ??
+          hashes[clean.startsWith('assets/') ? clean : 'assets/$clean'];
+    }
+
+    AstAssetResolver.assetVersionProvider = resolveAssetVersion;
+    AssetResolver.assetVersionProvider = resolveAssetVersion;
     AstAssetResolver.saveCachedAssetProvider = (assetPath, bytes) async {
       final serverUrl =
           _activeBundle?.serverUrl ?? AstAssetResolver.activeServerUrl;
       if (serverUrl == null || serverUrl.isEmpty) return null;
-      final etag = _activeBundle?.assetEtags[assetPath];
-      return _appCache?.saveAsset(serverUrl, assetPath, bytes, etag: etag);
+      final bundle = _activeBundle;
+      return _appCache?.saveAsset(
+        serverUrl,
+        assetPath,
+        bytes,
+        etag: bundle?.assetEtags[assetPath],
+        version: bundle?.assetHashes[assetPath],
+      );
     };
     AppCache.create().then((cache) {
       if (mounted) _appCache = cache;
@@ -780,16 +803,22 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }) async {
     try {
       var etags = bundle.assetEtags;
-      if (isAssetChange && etags.isEmpty) {
+      var versions = bundle.assetHashes;
+      if (isAssetChange && etags.isEmpty && versions.isEmpty) {
         final refreshed = await _bundleLoader.fetchAssetsManifest(
           bundle.serverUrl,
         );
         if (refreshed != null) {
           etags = refreshed.assetEtags;
+          versions = refreshed.assetHashes;
         }
       }
       final invalidated =
-          await _appCache?.invalidateStaleAssets(bundle.serverUrl, etags) ??
+          await _appCache?.invalidateStaleAssets(
+            bundle.serverUrl,
+            etags,
+            serverVersions: versions.isEmpty ? null : versions,
+          ) ??
           const <String>[];
       final toEvict = <String>{
         ...invalidated,
@@ -817,16 +846,16 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// `.mp3`, `.wav`, `.mp4`, etc.) into [AppCache] so synchronous
   /// `loadAssetBytes(...)` and `AudioPlayer.setAsset(...)` work on first open.
   ///
-  /// Tiny text/lyrics/shader files are awaited (~3ms on localhost) so screens
-  /// like Spotify lyrics have their data immediately on first build; larger
-  /// audio/video assets download concurrently in the background.
+  /// Uses [AssetCacheController] so a reload only re-downloads assets whose
+  /// content hash changed, a `304` keeps the existing file, and concurrent
+  /// requests share one download. Tiny text/lyrics/shader files are awaited
+  /// (~3ms on localhost) so screens like Spotify lyrics have their data
+  /// immediately on first build; larger audio/video assets download in the
+  /// background. The cache is then trimmed to its LRU budget.
   Future<void> _precacheGuestDataAssets(ProjectBundle bundle) async {
     final cache = _appCache;
     if (cache == null || bundle.serverUrl.isEmpty) return;
-    final assetPaths = <String>{
-      ...bundle.assets,
-      ...bundle.assetEtags.keys,
-    };
+    final assetPaths = <String>{...bundle.assets, ...bundle.assetEtags.keys};
     if (assetPaths.isEmpty) return;
 
     const immediateExts = ['.lrc', '.txt', '.frag', '.glsl', '.sksl'];
@@ -840,11 +869,28 @@ class _DartNativeGoState extends State<DartNativeGo> {
       '.mov',
     ];
 
+    final controller = AssetCacheController.forBundle(
+      cache,
+      _bundleLoader,
+      bundle,
+    );
+
     final immediate = <String>[];
     final background = <String>[];
     for (final path in assetPaths) {
       final lower = path.toLowerCase();
-      if (cache.getCachedAssetFile(bundle.serverUrl, path) != null) continue;
+      if (controller.versions.isNotEmpty || bundle.assetHashes.isNotEmpty) {
+        // Versioned builds: only skip when the cached copy matches the hash.
+        if (cache.isAssetCurrent(
+          bundle.serverUrl,
+          path,
+          bundle.assetHashes[path],
+        )) {
+          continue;
+        }
+      } else if (cache.getCachedAssetFile(bundle.serverUrl, path) != null) {
+        continue;
+      }
       if (immediateExts.any(lower.endsWith)) {
         immediate.add(path);
       } else if (backgroundExts.any(lower.endsWith)) {
@@ -852,54 +898,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
       }
     }
 
-    Future<void> fetchList(List<String> paths) async {
-      if (paths.isEmpty) return;
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 5);
-      try {
-        await Future.wait([
-          for (final assetPath in paths)
-            () async {
-              try {
-                final url = AstAssetResolver.resolveAssetUrl(
-                  bundle.serverUrl,
-                  assetPath,
-                );
-                final req = await client.getUrl(Uri.parse(url));
-                final res = await req.close().timeout(
-                  const Duration(seconds: 15),
-                );
-                if (res.statusCode != 200) {
-                  await res.drain<void>();
-                  return;
-                }
-                final builder = BytesBuilder(copy: false);
-                await for (final chunk in res) {
-                  builder.add(chunk);
-                }
-                final bytes = builder.takeBytes();
-                if (bytes.isNotEmpty) {
-                  await cache.saveAsset(
-                    bundle.serverUrl,
-                    assetPath,
-                    bytes,
-                    etag: bundle.assetEtags[assetPath],
-                  );
-                }
-              } catch (_) {}
-            }(),
-        ]);
-      } finally {
-        client.close(force: true);
-      }
-    }
-
     if (immediate.isNotEmpty) {
-      await fetchList(immediate);
+      await controller.sync(immediate);
     }
     if (background.isNotEmpty) {
-      unawaited(fetchList(background));
+      unawaited(controller.sync(background));
     }
+    unawaited(controller.evict());
   }
 
   /// Completes after the framework has committed the next frame.

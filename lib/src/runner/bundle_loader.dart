@@ -29,6 +29,14 @@ class ProjectBundle {
   final List<String> assets;
   final Map<String, String> assetEtags;
 
+  /// Content-addressed asset versions (`path -> hash`) from
+  /// `manifest.assetHashes`. Empty on dev servers that only send `assetEtags`.
+  ///
+  /// A static preview appends `?v=<hash>` to asset URLs, so a matching cached
+  /// file can be reused without a round-trip and a changed hash forces a
+  /// revalidation even when the file's mtime happened to be preserved.
+  final Map<String, String> assetHashes;
+
   /// On-demand icon fonts advertised by the dev server (`iconFonts` in
   /// `/manifest.json`): one entry per used family with subset + font `url`.
   /// Empty when the server predates icon-font detection.
@@ -87,6 +95,7 @@ class ProjectBundle {
     this.breakpoints = const [],
     this.assets = const [],
     this.assetEtags = const {},
+    this.assetHashes = const {},
     this.astBytes,
     this.astPatchBytes,
     this.isPatch = false,
@@ -120,6 +129,7 @@ class ProjectBundle {
       breakpoints: breakpoints,
       assets: assets,
       assetEtags: previous.assetEtags,
+      assetHashes: previous.assetHashes,
       astBytes: astBytes,
       astPatchBytes: astPatchBytes,
       isPatch: isPatch,
@@ -184,6 +194,29 @@ class BundleLoader {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
     return trimmed;
+  }
+
+  /// Resolves a URL advertised by `/manifest.json` against [baseUrl].
+  ///
+  /// Dev servers send absolute URLs, which pass through unchanged. Static
+  /// `dngo build preview` bundles use relative paths (`assets/icon.png`,
+  /// `guest.ast`) so the same directory can be hosted at any origin or
+  /// subpath — including Vercel/Netlify — without rebuilding.
+  static String resolveManifestUrl(
+    String baseUrl,
+    Object? value, {
+    String fallback = '',
+  }) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    final uri = Uri.tryParse(raw);
+    if (uri != null && uri.hasScheme) return raw;
+    final base = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
+    try {
+      return Uri.parse(base).resolve(raw).toString();
+    } catch (_) {
+      return fallback.isNotEmpty ? fallback : raw;
+    }
   }
 
   /// Reads `astModuleFingerprints` from a manifest, tolerating older servers
@@ -579,10 +612,18 @@ class BundleLoader {
     final hasSplash = manifest['hasSplash'] == true;
     final hasIcon = manifest['hasIcon'] == true;
     final splashUrl = hasSplash
-        ? (manifest['splashUrl']?.toString() ?? '$baseUrl/assets/splash.png')
+        ? resolveManifestUrl(
+            baseUrl,
+            manifest['splashUrl'],
+            fallback: '$baseUrl/assets/splash.png',
+          )
         : null;
     final iconUrl = hasIcon
-        ? (manifest['iconUrl']?.toString() ?? '$baseUrl/assets/icon.png')
+        ? resolveManifestUrl(
+            baseUrl,
+            manifest['iconUrl'],
+            fallback: '$baseUrl/assets/icon.png',
+          )
         : null;
     final splashBg = manifest['splashBackgroundColor']?.toString();
     final splashBgDark = manifest['splashBackgroundColorDark']?.toString();
@@ -595,6 +636,13 @@ class BundleLoader {
     if (manifest['assetEtags'] is Map) {
       (manifest['assetEtags'] as Map).forEach(
         (k, v) => rawAssetEtags[k.toString()] = v.toString(),
+      );
+    }
+    // Content hashes from a static preview; older servers omit them.
+    final rawAssetHashes = <String, String>{};
+    if (manifest['assetHashes'] is Map) {
+      (manifest['assetHashes'] as Map).forEach(
+        (k, v) => rawAssetHashes[k.toString()] = v.toString(),
       );
     }
 
@@ -634,6 +682,7 @@ class BundleLoader {
           breakpoints: const [],
           assets: rawAssets,
           assetEtags: rawAssetEtags,
+          assetHashes: rawAssetHashes,
           astBytes: astBytes,
           isPatch: false,
           astEntryPoint: manifest['astEntryPoint']?.toString(),
@@ -760,6 +809,7 @@ class BundleLoader {
         breakpoints: const [],
         assets: rawAssets,
         assetEtags: rawAssetEtags,
+        assetHashes: rawAssetHashes,
         astBytes: fetchAst
             ? await fetchAstBytesAwaitReady(
                 baseUrl,
@@ -853,6 +903,8 @@ class BundleLoader {
           entrypointLibrary: entrypointLibrary,
           breakpoints: breakpoints,
           assets: rawAssets,
+          assetEtags: rawAssetEtags,
+          assetHashes: rawAssetHashes,
           astBytes: fetchAst
               ? await fetchAstBytesAwaitReady(
                   baseUrl,
@@ -926,8 +978,9 @@ class BundleLoader {
       }
       final hash = decoded['hash']?.toString() ?? '';
       final raw = decoded['iconFonts'];
-      if (raw is! List)
+      if (raw is! List) {
         return (hash: hash, iconFonts: const <Map<String, dynamic>>[]);
+      }
       return (
         hash: hash,
         iconFonts: raw
@@ -990,9 +1043,15 @@ class BundleLoader {
     return result.bytes;
   }
 
-  /// Fetches `/assets.json` (`assets` + `assetEtags`) for revalidation on
-  /// patch-only reloads where `/manifest.json` is skipped.
-  Future<({List<String> assets, Map<String, String> assetEtags})?>
+  /// Fetches `/assets.json` (`assets`, `assetEtags`, `assetHashes`) for
+  /// revalidation on patch-only reloads where `/manifest.json` is skipped.
+  Future<
+    ({
+      List<String> assets,
+      Map<String, String> assetEtags,
+      Map<String, String> assetHashes,
+    })?
+  >
   fetchAssetsManifest(String serverUrl) async {
     final baseUrl = normalizeUrl(serverUrl);
     try {
@@ -1011,7 +1070,13 @@ class BundleLoader {
           (k, v) => etags[k.toString()] = v.toString(),
         );
       }
-      return (assets: assets, assetEtags: etags);
+      final hashes = <String, String>{};
+      if (decoded['assetHashes'] is Map) {
+        (decoded['assetHashes'] as Map).forEach(
+          (k, v) => hashes[k.toString()] = v.toString(),
+        );
+      }
+      return (assets: assets, assetEtags: etags, assetHashes: hashes);
     } catch (_) {
       return null;
     }
@@ -1022,6 +1087,7 @@ class BundleLoader {
     String serverUrl,
     String assetPath, {
     String? ifNoneMatch,
+    String? version,
   }) async {
     final baseUrl = normalizeUrl(serverUrl);
     var clean = assetPath.trim().replaceAll(r'\', '/');
@@ -1033,7 +1099,16 @@ class BundleLoader {
     }
     final urlPath = clean.startsWith('assets/') ? clean : 'assets/$clean';
     try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/$urlPath'));
+      var uri = Uri.parse('$baseUrl/$urlPath');
+      // Content-addressed preview assets: the `?v=<hash>` URL is immutable, so
+      // a versioned fetch never needs revalidation and can be served from the
+      // HTTP cache without a round-trip.
+      if (version != null && version.isNotEmpty) {
+        uri = uri.replace(
+          queryParameters: {...uri.queryParameters, 'v': version},
+        );
+      }
+      final req = await _client.getUrl(uri);
       if (ifNoneMatch != null && ifNoneMatch.isNotEmpty) {
         req.headers.set(HttpHeaders.ifNoneMatchHeader, ifNoneMatch);
       }

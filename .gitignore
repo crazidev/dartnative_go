@@ -79,3 +79,9 @@ app.*.map.json
 *.ast.patch
 assets/bundles/
 
+# Static preview bundles produced by `dngo build preview`.
+**/build/preview/
+
+# Vercel CLI state and prebuilt output (tool/vercel/deploy_preview.sh).
+.vercel/
+

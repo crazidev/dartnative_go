@@ -118,6 +118,73 @@ While the server runs, type into its terminal:
 
 ---
 
+## `dngo build preview`
+
+Builds a self-contained static preview directory for the app: the compiled
+AST bundle, project assets, icon fonts, and a `manifest.json`. The output can
+be served by any static host (Vercel, Netlify, S3, GitHub Pages) or by the
+zero-dependency `server.mjs` written next to it.
+
+```sh
+dngo build preview [options]
+```
+
+### Options
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--project=<path>` | current directory | The DartNative project to build. |
+| `--entry=<path>` | `lib/main.dart` | Guest entrypoint. |
+| `--output=<dir>` | `build/preview` | Output directory. The build is marked with `.dngo-preview` so a later clean build only removes its own files. |
+| `--base-url=<url>` | relative | Public address written into `manifest.json` for a fixed deployment. Omit it to keep URLs relative; `server.mjs` and `--serve` rebase them per request. |
+| `--no-clean` | clean | Merge into an existing output directory instead of replacing it (requires the marker or an empty directory). |
+| `--serve` | off | After building, serve the output locally and print a `dartnativego://` deep link. |
+| `--port=<int>` | `4173` | `--serve` port. |
+| `--host=<addr>` | `0.0.0.0` | `--serve` bind address. |
+
+### What gets built
+
+```text
+build/preview/
+├── manifest.json          # protocol metadata, AST URL, assets, fonts
+├── assets.json            # static asset manifest (hashes + etags)
+├── guest.ast              # pre-compiled AST bundle (ZIP)
+├── client-module-index.json
+├── assets/                # guest assets + app icon/splash
+├── fonts/                 # on-demand icon/custom fonts
+├── server-components/     # @ServerComponent delta bundles, when present
+├── index.html             # deep-link landing page
+├── server.mjs             # zero-dependency static server
+├── package.json
+├── vercel.json            # static-hosting hint
+├── netlify.toml           # static-hosting hint
+└── README.md
+```
+
+### Examples
+
+```sh
+dngo build preview
+dngo build preview --serve
+dngo build preview --base-url=https://preview.example.com/my-app
+dngo build preview --output=dist/preview --no-clean
+```
+
+### Deploying
+
+The output is a plain static site. A static host needs no Dart, Node, or build
+step at runtime; `server.mjs` is only for local (or self-hosted) serving.
+
+```sh
+cd build/preview
+vercel deploy --prod          # or: netlify deploy --dir=. --prod
+```
+
+When deploying under a subpath, either pass `--base-url` or serve the bundle
+through `server.mjs`, which rewrites `manifest.json` to the request origin.
+
+---
+
 ## `dngo doctor`
 
 Inspects a project for DartNative Go compatibility **before** you try to run

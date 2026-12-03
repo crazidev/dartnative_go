@@ -29,6 +29,13 @@ class AstAssetResolver {
   static Future<File?> Function(String assetPath, Uint8List bytes)?
   saveCachedAssetProvider;
 
+  /// Optional provider mapping an asset path to its content version (hash).
+  ///
+  /// When set, resolved URLs carry `?v=<hash>`, so a static preview can serve
+  /// them with an immutable cache policy and the device can reuse a cached
+  /// copy without revalidation.
+  static String? Function(String assetPath)? assetVersionProvider;
+
   /// In-memory cache for warmed Lottie JSON strings keyed by resolved URL.
   static final Map<String, String> _lottieJsonCache = {};
 
@@ -53,10 +60,11 @@ class AstAssetResolver {
         ? serverUrl.substring(0, serverUrl.length - 1)
         : serverUrl;
     final clean = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
-    if (clean.startsWith('assets/')) {
-      return '$base/$clean';
-    }
-    return '$base/assets/$clean';
+    final path = clean.startsWith('assets/') ? clean : 'assets/$clean';
+    final version =
+        assetVersionProvider?.call(path) ?? assetVersionProvider?.call(clean);
+    if (version == null || version.isEmpty) return '$base/$path';
+    return '$base/$path?v=$version';
   }
 }
 
