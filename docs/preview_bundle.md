@@ -74,29 +74,43 @@ Vercel cannot run the Dart build: `guest.ast` needs the Dart analyzer, and the
 DartNative packages are not on pub.dev (`https://dartpub.dev/api/packages/dartnative`
 returns 404), so dependency resolution fails in Vercel's build image.
 
-The supported flow is therefore a **prebuilt** static deploy:
+The example app therefore ships its compiled bundle at `example/preview/`, and
+Vercel only assembles and serves it.
+
+**Vercel project settings** (the same values live in `example/vercel.json`):
+
+| Setting | Value |
+| :--- | :--- |
+| Framework Preset | Other |
+| Root Directory | `example` |
+| Install Command | `npm install --no-audit --no-fund` |
+| Build Command | `node scripts/build-preview.mjs` |
+| Output Directory | `dist` |
+
+`example/scripts/build-preview.mjs`:
+
+1. optionally rebuilds the bundle when `REBUILD=1` and the DartNative CLI is
+   available;
+2. validates `manifest.json` and `guest.ast` exist and that every asset
+   matches its `assetHashes` entry (a corrupt or unlisted file fails the
+   build);
+3. copies `preview/` to `dist/`;
+4. rebases manifest URLs when `PUBLIC_BASE_URL` is set (relative otherwise).
+
+Refresh the committed bundle after changing the app:
 
 ```sh
-# Builds example/build/preview, assembles Vercel's Build Output API layout,
-# and deploys it to production.
-tool/vercel/deploy_preview.sh
-
-# or, against another project:
-tool/vercel/deploy_preview.sh landing landing/build/preview
+dngo build preview --project=example --output=example/preview
+cd example && node scripts/build-preview.mjs
 ```
 
-The script:
-
-1. runs `dngo build preview --project=example`;
-2. copies `example/vercel.json` (the CDN cache policy) over the generated one;
-3. writes `.vercel/output/static/` and `.vercel/output/config.json`;
-4. runs `vercel deploy --prebuilt --prod --yes`.
-
-Set `VERCEL_TOKEN` (and optionally `VERCEL_SCOPE`) for CI, or log in with the
-Vercel CLI first. To inspect the artifact without deploying:
+Or deploy from a machine with the CLI and a Vercel login:
 
 ```sh
-ASSEMBLE_ONLY=1 tool/vercel/deploy_preview.sh
+tool/vercel/deploy_preview.sh            # dist + deploy
+tool/vercel/deploy_preview.sh --refresh  # rebuild bundle first
+tool/vercel/deploy_preview.sh --temporary  # unauthenticated deploy to claim
+ASSEMBLE_ONLY=1 tool/vercel/deploy_preview.sh  # inspect dist only
 ```
 
 `example/vercel.json` mirrors the cache policy of `server.mjs` on Vercel's CDN:

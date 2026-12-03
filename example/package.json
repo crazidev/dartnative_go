@@ -1,0 +1,12 @@
+{
+  "name": "dngo-example-preview",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static DartNative Go preview bundle for the example app.",
+  "scripts": {
+    "build": "node scripts/build-preview.mjs",
+    "build:rebuild": "REBUILD=1 node scripts/build-preview.mjs",
+    "serve": "node dist/server.mjs"
+  }
+}

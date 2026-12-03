@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "other",
+  "installCommand": "npm install --no-audit --no-fund",
+  "buildCommand": "node scripts/build-preview.mjs",
+  "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
@@ -41,15 +45,11 @@
     },
     {
       "source": "/(.*)",
-      "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" }
-      ]
+      "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }]
     },
     {
       "source": "/assets/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, no-cache" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "public, no-cache" }]
     },
     {
       "source": "/assets/(.*)",
@@ -63,9 +63,7 @@
     },
     {
       "source": "/fonts/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, no-cache" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "public, no-cache" }]
     },
     {
       "source": "/fonts/(.*)",
