@@ -126,6 +126,30 @@ ASSEMBLE_ONLY=1 tool/vercel/deploy_preview.sh  # inspect dist only
 The AST is never cached anywhere in the chain, so a redeploy is picked up on
 the next launch.
 
+### Verify a deployment
+
+```sh
+tool/vercel/verify_preview.sh https://my-preview.vercel.app
+```
+
+It checks `/manifest.json` is JSON, `/guest.ast` starts with the ZIP magic
+`50 4b 03 04`, and the icon resolves, then prints the `dartnativego://` link.
+
+If the app reports `Invalid bundle bytes: Invalid GZip Signature`, the device
+received something that is not a bundle. The client now logs the actual
+payload instead of failing opaquely:
+
+```
+[AST] ! [BundleLoader] /guest.ast is not a bundle (content-type: text/html,
+64 bytes). AST bundle response is an HTML page ... check Vercel Deployment
+Protection ...
+```
+
+The usual cause is **Vercel Deployment Protection**: preview URLs answer every
+request with an HTML login page and `200 OK`. Use the production domain
+(`https://<project>.vercel.app`) or disable
+*Settings → Deployment Protection → Vercel Authentication*.
+
 ## Asset cache
 
 `dngo build preview` content-addresses every asset:
