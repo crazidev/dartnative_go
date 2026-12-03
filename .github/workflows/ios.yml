@@ -32,6 +32,11 @@ on:
         description: Build number of the IPA artifact to re-publish (defaults to the newest)
         required: false
         type: string
+      skip_simulator:
+        description: Skip the Simulator .app build (IPA only)
+        required: false
+        default: false
+        type: boolean
   # Gate the publishing build on the Linux test workflow: a red `Tests` run on
   # `main` never produces or uploads an IPA. Manual dispatches and pull
   # requests run this workflow directly.
@@ -371,13 +376,16 @@ jobs:
           ls -lh "$ipa"
 
       # Release mode cannot be built for the Simulator, so use debug.
+      # Skipped on dispatch with `skip_simulator` (the IPA is the deliverable).
       - name: Build Simulator app
+        if: ${{ !inputs.skip_simulator }}
         run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
 
       # Uploaded as the .app directory itself (no `ditto` zip): the artifact
       # is already stored as a zip by upload-artifact, and keeping the bundle
       # intact means it can be dragged straight into an iOS Simulator.
       - name: Collect Simulator app
+        if: ${{ !inputs.skip_simulator }}
         id: simulator
         run: |
           set -euo pipefail
@@ -398,6 +406,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Simulator app
+        if: ${{ !inputs.skip_simulator }}
         uses: actions/upload-artifact@v4
         with:
           name: dngo-simulator-${{ env.BUILD_NUMBER }}
