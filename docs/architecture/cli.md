@@ -14,6 +14,10 @@ Entry point for everything the developer types: `dngo`.
 | `lib/src/cli/diagnostics/asset_detector.dart` | Finds app icon/splash from `dngo.config.dart`, then pubspec / common paths. |
 | `lib/src/cli/diagnostics/icon_font_detector.dart` | Detects the icon families/glyphs the guest actually uses, for on-demand font serving. |
 | `lib/src/cli/server/qr_code.dart` | Terminal QR rendering. |
+| `lib/src/cli/commands/build_command.dart` | `dngo build preview` parsing, summary output, optional `--serve`. |
+| `lib/src/cli/packaging/preview_bundle_builder.dart` | Static preview assembly: AST, assets, fonts, manifest, support files. |
+| `lib/src/cli/packaging/preview_bundle_templates.dart` | Embedded `index.html`, `server.mjs`, and README templates. |
+| `lib/src/cli/server/preview_bundle_server.dart` | Tiny static server used by `build preview --serve` (origin-rebased manifest). |
 | `lib/src/cli/server/loading_page.dart` | Browser interstitial at `/_dngo/loading`. |
 | `pkgs/dngo_api/lib/version.dart` | Generated version constants (`tool/sync_versions.dart`). |
 
@@ -27,6 +31,7 @@ assets, icon fonts), `packaging/` (AST build, dependency ZIPs),
 args -> DartGoCommandLine.parse -> command
   start   -> DartGoServer(options).start()      (see dev-server.md)
   doctor  -> PubspecValidator + AssetDetector reports
+  build   -> buildPreviewBundle -> static preview dir (see preview_bundle.md)
   version -> version + plugin matrix
   dap     -> runDartNativeDap(args)             (see debugging.md)
   help / unknown

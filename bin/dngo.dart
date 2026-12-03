@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
+import 'package:dartnative_go/src/cli/commands/build_command.dart';
 import 'package:dartnative_go/src/cli/commands/command_line.dart';
 import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
@@ -54,6 +55,9 @@ Future<void> main(List<String> args) async {
             .where((value) => value.isNotEmpty)
             .toList(),
       );
+      return;
+    case DartGoCommand.build:
+      await runBuildCommand(cli);
       return;
     case DartGoCommand.open:
       await runDeepLinkCommand(cli);
@@ -218,6 +222,7 @@ AVAILABLE COMMANDS:
   prebuild       Sync Android and iOS projects from dngo.config.dart (use --clean to recreate)
   prebuild:init  Create dngo.config.dart from an existing project
   create         Run dn create, select supported plugins, and generate config
+  build preview  Build a static preview bundle (AST + assets + manifest)
   version        Display CLI version and bundled native plugin compatibility matrix
   help           Show this help message
 
@@ -236,6 +241,16 @@ OPTIONS FOR 'prebuild:init':
       --force                 Overwrite an existing dngo.config.dart without asking
       --sync                  Copy native project settings into the config without asking
       --no-sync               Write only name, version and bundle ids
+
+OPTIONS FOR 'build preview':
+      --project=<path>        Path to DartNative project directory (default: current directory)
+      --entry=<path>          Guest entrypoint (default: lib/main.dart)
+      --output=<dir>          Output directory (default: build/preview)
+      --base-url=<url>        Public address for a fixed static deployment
+      --no-clean              Merge into an existing output directory
+      --serve                 Serve the built preview locally after building
+      --port=<int>            Preview server port (default: 4173)
+      --host=<addr>           Preview server bind address (default: 0.0.0.0)
 
 OPTIONS FOR 'start':
   -p, --port=<int>            Base port to start listening on (default: 8088)
@@ -259,6 +274,9 @@ EXAMPLES:
   dngo open --url=192.168.1.10:8088 --device
   dngo open dartnativego://open?url=192.168.1.10%3A8088
   dngo doctor
+  dngo build preview
+  dngo build preview --serve
+  dngo build preview --base-url=https://preview.example.com
   dngo prebuild
   dngo prebuild --clean
   dngo version

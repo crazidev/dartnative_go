@@ -77,14 +77,42 @@ class DartGoProject {
     );
   }
 
+  /// Resolves a manifest URL against [baseUrl].
+  ///
+  /// Static web-preview manifests use relative paths so a bundle can be hosted
+  /// at any origin or subpath; dev-server manifests stay absolute.
+  static String _resolveManifestUrl(
+    String baseUrl,
+    Object? value, {
+    String fallback = '',
+  }) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    final uri = Uri.tryParse(raw);
+    if (uri != null && uri.hasScheme) return raw;
+    final base = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
+    try {
+      return Uri.parse(base).resolve(raw).toString();
+    } catch (_) {
+      return fallback.isNotEmpty ? fallback : raw;
+    }
+  }
+
   factory DartGoProject.fromManifest(
     Map<String, dynamic> manifest,
     String baseUrl,
   ) {
     final appName = manifest['appName'] as String? ?? 'DartNative Project';
     final appVersion = manifest['appVersion'] as String?;
-    final iconUrl = manifest['iconUrl'] as String?;
-    final serverUrl = manifest['serverUrl'] as String? ?? baseUrl;
+    final serverUrl = _resolveManifestUrl(
+      baseUrl,
+      manifest['serverUrl'],
+      fallback: baseUrl,
+    );
+    final rawIconUrl = manifest['iconUrl']?.toString().trim() ?? '';
+    final iconUrl = rawIconUrl.isEmpty
+        ? null
+        : _resolveManifestUrl(baseUrl, rawIconUrl);
 
     return DartGoProject(
       appName: appName,

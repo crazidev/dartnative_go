@@ -10,6 +10,7 @@ enum DartGoCommand {
   prebuild,
   prebuildInit,
   create,
+  build,
   help,
   unknown,
 }
@@ -116,6 +117,9 @@ class DartGoCommandLine {
     }
     if (first == 'create') {
       return _simple(DartGoCommand.create, args.skip(1).toList(), baseDir);
+    }
+    if (first == 'build') {
+      return _build(args.skip(1).toList(), baseDir);
     }
     if (first == 'open') {
       return _open(args.skip(1).toList(), baseDir);
@@ -258,6 +262,17 @@ class DartGoCommandLine {
 
   static DartGoCommandLine _help(List<String> args, Directory baseDir) =>
       _simple(DartGoCommand.help, args, baseDir);
+
+  /// `dngo build <target> …` — the target (`web`) is a subcommand, not a
+  /// project path, so only an explicit `--project` selects the directory.
+  static DartGoCommandLine _build(List<String> args, Directory baseDir) {
+    final explicit = _value(args, 'project');
+    return _simple(
+      DartGoCommand.build,
+      args,
+      explicit != null ? Directory(explicit) : baseDir,
+    );
+  }
 
   static Directory _projectDir(Iterable<String> args, Directory fallback) {
     final values = args.toList();

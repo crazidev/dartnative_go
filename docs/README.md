@@ -14,6 +14,7 @@ under 50 ms — no native recompilation.
 | [Architecture](architecture.md) | A plain-language map of how the pieces fit together. |
 | [Architecture by feature](architecture/README.md) | Per-feature ownership, flows, and invariants. |
 | [Dev Server & Protocol](dev_server.md) | HTTP endpoints, WebSocket messages, discovery beacons, dependency packaging. |
+| [Static Preview Bundle](preview_bundle.md) | `dngo build preview`: compile AST + assets into a Vercel/Netlify-ready directory. |
 | [Runtime Modes](runtime_modes.md) | AST mode vs Source mode — what they are and when to use which. |
 | [Hot Reload](hot_reload.md) | How state survives a reload: declaration cells, generations, module reuse. |
 | [Testing](testing.md) | The test lab layout, how to run suites, and the UI automation protocol. |
