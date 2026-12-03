@@ -50,6 +50,11 @@
 		     key alone does not cover a public/NAT IP. -->
 		<key>NSAppTransportSecurity</key>
 		<dict>
+			<!-- Only NSAllowsArbitraryLoads: on iOS 10+ its value is IGNORED if
+			     NSAllowsLocalNetworking (or the web-content/media variants) is
+			     also present, and NSAllowsLocalNetworking alone does not cover a
+			     public/NAT IP. Keeping the local-networking key would silently
+			     re-enable ATS and bring back the -1022 failures. -->
 			<key>NSAllowsArbitraryLoads</key>
 			<true/>
 		</dict>
