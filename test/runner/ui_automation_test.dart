@@ -88,6 +88,18 @@ class FakeNativeElement extends FakeElement implements NativeElement {
   void setSideSafeInset(double left, double right) {}
 
   @override
+  double get sideSafeInsetWidth => 0;
+
+  @override
+  double ownPaddingAlong({required bool horizontal}) => 0;
+
+  @override
+  double ownMarginAlong({required bool horizontal}) => 0;
+
+  @override
+  void setSlotMargin(double top, double right, double bottom, double left) {}
+
+  @override
   int fillClaimUnder({required bool parentIsRow}) => 0;
 }
 

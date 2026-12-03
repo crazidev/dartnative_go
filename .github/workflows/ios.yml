@@ -9,7 +9,9 @@ name: iOS
 #
 # Every build publishes its IPA to the same AppDrop link, including builds from
 # `main`, tags and pull requests, so a branch build can always be installed on
-# a phone. For an unsigned iPhone IPA with no publishing at all, see
+# a phone. A push to `main` does not build directly: it starts the `Tests`
+# workflow, and this workflow runs only after that succeeds (see `workflow_run`
+# below). For an unsigned iPhone IPA with no publishing at all, see
 # ios-unsigned.yml.
 #
 # See docs/ci.md for the required secrets.
@@ -30,8 +32,14 @@ on:
         description: Build number of the IPA artifact to re-publish (defaults to the newest)
         required: false
         type: string
-  push:
+  # Gate the publishing build on the Linux test workflow: a red `Tests` run on
+  # `main` never produces or uploads an IPA. Manual dispatches and pull
+  # requests run this workflow directly.
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
     branches: [main]
+  push:
     tags: ["v*"]
   pull_request:
     paths:
@@ -66,24 +74,19 @@ env:
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The DartNative release this app is built with. `pubspec.lock` and
-  # `dn_plugins.lock` record 1.8.0, and the plugin versions resolved against
+  # `dn_plugins.lock` record 1.10.1, and the plugin versions resolved against
   # it, so CI must not build with whatever `latest` happens to be: that
   # silently re-stamps the app with a newer SDK and can change native output.
-  DN_RELEASE: "1.8.0"
-  # Temporary workaround for the onnxruntime pod outage (see docs/ci.md).
-  # Remove this block and the three "onnxruntime" steps below once
-  # https://download.onnxruntime.ai serves the pod archives again.
-  DN_ONNX_C_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-c-1.23.0.zip
-  DN_ONNX_OBJC_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-objc-1.23.0.zip
-  DN_ONNX_C_SHA256: 9da435985bbdc61af74ad39e932b036b748e25a9245d28aed251b2bcc0bd813d
-  DN_ONNX_OBJC_SHA256: 6b70a6fbb362ccc2100da1a3a99be8f048ed76ad269e472d1db58741f86dd330
+  DN_RELEASE: "1.10.1"
 
 jobs:
   build:
     name: Build unsigned IPA + Simulator
     # `publish_only` re-publishes an existing artifact instead (see the
     # `publish-only` job), so the expensive build is skipped entirely.
-    if: ${{ !inputs.publish_only }}
+    # A `workflow_run` trigger fires on completion whether the tests passed or
+    # failed; only a green run may build and publish.
+    if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: macos-latest
     timeout-minutes: 90
 
@@ -98,6 +101,10 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          # A `workflow_run` build must check out the commit the tests ran on,
+          # not whatever `main` happens to point at by the time it starts.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`.
       # GitHub only checks out this repository, so clone the dependency next to
@@ -332,124 +339,16 @@ jobs:
       - name: Fetch dependencies
         run: dn pub get
 
-      # --- onnxruntime pod outage workaround (temporary) -------------------
-      # `download.onnxruntime.ai` serves a *.azureedge.net certificate and
-      # 404s every pod archive, and microsoft/onnxruntime is private, so
-      # CocoaPods cannot fetch onnxruntime-c/-objc. dartnative_supertonic_tts
-      # needs them through dartnative_onnxruntime, so the app cannot build
-      # without them. Pin both pods to checksum-verified mirrors until
-      # upstream recovers. Delete these three steps and the DN_ONNX_* env
-      # vars when it does.
-      - name: Cache onnxruntime mirror archives
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/dn-onnx-mirror
-          key: dn-onnx-${{ env.DN_ONNX_C_SHA256 }}-${{ env.DN_ONNX_OBJC_SHA256 }}
-
-      - name: Verify onnxruntime mirror archives
-        run: |
-          set -euo pipefail
-          dir="$HOME/.cache/dn-onnx-mirror"
-          mkdir -p "$dir"
-
-          verify() { # <url> <sha256> <file name>
-            local out="$dir/$3"
-            if [ ! -f "$out" ]; then
-              curl -fsSL --retry 3 --retry-all-errors -o "$out" "$1"
-            fi
-            local got
-            got="$(shasum -a 256 "$out" | cut -d' ' -f1)"
-            if [ "$got" != "$2" ]; then
-              echo "::error::$3 checksum mismatch: expected $2, got $got"
-              exit 1
-            fi
-            echo "verified $3"
-          }
-
-          verify "$DN_ONNX_C_URL" "$DN_ONNX_C_SHA256" pod-archive-onnxruntime-c-1.23.0.zip
-          verify "$DN_ONNX_OBJC_URL" "$DN_ONNX_OBJC_SHA256" pod-archive-onnxruntime-objc-1.23.0.zip
-
-      # The archives carry no podspec, and CocoaPods forbids a version together
-      # with an external source ("A dependency with an external source may not
-      # specify version requirements"). So generate each podspec from trunk,
-      # point only its `source` at the verified mirror, and let the podspec
-      # carry the version. Trunk specs are immutable, so this is deterministic.
-      - name: Pin onnxruntime pods to the verified mirror
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import os
-          import urllib.request
-          from pathlib import Path
-
-          VERSION = "1.23.0"
-          UA = {"User-Agent": "CocoaPods/1.17.0"}
-          mirrors = {
-              "onnxruntime-c": os.environ["DN_ONNX_C_URL"],
-              "onnxruntime-objc": os.environ["DN_ONNX_OBJC_URL"],
-          }
-
-          out = Path("ios/dn-ci")
-          out.mkdir(exist_ok=True)
-          for name, mirror in mirrors.items():
-              digest = hashlib.md5(name.encode()).hexdigest()
-              url = (
-                  f"https://cdn.cocoapods.org/Specs/{digest[0]}/{digest[1]}/{digest[2]}"
-                  f"/{name}/{VERSION}/{name}.podspec.json"
-              )
-              request = urllib.request.Request(url, headers=UA)
-              spec = json.load(urllib.request.urlopen(request, timeout=60))
-              if spec.get("version") != VERSION:
-                  raise SystemExit(f"{name}: unexpected version {spec.get('version')!r}")
-              spec["source"] = {"http": mirror}
-              path = out / f"{name}.podspec.json"
-              path.write_text(json.dumps(spec, indent=2) + "\n")
-              print(f"wrote {path}")
-
-          podfile = Path("ios/Podfile")
-          text = podfile.read_text()
-          marker = "# dn-ci-onnxruntime-mirror"
-          if marker in text:
-              print("ios/Podfile already patched")
-          else:
-              anchor = "target 'Runner' do\n"
-              if anchor not in text:
-                  raise SystemExit("cannot find the target 'Runner' block in ios/Podfile")
-              lines = [
-                  "",
-                  f"  {marker}: upstream archives are unavailable; these podspecs",
-                  "  # point at checksum-verified mirrors and carry the version.",
-              ]
-              for name in mirrors:
-                  lines.append(
-                      f"  pod '{name}', :podspec => File.join(__dir__, 'dn-ci', '{name}.podspec.json')"
-                  )
-              podfile.write_text(text.replace(anchor, anchor + "\n".join(lines) + "\n", 1))
-              print("patched ios/Podfile")
-          PY
-          grep -n "onnxruntime" ios/Podfile
-          grep -n '"http"' ios/dn-ci/*.podspec.json
-
-      # ios/Podfile.lock pins onnxruntime-c/-objc at 1.30.0, so a plain
-      # `pod install` refuses the 1.23.0 podspecs ("could not find compatible
-      # versions"). Re-resolve only those two pods; everything else keeps the
-      # versions from the committed lock. `dn build` then runs `pod install`,
-      # which finds the lock already consistent.
+      # dartnative_onnxruntime 1.6.7 vendors its own `onnxruntime.xcframework`
+      # (1.6.6 pulled onnxruntime-c/-objc through CocoaPods, which is why the
+      # old workflow pinned mirror archives). No CocoaPods onnxruntime pods are
+      # needed any more.
       #
-      # The Podfile's post-install hook needs the engine artifacts, and `dn
-      # build` normally precaches them itself; running `pod update` first means
-      # fetching them here instead.
+      # The Podfile's post-install hook needs the engine artifacts, and
+      # `dn build` normally precaches them itself; do it explicitly so a pod
+      # failure is not tangled with the app build.
       - name: Precache iOS engine artifacts
         run: dn precache --ios
-
-      - name: Re-resolve onnxruntime pods
-        working-directory: ios
-        run: |
-          set -euo pipefail
-          pod update onnxruntime-c onnxruntime-objc
-          grep -n "onnxruntime" Podfile.lock
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app

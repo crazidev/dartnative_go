@@ -39,7 +39,7 @@ env:
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The release the lockfiles were resolved against; the installer only fetches
   # `latest`, so this is applied with `dn use`.
-  DN_RELEASE: "1.8.0"
+  DN_RELEASE: "1.10.1"
   # Temporary onnxruntime pod mirrors (upstream outage) — see docs/ci.md.
   DN_ONNX_C_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-c-1.23.0.zip
   DN_ONNX_OBJC_URL: https://github.com/BasedHardware/omi/releases/download/mobile-build-deps-onnx-1.23.0/pod-archive-onnxruntime-objc-1.23.0.zip
