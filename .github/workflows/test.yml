@@ -1,0 +1,170 @@
+name: Tests
+
+# Host-side checks on Linux: the analyzer and the full `dn test` suite.
+#
+# The macOS IPA workflow (`ios.yml`) is triggered by this workflow's completion
+# on `main`, so a change that fails analysis or tests never builds or publishes
+# a release. Pull requests run this too, without publishing anything.
+#
+# Device-gated groups inside the suites skip themselves on the host (they need
+# `-d <device> --dart-define=DN_DEVICE_TEST=true`).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "lib/**"
+      - "pkgs/**"
+      - "third_party/**"
+      - "test/**"
+      - "tool/**"
+      - "bin/**"
+      - "example/**"
+      - "playground/**"
+      - "assets/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - "buildkit.yaml"
+      - "buildkit_ast.yaml"
+      - "analysis_options.yaml"
+      - ".github/workflows/test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The release the lockfiles were resolved against. The installer fetches
+  # `latest`, so the pin is applied with `dn use` below.
+  DN_RELEASE: "1.10.1"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`;
+  # GitHub only checks this repository out, so clone the dependency beside it.
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+
+jobs:
+  host:
+    name: Analyze + host tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+      # The SDK tarball sha256 identifies the published tool; the release is
+      # part of the key so a cache from another release is never mistaken for
+      # this one.
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK and engine
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Install the DartNative SDK
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          else
+            echo "::warning::DN_LICENSE_KEY is not set; running with the free demo token."
+          fi
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      - name: Precache the Linux tester engine
+        run: dn precache --linux
+
+      # The tree carries pre-existing warnings and info lints, so the gate is
+      # analyzer *errors*. `dn analyze` exits non-zero for warnings as well.
+      - name: Analyze
+        run: |
+          set -euo pipefail
+          status=0
+          dn analyze > analyze.log 2>&1 || status=$?
+          cat analyze.log
+          if grep -q "error •" analyze.log; then
+            echo "::error::Analyzer reported errors."
+            exit 1
+          fi
+          if [ "$status" -ne 0 ]; then
+            if ! grep -q "issues found" analyze.log; then
+              echo "::error::dn analyze failed without reporting issues (exit $status)."
+              exit 1
+            fi
+            echo "::warning::dn analyze exited $status without errors (warnings/info only)."
+          fi
+
+      - name: Run host test suite
+        run: |
+          set -euo pipefail
+          dn test test/ --reporter expanded 2>&1 | tee test.log
+
+      - name: Upload logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs-${{ github.run_id }}
+          path: |
+            analyze.log
+            test.log
+          if-no-files-found: ignore
+          retention-days: 14

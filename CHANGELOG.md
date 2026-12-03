@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Toolchain
+- **DartNative 1.10.1** — moved the SDK pin from 1.8.0 and re-resolved the workspace (`dn pub upgrade`). First-party plugins advanced within their constraints: `dartnative_audio` 1.0.3, `dartnative_live_activities` 0.1.2, `dartnative_media_picker` 1.2.0, `dartnative_notifications` 1.1.0, `dartnative_onnxruntime` 1.6.7, `dartnative_permissions` 1.0.2, `dartnative_shared_preferences` 1.1.1, `dartnative_social_sign_in` 1.0.3, `dartnative_splash` 1.0.3, `dartnative_supertonic_tts` 1.0.3, `dartnative_video_player` 1.3.3.
+  - `dartnative_onnxruntime` 1.6.7 vendors `onnxruntime.xcframework`, so the CI-only onnxruntime CocoaPods mirror workaround is retired.
+- **Tests on GitHub Actions** — new Linux `test.yml` runs `dn analyze` and `dn test test/` on pushes and pull requests. On `main`, `ios.yml` now runs via `workflow_run` only after the tests succeed, so a red run cannot publish an IPA to AppDrop.
+- Fixed two tests that had only ever run locally: the `NativeElement` test double now implements the 1.10 abstract members, and the prebuild bundle-id fixture includes the app target's `INFOPLIST_FILE` (required since extension ids are preserved).
+
 ### Performance & Runtime Optimizations
 - **AST interpreter hot-path acceleration (`third_party/tom_d4rt_ast`)** — reduced interpreter share of frame CPU from ~89% to ~23% in both AOT and JIT:
   - **O(1) parameter & return type checking**: `ResolvedBinding.bind` (`callable.dart`), `visitReturnStatement` (`interpreter_visitor.dart`), and `BridgedClass.isSubtypeOf` (`bridged_types.dart`) now fast-path non-generic bridged types via `BridgedClass.isAssignable` before falling back to `Environment.getRuntimeType` or supertype walks.
