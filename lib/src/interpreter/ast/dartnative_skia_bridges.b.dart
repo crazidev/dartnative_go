@@ -1,8 +1,8 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 5 files
-// Generated: 2026-11-24T16:25:11.486146 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:49:44.127728 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
@@ -12,15 +12,14 @@ import 'dart:typed_data';
 
 import 'package:dartnative/src/core.dart' as $dartnative_1;
 import 'package:dartnative/src/framework.dart' as $dartnative_2;
-import 'package:dartnative/src/painting.dart' as $dartnative_3;
+import 'package:dartnative/dartnative.dart' as $dartnative_3;
 import 'package:dartnative/src/reconciler/element.dart' as $dartnative_4;
 import 'package:dartnative/src/reconciler/mutations.dart' as $dartnative_5;
 import 'package:dartnative/src/widgets/custom_paint.dart' as $dartnative_6;
-import 'package:dartnative_skia/src/canvas_surface.dart' as $dartnative_skia_1;
-import 'package:dartnative_skia/src/canvas_widget.dart' as $dartnative_skia_2;
+import 'package:dartnative_skia/dartnative_skia.dart' as $dartnative_skia_1;
+import 'package:dartnative_skia/dartnative_skia.dart' as $dartnative_skia_2;
 import 'package:dartnative_skia/src/skia_bindings.dart' as $dartnative_skia_3;
-import 'package:dartnative_skia/src/text_particle_effect.dart'
-    as $dartnative_skia_4;
+import 'package:dartnative_skia/dartnative_skia.dart' as $dartnative_skia_4;
 
 /// Bridge class for dartnative_skia module.
 class DartnativeSkiaBridge {
@@ -279,7 +278,7 @@ class DartnativeSkiaBridge {
   /// are registered so that code using the alias name can resolve to the
   /// bridged class under its canonical name.
   static Map<String, String> classAliases() {
-    return {};
+    return {'BlurStyle': 'MaskFilterBlurStyle'};
   }
 
   /// Returns the list of function typedef names declared in this library.
@@ -287,9 +286,7 @@ class DartnativeSkiaBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'VoidCallback',
-    ];
+    return ['VoidCallback'];
   }
 
   /// Returns all bridged enum definitions.
@@ -397,8 +394,25 @@ class DartnativeSkiaBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -406,6 +420,7 @@ class DartnativeSkiaBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -424,6 +439,7 @@ class DartnativeSkiaBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -432,13 +448,14 @@ class DartnativeSkiaBridge {
     }
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // Register global functions with source URIs for deduplication
     final funcs = globalFunctions();
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -448,9 +465,20 @@ class DartnativeSkiaBridge {
       );
     }
 
+    // Register class aliases (typedef type aliases)
+    final aliases = classAliases();
+    for (final entry in aliases.entries) {
+      // An alias follows the class it names; it has no source of its own.
+      if (ownPrefix != null && !include(classSources[entry.value])) continue;
+      interpreter.registerClassAlias(entry.key, entry.value, importPath);
+    }
+
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -470,28 +498,38 @@ class DartnativeSkiaBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'kUseThreadedRaster',
-        $dartnative_skia_1.kUseThreadedRaster,
-        importPath,
-        sourceUri: 'package:dartnative_skia/src/canvas_surface.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "kUseThreadedRaster": $e');
+    if (include == null ||
+        include('package:dartnative_skia/src/canvas_surface.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'kUseThreadedRaster',
+          $dartnative_skia_1.kUseThreadedRaster,
+          importPath,
+          sourceUri: 'package:dartnative_skia/src/canvas_surface.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "kUseThreadedRaster": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'kCanvasDriverWatchdog',
-        $dartnative_skia_1.kCanvasDriverWatchdog,
-        importPath,
-        sourceUri: 'package:dartnative_skia/src/canvas_surface.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "kCanvasDriverWatchdog": $e');
+    if (include == null ||
+        include('package:dartnative_skia/src/canvas_surface.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'kCanvasDriverWatchdog',
+          $dartnative_skia_1.kCanvasDriverWatchdog,
+          importPath,
+          sourceUri: 'package:dartnative_skia/src/canvas_surface.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "kCanvasDriverWatchdog": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -587,9 +625,7 @@ class DartnativeSkiaBridge {
   /// These barrels need to be registered with the interpreter separately
   /// so that module resolution finds content for those URIs.
   static List<String> subPackageBarrels() {
-    return [
-      'package:dartnative/dartnative.dart',
-    ];
+    return ['package:dartnative/dartnative.dart'];
   }
 
   /// Returns a list of bridged enum names.
@@ -832,9 +868,7 @@ BridgedClass _createCanvasDiagnosticsBridge() {
         return $dartnative_skia_1.CanvasDiagnostics.now();
       },
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'driverRunning': 'bool get driverRunning',
       'driverKind': 'String get driverKind',
@@ -846,9 +880,7 @@ BridgedClass _createCanvasDiagnosticsBridge() {
       'sinceLastPaint': 'Duration? get sinceLastPaint',
       'skipReasons': 'List<CanvasSkipReason> get skipReasons',
     },
-    staticMethodSignatures: {
-      'now': 'CanvasDiagnostics now()',
-    },
+    staticMethodSignatures: {'now': 'CanvasDiagnostics now()'},
   );
 }
 
@@ -887,6 +919,12 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
             'CanvasSurfaceNativeElement',
           )
           .children,
+      'sideSafeInsetWidth': (visitor, target) => D4
+          .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+            target,
+            'CanvasSurfaceNativeElement',
+          )
+          .sideSafeInsetWidth,
       'stretchAsStackFlowChild': (visitor, target) => D4
           .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
             target,
@@ -1016,6 +1054,32 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
         (t as dynamic).unmount();
         return null;
       },
+      'ownPaddingAlong': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+              target,
+              'CanvasSurfaceNativeElement',
+            );
+        final horizontal = D4.getRequiredNamedArg<bool>(
+          named,
+          'horizontal',
+          'ownPaddingAlong',
+        );
+        return t.ownPaddingAlong(horizontal: horizontal);
+      },
+      'ownMarginAlong': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+              target,
+              'CanvasSurfaceNativeElement',
+            );
+        final horizontal = D4.getRequiredNamedArg<bool>(
+          named,
+          'horizontal',
+          'ownMarginAlong',
+        );
+        return t.ownMarginAlong(horizontal: horizontal);
+      },
       'emitMutation': (visitor, target, positional, named, typeArgs) {
         final t = D4
             .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
@@ -1052,6 +1116,40 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
           'setSideSafeInset',
         );
         t.setSideSafeInset(left, right);
+        return null;
+      },
+      'setSlotMargin': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+              target,
+              'CanvasSurfaceNativeElement',
+            );
+        D4.requireMinArgs(positional, 4, 'setSlotMargin');
+        final top = D4.getRequiredArg<double>(
+          positional,
+          0,
+          'top',
+          'setSlotMargin',
+        );
+        final right = D4.getRequiredArg<double>(
+          positional,
+          1,
+          'right',
+          'setSlotMargin',
+        );
+        final bottom = D4.getRequiredArg<double>(
+          positional,
+          2,
+          'bottom',
+          'setSlotMargin',
+        );
+        final left = D4.getRequiredArg<double>(
+          positional,
+          3,
+          'left',
+          'setSlotMargin',
+        );
+        t.setSlotMargin(top, right, bottom, left);
         return null;
       },
       'rebuild': (visitor, target, positional, named, typeArgs) {
@@ -1289,16 +1387,18 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
             return null;
           },
     },
-    constructorSignatures: {
-      '': 'CanvasSurfaceNativeElement(Widget widget)',
-    },
+    constructorSignatures: {'': 'CanvasSurfaceNativeElement(Widget widget)'},
     methodSignatures: {
       'buildProps': 'ViewProps buildProps()',
       'mount': 'void mount(Element? parent, UIKitReconciler rec)',
       'update': 'void update(Widget newWidget)',
       'unmount': 'void unmount()',
+      'ownPaddingAlong': 'double ownPaddingAlong({required bool horizontal})',
+      'ownMarginAlong': 'double ownMarginAlong({required bool horizontal})',
       'emitMutation': 'void emitMutation(ViewMutation mutation)',
       'setSideSafeInset': 'void setSideSafeInset(double left, double right)',
+      'setSlotMargin':
+          'void setSlotMargin(double top, double right, double bottom, double left)',
       'rebuild': 'void rebuild()',
       'propsEqual': 'bool propsEqual(ViewProps? oldProps, ViewProps newProps)',
       'findRenderObject': 'RenderObject? findRenderObject()',
@@ -1324,6 +1424,7 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
     getterSignatures: {
       'viewType': 'int get viewType',
       'children': 'List<Element> get children',
+      'sideSafeInsetWidth': 'double get sideSafeInsetWidth',
       'stretchAsStackFlowChild': 'bool get stretchAsStackFlowChild',
       'isConstraintTransparent': 'bool get isConstraintTransparent',
       'keepsOwnSizeAtRoot': 'bool get keepsOwnSizeAtRoot',
@@ -1632,6 +1733,57 @@ BridgedClass _createGradientBridge() {
           focalRadius,
         );
       },
+      'sweep': (visitor, positional, named) {
+        D4.requireMinArgs(positional, 2, 'Gradient');
+        final center = D4.getRequiredArg<$dartnative_3.Offset>(
+          positional,
+          0,
+          'center',
+          'Gradient',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'Gradient: Missing required argument "colors" at position 1',
+          );
+        }
+        final colors = D4.coerceList<$dartnative_3.Color>(
+          positional[1],
+          'colors',
+        );
+        final colorStops = positional.length > 2
+            ? D4.coerceListOrNull<double>(positional[2], 'colorStops')
+            : null;
+        final tileMode = D4.getOptionalArgWithDefault<$dartnative_6.TileMode>(
+          positional,
+          3,
+          'tileMode',
+          $dartnative_6.TileMode.clamp,
+        );
+        final startAngle = D4.getOptionalArgWithDefault<double>(
+          positional,
+          4,
+          'startAngle',
+          0.0,
+        );
+        final endAngle = D4.getOptionalArgWithDefault<double>(
+          positional,
+          5,
+          'endAngle',
+          3.1415926535897932 * 2,
+        );
+        final matrix4 = positional.length > 6
+            ? D4.coerceListOrNull<double>(positional[6], 'matrix4')
+            : null;
+        return $dartnative_6.Gradient.sweep(
+          center,
+          colors,
+          colorStops,
+          tileMode,
+          startAngle,
+          endAngle,
+          matrix4,
+        );
+      },
     },
     getters: {
       'colors': (visitor, target) =>
@@ -1660,12 +1812,25 @@ BridgedClass _createGradientBridge() {
       'radialRadius': (visitor, target) => D4
           .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
           .radialRadius,
+      'isSweep': (visitor, target) =>
+          D4.validateTarget<$dartnative_6.Gradient>(target, 'Gradient').isSweep,
+      'sweepCenter': (visitor, target) => D4
+          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .sweepCenter,
+      'sweepRotation': (visitor, target) => D4
+          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .sweepRotation,
+      'sweepTurn': (visitor, target) => D4
+          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .sweepTurn,
     },
     constructorSignatures: {
       'linear':
           'factory Gradient.linear(Offset from, Offset to, List<Color> colors, [List<double>? colorStops, TileMode tileMode = TileMode.clamp, List<double>? matrix4])',
       'radial':
           'factory Gradient.radial(Offset center, double radius, List<Color> colors, [List<double>? colorStops, TileMode tileMode = TileMode.clamp, List<double>? matrix4, Offset? focal, double focalRadius = 0.0])',
+      'sweep':
+          'factory Gradient.sweep(Offset center, List<Color> colors, [List<double>? colorStops, TileMode tileMode = TileMode.clamp, double startAngle = 0.0, double endAngle = math.pi * 2, List<double>? matrix4])',
     },
     getterSignatures: {
       'colors': 'List<Color> get colors',
@@ -1677,6 +1842,10 @@ BridgedClass _createGradientBridge() {
       'linearTo': 'Offset get linearTo',
       'radialCenter': 'Offset get radialCenter',
       'radialRadius': 'double get radialRadius',
+      'isSweep': 'bool get isSweep',
+      'sweepCenter': 'Offset get sweepCenter',
+      'sweepRotation': 'double get sweepRotation',
+      'sweepTurn': '(List<int>, List<double>) get sweepTurn',
     },
   );
 }
@@ -1693,10 +1862,10 @@ BridgedClass _createMaskFilterBridge() {
     constructors: {
       'blur': (visitor, positional, named) {
         D4.requireMinArgs(positional, 2, 'MaskFilter');
-        final p = D4.getRequiredArg<$dartnative_6.MaskFilterBlurStyle>(
+        final style = D4.getRequiredArg<$dartnative_6.MaskFilterBlurStyle>(
           positional,
           0,
-          '_',
+          '_style',
           'MaskFilter',
         );
         final sigma = D4.getRequiredArg<double>(
@@ -1705,7 +1874,7 @@ BridgedClass _createMaskFilterBridge() {
           'sigma',
           'MaskFilter',
         );
-        return $dartnative_6.MaskFilter.blur(p, sigma);
+        return $dartnative_6.MaskFilter.blur(style, sigma);
       },
     },
     getters: {
@@ -1714,11 +1883,9 @@ BridgedClass _createMaskFilterBridge() {
           .sigma,
     },
     constructorSignatures: {
-      'blur': 'const MaskFilter.blur(MaskFilterBlurStyle _, double sigma)',
+      'blur': 'const MaskFilter.blur(MaskFilterBlurStyle _style, double sigma)',
     },
-    getterSignatures: {
-      'sigma': 'double get sigma',
-    },
+    getterSignatures: {'sigma': 'double get sigma'},
   );
 }
 
@@ -1733,22 +1900,45 @@ BridgedClass _createImageFilterBridge() {
     isAssignable: (v) => v is $dartnative_6.ImageFilter,
     constructors: {
       'blur': (visitor, positional, named) {
-        final sigmaX = D4.getRequiredNamedArg<double>(
-          named,
-          'sigmaX',
-          'ImageFilter',
+        if (!named.containsKey('sigmaX') && !named.containsKey('sigmaY')) {
+          return $dartnative_6.ImageFilter.blur();
+        }
+        if (named.containsKey('sigmaX') && !named.containsKey('sigmaY')) {
+          final sigmaX = D4.getRequiredNamedArg<double>(
+            named,
+            'sigmaX',
+            'ImageFilter',
+          );
+          return $dartnative_6.ImageFilter.blur(sigmaX: sigmaX);
+        }
+        if (!named.containsKey('sigmaX') && named.containsKey('sigmaY')) {
+          final sigmaY = D4.getRequiredNamedArg<double>(
+            named,
+            'sigmaY',
+            'ImageFilter',
+          );
+          return $dartnative_6.ImageFilter.blur(sigmaY: sigmaY);
+        }
+        if (named.containsKey('sigmaX') && named.containsKey('sigmaY')) {
+          final sigmaX = D4.getRequiredNamedArg<double>(
+            named,
+            'sigmaX',
+            'ImageFilter',
+          );
+          final sigmaY = D4.getRequiredNamedArg<double>(
+            named,
+            'sigmaY',
+            'ImageFilter',
+          );
+          return $dartnative_6.ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY);
+        }
+        throw StateError(
+          'Unreachable: all named parameter combinations should be covered',
         );
-        final sigmaY = D4.getRequiredNamedArg<double>(
-          named,
-          'sigmaY',
-          'ImageFilter',
-        );
-        return $dartnative_6.ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY);
       },
     },
     constructorSignatures: {
-      'blur':
-          'const factory ImageFilter.blur({required double sigmaX, required double sigmaY})',
+      'blur': 'const factory ImageFilter.blur({double sigmaX, double sigmaY})',
     },
   );
 }
@@ -1765,16 +1955,8 @@ BridgedClass _createBlurImageFilterBridge() {
     hierarchyDepth: 1,
     constructors: {
       '': (visitor, positional, named) {
-        final sigmaX = D4.getRequiredNamedArg<double>(
-          named,
-          'sigmaX',
-          'BlurImageFilter',
-        );
-        final sigmaY = D4.getRequiredNamedArg<double>(
-          named,
-          'sigmaY',
-          'BlurImageFilter',
-        );
+        final sigmaX = D4.getNamedArgWithDefault<double>(named, 'sigmaX', 0.0);
+        final sigmaY = D4.getNamedArgWithDefault<double>(named, 'sigmaY', 0.0);
         return $dartnative_6.BlurImageFilter(sigmaX: sigmaX, sigmaY: sigmaY);
       },
     },
@@ -1793,7 +1975,7 @@ BridgedClass _createBlurImageFilterBridge() {
           .sigmaY,
     },
     constructorSignatures: {
-      '': 'const BlurImageFilter({required double sigmaX, required double sigmaY})',
+      '': 'const BlurImageFilter({double sigmaX = 0.0, double sigmaY = 0.0})',
     },
     getterSignatures: {
       'sigmaX': 'double get sigmaX',
@@ -2023,9 +2205,7 @@ BridgedClass _createPathBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'Path()',
-    },
+    constructorSignatures: {'': 'Path()'},
     methodSignatures: {
       'moveTo': 'void moveTo(double x, double y)',
       'lineTo': 'void lineTo(double x, double y)',
@@ -2038,9 +2218,7 @@ BridgedClass _createPathBridge() {
       'addRect': 'void addRect(Rect rect)',
       'addRRect': 'void addRRect(RRect rrect)',
     },
-    getterSignatures: {
-      'operations': 'List<PathOperation> get operations',
-    },
+    getterSignatures: {'operations': 'List<PathOperation> get operations'},
   );
 }
 
@@ -2081,13 +2259,8 @@ BridgedClass _createPathMoveToBridge() {
       'y': (visitor, target) =>
           D4.validateTarget<$dartnative_6.PathMoveTo>(target, 'PathMoveTo').y,
     },
-    constructorSignatures: {
-      '': 'const PathMoveTo(double x, double y)',
-    },
-    getterSignatures: {
-      'x': 'double get x',
-      'y': 'double get y',
-    },
+    constructorSignatures: {'': 'const PathMoveTo(double x, double y)'},
+    getterSignatures: {'x': 'double get x', 'y': 'double get y'},
   );
 }
 
@@ -2115,13 +2288,8 @@ BridgedClass _createPathLineToBridge() {
       'y': (visitor, target) =>
           D4.validateTarget<$dartnative_6.PathLineTo>(target, 'PathLineTo').y,
     },
-    constructorSignatures: {
-      '': 'const PathLineTo(double x, double y)',
-    },
-    getterSignatures: {
-      'x': 'double get x',
-      'y': 'double get y',
-    },
+    constructorSignatures: {'': 'const PathLineTo(double x, double y)'},
+    getterSignatures: {'x': 'double get x', 'y': 'double get y'},
   );
 }
 
@@ -2296,9 +2464,7 @@ BridgedClass _createPathCloseBridge() {
         return $dartnative_6.PathClose();
       },
     },
-    constructorSignatures: {
-      '': 'const PathClose()',
-    },
+    constructorSignatures: {'': 'const PathClose()'},
   );
 }
 
@@ -2329,12 +2495,8 @@ BridgedClass _createPathAddOvalBridge() {
           .validateTarget<$dartnative_6.PathAddOval>(target, 'PathAddOval')
           .oval,
     },
-    constructorSignatures: {
-      '': 'const PathAddOval(Rect oval)',
-    },
-    getterSignatures: {
-      'oval': 'Rect get oval',
-    },
+    constructorSignatures: {'': 'const PathAddOval(Rect oval)'},
+    getterSignatures: {'oval': 'Rect get oval'},
   );
 }
 
@@ -2365,12 +2527,8 @@ BridgedClass _createPathAddRectBridge() {
           .validateTarget<$dartnative_6.PathAddRect>(target, 'PathAddRect')
           .rect,
     },
-    constructorSignatures: {
-      '': 'const PathAddRect(Rect rect)',
-    },
-    getterSignatures: {
-      'rect': 'Rect get rect',
-    },
+    constructorSignatures: {'': 'const PathAddRect(Rect rect)'},
+    getterSignatures: {'rect': 'Rect get rect'},
   );
 }
 
@@ -2401,12 +2559,8 @@ BridgedClass _createPathAddRRectBridge() {
           .validateTarget<$dartnative_6.PathAddRRect>(target, 'PathAddRRect')
           .rrect,
     },
-    constructorSignatures: {
-      '': 'const PathAddRRect(RRect rrect)',
-    },
-    getterSignatures: {
-      'rrect': 'RRect get rrect',
-    },
+    constructorSignatures: {'': 'const PathAddRRect(RRect rrect)'},
+    getterSignatures: {'rrect': 'RRect get rrect'},
   );
 }
 
@@ -2481,9 +2635,7 @@ BridgedClass _createCanvasImageBridge() {
       'asset':
           'factory CanvasImage.asset(String name, {int width = 0, int height = 0})',
     },
-    methodSignatures: {
-      'dispose': 'void dispose()',
-    },
+    methodSignatures: {'dispose': 'void dispose()'},
     getterSignatures: {
       'width': 'int get width',
       'height': 'int get height',
@@ -2551,9 +2703,7 @@ BridgedClass _createNetworkCanvasImageBridge() {
     constructorSignatures: {
       '': 'const NetworkCanvasImage({required String cacheKey, int width = 0, int height = 0})',
     },
-    methodSignatures: {
-      'dispose': 'void dispose()',
-    },
+    methodSignatures: {'dispose': 'void dispose()'},
     getterSignatures: {
       'cacheKey': 'String get cacheKey',
       'width': 'int get width',
@@ -2727,9 +2877,7 @@ BridgedClass _createParagraphConstraintsBridge() {
     constructorSignatures: {
       '': 'const ParagraphConstraints({required double width})',
     },
-    getterSignatures: {
-      'width': 'double get width',
-    },
+    getterSignatures: {'width': 'double get width'},
   );
 }
 
@@ -2849,9 +2997,7 @@ BridgedClass _createLineMetricsBridge() {
       'baseline': 'double get baseline',
       'lineNumber': 'int get lineNumber',
     },
-    staticGetterSignatures: {
-      'wireFloatsPerLine': 'int get wireFloatsPerLine',
-    },
+    staticGetterSignatures: {'wireFloatsPerLine': 'int get wireFloatsPerLine'},
   );
 }
 
@@ -2930,9 +3076,7 @@ BridgedClass _createTextBoxBridge() {
       'fromLTRBD':
           'const TextBox.fromLTRBD(double left, double top, double right, double bottom, TextDirection direction)',
     },
-    methodSignatures: {
-      'toRect': 'Rect toRect()',
-    },
+    methodSignatures: {'toRect': 'Rect toRect()'},
     getterSignatures: {
       'left': 'double get left',
       'top': 'double get top',
@@ -2942,9 +3086,7 @@ BridgedClass _createTextBoxBridge() {
       'width': 'double get width',
       'height': 'double get height',
     },
-    staticGetterSignatures: {
-      'wireFloatsPerBox': 'int get wireFloatsPerBox',
-    },
+    staticGetterSignatures: {'wireFloatsPerBox': 'int get wireFloatsPerBox'},
   );
 }
 
@@ -3687,9 +3829,7 @@ BridgedClass _createCustomPainterBridge() {
       'preferredHeight': 'double? preferredHeight(double availableWidth)',
       'shouldRepaint': 'bool shouldRepaint(CustomPainter oldDelegate)',
     },
-    getterSignatures: {
-      'repaint': 'Listenable? get repaint',
-    },
+    getterSignatures: {'repaint': 'Listenable? get repaint'},
   );
 }
 
@@ -4309,9 +4449,7 @@ BridgedClass _createBinaryCanvasRecorderBridge() {
       'writeParagraphForMeasure':
           'void writeParagraphForMeasure(Paragraph paragraph)',
     },
-    getterSignatures: {
-      'bytesWritten': 'int get bytesWritten',
-    },
+    getterSignatures: {'bytesWritten': 'int get bytesWritten'},
   );
 }
 
@@ -4345,12 +4483,8 @@ BridgedClass _createDisposableShaderBridge() {
         return null;
       },
     },
-    methodSignatures: {
-      'dispose': 'void dispose()',
-    },
-    getterSignatures: {
-      'ptrAddress': 'int get ptrAddress',
-    },
+    methodSignatures: {'dispose': 'void dispose()'},
+    getterSignatures: {'ptrAddress': 'int get ptrAddress'},
   );
 }
 
@@ -4485,9 +4619,7 @@ BridgedClass _createSkiaPictureRecorderBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'SkiaPictureRecorder(int width, int height)',
-    },
+    constructorSignatures: {'': 'SkiaPictureRecorder(int width, int height)'},
     methodSignatures: {
       'endRecording': 'SkiaImage endRecording()',
       'readPixels': 'Uint8List? readPixels()',
@@ -4807,9 +4939,7 @@ BridgedClass _createRuntimeEffectBridge() {
           '_NativeShader makeShaderWithChildren(List<double> uniforms, List<DisposableShader> children)',
       'dispose': 'void dispose()',
     },
-    staticMethodSignatures: {
-      'make': 'RuntimeEffect? make(String sksl)',
-    },
+    staticMethodSignatures: {'make': 'RuntimeEffect? make(String sksl)'},
   );
 }
 
@@ -5125,6 +5255,12 @@ BridgedClass _createSkiaBindingsBridge() {
             'SkiaBindings',
           )
           .dnSkiaPrewarm,
+      'dnSkiaWarmUp': (visitor, target) => D4
+          .validateTarget<$dartnative_skia_3.SkiaBindings>(
+            target,
+            'SkiaBindings',
+          )
+          .dnSkiaWarmUp,
       'dn_get_view_size': (visitor, target) => D4
           .validateTarget<$dartnative_skia_3.SkiaBindings>(
             target,
@@ -5523,6 +5659,7 @@ BridgedClass _createSkiaBindingsBridge() {
       'dn_begin_frame': 'int Function(int) get dn_begin_frame',
       'dn_end_frame': 'void Function(int) get dn_end_frame',
       'dnSkiaPrewarm': 'void Function() get dnSkiaPrewarm',
+      'dnSkiaWarmUp': 'void Function() get dnSkiaWarmUp',
       'dn_get_view_size':
           'void Function(int, Pointer<Double>, Pointer<Double>) get dn_get_view_size',
       'dn_skia_set_verbose': 'void Function(int) get dn_skia_set_verbose',
@@ -5641,9 +5778,7 @@ BridgedClass _createSkiaBindingsBridge() {
       'dn_surface_destroy':
           'void Function(Pointer<Void>) get dn_surface_destroy',
     },
-    staticGetterSignatures: {
-      'instance': 'SkiaBindings get instance',
-    },
+    staticGetterSignatures: {'instance': 'SkiaBindings get instance'},
   );
 }
 

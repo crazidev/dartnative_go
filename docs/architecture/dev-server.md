@@ -45,6 +45,15 @@ file change -> debounce (120 ms) -> batch
 - `user-code.zip` is byte-stable for unchanged sources: entries are sorted and
   timestamps pinned, so `userCodeHash` only changes when the code does.
 
+## Static preview
+
+`dngo build preview` reuses `buildGuestAstBundle` to emit the same
+`guest.ast` / `client-module-index.json` / `server_components/` layout, then
+copies assets/fonts and writes a relative-URL `manifest.json`. The device
+loads it through the same `BundleLoader` path; dev-server-only routes (`/ws`,
+`/deps.json`, `/user-code.zip`) are absent by design. See
+[Static web preview](../preview_bundle.md).
+
 ## Known debt
 
 `server.dart` still owns the whole HTTP routing table as one `if`/`else`

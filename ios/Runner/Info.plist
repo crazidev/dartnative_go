@@ -40,6 +40,24 @@
 		<string>group.beatcode.studio.dartnative</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<!-- The dev server serves guest assets over plain HTTP (a LAN IP or a
+		     public/NAT address). The interpreter fetches the AST bundle through
+		     dart:io, which bypasses App Transport Security, but the native image
+		     view loads Image.asset/Image.network through NSURLSession, which ATS
+		     blocks with NSURLErrorDomain -1022. Only NSAllowsArbitraryLoads:
+		     its value is IGNORED on iOS 10+ when NSAllowsLocalNetworking (or the
+		     web-content/media variants) is also present, and the local-networking
+		     key alone does not cover a public/NAT IP. -->
+		<key>NSAppTransportSecurity</key>
+		<dict>
+			<!-- Only NSAllowsArbitraryLoads: on iOS 10+ its value is IGNORED if
+			     NSAllowsLocalNetworking (or the web-content/media variants) is
+			     also present, and NSAllowsLocalNetworking alone does not cover a
+			     public/NAT IP. Keeping the local-networking key would silently
+			     re-enable ATS and bring back the -1022 failures. -->
+			<key>NSAllowsArbitraryLoads</key>
+			<true/>
+		</dict>
 		<key>NSLocalNetworkUsageDescription</key>
 		<string>Expo Dev Launcher uses the local network to discover and connect to development servers running on your computer.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>

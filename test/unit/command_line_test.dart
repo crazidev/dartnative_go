@@ -123,6 +123,26 @@ void main() {
       },
     );
 
+    test('parses build preview without treating the target as the project path', () {
+      final parsed = DartGoCommandLine.parse(
+        [
+          'build',
+          'preview',
+          '--project=/tmp/example',
+          '--serve',
+          '--port=4200',
+        ],
+        currentDir: cwd,
+      );
+
+      expect(parsed.command, DartGoCommand.build);
+      expect(
+        parsed.commandArgs,
+        containsAll(['preview', '--serve', '--port=4200']),
+      );
+      expect(parsed.projectDir.path, '/tmp/example');
+    });
+
     test('parses doctor project option', () {
       final parsed = DartGoCommandLine.parse(
         ['doctor', '--project', '/tmp/example'],

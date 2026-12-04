@@ -1,28 +1,28 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 8 files
-// Generated: 2026-11-24T16:20:44.623180 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:47:31.875492 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
 import 'dart:async';
 
-import 'package:dartnative_social_sign_in/src/apple_id_authorization_scopes.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_1;
-import 'package:dartnative_social_sign_in/src/authorization_credential_apple_id.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_2;
-import 'package:dartnative_social_sign_in/src/google_sign_in.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_3;
-import 'package:dartnative_social_sign_in/src/google_sign_in_account.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_4;
-import 'package:dartnative_social_sign_in/src/google_sign_in_ffi_bindings.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_5;
-import 'package:dartnative_social_sign_in/src/sign_in_with_apple.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_6;
-import 'package:dartnative_social_sign_in/src/sign_in_with_apple_exception.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_7;
-import 'package:dartnative_social_sign_in/src/sign_in_with_apple_ffi_bindings.dart'
+import 'package:dartnative_social_sign_in/social_sign_in.dart'
     as $dartnative_social_sign_in_8;
 
 /// Bridge class for dartnative_social_sign_in module.
@@ -157,6 +157,11 @@ class DartnativeSocialSignInBridge {
     return [];
   }
 
+  /// Positional arity of each function typedef in [functionTypedefs].
+  static Map<String, ({int required, int max})> functionTypedefArity() {
+    return {};
+  }
+
   /// Returns all bridged enum definitions.
   static List<BridgedEnumDefinition> bridgedEnums() {
     return [
@@ -267,8 +272,25 @@ class DartnativeSocialSignInBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -276,6 +298,7 @@ class DartnativeSocialSignInBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -294,6 +317,7 @@ class DartnativeSocialSignInBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -460,9 +484,7 @@ BridgedClass _createAuthorizationCredentialAppleIDBridge() {
     constructorSignatures: {
       '': 'const AuthorizationCredentialAppleID({required String userIdentifier, required String? authorizationCode, String? identityToken, String? givenName, String? familyName, String? email, String? state})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'userIdentifier': 'String get userIdentifier',
       'identityToken': 'String? get identityToken',
@@ -522,9 +544,7 @@ BridgedClass _createSignInWithAppleBridge() {
         );
       },
     },
-    constructorSignatures: {
-      '': 'SignInWithApple()',
-    },
+    constructorSignatures: {'': 'SignInWithApple()'},
     staticMethodSignatures: {
       'getAppleIDCredential':
           'Future<AuthorizationCredentialAppleID> getAppleIDCredential({required List<AppleIDAuthorizationScopes> scopes, String? nonce, String? state, int maxAttempts = 2, Duration retryDelay = const Duration(milliseconds: 500)})',
@@ -574,12 +594,8 @@ BridgedClass _createSignInWithAppleExceptionBridge() {
     constructorSignatures: {
       '': 'const SignInWithAppleException(String message)',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
-    getterSignatures: {
-      'message': 'String get message',
-    },
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {'message': 'String get message'},
   );
 }
 
@@ -642,9 +658,7 @@ BridgedClass _createSignInWithAppleAuthorizationExceptionBridge() {
     constructorSignatures: {
       '': 'const SignInWithAppleAuthorizationException(String message, {required AuthorizationErrorCode code})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'message': 'String get message',
       'code': 'AuthorizationErrorCode get code',
@@ -839,9 +853,7 @@ BridgedClass _createGoogleSignInAccountBridge() {
     constructorSignatures: {
       '': 'const GoogleSignInAccount({required String email, required String? displayName, required GoogleSignInAuthentication authentication})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'email': 'String get email',
       'displayName': 'String? get displayName',
@@ -908,9 +920,7 @@ BridgedClass _createGoogleSignInExceptionBridge() {
     constructorSignatures: {
       '': 'const GoogleSignInException(String message, {bool canceled = false})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'message': 'String get message',
       'canceled': 'bool get canceled',
@@ -965,16 +975,12 @@ BridgedClass _createGoogleSignInBridge() {
         return t.signIn(maxAttempts: maxAttempts, retryDelay: retryDelay);
       },
     },
-    constructorSignatures: {
-      '': 'const GoogleSignIn({String? serverClientId})',
-    },
+    constructorSignatures: {'': 'const GoogleSignIn({String? serverClientId})'},
     methodSignatures: {
       'signIn':
           'Future<GoogleSignInAccount?> signIn({int maxAttempts = 2, Duration retryDelay = const Duration(milliseconds: 500)})',
     },
-    getterSignatures: {
-      'serverClientId': 'String? get serverClientId',
-    },
+    getterSignatures: {'serverClientId': 'String? get serverClientId'},
   );
 }
 

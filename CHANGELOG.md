@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Toolchain
+- **DartNative 1.10.1** — moved the SDK pin from 1.8.0 and re-resolved the workspace (`dn pub upgrade`). First-party plugins advanced within their constraints: `dartnative_audio` 1.0.3, `dartnative_live_activities` 0.1.2, `dartnative_media_picker` 1.2.0, `dartnative_notifications` 1.1.0, `dartnative_onnxruntime` 1.6.7, `dartnative_permissions` 1.0.2, `dartnative_shared_preferences` 1.1.1, `dartnative_social_sign_in` 1.0.3, `dartnative_splash` 1.0.3, `dartnative_supertonic_tts` 1.0.3, `dartnative_video_player` 1.3.3.
+  - `dartnative_onnxruntime` 1.6.7 vendors `onnxruntime.xcframework`, so the CI-only onnxruntime CocoaPods mirror workaround is retired from both `ios.yml` and `ios-unsigned.yml`.
+  - Playground constraints and `playground/dn_plugins.lock` now track the same 1.10.1 plugin set.
+  - Regenerated the 21 official-plugin bridge modules whose package sources moved (`--changed` / matching AST set) under generator 1.67, with DN-PATCH post-fixes for sqlite `Type??` and AST `registerFunctionTypedef` arity args. Post-fixes now run even when the generator's own verify fails.
+- **Tests on GitHub Actions** — new Linux `test.yml` runs `dn analyze` and `dn test test/` on pushes and pull requests. On `main`, `ios.yml` now runs via `workflow_run` only after the tests succeed, so a red run cannot publish an IPA to AppDrop. Pull-request iOS builds stay allowlisted (`#13`).
+- Fixed two tests that had only ever run locally: the `NativeElement` test double now implements the 1.10 abstract members, and the prebuild bundle-id fixture includes the app target's `INFOPLIST_FILE` (required since extension ids are preserved).
+- `harness_pubspec_bundle_test` now seeds FakeDevServer `/guest.ast` payloads that pass `BundleLoader.looksLikeAstBundle` (JSON object prefix), matching the codec rewrite on `main`.
+
 ### Added
 - **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
   suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
 
@@ -52,9 +55,126 @@ class ProjectCard extends StatefulWidget {
 class _ProjectCardState extends State<ProjectCard> {
   bool _pressed = false;
 
+  /// Icon URL whose download has finished. The network image is built only
+  /// after this matches [_iconUrl], so the row does not paint a half-loaded icon.
+  String? _fetchedUrl;
+  int _fetchGen = 0;
+
+  /// Display name from the project's manifest. The host often stores the
+  /// server hostname until it has read `dngo.config.dart`.
+  String? _manifestName;
+
+  /// Absolute icon URL from the manifest, when the host has none yet.
+  String? _manifestIconUrl;
+  int _brandGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchIcon();
+    _fetchBranding();
+  }
+
+  @override
+  void didUpdateWidget(ProjectCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.project.url != widget.project.url) {
+      _manifestName = null;
+      _manifestIconUrl = null;
+      _fetchedUrl = null;
+      _fetchBranding();
+      _fetchIcon();
+      return;
+    }
+    if (oldWidget.project.iconUrl != widget.project.iconUrl) {
+      _fetchedUrl = null;
+      _fetchIcon();
+    }
+  }
+
+  String get _iconUrl {
+    final host = widget.project.iconUrl;
+    if (host != null && host.isNotEmpty) return host;
+    return _manifestIconUrl ?? '';
+  }
+
+  String get _displayName {
+    final name = _manifestName;
+    if (name != null && name.isNotEmpty) return name;
+    return widget.project.appName;
+  }
+
+  /// Reads `appName` and `iconUrl` from `/manifest.json`.
+  Future<void> _fetchBranding() async {
+    final url = widget.project.url;
+    final gen = ++_brandGen;
+    final branding = await _readProjectManifest(url);
+    if (!mounted || gen != _brandGen) return;
+    if (widget.project.url != url || branding == null) return;
+    setState(() {
+      _manifestName = branding.name;
+      _manifestIconUrl = branding.iconUrl;
+    });
+    if (_iconUrl.isNotEmpty && _fetchedUrl != _iconUrl) _fetchIcon();
+  }
+
   void _setPressed(bool value) {
     if (_pressed == value) return;
     setState(() => _pressed = value);
+  }
+
+  /// Downloads [DartGoProject.iconUrl] into the image cache before the row
+  /// shows it. A changed URL (new content hash) is fetched again; the
+  /// previous picture is not reused.
+  void _fetchIcon() {
+    final url = _iconUrl;
+    if (url.isEmpty) return;
+    if (ImageCache.isCached(url)) {
+      _fetchedUrl = url;
+      return;
+    }
+    final gen = ++_fetchGen;
+    _loadIcon(url, gen);
+  }
+
+  Future<void> _loadIcon(String url, int gen) async {
+    try {
+      await precacheImage(NetworkImage(url));
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (gen == _fetchGen && !ImageCache.isCached(url)) {
+        if (DateTime.now().isAfter(deadline)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    } catch (_) {}
+    if (!mounted || gen != _fetchGen) return;
+    if (_iconUrl != url) return;
+    setState(() => _fetchedUrl = url);
+  }
+
+  Widget _logo() {
+    return Image.asset(
+      'assets/dn-logo.png',
+      width: 42,
+      height: 42,
+      fit: BoxFit.contain,
+    );
+  }
+
+  /// Network icon once it has been fetched, otherwise the host logo.
+  Widget _projectImage() {
+    final iconUrl = _iconUrl;
+    if (iconUrl.isNotEmpty && _fetchedUrl == iconUrl) {
+      return Image.network(
+        iconUrl,
+        key: ValueKey(iconUrl),
+        width: 42,
+        height: 42,
+        fit: BoxFit.cover,
+        cachePolicy: ImageCachePolicy.standard,
+        errorWidget: _logo(),
+      );
+    }
+    return _logo();
   }
 
   @override
@@ -100,23 +220,13 @@ class _ProjectCardState extends State<ProjectCard> {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    // border: Border.all(color: theme.border),
-                    borderRadius: BorderRadius.circular(10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: _projectImage(),
                   ),
-                  child: widget.project.iconUrl != null
-                      ? Image.network(
-                          widget.project.iconUrl!,
-                          key: ValueKey(widget.project.iconUrl!),
-                          cachePolicy: ImageCachePolicy.standard,
-                        )
-                      : Image.asset(
-                          'assets/dn-logo.png',
-                          fit: BoxFit.contain,
-                        ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -124,7 +234,7 @@ class _ProjectCardState extends State<ProjectCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        project.appName,
+                        _displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -198,5 +308,58 @@ class _ProjectCardState extends State<ProjectCard> {
         ),
       ),
     );
+  }
+}
+
+class _ProjectManifest {
+  final String? name;
+  final String? iconUrl;
+  const _ProjectManifest({this.name, this.iconUrl});
+}
+
+/// Loads the display name and icon from [serverUrl]/manifest.json.
+///
+/// Relative icon paths are resolved against [serverUrl]. Returns null when
+/// the server does not answer with a DartNative manifest.
+///
+/// The request stays on the calls that the interpreter already runs for
+/// guest images (`HttpClient.getUrl` / `close` / `await for`). Setting
+/// `connectionTimeout` or calling `Future.timeout` hands the host a bridged
+/// [Duration], and that cast throws before any bytes arrive.
+Future<_ProjectManifest?> _readProjectManifest(String serverUrl) async {
+  final trimmed = serverUrl.trim();
+  if (trimmed.isEmpty) return null;
+  final base = trimmed.endsWith('/')
+      ? trimmed.substring(0, trimmed.length - 1)
+      : trimmed;
+  final uri = Uri.tryParse('$base/manifest.json');
+  if (uri == null || !uri.hasScheme) return null;
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(uri);
+    final response = await request.close();
+    if (response.statusCode != 200) {
+      await response.drain<void>();
+      return null;
+    }
+    final chunks = <int>[];
+    await for (final chunk in response) {
+      chunks.addAll(chunk);
+    }
+    final decoded = jsonDecode(utf8.decode(chunks));
+    if (decoded is! Map) return null;
+    final name = decoded['appName']?.toString();
+    var icon = decoded['iconUrl']?.toString();
+    if (icon != null && icon.isNotEmpty && !icon.contains('://')) {
+      icon = icon.startsWith('/') ? '$base$icon' : '$base/$icon';
+    }
+    if ((name == null || name.isEmpty) && (icon == null || icon.isEmpty)) {
+      return null;
+    }
+    return _ProjectManifest(name: name, iconUrl: icon);
+  } catch (_) {
+    return null;
+  } finally {
+    client.close();
   }
 }

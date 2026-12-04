@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 
 import '../interpreter/auto_import_parser.dart';
+import '../launch/launch_image.dart';
+import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
 import 'dep_cache.dart';
 import 'dep_entry.dart';
 import 'logger.dart';
@@ -28,6 +30,14 @@ class ProjectBundle {
   final List<Map<String, dynamic>> breakpoints;
   final List<String> assets;
   final Map<String, String> assetEtags;
+
+  /// Content-addressed asset versions (`path -> hash`) from
+  /// `manifest.assetHashes`. Empty on dev servers that only send `assetEtags`.
+  ///
+  /// A static preview appends `?v=<hash>` to asset URLs, so a matching cached
+  /// file can be reused without a round-trip and a changed hash forces a
+  /// revalidation even when the file's mtime happened to be preserved.
+  final Map<String, String> assetHashes;
 
   /// On-demand icon fonts advertised by the dev server (`iconFonts` in
   /// `/manifest.json`): one entry per used family with subset + font `url`.
@@ -87,6 +97,7 @@ class ProjectBundle {
     this.breakpoints = const [],
     this.assets = const [],
     this.assetEtags = const {},
+    this.assetHashes = const {},
     this.astBytes,
     this.astPatchBytes,
     this.isPatch = false,
@@ -120,6 +131,7 @@ class ProjectBundle {
       breakpoints: breakpoints,
       assets: assets,
       assetEtags: previous.assetEtags,
+      assetHashes: previous.assetHashes,
       astBytes: astBytes,
       astPatchBytes: astPatchBytes,
       isPatch: isPatch,
@@ -129,6 +141,128 @@ class ProjectBundle {
       iconFonts: iconFonts,
       iconFontsHash: iconFontsHash,
       customFonts: customFonts,
+    );
+  }
+}
+
+/// Name, icon, and splash resolved from `/manifest.json` before the bundle.
+///
+/// A launch paints these first. [splashBytes] and [iconBytes] come from the
+/// manifest's base64 fields when the server sends them, so the splash does
+/// not wait on a second image request. [iconHash] and [splashHash] are the
+/// content hashes clients cache against.
+class ProjectLaunchMetadata {
+  final String appName;
+  final String? appVersion;
+  final String? splashUrl;
+  final String? iconUrl;
+  final String? splashBackgroundColor;
+  final String? splashBackgroundColorDark;
+  final List<int>? splashBytes;
+  final List<int>? iconBytes;
+  final String? splashBase64;
+  final String? iconBase64;
+  final String? splashHash;
+  final String? iconHash;
+
+  const ProjectLaunchMetadata({
+    required this.appName,
+    this.appVersion,
+    this.splashUrl,
+    this.iconUrl,
+    this.splashBackgroundColor,
+    this.splashBackgroundColorDark,
+    this.splashBytes,
+    this.iconBytes,
+    this.splashBase64,
+    this.iconBase64,
+    this.splashHash,
+    this.iconHash,
+  });
+
+  bool get hasRaster =>
+      (splashBytes != null && splashBytes!.isNotEmpty) ||
+      (iconBytes != null && iconBytes!.isNotEmpty);
+
+  /// Reads the branding fields [fetchBundle] uses, and nothing else.
+  ///
+  /// [fallbackAppName] is the name the launcher already knows (a recent
+  /// project, a deep link). It is used only when the manifest omits `appName`.
+  static ProjectLaunchMetadata fromManifest(
+    String serverUrl,
+    Map<String, dynamic> manifest, {
+    String? fallbackAppName,
+  }) {
+    final baseUrl = BundleLoader.normalizeUrl(serverUrl);
+    final rawName = manifest['appName']?.toString().trim() ?? '';
+    final fallback = fallbackAppName?.trim() ?? '';
+    final appName = rawName.isNotEmpty
+        ? rawName
+        : (fallback.isNotEmpty ? fallback : 'DartNative App');
+    final hasSplash = manifest['hasSplash'] == true;
+    final hasIcon = manifest['hasIcon'] == true;
+    final splashImage = manifest['hasSplash'] == false
+        ? null
+        : decodeLaunchImage(manifest['splashBase64']?.toString());
+    final iconImage = manifest['hasIcon'] == false
+        ? null
+        : decodeLaunchImage(manifest['iconBase64']?.toString());
+    return ProjectLaunchMetadata(
+      appName: appName,
+      appVersion: manifest['appVersion']?.toString(),
+      splashUrl: hasSplash
+          ? BundleLoader.resolveManifestUrl(
+              baseUrl,
+              manifest['splashUrl'],
+              fallback: '$baseUrl/assets/splash.png',
+            )
+          : null,
+      iconUrl: hasIcon
+          ? BundleLoader.resolveManifestUrl(
+              baseUrl,
+              manifest['iconUrl'],
+              fallback: '$baseUrl/assets/icon.png',
+            )
+          : null,
+      splashBackgroundColor: manifest['splashBackgroundColor']?.toString(),
+      splashBackgroundColorDark: manifest['splashBackgroundColorDark']
+          ?.toString(),
+      splashBytes: splashImage?.bytes,
+      iconBytes: iconImage?.bytes,
+      splashBase64: splashImage?.base64,
+      iconBase64: iconImage?.base64,
+      // An empty hash is authoritative: the manifest removed that image, so
+      // a cached copy must not stay on screen.
+      splashHash: manifest['hasSplash'] == false
+          ? ''
+          : (manifest['splashHash']?.toString() ?? splashImage?.hash),
+      iconHash: manifest['hasIcon'] == false
+          ? ''
+          : (manifest['iconHash']?.toString() ?? iconImage?.hash),
+    );
+  }
+
+  ProjectLaunchMetadata withImages({
+    List<int>? splashBytes,
+    List<int>? iconBytes,
+  }) {
+    final splash = splashBytes == null
+        ? null
+        : embedLaunchImageBytes(splashBytes);
+    final icon = iconBytes == null ? null : embedLaunchImageBytes(iconBytes);
+    return ProjectLaunchMetadata(
+      appName: appName,
+      appVersion: appVersion,
+      splashUrl: splashUrl,
+      iconUrl: iconUrl,
+      splashBackgroundColor: splashBackgroundColor,
+      splashBackgroundColorDark: splashBackgroundColorDark,
+      splashBytes: splash?.bytes ?? splashBytes ?? this.splashBytes,
+      iconBytes: icon?.bytes ?? iconBytes ?? this.iconBytes,
+      splashBase64: splash?.base64 ?? splashBase64,
+      iconBase64: icon?.base64 ?? iconBase64,
+      splashHash: splash?.hash ?? splashHash,
+      iconHash: icon?.hash ?? iconHash,
     );
   }
 }
@@ -184,6 +318,29 @@ class BundleLoader {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
     return trimmed;
+  }
+
+  /// Resolves a URL advertised by `/manifest.json` against [baseUrl].
+  ///
+  /// Dev servers send absolute URLs, which pass through unchanged. Static
+  /// `dngo build preview` bundles use relative paths (`assets/icon.png`,
+  /// `guest.ast`) so the same directory can be hosted at any origin or
+  /// subpath — including Vercel/Netlify — without rebuilding.
+  static String resolveManifestUrl(
+    String baseUrl,
+    Object? value, {
+    String fallback = '',
+  }) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return fallback;
+    final uri = Uri.tryParse(raw);
+    if (uri != null && uri.hasScheme) return raw;
+    final base = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
+    try {
+      return Uri.parse(base).resolve(raw).toString();
+    } catch (_) {
+      return fallback.isNotEmpty ? fallback : raw;
+    }
   }
 
   /// Reads `astModuleFingerprints` from a manifest, tolerating older servers
@@ -262,6 +419,10 @@ class BundleLoader {
     final baseUrl = normalizeUrl(serverUrl);
     try {
       final req = await _client.getUrl(Uri.parse('$baseUrl/guest.ast'));
+      // Bundle bytes are already compressed (ZIP/gzip). Ask for them verbatim
+      // so a transport-level `Content-Encoding` can never be mistaken for the
+      // bundle format.
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       final cached = _astCache[baseUrl];
       if (cached != null) {
         req.headers.set(HttpHeaders.ifNoneMatchHeader, cached.etag);
@@ -272,11 +433,25 @@ class BundleLoader {
       }
       if (res.statusCode != HttpStatus.ok) return null;
       final etag = res.headers.value(HttpHeaders.etagHeader);
+      final contentType = res.headers.contentType?.mimeType.toLowerCase() ?? '';
       final bytes = await res.fold<List<int>>(
         <int>[],
         (prev, el) => prev..addAll(el),
       );
       if (bytes.isEmpty) return null;
+      // A host behind authentication (Vercel Deployment Protection, a login
+      // proxy) answers 200 with an HTML page. Returning those bytes would make
+      // the interpreter fail with an opaque `Invalid GZip Signature`, so treat
+      // it as "no bundle" and say exactly what happened.
+      if (!looksLikeAstBundle(bytes)) {
+        DartGoLogger.warn(
+          '[BundleLoader] /guest.ast is not a bundle '
+          '(content-type: ${contentType.isEmpty ? 'unknown' : contentType}, '
+          '${bytes.length} bytes). ${describeUnusableBundleBytes(bytes)}',
+          tag: 'AST',
+        );
+        return null;
+      }
       if (etag != null && etag.isNotEmpty) {
         _astCache[baseUrl] = (etag: etag, bytes: bytes);
       }
@@ -294,6 +469,32 @@ class BundleLoader {
     } catch (_) {
       return null;
     }
+  }
+
+  /// True when [bytes] start with a bundle magic number or a JSON object.
+  ///
+  /// Mirrors [decodeAstBundleBytes]' detection so a non-bundle response (an
+  /// HTML auth/error page) is rejected at fetch time with a clear log instead
+  /// of surfacing later as an opaque decode failure.
+  static bool looksLikeAstBundle(List<int> bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        bytes[2] == 0x03 &&
+        bytes[3] == 0x04) {
+      return true;
+    }
+    if (bytes.length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B) {
+      return true;
+    }
+    for (final byte in bytes.take(64)) {
+      if (byte == 0xEF || byte == 0xBB || byte == 0xBF) continue;
+      if (byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D) {
+        continue;
+      }
+      return byte == 0x7B; // '{'
+    }
+    return false;
   }
 
   /// Best-effort fetch of pre-compiled `AstBundle` bytes from `/guest.ast`,
@@ -574,18 +775,13 @@ class BundleLoader {
     final manifest = preloadedManifest ?? await fetchManifest(baseUrl) ?? {};
     final manifestMs = manifestSw.elapsedMilliseconds;
 
-    final appName = manifest['appName']?.toString() ?? 'DartNative App';
-    final appVersion = manifest['appVersion']?.toString();
-    final hasSplash = manifest['hasSplash'] == true;
-    final hasIcon = manifest['hasIcon'] == true;
-    final splashUrl = hasSplash
-        ? (manifest['splashUrl']?.toString() ?? '$baseUrl/assets/splash.png')
-        : null;
-    final iconUrl = hasIcon
-        ? (manifest['iconUrl']?.toString() ?? '$baseUrl/assets/icon.png')
-        : null;
-    final splashBg = manifest['splashBackgroundColor']?.toString();
-    final splashBgDark = manifest['splashBackgroundColorDark']?.toString();
+    final launchMeta = ProjectLaunchMetadata.fromManifest(baseUrl, manifest);
+    final appName = launchMeta.appName;
+    final appVersion = launchMeta.appVersion;
+    final splashUrl = launchMeta.splashUrl;
+    final iconUrl = launchMeta.iconUrl;
+    final splashBg = launchMeta.splashBackgroundColor;
+    final splashBgDark = launchMeta.splashBackgroundColorDark;
 
     final rawAssets = <String>[];
     if (manifest['assets'] is List) {
@@ -595,6 +791,13 @@ class BundleLoader {
     if (manifest['assetEtags'] is Map) {
       (manifest['assetEtags'] as Map).forEach(
         (k, v) => rawAssetEtags[k.toString()] = v.toString(),
+      );
+    }
+    // Content hashes from a static preview; older servers omit them.
+    final rawAssetHashes = <String, String>{};
+    if (manifest['assetHashes'] is Map) {
+      (manifest['assetHashes'] as Map).forEach(
+        (k, v) => rawAssetHashes[k.toString()] = v.toString(),
       );
     }
 
@@ -634,6 +837,7 @@ class BundleLoader {
           breakpoints: const [],
           assets: rawAssets,
           assetEtags: rawAssetEtags,
+          assetHashes: rawAssetHashes,
           astBytes: astBytes,
           isPatch: false,
           astEntryPoint: manifest['astEntryPoint']?.toString(),
@@ -760,6 +964,7 @@ class BundleLoader {
         breakpoints: const [],
         assets: rawAssets,
         assetEtags: rawAssetEtags,
+        assetHashes: rawAssetHashes,
         astBytes: fetchAst
             ? await fetchAstBytesAwaitReady(
                 baseUrl,
@@ -853,6 +1058,8 @@ class BundleLoader {
           entrypointLibrary: entrypointLibrary,
           breakpoints: breakpoints,
           assets: rawAssets,
+          assetEtags: rawAssetEtags,
+          assetHashes: rawAssetHashes,
           astBytes: fetchAst
               ? await fetchAstBytesAwaitReady(
                   baseUrl,
@@ -926,8 +1133,9 @@ class BundleLoader {
       }
       final hash = decoded['hash']?.toString() ?? '';
       final raw = decoded['iconFonts'];
-      if (raw is! List)
+      if (raw is! List) {
         return (hash: hash, iconFonts: const <Map<String, dynamic>>[]);
+      }
       return (
         hash: hash,
         iconFonts: raw
@@ -990,9 +1198,15 @@ class BundleLoader {
     return result.bytes;
   }
 
-  /// Fetches `/assets.json` (`assets` + `assetEtags`) for revalidation on
-  /// patch-only reloads where `/manifest.json` is skipped.
-  Future<({List<String> assets, Map<String, String> assetEtags})?>
+  /// Fetches `/assets.json` (`assets`, `assetEtags`, `assetHashes`) for
+  /// revalidation on patch-only reloads where `/manifest.json` is skipped.
+  Future<
+    ({
+      List<String> assets,
+      Map<String, String> assetEtags,
+      Map<String, String> assetHashes,
+    })?
+  >
   fetchAssetsManifest(String serverUrl) async {
     final baseUrl = normalizeUrl(serverUrl);
     try {
@@ -1011,7 +1225,13 @@ class BundleLoader {
           (k, v) => etags[k.toString()] = v.toString(),
         );
       }
-      return (assets: assets, assetEtags: etags);
+      final hashes = <String, String>{};
+      if (decoded['assetHashes'] is Map) {
+        (decoded['assetHashes'] as Map).forEach(
+          (k, v) => hashes[k.toString()] = v.toString(),
+        );
+      }
+      return (assets: assets, assetEtags: etags, assetHashes: hashes);
     } catch (_) {
       return null;
     }
@@ -1022,6 +1242,7 @@ class BundleLoader {
     String serverUrl,
     String assetPath, {
     String? ifNoneMatch,
+    String? version,
   }) async {
     final baseUrl = normalizeUrl(serverUrl);
     var clean = assetPath.trim().replaceAll(r'\', '/');
@@ -1033,7 +1254,16 @@ class BundleLoader {
     }
     final urlPath = clean.startsWith('assets/') ? clean : 'assets/$clean';
     try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/$urlPath'));
+      var uri = Uri.parse('$baseUrl/$urlPath');
+      // Content-addressed preview assets: the `?v=<hash>` URL is immutable, so
+      // a versioned fetch never needs revalidation and can be served from the
+      // HTTP cache without a round-trip.
+      if (version != null && version.isNotEmpty) {
+        uri = uri.replace(
+          queryParameters: {...uri.queryParameters, 'v': version},
+        );
+      }
+      final req = await _client.getUrl(uri);
       if (ifNoneMatch != null && ifNoneMatch.isNotEmpty) {
         req.headers.set(HttpHeaders.ifNoneMatchHeader, ifNoneMatch);
       }
@@ -1058,6 +1288,80 @@ class BundleLoader {
     } catch (_) {
       return (bytes: null, etag: null, notModified: false);
     }
+  }
+
+  /// Downloads the splash and icon images named by [metadata].
+  ///
+  /// Failures, non-images, and [timeout] leave that image null. The launch
+  /// still continues: the splash falls back to the URL or the host logo.
+  /// Never throws.
+  Future<ProjectLaunchMetadata> loadLaunchImages(
+    ProjectLaunchMetadata metadata, {
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    if (metadata.splashBytes != null && metadata.iconBytes != null) {
+      return metadata;
+    }
+    final splashUrl = metadata.splashBytes != null ? null : metadata.splashUrl;
+    final iconUrl = metadata.iconBytes != null ? null : metadata.iconUrl;
+    if ((splashUrl == null || splashUrl.isEmpty) &&
+        (iconUrl == null || iconUrl.isEmpty)) {
+      return metadata;
+    }
+    final results = await Future.wait<List<int>?>([
+      _fetchLaunchImage(splashUrl, timeout),
+      _fetchLaunchImage(iconUrl, timeout),
+    ]);
+    return metadata.withImages(
+      splashBytes: metadata.splashBytes ?? results[0],
+      iconBytes: metadata.iconBytes ?? results[1],
+    );
+  }
+
+  Future<List<int>?> _fetchLaunchImage(String? url, Duration timeout) async {
+    if (url == null || url.isEmpty) return null;
+    try {
+      return await _readLaunchImage(url).timeout(timeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<int>?> _readLaunchImage(String url) async {
+    final req = await _client.getUrl(Uri.parse(url));
+    req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    final res = await req.close();
+    if (res.statusCode != HttpStatus.ok) {
+      await res.drain<void>();
+      return null;
+    }
+    final declared = res.contentLength;
+    if (declared > _maxLaunchImageBytes) {
+      await res.drain<void>();
+      return null;
+    }
+    final bytes = await res.fold<List<int>>(
+      <int>[],
+      (prev, el) => prev..addAll(el),
+    );
+    final contentType = res.headers.contentType?.mimeType;
+    if (!looksLikeLaunchImage(bytes, contentType: contentType)) return null;
+    return bytes;
+  }
+
+  /// Largest splash or icon kept in memory for the launch screen (4 MiB).
+  static const int _maxLaunchImageBytes = 4 * 1024 * 1024;
+
+  /// True for a raster image body (PNG, JPEG, GIF, WebP).
+  ///
+  /// SVG and anything that does not start with a raster signature is rejected
+  /// so a login page or HTML error cannot be painted as the project icon.
+  static bool looksLikeLaunchImage(List<int> bytes, {String? contentType}) {
+    return isLaunchImage(
+      bytes,
+      contentType: contentType,
+      maxBytes: _maxLaunchImageBytes,
+    );
   }
 
   void close() {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dartnative_go/src/cli/server/server.dart';
 import 'package:test/test.dart';
 
@@ -11,8 +12,12 @@ void main() {
   group('dev server HTTP surface (real DartGoServer)', () {
     late DartGoServer server;
     late HttpClient client;
+    // The server reports the configured display name from `dngo.config.dart`
+    // (falling back to the pubspec name), not the raw package name.
+    late String expectedAppName;
 
     setUpAll(() async {
+      expectedAppName = PubspecValidator(Directory.current).validate().appName;
       server = DartGoServer(
         DartGoServerOptions(
           projectDir: Directory.current,
@@ -59,13 +64,13 @@ void main() {
     test('/health reports status ok', () async {
       final health = await getJson('/health');
       expect(health['status'], equals('ok'));
-      expect(health['appName'], equals('dartnative_go'));
+      expect(health['appName'], equals(expectedAppName));
     });
 
     test('/manifest.json carries protocol + icon', () async {
       final manifest = await getJson('/manifest.json');
       expect(manifest['protocol'], equals('dart_go'));
-      expect(manifest['appName'], equals('dartnative_go'));
+      expect(manifest['appName'], equals(expectedAppName));
       expect(manifest['hasIcon'], isTrue);
       expect(manifest['iconUrl'], isNotNull);
     });

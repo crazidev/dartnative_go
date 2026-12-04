@@ -340,15 +340,15 @@ class CanvasDemo extends StatefulWidget {
 }
 
 class _CanvasDemoState extends State<CanvasDemo> {
-  // ── Core Animation demo state ─────────────────────────────────────────────
-
-  bool _visible = true;
-  double _scale = 1.0;
-  Timer? _coreAnimTimer;
-
   // ── Frosted glass image ───────────────────────────────────────────────────
 
   SkiaImage? _bgImage;
+
+  // Painters are held as fields, not rebuilt in `build`: each one owns a
+  // frame counter (`_time`) that must keep advancing. Creating them inside
+  // `build` restarts their animation on every parent rebuild.
+  final _gooeyPainter = GooeyBlobPainter();
+  LiquidGlassShaderPainter? _glassPainter;
 
   // Persist painter across rebuilds so _time isn't reset by setState.
   final _dissolvePainter = TextParticleEffect(text: 'SKIA');
@@ -356,18 +356,6 @@ class _CanvasDemoState extends State<CanvasDemo> {
   @override
   void initState() {
     super.initState();
-    // Toggle the Core Animation widgets every 1.6 s so observers can see
-    // UIKit's implicit animations running alongside the Skia surface.
-    _coreAnimTimer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
-      // Dart timers keep firing in background; each toggle animates and pays
-      // a full relayout. Skip while backgrounded (checked per tick — cheaper
-      // than observer wiring for a demo).
-      if (!WidgetsBinding.instance.isForeground) return;
-      setState(() {
-        _visible = !_visible;
-        _scale = _visible ? 1.0 : 0.6;
-      });
-    });
     // Load the background image for the frosted-glass shader asynchronously.
     _loadBgImage();
   }
@@ -403,7 +391,12 @@ class _CanvasDemoState extends State<CanvasDemo> {
           image.dispose();
           return;
         }
-        setState(() => _bgImage = image);
+        setState(() {
+          _bgImage = image;
+          // Build the glass painter once, when its source image arrives, so
+          // later rebuilds keep the same `_time` and never restart the shader.
+          _glassPainter = LiquidGlassShaderPainter(image: image);
+        });
       }
     } catch (e, st) {
       dnLog('[canvas_demo] _loadBgImage error: $e\n$st');
@@ -412,7 +405,6 @@ class _CanvasDemoState extends State<CanvasDemo> {
 
   @override
   void dispose() {
-    _coreAnimTimer?.cancel();
     _bgImage?.dispose();
     super.dispose();
   }
@@ -482,7 +474,7 @@ class _CanvasDemoState extends State<CanvasDemo> {
             CanvasSurface(
               height: 220,
               backgroundColor: const Color(0xFFFFFFFF),
-              painter: GooeyBlobPainter(),
+              painter: _gooeyPainter,
             ),
             const SizedBox(height: 4),
             Padding(
@@ -501,11 +493,11 @@ class _CanvasDemoState extends State<CanvasDemo> {
               subtitle: 'SkSL RuntimeEffect · liquid glass SDF shader',
             ),
             const SizedBox(height: 8),
-            if (_bgImage != null)
+            if (_glassPainter != null)
               CanvasSurface(
                 height: 280,
                 backgroundColor: const Color(0xFFE6E0D6),
-                painter: LiquidGlassShaderPainter(image: _bgImage),
+                painter: _glassPainter,
               )
             else
               Container(
@@ -563,33 +555,9 @@ class _CanvasDemoState extends State<CanvasDemo> {
                   : 'Opacity + Container · native UIView/CALayer',
             ),
             const SizedBox(height: 16),
-            Center(
-              child: Opacity(
-                opacity: _visible ? 1.0 : 0.15,
-                child: Container(
-                  width: 120 * _scale,
-                  height: 120 * _scale,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'CA',
-                      style: TextStyle(
-                        color: Color(0xFFFFFFFF),
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            // Self-contained: its 1.6 s toggle rebuilds only this widget, so
+            // the Tier 2 canvases above keep their frame counters running.
+            const _CoreAnimationDemo(),
             const SizedBox(height: 8),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 20),
@@ -648,6 +616,81 @@ class _CanvasDemoState extends State<CanvasDemo> {
             ),
             const SizedBox(height: 48),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── _CoreAnimationDemo ────────────────────────────────────────────────────────
+
+/// The Tier 1 sample: an [Opacity] + [Container] pair toggled every 1.6 s.
+///
+/// Kept in its own widget on purpose. The toggle calls `setState`, and if that
+/// lived on [_CanvasDemoState] every tick would rebuild the whole screen —
+/// recreating the Tier 2 painters and restarting their `_time`-driven
+/// animations. Isolating it here leaves the canvases untouched.
+class _CoreAnimationDemo extends StatefulWidget {
+  const _CoreAnimationDemo();
+
+  @override
+  State<_CoreAnimationDemo> createState() => _CoreAnimationDemoState();
+}
+
+class _CoreAnimationDemoState extends State<_CoreAnimationDemo> {
+  bool _visible = true;
+  double _scale = 1.0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Toggle the Core Animation widgets every 1.6 s so observers can see
+    // UIKit's implicit animations running alongside the Skia surface.
+    _timer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
+      // Dart timers keep firing in background; each toggle animates and pays
+      // a full relayout. Skip while backgrounded (checked per tick — cheaper
+      // than observer wiring for a demo).
+      if (!WidgetsBinding.instance.isForeground) return;
+      setState(() {
+        _visible = !_visible;
+        _scale = _visible ? 1.0 : 0.6;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Opacity(
+        opacity: _visible ? 1.0 : 0.15,
+        child: Container(
+          width: 120 * _scale,
+          height: 120 * _scale,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
+            ),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: const Center(
+            child: Text(
+              'CA',
+              style: TextStyle(
+                color: Color(0xFFFFFFFF),
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
         ),
       ),
     );

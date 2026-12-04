@@ -1,0 +1,23 @@
+{
+  "assets": [
+    "assets/dn-logo.png",
+    "assets/icon.png",
+    "assets/splash.png"
+  ],
+  "assetEtags": {
+    "assets/dn-logo.png": "004df85839c87638",
+    "assets/icon.png": "004df85839c87638",
+    "assets/splash.png": "004df85839c87638"
+  },
+  "assetHashes": {
+    "assets/dn-logo.png": "004df85839c87638",
+    "assets/icon.png": "004df85839c87638",
+    "assets/splash.png": "004df85839c87638"
+  },
+  "assetCache": {
+    "version": 1,
+    "immutable": true,
+    "maxAgeSeconds": 31536000,
+    "versionedUrls": true
+  }
+}

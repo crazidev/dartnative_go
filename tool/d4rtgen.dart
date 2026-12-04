@@ -58,16 +58,18 @@ void main(List<String> args) async {
         ? ['--project=.']
         : select.runnerArgs;
     final result = await runner.run(runArgs);
-    if (!result.success) {
-      exitCode = 1;
-      return;
-    }
-
+    // Always apply DN-PATCH post-fixes even when the generator's own verify
+    // fails: several modules (sqlite double-nullables, …) only become valid
+    // after those rewrites. Leaving the raw emit would keep a broken tree.
     final only = plan == null
         ? null
         : plan.selected.map((module) => module.outputPath).toSet();
     _applyBridgePostFixes(only: only);
     await _formatGeneratedBridges(isAst: false, only: only);
+    if (!result.success) {
+      exitCode = 1;
+      return;
+    }
     _recordSelectionStamps(
       projectDir: projectDir,
       buildkitPath: buildkit,
@@ -195,9 +197,11 @@ void _addExperimentalMemberUseIgnore(String path) {
   const marker = '// ignore_for_file: ';
   final idx = content.indexOf(marker);
   if (idx < 0) return;
-  if (content.substring(idx, content.indexOf('\n', idx)).contains(
-    'experimental_member_use',
-  )) {
+  if (content
+      .substring(idx, content.indexOf('\n', idx))
+      .contains(
+        'experimental_member_use',
+      )) {
     return;
   }
   content = content.replaceFirst(

@@ -7,6 +7,7 @@
 /// the mobile client consumes from `lib/src/cli/server.dart`.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
@@ -18,6 +19,10 @@ import '../test_lab/fake_server.dart';
 void _writePubspec(Directory dir, String body) {
   File('${dir.path}/pubspec.yaml').writeAsStringSync(body);
 }
+
+/// Fake `/guest.ast` payloads that pass [BundleLoader.looksLikeAstBundle].
+/// Raw `[1, 2, 3]` bytes are rejected as non-bundles after the codec rewrite.
+List<int> _fakeAst(String tag) => utf8.encode('{"fakeAst":"$tag"}');
 
 void main() {
   group('pubspec parsing (PubspecValidator)', () {
@@ -219,27 +224,29 @@ dependencies:
 
     test('fetchAstBytes returns bytes when guest.ast exists', () async {
       await server.stop();
-      server = FakeDevServer(appName: 'AST App', astBytes: [1, 2, 3, 4]);
+      final ast = _fakeAst('present');
+      server = FakeDevServer(appName: 'AST App', astBytes: ast);
       await server.start();
       final bytes = await loader.fetchAstBytes(server.baseUrl);
-      expect(bytes, equals([1, 2, 3, 4]));
+      expect(bytes, equals(ast));
       final bundle = await loader.fetchBundle(server.baseUrl);
       expect(bundle.hasAst, isTrue);
     });
 
     test('fetchAstBytes utilizes ETag to return cached bytes on 304', () async {
       await server.stop();
-      server = FakeDevServer(appName: 'AST ETag App', astBytes: [10, 20, 30]);
+      final ast = _fakeAst('etag');
+      server = FakeDevServer(appName: 'AST ETag App', astBytes: ast);
       await server.start();
       loader.clearAstCache();
 
       // First fetch caches ETag & bytes
       final first = await loader.fetchAstBytes(server.baseUrl);
-      expect(first, equals([10, 20, 30]));
+      expect(first, equals(ast));
 
       // Second fetch should use cached bytes via 304 Not Modified
       final second = await loader.fetchAstBytes(server.baseUrl);
-      expect(second, equals([10, 20, 30]));
+      expect(second, equals(ast));
     });
 
     test(
@@ -265,8 +272,9 @@ dependencies:
         loader.clearAstCache();
 
         // Bundle appears 300ms in, like a background initial build finishing.
+        final pendingAst = _fakeAst('pending');
         Future.delayed(const Duration(milliseconds: 300), () {
-          server.astBytes = [7, 8, 9];
+          server.astBytes = pendingAst;
         });
         final bytes = await loader.fetchAstBytesAwaitReady(
           server.baseUrl,
@@ -274,7 +282,7 @@ dependencies:
           maxAttempts: 20,
           delay: const Duration(milliseconds: 100),
         );
-        expect(bytes, equals([7, 8, 9]));
+        expect(bytes, equals(pendingAst));
       },
     );
 
@@ -290,9 +298,11 @@ dependencies:
 
     test('patch applies when base matches, advancing client lineage', () async {
       await server.stop();
+      final gen1 = _fakeAst('gen1');
+      final gen2 = _fakeAst('gen2');
       server = FakeDevServer(
         appName: 'AST Lineage App',
-        astBytes: [1, 2, 3],
+        astBytes: gen1,
         bundleFp: 'gen1',
       );
       await server.start();
@@ -302,7 +312,7 @@ dependencies:
       expect(full.hasAst, isTrue);
 
       // Server rebuilds: full advances to gen2, patch covers gen1→gen2.
-      server.astBytes = [4, 5, 6];
+      server.astBytes = gen2;
       server.bundleFp = 'gen2';
       server.patchBytes = [9, 9];
       server.patchBaseFp = 'gen1';
@@ -319,9 +329,10 @@ dependencies:
 
     test('stale patch base falls back to a full fetch', () async {
       await server.stop();
+      final gen2 = _fakeAst('gen2-full');
       server = FakeDevServer(
         appName: 'AST Stale App',
-        astBytes: [4, 5, 6],
+        astBytes: gen2,
         bundleFp: 'gen2',
         patchBytes: [9, 9],
         patchBaseFp: 'gen1',
@@ -339,7 +350,7 @@ dependencies:
       );
       expect(reloaded.isPatch, isFalse);
       expect(reloaded.hasAst, isTrue);
-      expect(reloaded.astBytes, equals([4, 5, 6]));
+      expect(reloaded.astBytes, equals(gen2));
     });
   });
 }

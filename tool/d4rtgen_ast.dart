@@ -71,15 +71,17 @@ Future<void> main(List<String> args) async {
         ? ['--project=.']
         : select.runnerArgs;
     final result = await runner.run(runArgs);
-    if (!result.success) {
-      exitCode = 1;
-      return;
-    }
+    // Always apply DN-PATCH post-fixes even when the generator's own verify
+    // fails: several modules only become valid after those rewrites.
     final only = plan == null
         ? null
         : plan.selected.map((module) => module.outputPath).toSet();
     _applyAstBridgePostFixes(only: only);
     await _formatGeneratedBridges(isAst: true, only: only);
+    if (!result.success) {
+      exitCode = 1;
+      return;
+    }
     _recordAstStamps(
       projectDir: projectDir,
       buildkitPath: primary,
@@ -206,9 +208,11 @@ void _addExperimentalMemberUseIgnore(String path) {
   const marker = '// ignore_for_file: ';
   final idx = content.indexOf(marker);
   if (idx < 0) return;
-  if (content.substring(idx, content.indexOf('\n', idx)).contains(
-    'experimental_member_use',
-  )) {
+  if (content
+      .substring(idx, content.indexOf('\n', idx))
+      .contains(
+        'experimental_member_use',
+      )) {
     return;
   }
   content = content.replaceFirst(
@@ -321,10 +325,57 @@ void _applyAstBridgePostFixes({Set<String>? only}) {
       if (entity is File &&
           entity.path.endsWith('.b.dart') &&
           want(entity.path)) {
+        _stripAstFunctionTypedefArity(entity);
         _addExperimentalMemberUseIgnore(entity.path);
       }
     }
   }
+}
+
+/// `tom_d4rt_ast`'s `registerFunctionTypedef` only takes `(name, library)`.
+/// Generator 1.67 emits the source-engine arity named args
+/// (`requiredPositional` / `maxPositional`) plus a `functionTypedefArity()`
+/// helper; strip them so the AST bridges compile. DN-PATCH.
+void _stripAstFunctionTypedefArity(File file) {
+  if (!file.existsSync()) return;
+  var content = file.readAsStringSync();
+  final next = content.replaceAllMapped(
+    RegExp(
+      r'    final typedefs = functionTypedefs\(\);\n'
+      r'    final typedefArity = functionTypedefArity\(\);\n'
+      r'    // Function typedefs carry no source; a sub-package barrel gets none\.\n'
+      r'    for \(final name in typedefs\) \{\n'
+      r'      if \(ownPrefix != null\) break;\n'
+      r'      final arity = typedefArity\[name\];\n'
+      r'      interpreter\.registerFunctionTypedef\(\n'
+      r'        name,\n'
+      r'        importPath,\n'
+      r'        requiredPositional: arity\?\.required,\n'
+      r'        maxPositional: arity\?\.max,\n'
+      r'      \);\n'
+      r'    \}',
+    ),
+    (_) =>
+        '    final typedefs = functionTypedefs();\n'
+        '    // Function typedefs carry no source; a sub-package barrel gets none.\n'
+        '    // tom_d4rt_ast has no arity params on registerFunctionTypedef.\n'
+        '    for (final name in typedefs) {\n'
+        '      if (ownPrefix != null) break;\n'
+        '      interpreter.registerFunctionTypedef(name, importPath);\n'
+        '    }',
+  );
+  // Drop the unused arity helper the generator always emits.
+  final stripped = next.replaceAllMapped(
+    RegExp(
+      r'\n  /// Positional arity of each function typedef in \[functionTypedefs\]\.\n'
+      r'  static Map<String, \(\{int required, int max\}\)>\s*'
+      r'functionTypedefArity\(\) \{\n'
+      r'    return \{[^}]*\};\n'
+      r'  \}\n',
+    ),
+    (_) => '\n',
+  );
+  if (stripped != content) file.writeAsStringSync(stripped);
 }
 
 /// sqflite's `Database.query` family declares nullable named parameters with

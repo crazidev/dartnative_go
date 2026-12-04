@@ -30,6 +30,9 @@ dngo prebuild
 
 # Check versions and supported native plugins
 dngo version
+
+# Build a Vercel/Netlify-ready static preview (AST + assets + manifest)
+dngo build preview
 ```
 
 Plugin authors: ship native permissions in a package-root `build_config.dart`.

@@ -1,0 +1,12 @@
+# Assembled by scripts/build-preview.mjs. Vercel serves this directory.
+/dist/
+
+/node_modules/
+
+# Vercel CLI state.
+.vercel/
+
+# The committed preview bundle is deployment input, not a build artifact.
+# Vercel cannot compile guest.ast, so preview/ ships as-is. The root
+# gitignore ignores *.ast; this negation puts the bundle back.
+!/preview/guest.ast

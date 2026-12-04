@@ -24,6 +24,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative/plugin.dart';
@@ -384,6 +385,43 @@ void main() {
         expect(changedVal, equals('hello world'));
       },
     );
+
+    test(
+      'SheetNativeBindings forwards DartNative 1.10 capability getters',
+      () {
+        // Regression: after the 1.10.1 upgrade these getters still lived on
+        // NativeBindings' inherited UnimplementedError defaults. Sheet chrome
+        // presented, but Text / Glass / image content stayed blank.
+        final fake = _FakeNativeBindings();
+        final sheetBindings = SheetNativeBindings(fake, () {});
+
+        expect(sheetBindings.supportsCornerRadii, isTrue);
+        expect(sheetBindings.supportsGradientKinds, isTrue);
+        expect(sheetBindings.supportsSegmentedLabelFonts, isTrue);
+        expect(sheetBindings.supportsImageColorFilters, isTrue);
+        expect(sheetBindings.supportsSpanImages, isTrue);
+        expect(sheetBindings.supportsImageFetch, isTrue);
+        expect(sheetBindings.canHoldRouteTransitions, isTrue);
+        expect(sheetBindings.reportsPresentationGone, isTrue);
+
+        expect(
+          sheetBindings.textLayoutLines(
+            'hi',
+            14,
+            400,
+            '',
+            100,
+            1,
+            1.0,
+          ),
+          isNull,
+        );
+        expect(
+          sheetBindings.navigatorPrepare(aboveRootId: 1),
+          equals(0),
+        );
+      },
+    );
   });
 }
 
@@ -400,6 +438,45 @@ class _FakeNativeBindings implements NativeBindings {
 
   @override
   bool get supportsAlignPlacement => true;
+
+  @override
+  bool get supportsCornerRadii => true;
+
+  @override
+  bool get supportsGradientKinds => true;
+
+  @override
+  bool get supportsSegmentedLabelFonts => true;
+
+  @override
+  bool get supportsImageColorFilters => true;
+
+  @override
+  bool get supportsSpanImages => true;
+
+  @override
+  bool get supportsImageFetch => true;
+
+  @override
+  bool get canHoldRouteTransitions => true;
+
+  @override
+  bool get reportsPresentationGone => true;
+
+  @override
+  Float64List? textLayoutLines(
+    String text,
+    double fontSize,
+    int fontWeight,
+    String fontFamily,
+    double maxWidth,
+    int maxLines,
+    double lineHeight, {
+    bool italic = false,
+  }) => null;
+
+  @override
+  int navigatorPrepare({int aboveRootId = 0, int replacesRootId = 0}) => 0;
 
   @override
   Duration get scrollQuietFor => const Duration(milliseconds: 12);
