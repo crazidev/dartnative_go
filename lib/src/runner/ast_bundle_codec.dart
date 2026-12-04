@@ -107,3 +107,16 @@ String _snippet(String text) {
   if (trimmed.isEmpty) return '(binary)';
   return trimmed.length <= 100 ? trimmed : '${trimmed.substring(0, 100)}…';
 }
+
+/// Resolves the module URI to execute.
+///
+/// [requested] is an explicit override (module URI, e.g. `lib/main.dart`).
+/// Falls back to the bundle's own [ast.AstBundle.entryPointUri] when absent or
+/// unknown — the manifest once sent the *function* name `"main"` here, which
+/// is never a module key. Returns the effective entry URI.
+String resolveBundleEntry(ast.AstBundle bundle, String? requested) {
+  if (requested != null && bundle.modules.containsKey(requested)) {
+    return requested;
+  }
+  return bundle.entryPointUri;
+}
