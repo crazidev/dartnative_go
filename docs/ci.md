@@ -1,11 +1,34 @@
-# iOS CI (unsigned IPA + Simulator)
+# iOS CI (tests, unsigned IPA + Simulator)
 
-Two workflows:
+Three workflows:
 
-| Workflow | Builds | Publishes | Use it when |
+| Workflow | Runs | Publishes | Use it when |
 | :--- | :--- | :--- | :--- |
+| [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates the iOS build on `main` |
 | [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want a build to upload to AppDrop yourself |
-| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | only when asked | you want both artifacts, or CI publishing |
+| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | when the build runs | you want both artifacts, or CI publishing |
+
+## `test.yml` — analyzer + host tests
+
+Runs on Linux (no macOS capacity needed), on every push to `main` and on pull
+requests that touch `lib/`, `test/`, the workspace packages, or the toolchain
+pins:
+
+```sh
+gh workflow run test.yml --ref <branch>
+```
+
+It installs the pinned DartNative release, runs `dn analyze`, and then
+`dn test test/`. The analyzer gate is **errors only**: the tree carries
+pre-existing warnings and info lints, so `dn analyze`'s non-zero exit for those
+is reported as a warning instead of failing the run. Device-gated test groups
+skip themselves on the host.
+
+On `main`, `ios.yml` is triggered by this workflow's successful completion
+(`workflow_run`), not by the push itself. A red test run therefore never builds
+or publishes an IPA. A pull request builds the IPA only when its head branch is
+on the `ios.yml` allowlist; every other pull request runs these tests and skips
+the macOS build.
 
 ## `ios-unsigned.yml` — unsigned iPhone IPA
 
@@ -26,7 +49,7 @@ This is the workflow to use for a manual "build → download → upload to AppDr
 → install on the phone" loop. It also keeps its own concurrency group, so it
 never cancels the full iOS run.
 
-## `ios.yml` — both artifacts, optional publishing
+## `ios.yml` — both artifacts, AppDrop publishing
 
 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml) builds two separate
 artifacts on macOS, one per deliverable:
@@ -52,7 +75,8 @@ license key, which is compiled into the app.
   `publish_only`, `skip_simulator` (device IPA only; skips the Simulator
   `.app`), and `artifact_build` inputs. This is how you build a pull request
   whose branch is not on the list below.
-- **Push to `main`** — builds, uploads artifacts and publishes to AppDrop.
+- **Push to `main`** — starts `test.yml`; once it succeeds, this workflow
+  builds, uploads artifacts and publishes to AppDrop.
 - **Push a `v*` tag** — builds, uploads artifacts and publishes.
 - **Pull request** — does not build, unless the pull request's head branch
   has been added to the allowlist in
@@ -165,7 +189,7 @@ leaking the manage link would let others release builds to your link.
 
 ```sh
 # Pin the release the repo is built with (see below)
-dn use 1.8.0
+dn use 1.10.1
 
 # Device: unsigned release .app
 dn build ios --release --no-codesign --build-number <n>
@@ -197,15 +221,15 @@ message if they drift.
 
 ## DartNative release pin
 
-The workflow builds with **DartNative 1.8.0**, set as `DN_RELEASE` in the
+The workflow builds with **DartNative 1.10.1**, set as `DN_RELEASE` in the
 workflow `env` block. The installer only ever fetches `dn-sdk/latest`, so the
 release is selected explicitly after installing:
 
 ```sh
-dn use 1.8.0
+dn use 1.10.1
 ```
 
-This matters because `pubspec.lock` and `dn_plugins.lock` record 1.8.0 and the
+This matters because `pubspec.lock` and `dn_plugins.lock` record 1.10.1 and the
 plugin versions resolved against it. Building with `latest` silently re-stamps
 the app with a newer SDK — a previous run logged:
 
@@ -221,7 +245,7 @@ To move the pin, change `DN_RELEASE` **and** re-resolve the lockfiles
 
 ## Caching
 
-The workflow restores five caches before doing any work. The first cold run is
+The workflow restores several caches before doing any work. The first cold run is
 slow; later runs skip the ~900 MB DartNative SDK/engine download, most package
 downloads, and usually `pod install`.
 
@@ -232,7 +256,6 @@ downloads, and usually `pod install`.
 | CocoaPods specs | `~/.cocoapods`, `~/Library/Caches/CocoaPods` | `dn-pods-specs-<os>-<Podfile.lock hash>` | Fetching pod metadata when `pod install` does run, and re-downloading pod archives. |
 | Installed pods | `ios/Pods`, `ios/.symlinks`, `build/ios/pod_inputs.fingerprint` | `dn-pods-<os>-mirror1-<sdk sha>-<native_bottomsheet commit>-<Podfile/lock/project/pubspec hash>` | `pod install` itself (~1 min for this plugin set). |
 | iOS build products | the whole `build/` tree, swept clean of `*.ipa`, `*.zip`, `ipa/` and AppDrop metadata before save | `dn-build-v2-<os>-<release>-<Xcode version>-<sdk sha>-<Podfile/lock/project/pubspec hash>` | Recompiling unchanged pods and frameworks; only changed sources rebuild. |
-| onnxruntime mirror archives | `~/.cache/dn-onnx-mirror` | `dn-onnx-<sha256 of both archives>` | The ~49 MB mirror download while the outage workaround is in place. |
 | npm | `~/.npm` | `dn-npm-<os>-<workflow file hash>` | Re-downloading the `appdrop` package for `npx`. |
 
 ### How the keys work
@@ -279,65 +302,19 @@ Change the key prefix in `.github/workflows/ios.yml` (for example
 GitHub evicts entries that are unused for 7 days and enforces a 10 GB limit per
 repository; the SDK cache is the largest entry at roughly 900 MB.
 
-## Upstream outage: onnxruntime pods (temporary workaround)
+## onnxruntime pods (retired workaround)
 
-Since **2026-11-17** iOS builds cannot download the `onnxruntime-c` and
-`onnxruntime-objc` pods:
+`dartnative_onnxruntime` **1.6.6** depended on the `onnxruntime-c` and
+`onnxruntime-objc` CocoaPods, whose upstream archives were unavailable from
+2026-11-17. The workflow pinned community-mirror archives with checksum-verified
+podspecs to work around that.
 
-- `download.onnxruntime.ai` serves a `*.azureedge.net` certificate (so curl
-  fails with error 60) and returns **404 for every path**, including the root.
-- `microsoft/onnxruntime` and its releases return **404**; Microsoft says some
-  repositories were made private while they investigate malicious content.
-- CocoaPods trunk still publishes the pod specs (latest `1.30.0`), but every
-  version points at that dead host.
-
-The app needs these pods: `dartnative_supertonic_tts` (on-device TTS) depends on
-`dartnative_onnxruntime`, whose podspec requires `onnxruntime-objc ~> 1.21`.
-
-Until upstream recovers, the workflow:
-
-1. downloads both archives from a community mirror
-   (`BasedHardware/omi` release `mobile-build-deps-onnx-1.23.0`),
-2. verifies each against a pinned **sha256** in the workflow `env` block, and
-3. generates `ios/dn-ci/onnxruntime-{c,objc}.podspec.json` from the immutable
-   trunk specs, rewriting only their `source` to the mirror, and patches
-   `ios/Podfile` (in the runner workspace only) to use them:
-   `pod 'onnxruntime-c', :podspec => File.join(__dir__, 'dn-ci', …)`.
-
-The podspec route is required because CocoaPods rejects a version together with
-an external source (`A dependency with an external source may not specify
-version requirements`), and the mirror archives contain no podspec of their
-own. The podspec carries the version instead, so `Podfile.lock` still records
-`1.23.0`.
-
-Notes:
-
-- **1.23.0, not 1.30.0.** The only complete mirror of both pods is 1.23.0. It
-  satisfies the plugin's `~> 1.21` constraint, so it is a supported version,
-  but it is a downgrade from the `Podfile.lock` in the repo. CI's `pod install`
-  updates the lock in the workspace; the committed lock is untouched.
-- **The archives are re-zips, not Microsoft's original bytes.** The sha256 pins
-  guarantee CI always builds the same bytes, but they do not establish
-  Microsoft provenance. Treat this as a temporary measure, not a permanent
-  dependency, and prefer a mirror you control if you keep it for long.
-- The patch is CI-only: local `ios/Podfile` and `Podfile.lock` are unchanged, so
-  developer machines still need their own workaround (or a warm CocoaPods
-  cache) until upstream is fixed.
-
-### Removing the workaround
-
-When `https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.30.0.zip`
-returns 200 with a valid certificate:
-
-1. Delete the `DN_ONNX_*` entries from the workflow `env` block.
-2. Delete the three steps `Cache onnxruntime mirror archives`,
-   `Verify onnxruntime mirror archives`, and
-   `Pin onnxruntime pods to the verified mirror`.
-3. Bump `mirror1` in the installed-pods cache key (or leave it; it only
-   affects cache reuse).
-
-Track the upstream issue at `microsoft/onnxruntime` (repository currently
-404) or `BasedHardware/omi#25949`.
+**1.6.7** (shipped with DartNative 1.10.1) vendors `onnxruntime.xcframework`
+inside the plugin podspec and no longer declares those CocoaPods dependencies.
+The mirror steps and `DN_ONNX_*` variables are gone; `pod install` resolves the
+vendored framework directly. If a future plugin release reintroduces the pod
+dependency, restore the mirror approach from the git history of
+`.github/workflows/ios.yml`.
 
 ## Running the same build locally
 

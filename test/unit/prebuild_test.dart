@@ -667,7 +667,12 @@ DngoConfig get dngoConfig => DngoConfig(
     Directory('${root.path}/ios/Runner').createSync(recursive: true);
     Directory('${root.path}/ios/Runner.xcodeproj').createSync(recursive: true);
     File('${root.path}/ios/Runner.xcodeproj/project.pbxproj').writeAsStringSync(
-      'PRODUCT_BUNDLE_IDENTIFIER = old.app;\nIPHONEOS_DEPLOYMENT_TARGET = 16.0;',
+      // The app target is the one whose INFOPLIST_FILE is Runner/Info.plist;
+      // prebuild only renames that id (and extensions prefixed by it), so a
+      // fixture without the plist reference cannot be rewritten.
+      'INFOPLIST_FILE = Runner/Info.plist;\n'
+      'PRODUCT_BUNDLE_IDENTIFIER = old.app;\n'
+      'IPHONEOS_DEPLOYMENT_TARGET = 16.0;',
     );
     File('${root.path}/android/app/build.gradle.kts').writeAsStringSync(
       'applicationId = "old.app"\nminSdk = 26\nversionName = "0.1.0"',

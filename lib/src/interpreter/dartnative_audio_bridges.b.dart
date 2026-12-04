@@ -1,8 +1,8 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 6 files
-// Generated: 2026-11-24T16:20:58.567460 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:47:38.237103 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
@@ -10,16 +10,13 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:typed_data';
 
-import 'package:dartnative_audio/src/audio_events.dart' as $dartnative_audio_1;
-import 'package:dartnative_audio/src/audio_ffi_bindings.dart'
-    as $dartnative_audio_2;
-import 'package:dartnative_audio/src/audio_player.dart' as $dartnative_audio_3;
-import 'package:dartnative_audio/src/audio_recorder.dart'
-    as $dartnative_audio_4;
-import 'package:dartnative_audio/src/audio_session.dart' as $dartnative_audio_5;
-import 'package:dartnative_audio/src/pcm_stream_player.dart'
-    as $dartnative_audio_6;
-import 'package:ffi/src/utf8.dart' as $ffi_1;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_1;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_2;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_3;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_4;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_5;
+import 'package:dartnative_audio/dartnative_audio.dart' as $dartnative_audio_6;
+import 'package:ffi/ffi.dart' as $ffi_1;
 
 /// Bridge class for dartnative_audio module.
 class DartnativeAudioBridge {
@@ -126,12 +123,39 @@ class DartnativeAudioBridge {
       '_DNPcmCreateDart',
       '_DNPcmVoidDart',
       '_DNPcmConfigureDart',
+      '_DNPcmSetPlayedCallbackDart',
       '_DNRecorderCreateDart',
       '_DNRecorderVoidDart',
       '_DNRecorderStartDart',
       '_DNRecorderGetAmplitudeDart',
       '_DNAudioSessionSetCategoryDart',
+      '_PcmPlayedDispatchC',
     ];
+  }
+
+  /// Positional arity of each function typedef in [functionTypedefs].
+  static Map<String, ({int required, int max})> functionTypedefArity() {
+    return {
+      '_DNAudioPlayerCreateDart': (required: 0, max: 0),
+      '_DNAudioPlayerVoidDart': (required: 1, max: 1),
+      '_DNAudioPlayerSetEventCallbackDart': (required: 2, max: 2),
+      '_DNAudioPlayerSetPathDart': (required: 2, max: 2),
+      '_DNAudioPlayerSetVolumeDart': (required: 2, max: 2),
+      '_DNAudioPlayerSetLoopingDart': (required: 2, max: 2),
+      '_DNAudioPlayerGetDurationMsDart': (required: 1, max: 1),
+      '_DNAudioPlayerSeekDart': (required: 2, max: 2),
+      '_DNAudioPlayerIsPlayingDart': (required: 1, max: 1),
+      '_DNPcmCreateDart': (required: 0, max: 0),
+      '_DNPcmVoidDart': (required: 1, max: 1),
+      '_DNPcmConfigureDart': (required: 4, max: 4),
+      '_DNPcmSetPlayedCallbackDart': (required: 2, max: 2),
+      '_DNRecorderCreateDart': (required: 0, max: 0),
+      '_DNRecorderVoidDart': (required: 1, max: 1),
+      '_DNRecorderStartDart': (required: 4, max: 4),
+      '_DNRecorderGetAmplitudeDart': (required: 1, max: 1),
+      '_DNAudioSessionSetCategoryDart': (required: 3, max: 3),
+      '_PcmPlayedDispatchC': (required: 2, max: 2),
+    };
   }
 
   /// Returns all bridged enum definitions.
@@ -225,8 +249,25 @@ class DartnativeAudioBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -234,6 +275,7 @@ class DartnativeAudioBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -252,6 +294,7 @@ class DartnativeAudioBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -261,8 +304,17 @@ class DartnativeAudioBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    final typedefArity = functionTypedefArity();
+    // Function typedefs carry no source; a sub-package barrel gets none.
     for (final name in typedefs) {
-      interpreter.registerFunctionTypedef(name, importPath);
+      if (ownPrefix != null) break;
+      final arity = typedefArity[name];
+      interpreter.registerFunctionTypedef(
+        name,
+        importPath,
+        requiredPositional: arity?.required,
+        maxPositional: arity?.max,
+      );
     }
 
     // GEN-107: Register library re-exports
@@ -513,9 +565,7 @@ BridgedClass _createAudioPlayerBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'AudioPlayer()',
-    },
+    constructorSignatures: {'': 'AudioPlayer()'},
     methodSignatures: {
       'setAsset': 'void setAsset(String assetKey)',
       'setPath': 'void setPath(String path)',
@@ -557,6 +607,14 @@ BridgedClass _createPcmStreamPlayerBridge() {
         return $dartnative_audio_6.PcmStreamPlayer();
       },
     },
+    getters: {
+      'chunkPlayed': (visitor, target) => D4
+          .validateTarget<$dartnative_audio_6.PcmStreamPlayer>(
+            target,
+            'PcmStreamPlayer',
+          )
+          .chunkPlayed,
+    },
     methods: {
       'configure': (visitor, target, positional, named, typeArgs) {
         final t = D4.validateTarget<$dartnative_audio_6.PcmStreamPlayer>(
@@ -593,8 +651,7 @@ BridgedClass _createPcmStreamPlayerBridge() {
           'bytes',
           'feedChunk',
         );
-        t.feedChunk(bytes);
-        return null;
+        return t.feedChunk(bytes);
       },
       'stop': (visitor, target, positional, named, typeArgs) {
         final t = D4.validateTarget<$dartnative_audio_6.PcmStreamPlayer>(
@@ -621,17 +678,16 @@ BridgedClass _createPcmStreamPlayerBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'PcmStreamPlayer()',
-    },
+    constructorSignatures: {'': 'PcmStreamPlayer()'},
     methodSignatures: {
       'configure':
           'void configure({required int sampleRate, int channels = 1, int bitsPerSample = 16})',
-      'feedChunk': 'void feedChunk(Uint8List bytes)',
+      'feedChunk': 'int feedChunk(Uint8List bytes)',
       'stop': 'void stop()',
       'flush': 'void flush()',
       'dispose': 'void dispose()',
     },
+    getterSignatures: {'chunkPlayed': 'Stream<int> get chunkPlayed'},
   );
 }
 
@@ -861,9 +917,7 @@ BridgedClass _createAudioPlayerEventDataBridge() {
     constructorSignatures: {
       '': 'const AudioPlayerEventData(AudioPlayerEvent type, {int? durationMs})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'type': 'AudioPlayerEvent get type',
       'durationMs': 'int? get durationMs',
@@ -916,6 +970,8 @@ BridgedClass _createAudioFFIBindingsBridge() {
           $dartnative_audio_2.AudioFFIBindings.dnPcmDispose,
       'dnPcmConfigure': (visitor) =>
           $dartnative_audio_2.AudioFFIBindings.dnPcmConfigure,
+      'dnPcmSetPlayedCallback': (visitor) =>
+          $dartnative_audio_2.AudioFFIBindings.dnPcmSetPlayedCallback,
       'dnPcmPlay': (visitor) => $dartnative_audio_2.AudioFFIBindings.dnPcmPlay,
       'dnPcmStop': (visitor) => $dartnative_audio_2.AudioFFIBindings.dnPcmStop,
       'dnPcmFlush': (visitor) =>
@@ -932,6 +988,8 @@ BridgedClass _createAudioFFIBindingsBridge() {
           $dartnative_audio_2.AudioFFIBindings.dnRecorderGetAmplitude,
       'dnAudioSessionSetCategory': (visitor) =>
           $dartnative_audio_2.AudioFFIBindings.dnAudioSessionSetCategory,
+      'pcmPlayedDispatcher': (visitor) =>
+          $dartnative_audio_2.AudioFFIBindings.pcmPlayedDispatcher,
     },
     staticMethods: {
       'loadSymbols': (visitor, positional, named, typeArgs) {
@@ -990,6 +1048,73 @@ BridgedClass _createAudioFFIBindingsBridge() {
           id,
           ptr,
           byteCount,
+        );
+      },
+      'dnPcmFeedChunkTagged': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 4, 'dnPcmFeedChunkTagged');
+        final id = D4.getRequiredArg<int>(
+          positional,
+          0,
+          'id',
+          'dnPcmFeedChunkTagged',
+        );
+        final ptr = D4.getRequiredArg<Pointer<Uint8>>(
+          positional,
+          1,
+          'ptr',
+          'dnPcmFeedChunkTagged',
+        );
+        final byteCount = D4.getRequiredArg<int>(
+          positional,
+          2,
+          'byteCount',
+          'dnPcmFeedChunkTagged',
+        );
+        final tag = D4.getRequiredArg<int>(
+          positional,
+          3,
+          'tag',
+          'dnPcmFeedChunkTagged',
+        );
+        return $dartnative_audio_2.AudioFFIBindings.dnPcmFeedChunkTagged(
+          id,
+          ptr,
+          byteCount,
+          tag,
+        );
+      },
+      'registerPcmPlayedHandler': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 2, 'registerPcmPlayedHandler');
+        final id = D4.getRequiredArg<int>(
+          positional,
+          0,
+          'id',
+          'registerPcmPlayedHandler',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'registerPcmPlayedHandler: Missing required argument "h" at position 1',
+          );
+        }
+        final hRaw = positional[1];
+        final h = (int p0) {
+          D4.callInterpreterCallback(visitor!, hRaw, [p0]);
+        };
+        return $dartnative_audio_2.AudioFFIBindings.registerPcmPlayedHandler(
+          id,
+          h,
+        );
+      },
+      'unregisterPcmPlayedHandler': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'unregisterPcmPlayedHandler');
+        final id = D4.getRequiredArg<int>(
+          positional,
+          0,
+          'id',
+          'unregisterPcmPlayedHandler',
+        );
+        return $dartnative_audio_2.AudioFFIBindings.unregisterPcmPlayedHandler(
+          id,
         );
       },
     },
@@ -1214,6 +1339,19 @@ BridgedClass _createAudioFFIBindingsBridge() {
               ]);
             };
       },
+      'dnPcmSetPlayedCallback': (visitor, value) {
+        final dnPcmSetPlayedCallbackRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'dnPcmSetPlayedCallback',
+        );
+        $dartnative_audio_2.AudioFFIBindings.dnPcmSetPlayedCallback =
+            (int p0, int p1) {
+              D4.callInterpreterCallback(visitor!, dnPcmSetPlayedCallbackRaw, [
+                p0,
+                p1,
+              ]);
+            };
+      },
       'dnPcmPlay': (visitor, value) {
         final dnPcmPlayRaw = D4.extractBridgedArgOrNull<dynamic>(
           value,
@@ -1330,6 +1468,11 @@ BridgedClass _createAudioFFIBindingsBridge() {
       'unregisterPlayer': 'void unregisterPlayer(int id)',
       'dnPcmFeedChunk':
           'void dnPcmFeedChunk(int id, Pointer<Uint8> ptr, int byteCount)',
+      'dnPcmFeedChunkTagged':
+          'void dnPcmFeedChunkTagged(int id, Pointer<Uint8> ptr, int byteCount, int tag)',
+      'registerPcmPlayedHandler':
+          'void registerPcmPlayedHandler(int id, void Function(int tag) h)',
+      'unregisterPcmPlayedHandler': 'void unregisterPcmPlayedHandler(int id)',
     },
     staticGetterSignatures: {
       'dnAudioPlayerCreate': '_DNAudioPlayerCreateDart get dnAudioPlayerCreate',
@@ -1357,6 +1500,8 @@ BridgedClass _createAudioFFIBindingsBridge() {
       'dnPcmCreate': '_DNPcmCreateDart get dnPcmCreate',
       'dnPcmDispose': '_DNPcmVoidDart get dnPcmDispose',
       'dnPcmConfigure': '_DNPcmConfigureDart get dnPcmConfigure',
+      'dnPcmSetPlayedCallback':
+          '_DNPcmSetPlayedCallbackDart get dnPcmSetPlayedCallback',
       'dnPcmPlay': '_DNPcmVoidDart get dnPcmPlay',
       'dnPcmStop': '_DNPcmVoidDart get dnPcmStop',
       'dnPcmFlush': '_DNPcmVoidDart get dnPcmFlush',
@@ -1368,6 +1513,8 @@ BridgedClass _createAudioFFIBindingsBridge() {
           '_DNRecorderGetAmplitudeDart get dnRecorderGetAmplitude',
       'dnAudioSessionSetCategory':
           '_DNAudioSessionSetCategoryDart get dnAudioSessionSetCategory',
+      'pcmPlayedDispatcher':
+          'Pointer<NativeFunction<_PcmPlayedDispatchC>> get pcmPlayedDispatcher',
     },
     staticSetterSignatures: {
       'dnAudioPlayerCreate': 'set dnAudioPlayerCreate(dynamic value)',
@@ -1390,6 +1537,7 @@ BridgedClass _createAudioFFIBindingsBridge() {
       'dnPcmCreate': 'set dnPcmCreate(dynamic value)',
       'dnPcmDispose': 'set dnPcmDispose(dynamic value)',
       'dnPcmConfigure': 'set dnPcmConfigure(dynamic value)',
+      'dnPcmSetPlayedCallback': 'set dnPcmSetPlayedCallback(dynamic value)',
       'dnPcmPlay': 'set dnPcmPlay(dynamic value)',
       'dnPcmStop': 'set dnPcmStop(dynamic value)',
       'dnPcmFlush': 'set dnPcmFlush(dynamic value)',

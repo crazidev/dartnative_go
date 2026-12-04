@@ -1,27 +1,27 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 7 files
-// Generated: 2026-11-24T16:25:56.219280 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:50:06.941384 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:dartnative_supertonic_tts/src/model_manager.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_1;
-import 'package:dartnative_supertonic_tts/src/supertonic_tts.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_2;
-import 'package:dartnative_supertonic_tts/src/tokenizer.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_3;
-import 'package:dartnative_supertonic_tts/src/tts_config.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_4;
-import 'package:dartnative_supertonic_tts/src/tts_languages.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_5;
-import 'package:dartnative_supertonic_tts/src/tts_result.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_6;
-import 'package:dartnative_supertonic_tts/src/tts_voices.dart'
+import 'package:dartnative_supertonic_tts/dartnative_supertonic_tts.dart'
     as $dartnative_supertonic_tts_7;
 
 /// Bridge class for dartnative_supertonic_tts module.
@@ -229,8 +229,25 @@ class DartnativeSupertonicTtsBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -238,6 +255,7 @@ class DartnativeSupertonicTtsBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -256,6 +274,7 @@ class DartnativeSupertonicTtsBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -264,7 +283,7 @@ class DartnativeSupertonicTtsBridge {
     }
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // GEN-107: Register library re-exports
     for (final r in bridgeReExports()) {
@@ -282,28 +301,39 @@ class DartnativeSupertonicTtsBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'supertonicVoices',
-        $dartnative_supertonic_tts_2.supertonicVoices,
-        importPath,
-        sourceUri: 'package:dartnative_supertonic_tts/src/supertonic_tts.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "supertonicVoices": $e');
+    if (include == null ||
+        include('package:dartnative_supertonic_tts/src/supertonic_tts.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'supertonicVoices',
+          $dartnative_supertonic_tts_2.supertonicVoices,
+          importPath,
+          sourceUri:
+              'package:dartnative_supertonic_tts/src/supertonic_tts.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "supertonicVoices": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'kSuperTonicVoiceFiles',
-        $dartnative_supertonic_tts_1.kSuperTonicVoiceFiles,
-        importPath,
-        sourceUri: 'package:dartnative_supertonic_tts/src/model_manager.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "kSuperTonicVoiceFiles": $e');
+    if (include == null ||
+        include('package:dartnative_supertonic_tts/src/model_manager.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'kSuperTonicVoiceFiles',
+          $dartnative_supertonic_tts_1.kSuperTonicVoiceFiles,
+          importPath,
+          sourceUri: 'package:dartnative_supertonic_tts/src/model_manager.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "kSuperTonicVoiceFiles": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -364,9 +394,7 @@ class DartnativeSupertonicTtsBridge {
   }
 
   /// Returns a list of bridged enum names.
-  static List<String> get enumNames => [
-    'SuperTonicVariant',
-  ];
+  static List<String> get enumNames => ['SuperTonicVariant'];
 }
 
 // =============================================================================
@@ -636,9 +664,7 @@ BridgedClass _createSuperTonicTTSBridge() {
       'availableVoices': 'List<String> get availableVoices',
       'availableLanguages': 'List<String> get availableLanguages',
     },
-    staticGetterSignatures: {
-      'verboseLogging': 'bool get verboseLogging',
-    },
+    staticGetterSignatures: {'verboseLogging': 'bool get verboseLogging'},
     staticSetterSignatures: {
       'verboseLogging': 'set verboseLogging(dynamic value)',
     },
@@ -1131,18 +1157,14 @@ BridgedClass _createTTSVoiceStyleBridge() {
     constructorSignatures: {
       '': 'const TTSVoiceStyle({required String code, required String description, required String useCases, String? example})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'code': 'String get code',
       'description': 'String get description',
       'useCases': 'String get useCases',
       'example': 'String? get example',
     },
-    staticMethodSignatures: {
-      'fromCode': 'TTSVoiceStyle fromCode(String code)',
-    },
+    staticMethodSignatures: {'fromCode': 'TTSVoiceStyle fromCode(String code)'},
     staticGetterSignatures: {
       'm1': 'TTSVoiceStyle get m1',
       'm2': 'TTSVoiceStyle get m2',
@@ -1246,17 +1268,13 @@ BridgedClass _createTTSLanguageBridge() {
     constructorSignatures: {
       '': 'const TTSLanguage({required String code, required String name, required String nativeName})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'code': 'String get code',
       'name': 'String get name',
       'nativeName': 'String get nativeName',
     },
-    staticMethodSignatures: {
-      'fromCode': 'TTSLanguage fromCode(String code)',
-    },
+    staticMethodSignatures: {'fromCode': 'TTSLanguage fromCode(String code)'},
     staticGetterSignatures: {
       'english': 'TTSLanguage get english',
       'korean': 'TTSLanguage get korean',
@@ -1309,9 +1327,7 @@ BridgedClass _createTTSTestStringsBridge() {
         );
       },
     },
-    constructorSignatures: {
-      '': 'TTSTestStrings()',
-    },
+    constructorSignatures: {'': 'TTSTestStrings()'},
     staticMethodSignatures: {
       'forLanguage': 'String forLanguage(String langCode)',
       'shortForLanguage': 'String shortForLanguage(String langCode)',
@@ -1372,9 +1388,7 @@ BridgedClass _createTokenizerBridge() {
         );
       },
     },
-    methodSignatures: {
-      'encode': 'List<int> encode(String text, String lang)',
-    },
+    methodSignatures: {'encode': 'List<int> encode(String text, String lang)'},
     staticMethodSignatures: {
       'fromFile': 'Future<Tokenizer> fromFile(String path)',
       'preprocessText': 'String preprocessText(String text, String lang)',

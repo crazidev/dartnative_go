@@ -1,47 +1,47 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 16 files
-// Generated: 2026-11-24T16:20:55.060890 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:47:36.671220 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
 import 'dart:async';
 
 import 'package:dartnative/src/core.dart' as $dartnative_1;
-import 'package:dartnative/src/painting.dart' as $dartnative_2;
+import 'package:dartnative/dartnative.dart' as $dartnative_2;
 import 'package:dartnative/src/reconciler/element.dart' as $dartnative_3;
 import 'package:dartnative/src/reconciler/mutations.dart' as $dartnative_4;
-import 'package:dartnative/src/state.dart' as $dartnative_5;
-import 'package:dartnative/src/widgets/icon_data.dart' as $dartnative_6;
-import 'package:dartnative/src/widgets/image.dart' as $dartnative_7;
-import 'package:dartnative_video_player/src/airplay_button.dart'
+import 'package:dartnative/dartnative.dart' as $dartnative_5;
+import 'package:dartnative/dartnative.dart' as $dartnative_6;
+import 'package:dartnative/dartnative.dart' as $dartnative_7;
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_1;
-import 'package:dartnative_video_player/src/controls/video_bottom_bar_controls.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_2;
-import 'package:dartnative_video_player/src/controls/video_controls_theme.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_3;
-import 'package:dartnative_video_player/src/controls/video_overlay_controls.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_4;
-import 'package:dartnative_video_player/src/controls/video_player_with_controls.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_5;
-import 'package:dartnative_video_player/src/controls/video_progress_bar.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_6;
-import 'package:dartnative_video_player/src/video_buffering_config.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_7;
-import 'package:dartnative_video_player/src/video_cache.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_8;
-import 'package:dartnative_video_player/src/video_cache_config.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_9;
-import 'package:dartnative_video_player/src/video_data_source.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_10;
-import 'package:dartnative_video_player/src/video_events.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_11;
-import 'package:dartnative_video_player/src/video_ffi_bindings.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_12;
-import 'package:dartnative_video_player/src/video_player.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_13;
-import 'package:dartnative_video_player/src/video_player_controller.dart'
+import 'package:dartnative_video_player/dartnative_video_player.dart'
     as $dartnative_video_player_14;
 import 'package:dartnative/dartnative.dart' as $aux_dartnative;
 
@@ -206,8 +206,11 @@ class DartnativeVideoPlayerBridge {
   static Map<String, String> classAliases() {
     return {
       'ViewId': 'int',
+      'BlurStyle': 'MaskFilterBlurStyle',
       'MaterialApp': 'App',
       'MaterialPageRoute': 'PageRoute',
+      'MaterialPage': 'Page',
+      'CupertinoPage': 'Page',
     };
   }
 
@@ -219,17 +222,25 @@ class DartnativeVideoPlayerBridge {
     return [
       'VoidCallback',
       'ValueChanged',
+      'ValueGetter',
       'WidgetBuilder',
       'IndexedWidgetBuilder',
       'TransitionBuilder',
       'NotificationListenerCallback',
       'FrameCallback',
+      'TapRegionCallback',
+      'FormFieldValidator',
+      'FormFieldSetter',
+      'FormFieldBuilder',
       'TextInputFormatFunction',
       'ScrollNotificationPredicate',
       'TickerCallback',
       'DismissDirectionCallback',
       'ConfirmDismissCallback',
       'DismissUpdateCallback',
+      'ImageErrorWidgetBuilder',
+      'ImageLoadingBuilder',
+      'ImageFrameBuilder',
       'FastScrollCallback',
       'ReorderCallback',
       'NestedScrollViewHeaderSliversBuilder',
@@ -239,10 +250,75 @@ class DartnativeVideoPlayerBridge {
       'TooltipTriggeredCallback',
       'AnimatableCallback',
       'ShaderCallback',
+      'RouteFactory',
+      'RoutePredicate',
+      'RouteListFactory',
+      'RestorableRouteBuilder',
+      'RoutePresentationCallback',
+      'RouteCompletionCallback',
+      'NavigatorFinderCallback',
+      'RoutePageBuilder',
+      'RouteTransitionsBuilder',
+      'DidRemovePageCallback',
+      'PopResultCallback',
+      'PopInvokedWithResultCallback',
+      'PopInvokedCallback',
       'ArrangementPaneCallback',
       'CodePushAttach',
       'ComputeCallback',
     ];
+  }
+
+  /// Positional arity of each function typedef in [functionTypedefs].
+  static Map<String, ({int required, int max})> functionTypedefArity() {
+    return {
+      'VoidCallback': (required: 0, max: 0),
+      'ValueChanged': (required: 1, max: 1),
+      'ValueGetter': (required: 0, max: 0),
+      'WidgetBuilder': (required: 1, max: 1),
+      'IndexedWidgetBuilder': (required: 2, max: 2),
+      'TransitionBuilder': (required: 2, max: 2),
+      'NotificationListenerCallback': (required: 1, max: 1),
+      'FrameCallback': (required: 1, max: 1),
+      'TapRegionCallback': (required: 1, max: 1),
+      'FormFieldValidator': (required: 1, max: 1),
+      'FormFieldSetter': (required: 1, max: 1),
+      'FormFieldBuilder': (required: 1, max: 1),
+      'TextInputFormatFunction': (required: 2, max: 2),
+      'ScrollNotificationPredicate': (required: 1, max: 1),
+      'TickerCallback': (required: 1, max: 1),
+      'DismissDirectionCallback': (required: 1, max: 1),
+      'ConfirmDismissCallback': (required: 1, max: 1),
+      'DismissUpdateCallback': (required: 1, max: 1),
+      'ImageErrorWidgetBuilder': (required: 3, max: 3),
+      'ImageLoadingBuilder': (required: 3, max: 3),
+      'ImageFrameBuilder': (required: 4, max: 4),
+      'FastScrollCallback': (required: 4, max: 4),
+      'ReorderCallback': (required: 2, max: 2),
+      'NestedScrollViewHeaderSliversBuilder': (required: 2, max: 2),
+      'ReorderItemProxyDecorator': (required: 3, max: 3),
+      'RefreshCallback': (required: 0, max: 0),
+      'RefreshIndicatorBuilder': (required: 3, max: 3),
+      'TooltipTriggeredCallback': (required: 0, max: 0),
+      'AnimatableCallback': (required: 1, max: 1),
+      'ShaderCallback': (required: 1, max: 1),
+      'RouteFactory': (required: 1, max: 1),
+      'RoutePredicate': (required: 1, max: 1),
+      'RouteListFactory': (required: 2, max: 2),
+      'RestorableRouteBuilder': (required: 2, max: 2),
+      'RoutePresentationCallback': (required: 2, max: 2),
+      'RouteCompletionCallback': (required: 1, max: 1),
+      'NavigatorFinderCallback': (required: 1, max: 1),
+      'RoutePageBuilder': (required: 3, max: 3),
+      'RouteTransitionsBuilder': (required: 4, max: 4),
+      'DidRemovePageCallback': (required: 1, max: 1),
+      'PopResultCallback': (required: 1, max: 1),
+      'PopInvokedWithResultCallback': (required: 2, max: 2),
+      'PopInvokedCallback': (required: 1, max: 1),
+      'ArrangementPaneCallback': (required: 14, max: 14),
+      'CodePushAttach': (required: 0, max: 0),
+      'ComputeCallback': (required: 1, max: 1),
+    };
   }
 
   /// Returns all bridged enum definitions.
@@ -317,9 +393,7 @@ class DartnativeVideoPlayerBridge {
 
   /// Returns a map of extension identifiers to their canonical source URIs.
   static Map<String, String> extensionSourceUris() {
-    return {
-      'ListenableWatch@Listenable': 'package:dartnative/src/state.dart',
-    };
+    return {'ListenableWatch@Listenable': 'package:dartnative/src/state.dart'};
   }
 
   /// GEN-107: Library re-exports declared by the bridged source
@@ -479,6 +553,12 @@ class DartnativeVideoPlayerBridge {
       (
         source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/text_field.dart',
+        show: null,
+        hide: null,
+      ),
+      (
+        source: 'package:dartnative/src/widgets.dart',
+        target: 'package:dartnative/src/widgets/form.dart',
         show: null,
         hide: null,
       ),
@@ -654,7 +734,7 @@ class DartnativeVideoPlayerBridge {
         source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/system_chrome.dart',
         show: null,
-        hide: null,
+        hide: {'dnInsertChromeScope'},
       ),
       (
         source: 'package:dartnative/src/widgets.dart',
@@ -706,7 +786,7 @@ class DartnativeVideoPlayerBridge {
         source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/overlay.dart',
         show: null,
-        hide: {'RootOverlayLayer'},
+        hide: {'RootOverlayLayer', 'dnTestClearRootOverlay'},
       ),
       (
         source: 'package:dartnative/src/widgets.dart',
@@ -802,13 +882,29 @@ class DartnativeVideoPlayerBridge {
         source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/animation.dart',
         show: null,
-        hide: {'transformMatrixOf'},
+        hide: {'transformMatrixOf', 'dnTickerStopwatch'},
+      ),
+      (
+        source: 'package:dartnative/src/widgets.dart',
+        target: 'package:dartnative/src/widgets/restoration.dart',
+        show: null,
+        hide: {
+          'dnRestorationStore',
+          'dnRestorationPlatformStore',
+          'dnRestorationBuildCheck',
+        },
+      ),
+      (
+        source: 'package:dartnative/src/widgets.dart',
+        target: 'package:dartnative/src/widgets/router.dart',
+        show: null,
+        hide: null,
       ),
       (
         source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/custom_paint.dart',
         show: null,
-        hide: {'Gradient', 'TileMode'},
+        hide: {'Gradient'},
       ),
       (
         source: 'package:dartnative/src/widgets.dart',
@@ -836,6 +932,12 @@ class DartnativeVideoPlayerBridge {
       ),
       (
         source: 'package:dartnative/src/widgets.dart',
+        target: 'package:dartnative/src/widgets/color_filtered.dart',
+        show: null,
+        hide: {'ColorFilterScope'},
+      ),
+      (
+        source: 'package:dartnative/src/widgets.dart',
         target: 'package:dartnative/src/widgets/glass_effect_container.dart',
         show: null,
         hide: null,
@@ -852,6 +954,9 @@ class DartnativeVideoPlayerBridge {
         show: null,
         hide: {
           'setFrameTimeStampReader',
+          'dnTestSetFrameHooks',
+          'dnTestHasFrameCallbacks',
+          'dnTestResetBinding',
           'restartFrameTimerIfNeeded',
           'setAccessibilityFeatures',
           'deliverNotification',
@@ -874,7 +979,17 @@ class DartnativeVideoPlayerBridge {
         source: 'package:dartnative/dartnative.dart',
         target: 'package:dartnative/src/framework.dart',
         show: null,
-        hide: {'dnWindowSize', 'dnSystemSetting', 'dnBindingsReady'},
+        hide: {
+          'dnWindowSize',
+          'dnSystemSetting',
+          'dnBindingsReady',
+          'dnResetAppStack',
+          'dnInvokePopScope',
+          'dnNestedPageView',
+          'dnTestMountApp',
+          'dnTestUnmountApp',
+          'dnTestRootElements',
+        },
       ),
       (
         source: 'package:dartnative/dartnative.dart',
@@ -964,8 +1079,25 @@ class DartnativeVideoPlayerBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -973,6 +1105,7 @@ class DartnativeVideoPlayerBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -991,6 +1124,7 @@ class DartnativeVideoPlayerBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -1003,6 +1137,7 @@ class DartnativeVideoPlayerBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -1017,6 +1152,7 @@ class DartnativeVideoPlayerBridge {
     final extSources = extensionSourceUris();
     for (final extDef in extensions) {
       final extKey = '${extDef.name ?? '<unnamed>'}@${extDef.onTypeName}';
+      if (!include(extSources[extKey])) continue;
       interpreter.registerBridgedExtension(
         extDef,
         importPath,
@@ -1027,13 +1163,24 @@ class DartnativeVideoPlayerBridge {
     // Register class aliases (typedef type aliases)
     final aliases = classAliases();
     for (final entry in aliases.entries) {
+      // An alias follows the class it names; it has no source of its own.
+      if (ownPrefix != null && !include(classSources[entry.value])) continue;
       interpreter.registerClassAlias(entry.key, entry.value, importPath);
     }
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    final typedefArity = functionTypedefArity();
+    // Function typedefs carry no source; a sub-package barrel gets none.
     for (final name in typedefs) {
-      interpreter.registerFunctionTypedef(name, importPath);
+      if (ownPrefix != null) break;
+      final arity = typedefArity[name];
+      interpreter.registerFunctionTypedef(
+        name,
+        importPath,
+        requiredPositional: arity?.required,
+        maxPositional: arity?.max,
+      );
     }
 
     // GEN-107: Register library re-exports
@@ -1119,9 +1266,7 @@ class DartnativeVideoPlayerBridge {
   /// These barrels need to be registered with the interpreter separately
   /// so that module resolution finds content for those URIs.
   static List<String> subPackageBarrels() {
-    return [
-      'package:dartnative/dartnative.dart',
-    ];
+    return ['package:dartnative/dartnative.dart'];
   }
 
   /// Returns a list of bridged enum names.
@@ -1232,9 +1377,7 @@ BridgedClass _createVideoPlayerBridge() {
     constructorSignatures: {
       '': 'const VideoPlayer({Key? key, required VideoPlayerController controller, double? aspectRatio, BoxFit fit = BoxFit.fill, bool expandToFill = true, bool showControls = false})',
     },
-    methodSignatures: {
-      'createState': 'State<VideoPlayer> createState()',
-    },
+    methodSignatures: {'createState': 'State<VideoPlayer> createState()'},
     getterSignatures: {
       'controller': 'VideoPlayerController get controller',
       'aspectRatio': 'double? get aspectRatio',
@@ -1341,6 +1484,11 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
             $dartnative_video_player_13.VideoPlayerViewNativeElement
           >(target, 'VideoPlayerViewNativeElement')
           .stretchAsStackFlowChild,
+      'sideSafeInsetWidth': (visitor, target) => D4
+          .validateTarget<
+            $dartnative_video_player_13.VideoPlayerViewNativeElement
+          >(target, 'VideoPlayerViewNativeElement')
+          .sideSafeInsetWidth,
       'isConstraintTransparent': (visitor, target) => D4
           .validateTarget<
             $dartnative_video_player_13.VideoPlayerViewNativeElement
@@ -1446,6 +1594,30 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
         t.update(newWidget);
         return null;
       },
+      'ownPaddingAlong': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<
+              $dartnative_video_player_13.VideoPlayerViewNativeElement
+            >(target, 'VideoPlayerViewNativeElement');
+        final horizontal = D4.getRequiredNamedArg<bool>(
+          named,
+          'horizontal',
+          'ownPaddingAlong',
+        );
+        return t.ownPaddingAlong(horizontal: horizontal);
+      },
+      'ownMarginAlong': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<
+              $dartnative_video_player_13.VideoPlayerViewNativeElement
+            >(target, 'VideoPlayerViewNativeElement');
+        final horizontal = D4.getRequiredNamedArg<bool>(
+          named,
+          'horizontal',
+          'ownMarginAlong',
+        );
+        return t.ownMarginAlong(horizontal: horizontal);
+      },
       'emitMutation': (visitor, target, positional, named, typeArgs) {
         final t = D4
             .validateTarget<
@@ -1480,6 +1652,39 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
           'setSideSafeInset',
         );
         t.setSideSafeInset(left, right);
+        return null;
+      },
+      'setSlotMargin': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<
+              $dartnative_video_player_13.VideoPlayerViewNativeElement
+            >(target, 'VideoPlayerViewNativeElement');
+        D4.requireMinArgs(positional, 4, 'setSlotMargin');
+        final top = D4.getRequiredArg<double>(
+          positional,
+          0,
+          'top',
+          'setSlotMargin',
+        );
+        final right = D4.getRequiredArg<double>(
+          positional,
+          1,
+          'right',
+          'setSlotMargin',
+        );
+        final bottom = D4.getRequiredArg<double>(
+          positional,
+          2,
+          'bottom',
+          'setSlotMargin',
+        );
+        final left = D4.getRequiredArg<double>(
+          positional,
+          3,
+          'left',
+          'setSlotMargin',
+        );
+        t.setSlotMargin(top, right, bottom, left);
         return null;
       },
       'rebuild': (visitor, target, positional, named, typeArgs) {
@@ -1708,15 +1913,17 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
             return null;
           },
     },
-    constructorSignatures: {
-      '': 'VideoPlayerViewNativeElement(Widget widget)',
-    },
+    constructorSignatures: {'': 'VideoPlayerViewNativeElement(Widget widget)'},
     methodSignatures: {
       'buildProps': 'ViewProps buildProps()',
       'mount': 'void mount(Element? parent, UIKitReconciler rec)',
       'update': 'void update(Widget newWidget)',
+      'ownPaddingAlong': 'double ownPaddingAlong({required bool horizontal})',
+      'ownMarginAlong': 'double ownMarginAlong({required bool horizontal})',
       'emitMutation': 'void emitMutation(ViewMutation mutation)',
       'setSideSafeInset': 'void setSideSafeInset(double left, double right)',
+      'setSlotMargin':
+          'void setSlotMargin(double top, double right, double bottom, double left)',
       'rebuild': 'void rebuild()',
       'propsEqual': 'bool propsEqual(ViewProps? oldProps, ViewProps newProps)',
       'findRenderObject': 'RenderObject? findRenderObject()',
@@ -1743,6 +1950,7 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
     getterSignatures: {
       'viewType': 'int get viewType',
       'stretchAsStackFlowChild': 'bool get stretchAsStackFlowChild',
+      'sideSafeInsetWidth': 'double get sideSafeInsetWidth',
       'isConstraintTransparent': 'bool get isConstraintTransparent',
       'keepsOwnSizeAtRoot': 'bool get keepsOwnSizeAtRoot',
       'widget': 'Widget get widget',
@@ -2604,9 +2812,7 @@ BridgedClass _createVideoPlayerControllerBridge() {
       'nativeViewPtr': 'int get nativeViewPtr',
       'isDisposed': 'bool get isDisposed',
     },
-    setterSignatures: {
-      'playerId': 'set playerId(dynamic value)',
-    },
+    setterSignatures: {'playerId': 'set playerId(dynamic value)'},
     staticMethodSignatures: {
       'showAirPlayPicker': 'bool showAirPlayPicker()',
       'registerCallbacks':
@@ -2981,9 +3187,7 @@ BridgedClass _createVideoCacheConfigBridge() {
       'maxCacheSize': 'int get maxCacheSize',
       'key': 'String? get key',
     },
-    staticGetterSignatures: {
-      'none': 'VideoCacheConfig get none',
-    },
+    staticGetterSignatures: {'none': 'VideoCacheConfig get none'},
   );
 }
 
@@ -3065,9 +3269,7 @@ BridgedClass _createVideoBufferingConfigBridge() {
       'bufferForPlaybackAfterRebufferMs':
           'int get bufferForPlaybackAfterRebufferMs',
     },
-    staticGetterSignatures: {
-      'feed': 'VideoBufferingConfig get feed',
-    },
+    staticGetterSignatures: {'feed': 'VideoBufferingConfig get feed'},
   );
 }
 
@@ -3181,9 +3383,7 @@ BridgedClass _createVideoEventBridge() {
     constructorSignatures: {
       '': 'const VideoEvent(VideoEventType type, {int? durationMs, double? width, double? height, List<(int, int)>? bufferedRanges, String? errorMessage, RemoteCommand? command, int? positionMs})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'type': 'VideoEventType get type',
       'durationMs': 'int? get durationMs',
@@ -3212,9 +3412,7 @@ BridgedClass _createVideoFFIBindingsBridge() {
         return $dartnative_video_player_12.VideoFFIBindings.loadSymbols();
       },
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
   );
 }
 
@@ -3310,9 +3508,7 @@ BridgedClass _createAirPlayButtonBridge() {
     constructorSignatures: {
       '': 'const AirPlayButton({Key? key, VideoPlayerController? controller, double size = 24, Color color = const Color(0xFFFFFFFF), Color? activeColor, IconData? icon})',
     },
-    methodSignatures: {
-      'createState': 'State<AirPlayButton> createState()',
-    },
+    methodSignatures: {'createState': 'State<AirPlayButton> createState()'},
     getterSignatures: {
       'controller': 'VideoPlayerController? get controller',
       'size': 'double get size',
@@ -4085,9 +4281,7 @@ BridgedClass _createVideoProgressBarBridge() {
     constructorSignatures: {
       '': 'const VideoProgressBar({Key? key, required int positionMs, required int durationMs, double width = 200, double height = 52, ValueChanged<int>? onSeek, VoidCallback? onDragStart, VoidCallback? onDragEnd, VideoProgressColors colors = const VideoProgressColors(), double minHitHeight = 44.0})',
     },
-    methodSignatures: {
-      'createState': 'State<VideoProgressBar> createState()',
-    },
+    methodSignatures: {'createState': 'State<VideoProgressBar> createState()'},
     getterSignatures: {
       'positionMs': 'int get positionMs',
       'durationMs': 'int get durationMs',

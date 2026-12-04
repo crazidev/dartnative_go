@@ -24,23 +24,48 @@ class NetworkHelper {
   }
 
   /// Attempts to bind an [HttpServer] across a range of ports from [startPort] to [endPort].
+  ///
+  /// When [address] is not assigned to this host — typically a NAT public IP
+  /// that the server advertises in its URLs but cannot bind — the range is
+  /// retried on `0.0.0.0` so the server stays reachable while the caller keeps
+  /// advertising the requested host.
   static Future<(HttpServer server, int port)> bindInRange({
     int startPort = 8088,
     int endPort = 8098,
     dynamic address,
   }) async {
-    final bindAddress = address ?? InternetAddress.anyIPv4;
+    final requested = address ?? InternetAddress.anyIPv4;
+    final bound = await _bindRange(requested, startPort, endPort);
+    if (bound != null) return bound;
+
+    if (requested != InternetAddress.anyIPv4) {
+      final onAll = await _bindRange(
+        InternetAddress.anyIPv4,
+        startPort,
+        endPort,
+      );
+      if (onAll != null) return onAll;
+    }
+
+    // Fallback: system-assigned port on every interface.
+    final fallbackServer = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    return (fallbackServer, fallbackServer.port);
+  }
+
+  static Future<(HttpServer server, int port)?> _bindRange(
+    dynamic address,
+    int startPort,
+    int endPort,
+  ) async {
     for (var port = startPort; port <= endPort; port++) {
       try {
-        final server = await HttpServer.bind(bindAddress, port);
+        final server = await HttpServer.bind(address, port);
         return (server, port);
       } on SocketException catch (_) {
-        // Port in use or unavailable, try next
+        // Port in use or address unavailable, try next
       }
     }
-    // Fallback: system-assigned port
-    final fallbackServer = await HttpServer.bind(bindAddress, 0);
-    return (fallbackServer, fallbackServer.port);
+    return null;
   }
 }
 
