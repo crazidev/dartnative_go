@@ -22,6 +22,49 @@ Edits to this package hot-reload inside the host. Theme, discovery, open,
 verbose, reload, and go-home buttons call the shell — they are not fake
 callbacks.
 
+### Vercel
+
+Connect this directory as a Vercel project named `dartnative_go-dngo_ui` on
+the same GitHub repository as the example and playground apps. The compiled
+bundle is committed in `preview/`. Vercel copies that folder to `dist/` and
+does not run the Dart build. Refresh the bundle after changing this package:
+
+```sh
+dngo build preview --project=pkgs/dngo_ui --output=pkgs/dngo_ui/preview
+```
+
+Open the deployment URL in the DartNative Go app.
+
+| Setting | Value |
+| :--- | :--- |
+| Framework Preset | Other |
+| Root Directory | `pkgs/dngo_ui` |
+| Install Command | `npm install --no-audit --no-fund` |
+| Build Command | `node scripts/build-preview.mjs` |
+| Output Directory | `dist` |
+
+## Launch splash
+
+`ProjectSplashScreen` is what the shell shows while a project opens.
+
+1. Until the app name, icon, splash image, and splash color are loaded, the
+   screen is only a centered progress indicator and "Fetching project metadata".
+2. After that metadata arrives, the splash image is fetched into the image
+   cache. The fetching screen stays up until the image is cached, for at most
+   two seconds, so the branded splash does not appear empty.
+3. The name, image, and splash color then stay on screen while the remaining
+   assets and the AST bundle download. The status line under the branding
+   tracks that work.
+
+The package name shown on a server card comes from `dngo.config.dart`
+(`dngo UI`). The card reads it from the server manifest when the host still
+has the hostname.
+
+The launcher row shows the app name and loads the project icon with
+`Image.network`. The icon is fetched into the image cache before that widget
+is built, and a new icon URL is fetched again instead of reusing the previous
+picture.
+
 ## DevTools
 
 `HostDevToolButton` (floating pill) and `HostDevToolSheet` (native bottom

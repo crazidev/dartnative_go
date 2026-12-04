@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../runner/bundle_loader.dart';
 import 'http_client.dart';
 import 'project_model.dart';
 import 'storage_interface.dart';
@@ -19,6 +20,11 @@ class DartGoNetworkScanner {
       StreamController<List<DartGoProject>>.broadcast();
 
   final Map<String, DartGoProject> _projectsMap = {};
+
+  /// Serializes recent-project writes so a launch cannot persist a stale
+  /// name or icon over a manifest that arrived while the previous write
+  /// was still flushing.
+  Future<void> _storageTail = Future<void>.value();
 
   /// URLs the user has actually opened, most-recently-opened first.
   ///
@@ -152,6 +158,7 @@ class DartGoNetworkScanner {
         }
         final project = DartGoProject.fromBeacon(json);
         _addOrUpdateActiveProject(project);
+        unawaited(_refreshProjectMetadata(project.url));
       }
     } catch (_) {}
   }
@@ -203,22 +210,12 @@ class DartGoNetworkScanner {
       // Execute in parallel
       await Future.wait(probeFutures);
 
-      // 4. Refresh lastSeen for tracked URLs that still answer (in parallel).
-      //    Failures do not flip isActive here — [_reconcileActiveFlags] applies grace.
-      final tracked = _projectsMap.values
-          .where((p) => p.isActive || _recentOrder.contains(p.url))
-          .toList();
-      await Future.wait([
-        for (final project in tracked)
-          _httpClient.ping(project.url).then((isAlive) {
-            final current = _projectsMap[project.url];
-            if (current == null || !isAlive) return;
-            _projectsMap[project.url] = current.copyWith(
-              isActive: true,
-              lastSeen: DateTime.now(),
-            );
-          }),
-      ]);
+      // 4. Refresh name, icon, and splash for tracked URLs (including https
+      //    previews the port scan never reaches). A miss does not flip
+      //    isActive here — [_reconcileActiveFlags] applies grace.
+      await _refreshTrackedMetadata(
+        timeout: const Duration(milliseconds: 1500),
+      );
 
       _reconcileActiveFlags();
     } catch (_) {
@@ -239,7 +236,7 @@ class DartGoNetworkScanner {
 
     if (manifest != null) {
       final project = DartGoProject.fromManifest(manifest, baseUrl);
-      _addOrUpdateActiveProject(project);
+      _addOrUpdateActiveProject(project, fromManifest: true);
     }
   }
 
@@ -265,36 +262,104 @@ class DartGoNetworkScanner {
     return hosts;
   }
 
+  /// The project stored for [url], if discovery or recents know it.
+  DartGoProject? projectFor(String url) {
+    return _projectsMap[DartGoHttpClient.normalizeUrl(url)];
+  }
+
+  /// Stores launch branding (name, icon, splash) fetched while opening [url].
+  ///
+  /// The launcher paints the cached icon immediately on the next visit, and
+  /// a later manifest with a different content hash replaces it.
+  void cacheLaunchMetadata(String url, ProjectLaunchMetadata meta) {
+    final normalized = DartGoHttpClient.normalizeUrl(url);
+    final existing = _projectsMap[normalized];
+    if (existing == null) return;
+    _addOrUpdateActiveProject(
+      DartGoProject(
+        appName: meta.appName,
+        url: normalized,
+        manifestUrl: existing.manifestUrl,
+        bundleUrl: existing.bundleUrl,
+        wsUrl: existing.wsUrl,
+        appVersion: meta.appVersion ?? existing.appVersion,
+        iconUrl: meta.iconUrl,
+        iconBase64: meta.iconBase64,
+        iconHash: meta.iconHash,
+        splashBase64: meta.splashBase64,
+        splashHash: meta.splashHash,
+        splashBackgroundColor: meta.splashBackgroundColor,
+        splashBackgroundColorDark: meta.splashBackgroundColorDark,
+        isActive: existing.isActive,
+        lastSeen: existing.lastSeen,
+      ),
+      fromManifest: true,
+    );
+  }
+
+  /// Fetches `/manifest.json` for projects the port scan does not cover
+  /// (https preview URLs) and for any tracked URL whose icon hash changed.
+  Future<void> _refreshTrackedMetadata({Duration? timeout}) async {
+    final urls = [
+      for (final project in _projectsMap.values)
+        if (project.isActive || _recentOrder.contains(project.url)) project.url,
+    ];
+    await Future.wait(
+      urls.map((url) => _refreshProjectMetadata(url, timeout: timeout)),
+    );
+  }
+
+  /// Pulls name, icon, and splash from [url]'s manifest. Never throws.
+  Future<void> _refreshProjectMetadata(String url, {Duration? timeout}) async {
+    if (_disposed) return;
+    final manifest = await _httpClient.fetchManifest(
+      url,
+      timeout: timeout ?? const Duration(seconds: 4),
+    );
+    if (manifest == null || _disposed) return;
+    final normalized = DartGoHttpClient.normalizeUrl(url);
+    final fresh = DartGoProject.fromManifest(manifest, normalized);
+    final pinned =
+        _projectsMap.containsKey(normalized) && fresh.url != normalized
+        ? fresh.copyWith(url: normalized)
+        : fresh;
+    _addOrUpdateActiveProject(pinned, fromManifest: true);
+  }
+
   /// Adds or updates an active project in memory.
   ///
   /// Persists only when the URL is already in [recentProjects] so discovery
   /// refreshes metadata without inventing a recent entry.
-  void _addOrUpdateActiveProject(DartGoProject project) {
+  void _addOrUpdateActiveProject(
+    DartGoProject project, {
+    bool fromManifest = false,
+  }) {
     final existing = _projectsMap[project.url];
-    final updated = DartGoProject(
-      appName: project.appName,
-      url: existing?.url ?? project.url,
-      manifestUrl: project.manifestUrl ?? existing?.manifestUrl,
-      bundleUrl: project.bundleUrl ?? existing?.bundleUrl,
-      wsUrl: project.wsUrl ?? existing?.wsUrl,
-      appVersion: project.appVersion ?? existing?.appVersion,
-      iconUrl: project.iconUrl,
-      isActive: true,
-      lastSeen: DateTime.now(),
-    );
+    final updated = existing == null
+        ? project
+        : existing.adoptDiscovery(project, fromManifest: fromManifest);
 
     final metadataChanged =
         existing == null ||
         !existing.isActive ||
         existing.appName != updated.appName ||
         existing.appVersion != updated.appVersion ||
-        existing.iconUrl != updated.iconUrl;
+        existing.iconUrl != updated.iconUrl ||
+        existing.iconHash != updated.iconHash ||
+        existing.splashHash != updated.splashHash ||
+        existing.iconBase64 != updated.iconBase64 ||
+        existing.splashBase64 != updated.splashBase64;
     _projectsMap[project.url] = updated;
     // Refresh stored metadata in place only when metadata actually changed —
     // never rewrite SharedPreferences on every heartbeat beacon or reshuffle
-    // [_recentOrder].
+    // [_recentOrder]. The write reads the map when it runs, so a newer
+    // manifest is what lands on disk.
     if (metadataChanged && _recentOrder.contains(updated.url)) {
-      unawaited(_storage.upsertProject(updated));
+      final url = updated.url;
+      _enqueueStorage(() async {
+        final current = _projectsMap[url];
+        if (current != null) await _storage.upsertProject(current);
+      });
     }
     if (!_batchingEmits && metadataChanged) {
       _emitProjects();
@@ -327,12 +392,25 @@ class DartGoNetworkScanner {
   }
 
   /// Rewrites storage so on-disk order matches [_recentOrder].
-  Future<void> _persistRecentOrder() async {
-    final projects = [
-      for (final url in _recentOrder)
-        if (_projectsMap[url] != null) _projectsMap[url]!,
-    ];
-    await _storage.saveProjects(projects);
+  Future<void> _persistRecentOrder() {
+    final done = Completer<void>();
+    _enqueueStorage(() async {
+      try {
+        final projects = [
+          for (final url in _recentOrder)
+            if (_projectsMap[url] != null) _projectsMap[url]!,
+        ];
+        await _storage.saveProjects(projects);
+        if (!done.isCompleted) done.complete();
+      } catch (error, stack) {
+        if (!done.isCompleted) done.completeError(error, stack);
+      }
+    });
+    return done.future;
+  }
+
+  void _enqueueStorage(Future<void> Function() write) {
+    _storageTail = _storageTail.then((_) => write(), onError: (_, _) {});
   }
 
   /// Records that the user opened [url], adding it to recent storage.
@@ -366,15 +444,27 @@ class DartGoNetworkScanner {
   Future<DartGoProject> addManualProject(String rawUrl) async {
     final normalized = DartGoHttpClient.normalizeUrl(rawUrl);
     final manifest = await _httpClient.fetchManifest(normalized);
+    final existing = _projectsMap[normalized];
 
-    final project = manifest != null
-        ? DartGoProject.fromManifest(manifest, normalized)
-        : DartGoProject(
-            appName: Uri.tryParse(normalized)?.host ?? 'Dev Server',
-            url: normalized,
-            isActive: false,
-            lastSeen: DateTime.now(),
-          );
+    final DartGoProject project;
+    if (manifest != null) {
+      final fresh = DartGoProject.fromManifest(manifest, normalized);
+      final pinned = fresh.url == normalized
+          ? fresh
+          : fresh.copyWith(url: normalized);
+      project = existing == null
+          ? pinned
+          : existing.adoptDiscovery(pinned, fromManifest: true);
+    } else if (existing != null) {
+      project = existing.copyWith(lastSeen: DateTime.now());
+    } else {
+      project = DartGoProject(
+        appName: Uri.tryParse(normalized)?.host ?? 'Dev Server',
+        url: normalized,
+        isActive: false,
+        lastSeen: DateTime.now(),
+      );
+    }
 
     _projectsMap[project.url] = project;
     _touchRecentOrder(project.url);
@@ -425,7 +515,8 @@ class DartGoNetworkScanner {
     final projects = _getSortedProjects();
     final fingerprint = [
       for (final p in projects)
-        '${p.url}|${p.isActive}|${p.appName}|${p.appVersion ?? ''}|${p.iconUrl ?? ''}',
+        '${p.url}|${p.isActive}|${p.appName}|${p.appVersion ?? ''}|'
+            '${p.iconUrl ?? ''}|${p.iconHash ?? ''}|${p.splashHash ?? ''}',
       'recent:${_recentOrder.join(',')}',
     ].join('\n');
     if (fingerprint == _lastEmitFingerprint) return;

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../launch/launch_image.dart';
 import '../../runner/logger.dart';
 import '../../client/deep_link.dart';
 import '../diagnostics/asset_detector.dart';
@@ -431,6 +432,12 @@ class DartGoServer {
         fontsReport = iconFonts ?? const IconFontReport();
       }
       final versions = options.versions;
+      final iconImage = embedLaunchImageFile(
+        assets.hasIcon ? assets.iconFile : null,
+      );
+      final splashImage = embedLaunchImageFile(
+        assets.hasSplash ? assets.splashFile : null,
+      );
       final manifest = {
         'protocol': 'dart_go',
         'appName': validation.appName,
@@ -442,10 +449,14 @@ class DartGoServer {
         'iconUrl': assets.hasIcon
             ? '$serverUrl/assets/icon.png?v=${computeFileVersionToken(assets.iconFile!)}'
             : null,
+        if (iconImage != null) 'iconBase64': iconImage.base64,
+        if (iconImage != null) 'iconHash': iconImage.hash,
         'hasSplash': assets.hasSplash,
         'splashUrl': assets.hasSplash
             ? '$serverUrl/assets/splash.png?v=${computeFileVersionToken(assets.splashFile!)}'
             : null,
+        if (splashImage != null) 'splashBase64': splashImage.base64,
+        if (splashImage != null) 'splashHash': splashImage.hash,
         'splashBackgroundColor': assets.splashBackgroundColor,
         'splashBackgroundColorDark': assets.splashBackgroundColorDark,
         'assets': collectProjectAssets(projectDir),

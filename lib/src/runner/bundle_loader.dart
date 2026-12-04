@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 
 import '../interpreter/auto_import_parser.dart';
+import '../launch/launch_image.dart';
 import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
 import 'dep_cache.dart';
 import 'dep_entry.dart';
@@ -140,6 +141,128 @@ class ProjectBundle {
       iconFonts: iconFonts,
       iconFontsHash: iconFontsHash,
       customFonts: customFonts,
+    );
+  }
+}
+
+/// Name, icon, and splash resolved from `/manifest.json` before the bundle.
+///
+/// A launch paints these first. [splashBytes] and [iconBytes] come from the
+/// manifest's base64 fields when the server sends them, so the splash does
+/// not wait on a second image request. [iconHash] and [splashHash] are the
+/// content hashes clients cache against.
+class ProjectLaunchMetadata {
+  final String appName;
+  final String? appVersion;
+  final String? splashUrl;
+  final String? iconUrl;
+  final String? splashBackgroundColor;
+  final String? splashBackgroundColorDark;
+  final List<int>? splashBytes;
+  final List<int>? iconBytes;
+  final String? splashBase64;
+  final String? iconBase64;
+  final String? splashHash;
+  final String? iconHash;
+
+  const ProjectLaunchMetadata({
+    required this.appName,
+    this.appVersion,
+    this.splashUrl,
+    this.iconUrl,
+    this.splashBackgroundColor,
+    this.splashBackgroundColorDark,
+    this.splashBytes,
+    this.iconBytes,
+    this.splashBase64,
+    this.iconBase64,
+    this.splashHash,
+    this.iconHash,
+  });
+
+  bool get hasRaster =>
+      (splashBytes != null && splashBytes!.isNotEmpty) ||
+      (iconBytes != null && iconBytes!.isNotEmpty);
+
+  /// Reads the branding fields [fetchBundle] uses, and nothing else.
+  ///
+  /// [fallbackAppName] is the name the launcher already knows (a recent
+  /// project, a deep link). It is used only when the manifest omits `appName`.
+  static ProjectLaunchMetadata fromManifest(
+    String serverUrl,
+    Map<String, dynamic> manifest, {
+    String? fallbackAppName,
+  }) {
+    final baseUrl = BundleLoader.normalizeUrl(serverUrl);
+    final rawName = manifest['appName']?.toString().trim() ?? '';
+    final fallback = fallbackAppName?.trim() ?? '';
+    final appName = rawName.isNotEmpty
+        ? rawName
+        : (fallback.isNotEmpty ? fallback : 'DartNative App');
+    final hasSplash = manifest['hasSplash'] == true;
+    final hasIcon = manifest['hasIcon'] == true;
+    final splashImage = manifest['hasSplash'] == false
+        ? null
+        : decodeLaunchImage(manifest['splashBase64']?.toString());
+    final iconImage = manifest['hasIcon'] == false
+        ? null
+        : decodeLaunchImage(manifest['iconBase64']?.toString());
+    return ProjectLaunchMetadata(
+      appName: appName,
+      appVersion: manifest['appVersion']?.toString(),
+      splashUrl: hasSplash
+          ? BundleLoader.resolveManifestUrl(
+              baseUrl,
+              manifest['splashUrl'],
+              fallback: '$baseUrl/assets/splash.png',
+            )
+          : null,
+      iconUrl: hasIcon
+          ? BundleLoader.resolveManifestUrl(
+              baseUrl,
+              manifest['iconUrl'],
+              fallback: '$baseUrl/assets/icon.png',
+            )
+          : null,
+      splashBackgroundColor: manifest['splashBackgroundColor']?.toString(),
+      splashBackgroundColorDark: manifest['splashBackgroundColorDark']
+          ?.toString(),
+      splashBytes: splashImage?.bytes,
+      iconBytes: iconImage?.bytes,
+      splashBase64: splashImage?.base64,
+      iconBase64: iconImage?.base64,
+      // An empty hash is authoritative: the manifest removed that image, so
+      // a cached copy must not stay on screen.
+      splashHash: manifest['hasSplash'] == false
+          ? ''
+          : (manifest['splashHash']?.toString() ?? splashImage?.hash),
+      iconHash: manifest['hasIcon'] == false
+          ? ''
+          : (manifest['iconHash']?.toString() ?? iconImage?.hash),
+    );
+  }
+
+  ProjectLaunchMetadata withImages({
+    List<int>? splashBytes,
+    List<int>? iconBytes,
+  }) {
+    final splash = splashBytes == null
+        ? null
+        : embedLaunchImageBytes(splashBytes);
+    final icon = iconBytes == null ? null : embedLaunchImageBytes(iconBytes);
+    return ProjectLaunchMetadata(
+      appName: appName,
+      appVersion: appVersion,
+      splashUrl: splashUrl,
+      iconUrl: iconUrl,
+      splashBackgroundColor: splashBackgroundColor,
+      splashBackgroundColorDark: splashBackgroundColorDark,
+      splashBytes: splash?.bytes ?? splashBytes ?? this.splashBytes,
+      iconBytes: icon?.bytes ?? iconBytes ?? this.iconBytes,
+      splashBase64: splash?.base64 ?? splashBase64,
+      iconBase64: icon?.base64 ?? iconBase64,
+      splashHash: splash?.hash ?? splashHash,
+      iconHash: icon?.hash ?? iconHash,
     );
   }
 }
@@ -652,26 +775,13 @@ class BundleLoader {
     final manifest = preloadedManifest ?? await fetchManifest(baseUrl) ?? {};
     final manifestMs = manifestSw.elapsedMilliseconds;
 
-    final appName = manifest['appName']?.toString() ?? 'DartNative App';
-    final appVersion = manifest['appVersion']?.toString();
-    final hasSplash = manifest['hasSplash'] == true;
-    final hasIcon = manifest['hasIcon'] == true;
-    final splashUrl = hasSplash
-        ? resolveManifestUrl(
-            baseUrl,
-            manifest['splashUrl'],
-            fallback: '$baseUrl/assets/splash.png',
-          )
-        : null;
-    final iconUrl = hasIcon
-        ? resolveManifestUrl(
-            baseUrl,
-            manifest['iconUrl'],
-            fallback: '$baseUrl/assets/icon.png',
-          )
-        : null;
-    final splashBg = manifest['splashBackgroundColor']?.toString();
-    final splashBgDark = manifest['splashBackgroundColorDark']?.toString();
+    final launchMeta = ProjectLaunchMetadata.fromManifest(baseUrl, manifest);
+    final appName = launchMeta.appName;
+    final appVersion = launchMeta.appVersion;
+    final splashUrl = launchMeta.splashUrl;
+    final iconUrl = launchMeta.iconUrl;
+    final splashBg = launchMeta.splashBackgroundColor;
+    final splashBgDark = launchMeta.splashBackgroundColorDark;
 
     final rawAssets = <String>[];
     if (manifest['assets'] is List) {
@@ -1178,6 +1288,80 @@ class BundleLoader {
     } catch (_) {
       return (bytes: null, etag: null, notModified: false);
     }
+  }
+
+  /// Downloads the splash and icon images named by [metadata].
+  ///
+  /// Failures, non-images, and [timeout] leave that image null. The launch
+  /// still continues: the splash falls back to the URL or the host logo.
+  /// Never throws.
+  Future<ProjectLaunchMetadata> loadLaunchImages(
+    ProjectLaunchMetadata metadata, {
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    if (metadata.splashBytes != null && metadata.iconBytes != null) {
+      return metadata;
+    }
+    final splashUrl = metadata.splashBytes != null ? null : metadata.splashUrl;
+    final iconUrl = metadata.iconBytes != null ? null : metadata.iconUrl;
+    if ((splashUrl == null || splashUrl.isEmpty) &&
+        (iconUrl == null || iconUrl.isEmpty)) {
+      return metadata;
+    }
+    final results = await Future.wait<List<int>?>([
+      _fetchLaunchImage(splashUrl, timeout),
+      _fetchLaunchImage(iconUrl, timeout),
+    ]);
+    return metadata.withImages(
+      splashBytes: metadata.splashBytes ?? results[0],
+      iconBytes: metadata.iconBytes ?? results[1],
+    );
+  }
+
+  Future<List<int>?> _fetchLaunchImage(String? url, Duration timeout) async {
+    if (url == null || url.isEmpty) return null;
+    try {
+      return await _readLaunchImage(url).timeout(timeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<int>?> _readLaunchImage(String url) async {
+    final req = await _client.getUrl(Uri.parse(url));
+    req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    final res = await req.close();
+    if (res.statusCode != HttpStatus.ok) {
+      await res.drain<void>();
+      return null;
+    }
+    final declared = res.contentLength;
+    if (declared > _maxLaunchImageBytes) {
+      await res.drain<void>();
+      return null;
+    }
+    final bytes = await res.fold<List<int>>(
+      <int>[],
+      (prev, el) => prev..addAll(el),
+    );
+    final contentType = res.headers.contentType?.mimeType;
+    if (!looksLikeLaunchImage(bytes, contentType: contentType)) return null;
+    return bytes;
+  }
+
+  /// Largest splash or icon kept in memory for the launch screen (4 MiB).
+  static const int _maxLaunchImageBytes = 4 * 1024 * 1024;
+
+  /// True for a raster image body (PNG, JPEG, GIF, WebP).
+  ///
+  /// SVG and anything that does not start with a raster signature is rejected
+  /// so a login page or HTML error cannot be painted as the project icon.
+  static bool looksLikeLaunchImage(List<int> bytes, {String? contentType}) {
+    return isLaunchImage(
+      bytes,
+      contentType: contentType,
+      maxBytes: _maxLaunchImageBytes,
+    );
   }
 
   void close() {

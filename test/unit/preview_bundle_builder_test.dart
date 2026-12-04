@@ -83,6 +83,12 @@ void main() {
       );
       expect(manifest['hasIcon'], isTrue);
       expect(manifest['iconUrl'], startsWith('assets/icon.png?v='));
+      expect(manifest['iconHash'], hasLength(16));
+      final iconBytes = File('${guest.path}/assets/icon.png').readAsBytesSync();
+      expect(base64Decode(manifest['iconBase64'] as String), iconBytes);
+      // This fixture has no separate splash, so the detector reuses the icon.
+      expect(manifest['splashHash'], hasLength(16));
+      expect(base64Decode(manifest['splashBase64'] as String), iconBytes);
       expect(
         File('${result.outputDir.path}/assets/icon.png').existsSync(),
         isTrue,

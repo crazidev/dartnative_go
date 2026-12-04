@@ -8,6 +8,7 @@ import 'package:dngo_ui/dngo_ui.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'client/deep_link.dart';
+import 'launch/launch_image.dart';
 import 'client/error_display_storage.dart';
 import 'client/network_scanner.dart';
 import 'client/project_model.dart';
@@ -85,7 +86,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
   // Active Runner & Guest App State
   bool _isAppMounted = false;
   bool _isLoadingBundle = false;
-  String _statusMessage = 'Connecting to project...';
+  String _statusMessage = fetchingProjectMetadataLabel;
+
+  /// False until this launch has the project's name, icon, and splash.
+  /// The splash hides branding until then.
+  bool _metadataReady = false;
+  List<int>? _launchSplashBytes;
+  List<int>? _launchIconBytes;
   String? _errorMessage;
 
   /// Exception type of the current failure (`Argument Error`, `Bad state`, …),
@@ -352,8 +359,11 @@ class _DartNativeGoState extends State<DartNativeGo> {
       widget: _interpretedWidget,
       splashUrl: _activeBundle?.splashUrl,
       iconUrl: _activeBundle?.iconUrl,
+      splashBytes: _launchSplashBytes,
+      iconBytes: _launchIconBytes,
       splashBackgroundColor: _activeBundle?.splashBackgroundColor,
       splashBackgroundColorDark: _activeBundle?.splashBackgroundColorDark,
+      metadataReady: _metadataReady,
       errorMessage: _errorMessage,
       errorType: _errorType,
       errorStackTrace: _errorStackTrace,
@@ -947,6 +957,82 @@ class _DartNativeGoState extends State<DartNativeGo> {
     await _awaitFrame();
   }
 
+  /// Branding saved from the last manifest for [serverUrl], if it has pixels.
+  ProjectLaunchMetadata? _cachedLaunchMetadata(String serverUrl) {
+    final project = _scanner.projectFor(serverUrl);
+    if (project == null) return null;
+    final splash = decodeLaunchImage(project.splashBase64);
+    final icon = decodeLaunchImage(project.iconBase64);
+    if (splash == null && icon == null) return null;
+    return ProjectLaunchMetadata(
+      appName: project.appName,
+      appVersion: project.appVersion,
+      iconUrl: project.iconUrl,
+      splashBackgroundColor: project.splashBackgroundColor,
+      splashBackgroundColorDark: project.splashBackgroundColorDark,
+      splashBytes: splash?.bytes,
+      iconBytes: icon?.bytes,
+      splashBase64: splash?.base64,
+      iconBase64: icon?.base64,
+      splashHash: project.splashHash ?? splash?.hash,
+      iconHash: project.iconHash ?? icon?.hash,
+    );
+  }
+
+  /// Downloads the splash and icon into [ImageCache] so the branded splash
+  /// paints them immediately. Bytes already in [meta] skip the network.
+  /// The wait stops as soon as both URLs are cached, and never exceeds
+  /// [splashImagePrecacheBudget].
+  Future<void> _precacheLaunchImages(ProjectLaunchMetadata meta) async {
+    final urls = <String>[
+      if ((meta.splashBytes == null || meta.splashBytes!.isEmpty) &&
+          meta.splashUrl != null &&
+          meta.splashUrl!.isNotEmpty)
+        meta.splashUrl!,
+      if ((meta.iconBytes == null || meta.iconBytes!.isEmpty) &&
+          meta.iconUrl != null &&
+          meta.iconUrl!.isNotEmpty &&
+          meta.iconUrl != meta.splashUrl)
+        meta.iconUrl!,
+    ];
+    if (urls.isEmpty) return;
+    final deadline = DateTime.now().add(splashImagePrecacheBudget);
+    await Future.wait(
+      urls.map((url) async {
+        try {
+          await precacheImage(NetworkImage(url));
+        } catch (_) {}
+      }),
+    );
+    while (DateTime.now().isBefore(deadline)) {
+      if (urls.every(ImageCache.isCached)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+  }
+
+  /// Puts the launch splash on the project's name, icon, and splash color.
+  ///
+  /// Called once those fields (and their image bytes) are loaded, and before
+  /// assets and ASTs. [serverUrl] is the normalized dev-server URL.
+  void _showLaunchMetadata(ProjectLaunchMetadata meta, String serverUrl) {
+    _launchSplashBytes = meta.splashBytes;
+    _launchIconBytes = meta.iconBytes;
+    _activeBundle = ProjectBundle(
+      appName: meta.appName,
+      appVersion: meta.appVersion,
+      splashUrl: meta.splashUrl,
+      iconUrl: meta.iconUrl,
+      splashBackgroundColor: meta.splashBackgroundColor,
+      splashBackgroundColorDark: meta.splashBackgroundColorDark,
+      serverUrl: serverUrl,
+      sources: const {},
+      entrypointCode: '',
+      entrypointLibrary: 'main.dart',
+    );
+    _metadataReady = true;
+    _statusMessage = loadingProjectAssetsLabel;
+  }
+
   /// Launches a project given its server URL.
   Future<void> _launchProject(String rawUrl, {String? fallbackAppName}) async {
     _scanner.pause();
@@ -971,33 +1057,66 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _errorMessage = null;
     _errorType = null;
     _errorStackTrace = null;
-    _statusMessage = 'Connecting to dev server...';
     _downloadProgress = null;
     _downloadedCount = null;
     _downloadTotal = null;
-    _activeBundle = ProjectBundle(
-      appName: fallbackAppName ?? 'DartNative App',
-      serverUrl: serverUrl,
-      sources: const {},
-      entrypointCode: '',
-      entrypointLibrary: 'main.dart',
-    );
+    final cached = _cachedLaunchMetadata(serverUrl);
+    if (cached != null && cached.hasRaster) {
+      // Cached base64 icon and splash paint immediately. The manifest fetch
+      // below replaces them when their content hash changed.
+      _showLaunchMetadata(cached, serverUrl);
+    } else {
+      _metadataReady = false;
+      _launchSplashBytes = null;
+      _launchIconBytes = null;
+      _statusMessage = fetchingProjectMetadataLabel;
+      _activeBundle = ProjectBundle(
+        appName: fallbackAppName ?? 'DartNative App',
+        serverUrl: serverUrl,
+        sources: const {},
+        entrypointCode: '',
+        entrypointLibrary: 'main.dart',
+      );
+    }
     _publishPreview();
 
     try {
       final bundleFetchSw = Stopwatch()..start();
-      _statusMessage = 'Loading project manifest & bundle...';
-      _publishPreview();
 
       // Load saved runtime mode to guarantee reopening in the configured engine
       final mode = supportedRuntimeMode(await RuntimeModeStorage.loadMode());
       final useAst = flagsFromRuntimeMode(mode);
       _useAst = useAst;
       _interpreterRunner.useAst = _useAst;
+      if (!mounted || launchSeq != _reloadSeq) return;
 
-      // 1. Fetch manifest & multi-file bundle
+      // 1. Name, icon, and splash first. The splash stays on "Fetching
+      // project metadata" until these are in hand, then shows them while
+      // the rest of the bundle (assets and ASTs) downloads.
+      final manifest = await _bundleLoader.fetchManifest(serverUrl);
+      if (!mounted || launchSeq != _reloadSeq) return;
+      if (manifest != null) {
+        var loaded = ProjectLaunchMetadata.fromManifest(
+          serverUrl,
+          manifest,
+          fallbackAppName: fallbackAppName,
+        );
+        if (!loaded.hasRaster) {
+          loaded = await _bundleLoader.loadLaunchImages(loaded);
+        }
+        if (!mounted || launchSeq != _reloadSeq) return;
+        await _precacheLaunchImages(loaded);
+        if (!mounted || launchSeq != _reloadSeq) return;
+        _showLaunchMetadata(loaded, serverUrl);
+        _scanner.cacheLaunchMetadata(serverUrl, loaded);
+        _publishPreview();
+      }
+
+      // 2. Remaining assets and AST bundle. The manifest is reused so this
+      // does not download it again.
       final bundle = await _bundleLoader.fetchBundle(
         serverUrl,
+        preloadedManifest: manifest,
         onlyAst: _useAst,
         onProgress: (downloaded, total) {
           if (mounted) {
@@ -1027,6 +1146,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
       if (!mounted || launchSeq != _reloadSeq) return;
 
       _activeBundle = bundle;
+      _metadataReady = true;
       // Sticky: patch-only reloads skip the manifest, so keep the last
       // known `--profile` state of this server connection.
       if (bundle.profileEnabled) _astProfileEnabled = true;
@@ -1686,11 +1806,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _pendingBlankBuild = false;
     _pendingBlankNeedsRemount = false;
     _activeBundle = null;
+    _metadataReady = false;
+    _launchSplashBytes = null;
+    _launchIconBytes = null;
     _iconFontManager = null;
+    _statusMessage = fetchingProjectMetadataLabel;
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
     _guestOwnsDevTools = false;
-    _statusMessage = 'Connecting to project...';
     _downloadProgress = null;
     _downloadedCount = null;
     _downloadTotal = null;

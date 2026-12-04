@@ -37,12 +37,17 @@ class DartGoProject {
   final String? appVersion;
   final String? iconUrl;
 
+  /// Base64-encoded app icon from the manifest. Painted immediately; a new
+  /// value replaces the previous icon when the server content hash changes.
+  final String? iconBase64;
+
   const DartGoProject({
     required this.appName,
     required this.url,
     this.isActive = false,
     this.appVersion,
     this.iconUrl,
+    this.iconBase64,
   });
 
   Map<String, Object?> toJson() => {
@@ -51,6 +56,7 @@ class DartGoProject {
     'isActive': isActive,
     'appVersion': appVersion,
     'iconUrl': iconUrl,
+    'iconBase64': iconBase64,
   };
 
   factory DartGoProject.fromJson(Map<String, Object?> json) {
@@ -60,15 +66,19 @@ class DartGoProject {
       isActive: json['isActive'] as bool? ?? false,
       appVersion: json['appVersion'] as String?,
       iconUrl: json['iconUrl'] as String?,
+      iconBase64: json['iconBase64'] as String?,
     );
   }
 
   @override
   bool operator ==(Object other) =>
-      other is DartGoProject && other.url == url && other.appName == appName;
+      other is DartGoProject &&
+      other.url == url &&
+      other.appName == appName &&
+      other.iconBase64 == iconBase64;
 
   @override
-  int get hashCode => Object.hash(url, appName);
+  int get hashCode => Object.hash(url, appName, iconBase64);
 }
 
 /// What the shell must implement for [DartGoHost].

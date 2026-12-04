@@ -1,15 +1,50 @@
-import 'package:dartnative/dartnative.dart';
-import 'package:dngo_ui/dngo_ui.dart';
+import 'dart:typed_data';
 
-/// Renders the project splash screen while bundles and resources are being loaded.
+import 'package:dartnative/dartnative.dart';
+
+import '../theme/shadcn_theme.dart';
+
+/// Shown alone, centered, until the project's name, icon, and splash are known.
+const String fetchingProjectMetadataLabel = 'Fetching project metadata';
+
+/// Shown with the project branding while assets and the AST bundle finish.
+const String loadingProjectAssetsLabel = 'Loading assets & ASTs...';
+
+/// How long a launch keeps the fetching screen up while the splash image is
+/// downloaded into the image cache, after the manifest has loaded.
+const Duration splashImagePrecacheBudget = Duration(seconds: 2);
+
+/// Renders the project splash while a launch is in progress.
 ///
-/// When [backgroundColorHex] is null (no project splash color config), the
-/// screen uses the shell [ShadcnTheme] background so it matches light/dark
-/// mode like the bottomsheet and launcher. Configured colors always win.
+/// Two phases:
+///
+/// 1. [metadataReady] is false. The screen is only a centered progress
+///    indicator and [fetchingProjectMetadataLabel]. Name, icon, and splash
+///    color stay hidden so a placeholder project cannot flash. The host keeps
+///    this phase up after the manifest arrives, for at most
+///    [splashImagePrecacheBudget], while the splash image is precached.
+/// 2. [metadataReady] is true. The app name, splash (or icon), and splash
+///    color stay on screen while the host keeps loading assets and ASTs.
+///    [statusMessage] and the download bar describe that remaining work.
+///    Network images use the standard cache so a precached splash paints
+///    immediately instead of downloading again.
+///
+/// When no splash color is configured, the screen uses the shell
+/// [ShadcnTheme] background so it follows light and dark mode. A configured
+/// color always wins, including its dark variant when the theme is dark.
 class ProjectSplashScreen extends StatelessWidget {
   final String appName;
   final String? splashUrl;
   final String? iconUrl;
+
+  /// Raster bytes for [splashUrl], already fetched with the metadata.
+  ///
+  /// Preferred over the network URL so the branded splash paints without a
+  /// second download.
+  final List<int>? splashBytes;
+
+  /// Raster bytes for [iconUrl], used when the project has no splash image.
+  final List<int>? iconBytes;
 
   /// Configured light (or sole) splash background hex, e.g. `#112233`.
   final String? backgroundColorHex;
@@ -22,17 +57,23 @@ class ProjectSplashScreen extends StatelessWidget {
   final int? downloadedCount;
   final int? downloadTotal;
 
+  /// False while name, icon, and splash color are still being fetched.
+  final bool metadataReady;
+
   const ProjectSplashScreen({
     super.key,
     required this.appName,
     this.splashUrl,
     this.iconUrl,
+    this.splashBytes,
+    this.iconBytes,
     this.backgroundColorHex,
     this.backgroundColorDarkHex,
-    this.statusMessage = 'Loading project bundle...',
+    this.statusMessage = loadingProjectAssetsLabel,
     this.downloadProgress,
     this.downloadedCount,
     this.downloadTotal,
+    this.metadataReady = false,
   });
 
   /// Parses `#RRGGBB` / `#AARRGGBB`; returns null when [hex] is missing/invalid.
@@ -52,15 +93,32 @@ class ProjectSplashScreen extends StatelessWidget {
     return tryParseHexColor(hex) ?? fallback;
   }
 
+  Widget _memoryImage(List<int> bytes, double size) {
+    return Image.memory(
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+    );
+  }
+
   Widget _buildLogo() {
+    final splash = splashBytes;
+    if (splash != null && splash.isNotEmpty) {
+      return _memoryImage(splash, 100);
+    }
     if (splashUrl != null && splashUrl!.isNotEmpty) {
       return Image.network(
         splashUrl!,
         width: 100,
         height: 100,
         fit: BoxFit.contain,
-        cachePolicy: ImageCachePolicy.none,
+        cachePolicy: ImageCachePolicy.standard,
       );
+    }
+    final icon = iconBytes;
+    if (icon != null && icon.isNotEmpty) {
+      return _memoryImage(icon, 90);
     }
     if (iconUrl != null && iconUrl!.isNotEmpty) {
       return Image.network(
@@ -68,7 +126,7 @@ class ProjectSplashScreen extends StatelessWidget {
         width: 90,
         height: 90,
         fit: BoxFit.contain,
-        cachePolicy: ImageCachePolicy.none,
+        cachePolicy: ImageCachePolicy.standard,
       );
     }
     return Image.asset('assets/app-logo.png', width: 90, height: 90);
@@ -87,6 +145,30 @@ class ProjectSplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = ShadcnTheme.of(context);
+    if (!metadataReady) {
+      return Scaffold(
+        key: const ValueKey('project_splash_screen'),
+        backgroundColor: theme.background,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(
+                fetchingProjectMetadataLabel,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: theme.foreground.withOpacity(0.9),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final configured = tryParseHexColor(backgroundColorHex);
     final configuredDark = tryParseHexColor(backgroundColorDarkHex);
 

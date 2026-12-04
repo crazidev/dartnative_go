@@ -83,6 +83,7 @@ class ShellHostBinding implements DartGoHostBinding {
       isActive: project.isActive,
       appVersion: project.appVersion,
       iconUrl: project.iconUrl,
+      iconBase64: project.iconBase64,
     );
   }
 

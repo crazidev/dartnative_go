@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../../launch/launch_image.dart';
 import '../diagnostics/asset_detector.dart';
 import '../diagnostics/icon_font_detector.dart';
 import '../diagnostics/pubspec_validator.dart';
@@ -85,6 +86,12 @@ Future<PreviewBundleResult> buildPreviewBundle(
   }
 
   final detected = AssetDetector(projectDir).detect();
+  final iconImage = embedLaunchImageFile(
+    detected.hasIcon ? detected.iconFile : null,
+  );
+  final splashImage = embedLaunchImageFile(
+    detected.hasSplash ? detected.splashFile : null,
+  );
   String? iconUrl;
   if (detected.hasIcon) {
     final rel = _canonicalImagePath('assets/icon', detected.iconFile!);
@@ -128,8 +135,12 @@ Future<PreviewBundleResult> buildPreviewBundle(
     'astModuleFingerprints': astResult.moduleFingerprints,
     'hasIcon': detected.hasIcon,
     'iconUrl': iconUrl,
+    if (iconImage != null) 'iconBase64': iconImage.base64,
+    if (iconImage != null) 'iconHash': iconImage.hash,
     'hasSplash': detected.hasSplash,
     'splashUrl': splashUrl,
+    if (splashImage != null) 'splashBase64': splashImage.base64,
+    if (splashImage != null) 'splashHash': splashImage.hash,
     'splashBackgroundColor': detected.splashBackgroundColor,
     'splashBackgroundColorDark': detected.splashBackgroundColorDark,
     'assets': assets.toList()..sort(),

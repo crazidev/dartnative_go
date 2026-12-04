@@ -12,6 +12,8 @@ dependencies:
   dartnative: ^1.0.0
   dngo_api:
     path: ../dngo_api
+  dngo_config:
+    path: ../dngo_config
   native_bottomsheet:
     path: ../../../dartnative_bottomsheet
   # The generated theme persists its appearance via `ThemeStorage`.

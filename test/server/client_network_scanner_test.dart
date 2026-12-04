@@ -60,6 +60,76 @@ void main() {
       expect(reconstructed.isActive, equals(project.isActive));
     });
 
+    test('adoptDiscovery keeps, replaces, and clears cached images', () {
+      final cached = DartGoProject(
+        appName: 'Notes',
+        url: 'http://127.0.0.1:9',
+        iconUrl: 'http://127.0.0.1:9/assets/icon.png?v=1',
+        iconBase64: 'cached-icon',
+        iconHash: 'hash-1',
+        splashBase64: 'cached-splash',
+        splashHash: 'splash-1',
+        lastSeen: DateTime.utc(2026, 1, 1),
+      );
+
+      final sameHash = cached.adoptDiscovery(
+        DartGoProject(
+          appName: 'Notes',
+          url: cached.url,
+          iconUrl: cached.iconUrl,
+          iconHash: 'hash-1',
+          splashHash: 'splash-1',
+          lastSeen: DateTime.utc(2026, 1, 2),
+        ),
+        fromManifest: true,
+      );
+      expect(sameHash.iconBase64, 'cached-icon');
+      expect(sameHash.splashBase64, 'cached-splash');
+
+      final replaced = cached.adoptDiscovery(
+        DartGoProject(
+          appName: 'Notes',
+          url: cached.url,
+          iconBase64: 'new-icon',
+          iconHash: 'hash-2',
+          splashBase64: 'cached-splash',
+          splashHash: 'splash-1',
+          lastSeen: DateTime.utc(2026, 1, 2),
+        ),
+        fromManifest: true,
+      );
+      expect(replaced.iconBase64, 'new-icon');
+      expect(replaced.iconHash, 'hash-2');
+      expect(replaced.splashBase64, 'cached-splash');
+
+      final cleared = cached.adoptDiscovery(
+        DartGoProject(
+          appName: 'Notes',
+          url: cached.url,
+          iconHash: '',
+          splashHash: '',
+          lastSeen: DateTime.utc(2026, 1, 2),
+        ),
+        fromManifest: true,
+      );
+      expect(cleared.iconBase64, isNull);
+      expect(cleared.iconHash, isNull);
+      expect(cleared.splashBase64, isNull);
+
+      final beacon = cached.adoptDiscovery(
+        DartGoProject(
+          appName: 'Notes',
+          url: cached.url,
+          iconUrl: 'http://127.0.0.1:9/assets/icon.png?v=2',
+          lastSeen: DateTime.utc(2026, 1, 2),
+        ),
+        fromManifest: false,
+      );
+      expect(beacon.iconBase64, 'cached-icon');
+      expect(beacon.splashBase64, 'cached-splash');
+      expect(beacon.iconUrl, endsWith('v=2'));
+    });
+
     test('active projects sort above inactive, newest first', () {
       final list = [
         DartGoProject(
@@ -262,6 +332,62 @@ void main() {
           expect(countingStorage.upsertCalls, equals(baselineUpserts + 1));
         } finally {
           localScanner.dispose();
+        }
+      },
+    );
+
+    test(
+      'refreshes name and icon for a tracked URL outside the port scan',
+      () async {
+        const pngBase64 =
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8'
+            '/x8AAwMCAO+9l9sAAAAASUVORK5CYII=';
+        final preview = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final port = preview.port;
+        preview.listen((req) {
+          if (req.uri.path == '/manifest.json') {
+            req.response
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'protocol': 'dart_go',
+                  'appName': 'Preview Notes',
+                  'appVersion': '3.0.0',
+                  'serverUrl': 'http://127.0.0.1:$port',
+                  'hasIcon': true,
+                  'iconUrl': 'http://127.0.0.1:$port/assets/icon.png',
+                  'iconBase64': pngBase64,
+                  'iconHash': 'preview-icon-hash',
+                  'hasSplash': false,
+                }),
+              )
+              ..close();
+          } else {
+            req.response
+              ..statusCode = HttpStatus.notFound
+              ..close();
+          }
+        });
+
+        // Port 1 is not the preview, so only the tracked-URL refresh can
+        // learn the name and the embedded icon.
+        final localScanner = DartGoNetworkScanner(startPort: 1, endPort: 1);
+        try {
+          await localScanner.rememberOpenedProject(
+            'http://127.0.0.1:$port',
+            appName: '127.0.0.1',
+          );
+          await localScanner.scanNow();
+          final project = localScanner.projectFor('http://127.0.0.1:$port');
+          expect(project, isNotNull);
+          expect(project!.appName, 'Preview Notes');
+          expect(project.appVersion, '3.0.0');
+          expect(project.iconBase64, pngBase64);
+          expect(base64Decode(project.iconBase64!), base64Decode(pngBase64));
+          expect(project.iconHash, 'preview-icon-hash');
+        } finally {
+          localScanner.dispose();
+          await preview.close(force: true);
         }
       },
     );

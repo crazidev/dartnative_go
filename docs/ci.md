@@ -49,8 +49,9 @@ license key, which is compiled into the app.
 ## Triggers
 
 - **`workflow_dispatch`** — run it by hand, on any branch. Optional `label`,
-  `publish_only` and `artifact_build` inputs. This is how you build a pull
-  request whose branch is not on the list below.
+  `publish_only`, `skip_simulator` (device IPA only; skips the Simulator
+  `.app`), and `artifact_build` inputs. This is how you build a pull request
+  whose branch is not on the list below.
 - **Push to `main`** — builds, uploads artifacts and publishes to AppDrop.
 - **Push a `v*` tag** — builds, uploads artifacts and publishes.
 - **Pull request** — does not build, unless the pull request's head branch
@@ -63,6 +64,9 @@ license key, which is compiled into the app.
 ```sh
 # Build a branch that is not on the allowlist
 gh workflow run ios.yml --ref <branch>
+
+# Device IPA only (no Simulator build)
+gh workflow run ios.yml --ref <branch> -f skip_simulator=true
 ```
 
 To opt a branch in, add its name to that array and merge the change to the
