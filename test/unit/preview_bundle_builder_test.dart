@@ -110,6 +110,9 @@ void main() {
       for (final name in [
         'index.html',
         'server.mjs',
+        'logs-store.mjs',
+        'logs/index.html',
+        'api/logs.js',
         'package.json',
         'vercel.json',
         'netlify.toml',
@@ -123,6 +126,10 @@ void main() {
           reason: 'missing $name',
         );
       }
+      expect(
+        File('${result.outputDir.path}/index.html').readAsStringSync(),
+        contains('logs?pin=2468'),
+      );
 
       final package =
           jsonDecode(

@@ -11,6 +11,7 @@ import '../diagnostics/version_info.dart';
 import '../server/http_support.dart';
 import 'ast_builder.dart';
 import 'preview_bundle_templates.dart';
+import 'preview_logs_assets.dart';
 
 /// Default output directory for `dngo build preview`, relative to the project.
 const String kPreviewBundleOutputDir = 'build/preview';
@@ -467,6 +468,17 @@ void _writeSupportFiles(
   File(p.join(outputDir.path, 'server.mjs')).writeAsStringSync(
     kPreviewServerMjs,
   );
+  File(p.join(outputDir.path, 'logs-store.mjs')).writeAsStringSync(
+    kPreviewLogsStoreMjs,
+  );
+  Directory(p.join(outputDir.path, 'logs')).createSync(recursive: true);
+  File(p.join(outputDir.path, 'logs', 'index.html')).writeAsStringSync(
+    kPreviewLogsHtml,
+  );
+  Directory(p.join(outputDir.path, 'api')).createSync(recursive: true);
+  File(p.join(outputDir.path, 'api', 'logs.js')).writeAsStringSync(
+    kPreviewLogsApiJs,
+  );
   File(p.join(outputDir.path, 'package.json')).writeAsStringSync(
     const JsonEncoder.withIndent('  ').convert({
       'name': 'dngo-preview',
@@ -476,7 +488,12 @@ void _writeSupportFiles(
     }),
   );
   File(p.join(outputDir.path, 'vercel.json')).writeAsStringSync(
-    const JsonEncoder.withIndent('  ').convert({'cleanUrls': true}),
+    const JsonEncoder.withIndent('  ').convert({
+      'cleanUrls': true,
+      'rewrites': [
+        {'source': '/logs', 'destination': '/logs/index.html'},
+      ],
+    }),
   );
   File(
     p.join(outputDir.path, 'netlify.toml'),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'http_support.dart';
+import 'preview_logs.dart';
 
 /// Tiny static server for a `dngo build preview` output directory.
 ///
@@ -18,10 +19,14 @@ import 'http_support.dart';
 ///   `no-cache` + a strong ETag for revalidation.
 /// * **AST / manifests / components** are always `no-cache` and are stripped of
 ///   any cache tags, so a rebuild is never masked by a stale interpreter bundle.
+///
+/// Device logs posted to `/api/logs` are appended under `.dngo-logs/` and
+/// viewed at `/logs?pin=…` (default PIN [kDefaultLogsPin]).
 class PreviewBundleServer {
   final Directory root;
   final int port;
   final String? host;
+  final PreviewLogsStore logs;
   HttpServer? _server;
 
   static const int _immutableMaxAgeSeconds = 31536000;
@@ -30,7 +35,8 @@ class PreviewBundleServer {
     required this.root,
     this.port = 4173,
     this.host,
-  });
+    PreviewLogsStore? logs,
+  }) : logs = logs ?? PreviewLogsStore(root: root);
 
   int? get boundPort => _server?.port;
 
@@ -64,6 +70,9 @@ class PreviewBundleServer {
         sendJson(request, {'status': 'ok'});
         return;
       }
+      if (await handlePreviewLogsApi(request, logs)) {
+        return;
+      }
       if (path == '/manifest.json') {
         await _sendManifest(request);
         return;
@@ -71,6 +80,13 @@ class PreviewBundleServer {
       if (path == '/' || path == '/index.html') {
         await _serveUncached(request, File(p.join(root.path, 'index.html')));
         return;
+      }
+      if (path == '/logs' || path == '/logs/') {
+        final logsIndex = File(p.join(root.path, 'logs', 'index.html'));
+        if (logsIndex.existsSync()) {
+          await _serveUncached(request, logsIndex);
+          return;
+        }
       }
 
       final file = _resolveFile(path);

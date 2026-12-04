@@ -126,6 +126,30 @@ ASSEMBLE_ONLY=1 tool/vercel/deploy_preview.sh  # inspect dist only
 The AST is never cached anywhere in the chain, so a redeploy is picked up on
 the next launch.
 
+### Device logs on Vercel
+
+Static previews have no WebSocket, so device `print` / `DartGoLogger` output
+never reaches a CLI. The host instead POSTs batches to `/api/logs`, which
+appends JSONL under `.dngo-logs/` locally (or `/tmp` on Vercel serverless).
+
+| Surface | URL |
+| :--- | :--- |
+| Viewer | `/logs?pin=2468` |
+| API (agents) | `GET/DELETE /api/logs?pin=2468` · `POST /api/logs` |
+| Header | `X-Dngo-Logs-Pin: 2468` |
+
+Override the PIN with `DNGO_LOGS_PIN` (exactly four digits). The viewer
+supports copy, export (`.txt`), and clear. Ingest POSTs do not require the
+PIN so the device can ship logs without embedding secrets in the AST bundle.
+
+The example app wires this through `example/api/logs.js` (Vercel) and
+`example/preview/server.mjs` (local). Open the landing page’s **Device logs**
+link or:
+
+```sh
+curl -sS 'https://my-preview.vercel.app/api/logs?pin=2468' | jq .
+```
+
 ### Verify a deployment
 
 ```sh

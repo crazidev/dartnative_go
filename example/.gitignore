@@ -78,6 +78,9 @@ assets/bundles/*
 # Vercel static build output (assembled by scripts/build-preview.mjs).
 /dist/
 
+# Device logs captured by the preview /api/logs endpoint.
+.dngo-logs/
+
 # The committed preview bundle is deployment input, not a build artifact:
 # Vercel cannot compile guest.ast, so `preview/` ships as-is.
 !/preview/guest.ast

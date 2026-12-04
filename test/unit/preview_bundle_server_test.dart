@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartnative_go/src/cli/packaging/preview_bundle_templates.dart';
+import 'package:dartnative_go/src/cli/packaging/preview_logs_assets.dart';
 import 'package:dartnative_go/src/cli/server/preview_bundle_server.dart';
 import 'package:test/test.dart';
 
@@ -156,6 +157,7 @@ void main() {
       );
       File('${dir.path}/index.html').writeAsStringSync('<html></html>');
       File('${dir.path}/server.mjs').writeAsStringSync(kPreviewServerMjs);
+      File('${dir.path}/logs-store.mjs').writeAsStringSync(kPreviewLogsStoreMjs);
 
       final port = 4399;
       final process = await Process.start(

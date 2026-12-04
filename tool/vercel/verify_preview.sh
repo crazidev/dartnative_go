@@ -62,10 +62,13 @@ check() {
   rm -f "$out" /tmp/dngo_headers
 }
 
+PIN="${DNGO_LOGS_PIN:-2468}"
+
 echo "Verifying $BASE"
 echo
 check "manifest.json" "/manifest.json" json
 check "guest.ast" "/guest.ast" zip
+check "logs page" "/logs?pin=$PIN" bin
 
 if command -v python3 >/dev/null 2>&1; then
   icon="$(curl -sS -m 30 "$BASE/manifest.json" 2>/dev/null \
@@ -75,10 +78,28 @@ if command -v python3 >/dev/null 2>&1; then
   fi
 fi
 
+# Soft-check the logs API: POST should work without a PIN; GET needs one.
+logs_post="$(curl -sS -o /tmp/dngo_logs_post -w '%{http_code}' -m 30 \
+  -H 'content-type: application/json' \
+  -d '{"entries":[{"level":"INFO","message":"verify_preview ping"}]}' \
+  "$BASE/api/logs" || echo 000)"
+logs_get="$(curl -sS -o /tmp/dngo_logs_get -w '%{http_code}' -m 30 \
+  "$BASE/api/logs?pin=$PIN" || echo 000)"
+printf '%-22s status=%s\n' "api/logs POST" "$logs_post"
+printf '%-22s status=%s\n' "api/logs GET" "$logs_get"
+if [[ "$logs_post" != "200" || "$logs_get" != "200" ]]; then
+  echo "  ✖ /api/logs is required for device log capture on static previews"
+  fail=1
+else
+  echo "  ✔ logs API ok (viewer: $BASE/logs?pin=$PIN)"
+fi
+rm -f /tmp/dngo_logs_post /tmp/dngo_logs_get
+
 echo
 if [[ "$fail" == "0" ]]; then
   echo "All checks passed. Open this URL in DartNative Go:"
   echo "  dartnativego://open?url=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$BASE" 2>/dev/null || echo "$BASE")"
+  echo "Device logs: $BASE/logs?pin=$PIN"
 else
   echo "One or more checks failed (see above)."
   exit 1

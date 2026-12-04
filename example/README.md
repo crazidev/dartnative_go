@@ -11,6 +11,25 @@ dn pub get
 dn run -d <device-id>
 ```
 
+## Preview logs (Vercel / static)
+
+Static previews cannot stream device logs over WebSocket. The host POSTs them
+to `/api/logs` instead. Open the viewer (default PIN `2468`, override with
+`DNGO_LOGS_PIN`):
+
+```text
+https://<your-preview>.vercel.app/logs?pin=2468
+```
+
+Agents can poll the same store:
+
+```sh
+curl -sS 'https://<your-preview>.vercel.app/api/logs?pin=2468'
+```
+
+Locally: `npm run serve` in this directory (after `npm run build`), then visit
+`http://localhost:4173/logs?pin=2468`.
+
 dartnative apps require a license. Subscribe at
 [dartpub.dev/framework](https://dartpub.dev/framework), copy your license key
 (`dnk_...`) from the Framework panel, and configure it once:

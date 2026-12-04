@@ -209,6 +209,22 @@ function main() {
   mkdirSync(outDir, { recursive: true });
   cpSync(previewDir, outDir, { recursive: true });
 
+  // Keep the logs page + store in sync with example/logs/ (source of truth).
+  const logsSrc = join(projectDir, 'logs');
+  if (existsSync(join(logsSrc, 'page.html'))) {
+    mkdirSync(join(outDir, 'logs'), { recursive: true });
+    writeFileSync(
+      join(outDir, 'logs', 'index.html'),
+      readFileSync(join(logsSrc, 'page.html')),
+    );
+  }
+  if (existsSync(join(logsSrc, 'store.mjs'))) {
+    writeFileSync(
+      join(outDir, 'logs-store.mjs'),
+      readFileSync(join(logsSrc, 'store.mjs')),
+    );
+  }
+
   const base = normalizeBase(process.env.PUBLIC_BASE_URL || '');
   const manifest = rebase(summary.manifest, base);
   writeFileSync(
@@ -222,6 +238,7 @@ function main() {
       `ast=${(summary.astBytes / 1024).toFixed(1)} KB assets=${summary.assetCount}`,
   );
   log(base ? `manifest URLs -> ${base}` : 'manifest URLs -> relative');
+  log('device logs -> /logs?pin=… (default 2468, override DNGO_LOGS_PIN)');
 }
 
 main();

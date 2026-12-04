@@ -82,6 +82,10 @@ assets/bundles/
 # Static preview bundles produced by `dngo build preview`.
 **/build/preview/
 
+# Device logs captured by preview `/api/logs` (local server.mjs).
+.dngo-logs/
+**/.dngo-logs/
+
 # Vercel CLI state and prebuilt output (tool/vercel/deploy_preview.sh).
 .vercel/
 

@@ -29,6 +29,7 @@ import 'runner/icon_font_manager.dart';
 import 'runner/live_connection.dart';
 import 'runner/logger.dart';
 import 'runner/native_bottomsheet_manager.dart';
+import 'runner/remote_log_sink.dart';
 import 'runner/runtime_mode.dart';
 import 'runner/ui_probe.dart';
 import 'theme/theme_providers.dart';
@@ -98,6 +99,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   final BundleLoader _bundleLoader = BundleLoader();
   late GuestRunner _interpreterRunner;
   LiveConnection? _liveConnection;
+  RemoteLogSink? _remoteLogSink;
 
   /// On-demand icon fonts: rebuilt per server connection, synced after every
   /// bundle fetch. Steady-state reloads no-op on matching `iconFontsHash`.
@@ -215,7 +217,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
     );
     DartGoHost.bind(_hostBinding);
     DartGoLogger.logSink = (msg, {level = 'INFO'}) {
-      _liveConnection?.sendDeviceLog(msg, level: level);
+      final live = _liveConnection;
+      if (live != null && live.isConnected) {
+        live.sendDeviceLog(msg, level: level);
+      } else {
+        // Static preview hosts (Vercel) have no WebSocket — POST to /api/logs.
+        _remoteLogSink?.enqueue(msg, level: level);
+      }
     };
     _interpreterRunner = widget.createRunner(
       onLog: (msg) => _liveConnection?.sendDeviceLog(msg),
@@ -706,14 +714,29 @@ class _DartNativeGoState extends State<DartNativeGo> {
   void dispose() {
     _stopThemeListen?.call();
     DartGoHost.unbind(_hostBinding);
+    DartGoLogger.logSink = null;
     _deepLinkSub?.cancel();
     _scannerSub?.cancel();
     _scanner.dispose();
     _urlController.dispose();
     _liveConnection?.disconnect();
+    unawaited(_remoteLogSink?.dispose());
+    _remoteLogSink = null;
     _bundleLoader.close();
     _interpreterRunner.unmount();
     super.dispose();
+  }
+
+  void _bindRemoteLogSink(String serverUrl) {
+    final normalized = RemoteLogSink.normalizeServerUrl(serverUrl);
+    final current = _remoteLogSink;
+    if (current != null && current.serverUrl == normalized) {
+      return;
+    }
+    unawaited(current?.dispose());
+    _remoteLogSink = normalized.isEmpty
+        ? null
+        : RemoteLogSink(serverUrl: normalized);
   }
 
   /// Opens the launch/preview route (once) and kicks off the bundle fetch.
@@ -1027,6 +1050,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
       if (!mounted || launchSeq != _reloadSeq) return;
 
       _activeBundle = bundle;
+      _bindRemoteLogSink(bundle.serverUrl);
       // Sticky: patch-only reloads skip the manifest, so keep the last
       // known `--profile` state of this server connection.
       if (bundle.profileEnabled) _astProfileEnabled = true;
@@ -1671,6 +1695,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _guestLoadFailed = false;
     _liveConnection?.disconnect();
     _liveConnection = null;
+    unawaited(_remoteLogSink?.dispose());
+    _remoteLogSink = null;
     WidgetGenerationTracker.resetAll();
     _interpreterRunner.unmount();
     _isAppMounted = false;

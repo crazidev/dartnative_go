@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// Zero-dependency static preview server for `dngo build preview`.
+// Static preview server for `dngo build preview` (+ device log API).
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createReadStream } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLogsStore, handleLogsRequest } from './logs-store.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || '0.0.0.0';
+const logs = createLogsStore({ root: join(root, '.dngo-logs') });
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -152,14 +154,19 @@ function sendNotFound(res) {
   res.end('404 Not Found');
 }
 
-createServer((req, res) => {
+createServer(async (req, res) => {
   try {
-    const url = new URL(req.url || '/', 'http://localhost');
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
     if (pathname === '/health') return sendJson(req, res, JSON.stringify({ status: 'ok' }));
+    if (await handleLogsRequest(req, res, logs, { url })) return;
     if (pathname === '/manifest.json') return sendJson(req, res, manifestFor(req));
     if (pathname === '/' || pathname === '/index.html') {
       return sendUncached(req, res, join(root, 'index.html'));
+    }
+    if (pathname === '/logs' || pathname === '/logs/') {
+      const logsIndex = join(root, 'logs', 'index.html');
+      if (existsSync(logsIndex)) return sendUncached(req, res, logsIndex);
     }
     const file = resolveRequestPath(pathname);
     if (file && existsSync(file)) {
@@ -178,5 +185,6 @@ createServer((req, res) => {
   }
 }).listen(port, host, () => {
   console.log(`DartNative Go preview: http://localhost:${port}`);
+  console.log(`Logs UI: http://localhost:${port}/logs?pin=${logs.pin}`);
   console.log(`Serving ${root}`);
 });
