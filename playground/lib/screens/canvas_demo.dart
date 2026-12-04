@@ -190,6 +190,13 @@ half4 main(float2 fragCoord) {
 }
 ''';
 
+/// Shared phase clock for the merging-ball painters. A rebuilt painter
+/// stays on the same sine phase instead of jumping back to the start pose.
+final DateTime _kMergeEpoch = DateTime.now();
+
+double _mergeTimeSeconds() =>
+    DateTime.now().difference(_kMergeEpoch).inMicroseconds / 1000000.0;
+
 class LiquidGlassShaderPainter extends CustomPainter {
   final SkiaImage? image;
 
@@ -198,9 +205,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
   // Compiled once — reused across all frames.
   RuntimeEffect? _effect;
   bool _effectCompiled = false;
-
-  // Monotonically-increasing time in seconds (updated each paint call).
-  double _time = 0.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -227,7 +231,13 @@ class LiquidGlassShaderPainter extends CustomPainter {
     final imageShader = img.asShader();
     try {
       final shader = effect.makeShaderWithChildren(
-        [_time, w, h, img.width.toDouble(), img.height.toDouble()],
+        [
+          _mergeTimeSeconds(),
+          w,
+          h,
+          img.width.toDouble(),
+          img.height.toDouble(),
+        ],
         [imageShader],
       );
       canvas.drawPaint(Paint()..shader = shader);
@@ -235,8 +245,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
     } finally {
       imageShader.dispose();
     }
-
-    _time += 1.0 / 60.0;
   }
 
   @override
@@ -257,8 +265,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
 ///   5. colorBurn rect:  makes the blurred interior solid black
 ///   6. screen rect:     overlays a radial gradient for colour
 class GooeyBlobPainter extends CustomPainter {
-  double _time = 0.0;
-
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
@@ -280,7 +286,7 @@ class GooeyBlobPainter extends CustomPainter {
     // Two black circles that slowly oscillate left/right.
     const baseRadius1 = 70.0;
     const baseRadius2 = 55.0;
-    final offset = math.sin(_time * 1.2) * 28.0;
+    final offset = math.sin(_mergeTimeSeconds() * 1.2) * 28.0;
     final circlePaint = Paint()..color = const Color(0xFF000000);
     canvas.drawCircle(
       Offset(w / 2 - 48 - offset, h / 2),
@@ -322,8 +328,6 @@ class GooeyBlobPainter extends CustomPainter {
         ..blendMode = BlendMode.screen,
     );
     gradient.dispose();
-
-    _time += 1.0 / 60.0;
   }
 
   @override
@@ -601,7 +605,8 @@ class _CanvasDemoState extends State<CanvasDemo> {
               label: 'Binary (bare tier)',
               value: Platform.isAndroid ? '4.2 MB arm64' : '7.8 MB arm64',
             ),
-            const _InfoRow(label: 'Frame driver', value: 'Display vsync (up to 120 Hz)'),
+            const _InfoRow(
+                label: 'Frame driver', value: 'Display vsync (up to 120 Hz)'),
             const _InfoRow(label: 'Isolate', value: 'Main (no secondary)'),
             _InfoRow(
               label: 'Tier 1 renderer',
