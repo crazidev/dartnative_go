@@ -84,3 +84,8 @@ sheet) live in `lib/src/devtool/` and are exported from
   this package (their only DevTools).
 
 Editing these files while previewing hot-reloads the DevTools UI itself.
+
+Network and Logs open inside that sheet. Until the host records live traffic
+they show built-in demo calls and log lines, so the tools can be previewed
+without a native rebuild. A host rebuild is what turns the same screens onto
+real requests and logs.

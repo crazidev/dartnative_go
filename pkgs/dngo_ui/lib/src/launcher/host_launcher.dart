@@ -191,7 +191,7 @@ class _HostLauncherState extends State<HostLauncher> {
     final forProject = project != null;
     _sheet = showBottomSheet(
       context,
-      detents: const [DNSheetDetent.medium],
+      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,

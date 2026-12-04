@@ -144,7 +144,7 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
 
     _sheet = showBottomSheet(
       context,
-      detents: const [DNSheetDetent.medium],
+      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       // No `Consumer` here: `showBottomSheet` attaches this builder's widget as

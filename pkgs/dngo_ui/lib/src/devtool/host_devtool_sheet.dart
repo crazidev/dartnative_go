@@ -5,6 +5,12 @@ import 'package:dngo_api/dngo_api.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../theme/host_ui_theme.dart';
+import 'inspect/devtool_demo_data.dart';
+import 'inspect/devtool_records.dart';
+import 'inspect/devtool_widgets.dart';
+import 'inspect/log_list_view.dart';
+import 'inspect/network_detail_view.dart';
+import 'inspect/network_list_view.dart';
 
 /// Major component of an Apple version string such as
 /// `Version 26.4.1 (Build 23E254a)`. Returns `0` when none is present.
@@ -13,6 +19,8 @@ int _majorVersion(String version) {
   if (match == null) return 0;
   return int.tryParse(match.group(1)!) ?? 0;
 }
+
+enum _SheetPage { root, network, detail, logs }
 
 /// Content panel rendered inside the native bottom sheet for DartNative
 /// DevTools.
@@ -69,6 +77,13 @@ class HostDevToolSheet extends StatefulWidget {
   /// selector. Null in a previewed UI.
   final Widget? extraSection;
 
+  /// Live calls. Null shows the built-in demo feed until the host records
+  /// traffic (that needs a rebuilt host).
+  final List<DevToolNetworkCall>? networkCalls;
+
+  /// Live logs. Null shows the built-in demo feed.
+  final List<DevToolLogEntry>? logs;
+
   const HostDevToolSheet({
     super.key,
     required this.controller,
@@ -93,6 +108,8 @@ class HostDevToolSheet extends StatefulWidget {
     this.primaryActionTitle = 'Reload',
     this.secondaryActionIsRemove = false,
     this.extraSection,
+    this.networkCalls,
+    this.logs,
   });
 
   @override
@@ -110,6 +127,52 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   /// native DNTree) can flip when the host socket drops or reconnects without
   /// waiting for the parent builder to run again.
   late bool _isConnected;
+  _SheetPage _page = _SheetPage.root;
+  int _callIndex = 0;
+  late final List<DevToolNetworkCall> _demoCalls = demoNetworkCalls();
+  late final List<DevToolLogEntry> _demoLogs = demoLogEntries();
+
+  List<DevToolNetworkCall> get _calls => widget.networkCalls ?? _demoCalls;
+  List<DevToolLogEntry> get _logs => widget.logs ?? _demoLogs;
+  bool get _networkIsDemo => widget.networkCalls == null;
+  bool get _logsAreDemo => widget.logs == null;
+
+  void _snap(DNSheetDetent detent) {
+    try {
+      widget.controller.snapTo(detent);
+    } catch (_) {}
+  }
+
+  void _openPage(_SheetPage page) {
+    setState(() => _page = page);
+    _snap(DNSheetDetent.large);
+  }
+
+  void _openCall(int index) {
+    setState(() {
+      _callIndex = index;
+      _page = _SheetPage.detail;
+    });
+    _snap(DNSheetDetent.large);
+  }
+
+  void _back() {
+    final next = _page == _SheetPage.detail
+        ? _SheetPage.network
+        : _SheetPage.root;
+    setState(() => _page = next);
+    if (next == _SheetPage.root) _snap(DNSheetDetent.medium);
+  }
+
+  double _toolHeight(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    // Stay inside a large sheet: below the status bar and the grabber,
+    // above the home indicator. A taller box clips the request/response bar.
+    final height = size.height - padding.top - padding.bottom - 36;
+    if (height < 280) return 280;
+    return height;
+  }
 
   @override
   void initState() {
@@ -158,6 +221,94 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     } catch (_) {}
   }
 
+  Widget _toolLink(
+    HostUiThemeData theme, {
+    required String label,
+    required String detail,
+    required Function onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onTap(),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: devToolLabelStyle(theme)),
+                const SizedBox(height: 4),
+                Text(
+                  detail,
+                  style: TextStyle(color: theme.foreground, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          Icon(
+            CupertinoIcons.chevron_right,
+            size: 16,
+            color: theme.mutedForeground,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolPage(BuildContext context, HostUiThemeData theme) {
+    final call = _callIndex >= 0 && _callIndex < _calls.length
+        ? _calls[_callIndex]
+        : null;
+    final title = switch (_page) {
+      _SheetPage.detail =>
+        call == null ? 'Request' : '${call.method} ${displayPath(call.url)}',
+      _SheetPage.logs => 'Logs',
+      _ => 'Network',
+    };
+    final demo = _page == _SheetPage.logs ? _logsAreDemo : _networkIsDemo;
+    final isIOS26 =
+        Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
+    return Container(
+      color: !isIOS26 ? theme.background : null,
+      child: SizedBox(
+        height: _toolHeight(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: Column(
+            children: [
+              DevToolPageHeader(
+                theme: theme,
+                title: title,
+                demo: demo,
+                onBack: _back,
+              ),
+              const SizedBox(height: 12),
+              Expanded(child: _toolBody(theme, call)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolBody(HostUiThemeData theme, DevToolNetworkCall? call) {
+    switch (_page) {
+      case _SheetPage.network:
+        return NetworkListView(
+          theme: theme,
+          calls: _calls,
+          onOpen: (index) => _openCall(index),
+        );
+      case _SheetPage.detail:
+        if (call == null) return const SizedBox.shrink();
+        return NetworkDetailView(theme: theme, call: call);
+      case _SheetPage.logs:
+        return LogListView(theme: theme, logs: _logs);
+      case _SheetPage.root:
+        return const SizedBox.shrink();
+    }
+  }
+
   /// Palette for the current selection, resolved from [HostDevToolSheet.themeModes].
   ///
   /// Resolving here (instead of taking a fixed palette) means changing the
@@ -171,15 +322,15 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     if (index >= widget.themeModes.length) {
       index = widget.themeModes.length - 1;
     }
-    return resolveHostUiTheme(
-      widget.themeModes[index].toLowerCase(),
-      context,
-    );
+    return resolveHostUiTheme(widget.themeModes[index].toLowerCase(), context);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = _resolveTheme(context);
+    if (_page != _SheetPage.root) {
+      return _buildToolPage(context, theme);
+    }
     final isIOS26 =
         Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
     return Container(
@@ -535,6 +686,23 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                         ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              DevToolContainers(
+                children: [
+                  _toolLink(
+                    theme,
+                    label: 'NETWORK',
+                    detail: '${_calls.length} requests',
+                    onTap: () => _openPage(_SheetPage.network),
+                  ),
+                  _toolLink(
+                    theme,
+                    label: 'LOGS',
+                    detail: '${_logs.length} entries',
+                    onTap: () => _openPage(_SheetPage.logs),
                   ),
                 ],
               ),
