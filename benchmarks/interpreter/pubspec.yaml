@@ -1,0 +1,7 @@
+name: dn_interpreter_benchmarks
+description: Pure-Dart CPU, call, sorting/list, and JSON benchmark suite for comparing Dart JIT, Dart AOT, and DartNative Go (tom_d4rt_ast).
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.9.0-0

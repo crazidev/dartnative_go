@@ -120,6 +120,18 @@ class LazyBridgeRegistry<K> extends MapBase<K, BridgedClass> {
   }
 
   @override
+  bool get isEmpty => _thunks.isEmpty;
+
+  @override
+  bool get isNotEmpty => _thunks.isNotEmpty;
+
+  @override
+  int get length => _thunks.length;
+
+  @override
+  bool containsKey(Object? key) => _thunks.containsKey(key);
+
+  @override
   Iterable<K> get keys => _thunks.keys;
 
   @override
@@ -157,10 +169,18 @@ class Environment {
   Environment? _enclosing;
   final Map<String, Object?> _values = {};
 
-  /// Cell-backed bindings (Phase 3). Deliberately disjoint from [_values]: a
-  /// name lives in exactly one of the two maps, so no reader can ever see a
-  /// stale mirror of a cell's storage.
-  final Map<String, VariableCell> _cells = {};
+  /// Cached `'this'` binding when defined on this frame (set by [define]).
+  /// Enables O(1) `'this'` detection during lexical walks without hashing `'this'`.
+  Object? _thisBinding;
+
+  /// Cell-backed bindings (Phase 3), lazily allocated so function/block/loop
+  /// frames never allocate or probe a cells map. Deliberately disjoint from
+  /// [_values]: a name lives in exactly one of the two maps.
+  Map<String, VariableCell>? _cellsRaw;
+  Map<String, VariableCell> get _cells =>
+      _cellsRaw ?? const <String, VariableCell>{};
+  Map<String, VariableCell> get _cellsOrNew =>
+      _cellsRaw ??= <String, VariableCell>{};
 
   // ── S3b additive slot runtime (perf plan_3 §4.6 / §9.3) ───────────────────
   // Per-frame slot array for resolver-eligible block locals (a local read only
@@ -426,12 +446,11 @@ class Environment {
   /// never shadow each other.
   void defineCell(String name, VariableCell cell) {
     _values.remove(name);
-    _cells[name] = cell;
+    _cellsOrNew[name] = cell;
   }
 
   /// Cell for [name] in this frame, or null.
-  VariableCell? cellFor(String name) =>
-      _cells.containsKey(name) ? _cells[name] : null;
+  VariableCell? cellFor(String name) => _cellsRaw?[name];
 
   /// Gets the names of all bridged classes registered in this environment.
   List<String> get bridgedClassNames => _bridgedClasses.keys.toList();
@@ -493,8 +512,8 @@ class Environment {
     // replaces it (see [holdsStaticFieldSnapshot]).
     _staticSnapshotNames.remove(name);
     if (_values.containsKey(name) ||
-        _bridgedClasses.containsKey(name) ||
-        _bridgedEnums.containsKey(name)) {
+        (_bridgedClassesRaw != null && _bridgedClassesRaw!.containsKey(name)) ||
+        (_bridgedEnumsRaw != null && _bridgedEnumsRaw!.containsKey(name))) {
       // SCE25: a top-level function or variable bridged by TWO packages under
       // one name used to take this branch, log a warning nobody reads in a
       // normal run, and silently bind the bare name to whichever registered
@@ -509,7 +528,7 @@ class Environment {
       final prior = _values[name];
       if (sourceUri != null && _values.containsKey(name)) {
         if (_markAmbiguousBridgeName(name, prior, value, sourceUri)) return;
-      } else {
+      } else if (Logger.isDebug) {
         Logger.warn(
           "Redefining variable or colliding with bridged type: $name",
         );
@@ -517,10 +536,29 @@ class Environment {
     }
     if (sourceUri != null) _bridgeSourceUrisOrNew[name] = sourceUri;
     _values[name] = value;
-    if (value is InterpretedExtension) {
+    if (name == 'this') {
+      _thisBinding = value;
+    } else if (value is InterpretedExtension) {
       final list = _namedExtensionsRaw ??= [];
       if (!list.any((e) => identical(e, value))) list.add(value);
     }
+  }
+
+  /// Fast loop-variable update on a reused loop frame (no closure capture).
+  void setLoopLocal(String name, Object? value) {
+    _values[name] = value;
+  }
+
+  /// Resets a reused non-capturing block frame between loop iterations.
+  void clearLocals() {
+    _values.clear();
+    _thisBinding = null;
+    if (_slots != null) {
+      _slots!.fillRange(0, _slots!.length, _unset);
+    }
+    _slotIndex?.clear();
+    _declaredTypes?.clear();
+    _declaredAnnotations?.clear();
   }
 
   /// Writes [value] into this frame's slot array at [slot] and records the
@@ -563,7 +601,8 @@ class Environment {
   /// and [_bridgedClassesLookupByType] are left intact — bridge
   /// registrations survive a reset by design.
   bool removeLocalValue(String name) {
-    final hadCell = _cells.remove(name) != null;
+    final hadCell = _cellsRaw?.remove(name) != null;
+    if (name == 'this') _thisBinding = null;
     if (!_values.containsKey(name)) return hadCell;
     _values.remove(name);
     return true;
@@ -2118,15 +2157,17 @@ class Environment {
       // global env), never at the function/block/loop scopes walked on the hot
       // path. The `isNotEmpty` length-check is O(1) and lets us skip a
       // `containsKey` hash plus a `name.contains('.')` scan on every lookup.
-      if (env._prefixedImports.isNotEmpty) {
+      final prefixed = env._prefixedImportsRaw;
+      if (prefixed != null && prefixed.isNotEmpty) {
         // Check first if the name directly corresponds to a prefixed import.
-        if (env._prefixedImports.containsKey(name)) {
+        final prefixedHit = prefixed[name];
+        if (prefixedHit != null) {
           if (Logger.isDebug) {
             Logger.debug(
               "[Env.get] Name '$name' corresponds to a prefixed import. Returning the prefixed environment.",
             );
           }
-          return env._prefixedImports[name]; // Return the Environment itself.
+          return prefixedHit; // Return the Environment itself.
         }
 
         // Check if it's a prefixed access (ex: math.pi)
@@ -2135,7 +2176,8 @@ class Environment {
           if (parts.length == 2) {
             final prefix = parts[0];
             final identifier = parts[1];
-            if (env._prefixedImports.containsKey(prefix)) {
+            final prefixEnv = prefixed[prefix];
+            if (prefixEnv != null) {
               if (Logger.isDebug) {
                 Logger.debug(
                   "[Env.get] Prefixed access for '$name'. Searching for '$identifier' in the prefixed environment '$prefix'.",
@@ -2144,7 +2186,7 @@ class Environment {
               // Recursive call on the stored environment for the prefix.
               // No need to check _enclosing here, the prefixed environment will do that.
               try {
-                return env._prefixedImports[prefix]!.get(identifier);
+                return prefixEnv.get(identifier);
               } on RuntimeD4rtException catch (e) {
                 // If the identifier is not found in the prefixed environment, we want the original error to be propagated.
                 // Or, according to the desired semantics, we could raise a new error indicating that 'identifier' was not found IN 'prefix'.
@@ -2179,16 +2221,18 @@ class Environment {
         }
       }
 
-      // Cell-backed binding wins over a raw entry (the two maps are disjoint,
-      // so this is a single map probe on the hot path).
-      final cell = env._cells[name];
-      if (cell != null) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            '[Env.get] Found cell-backed \'$name\' locally in env: ${env.hashCode}',
-          );
+      // Cell-backed binding wins over a raw entry. Null-skip on local frames.
+      final cells = env._cellsRaw;
+      if (cells != null) {
+        final cell = cells[name];
+        if (cell != null) {
+          if (Logger.isDebug) {
+            Logger.debug(
+              '[Env.get] Found cell-backed \'$name\' locally in env: ${env.hashCode}',
+            );
+          }
+          return cell.read();
         }
-        return cell.read();
       }
 
       // Normal search. Single probe: read once, only re-check `containsKey`
@@ -2217,18 +2261,9 @@ class Environment {
       }
 
       // Bridged classes/enums are registered only at import/global scopes, so
-      // these maps are empty at the function/block/loop scopes traversed on the
-      // hot chain walk. The O(1) `isNotEmpty` guard skips a `containsKey` hash
-      // at every such intermediate level.
-      if (env._bridgedClasses.isNotEmpty &&
-          env._bridgedClasses.containsKey(name)) {
-        // Ambiguity is reported at the READ, not at registration — exactly as
-        // Dart reports an ambiguous import at the reference site. The whole
-        // bridge corpus is imported unprefixed into every script, so erroring
-        // when the second declaration registers would break every script;
-        // erroring here affects only scripts that actually name the ambiguous
-        // symbol. The map is null until a genuine collision occurs, so the
-        // guard is a null-read on the hot path.
+      // these backing fields are null at every function/block/loop frame.
+      final bridgedClasses = env._bridgedClassesRaw;
+      if (bridgedClasses != null && bridgedClasses.containsKey(name)) {
         final ambiguous = env._ambiguousBridgeNamesRaw?[name];
         if (ambiguous != null) {
           return _resolveAmbiguityInImportScope(name, env, ambiguous);
@@ -2238,28 +2273,24 @@ class Environment {
             " [Env.get] Found bridged class '$name' locally in env: ${env.hashCode}",
           );
         }
-        return env._bridgedClasses[name];
+        return bridgedClasses[name];
       }
 
-      // SCE25: an ambiguous ENUM or VALUE is reported here for the same reason
-      // the class branch above reports one — at the READ, so only a script that
-      // actually names the symbol is affected. The class branch has its own
-      // copy of this because it must run before the class is returned; this one
-      // covers the two namespaces that had no ambiguity check at all.
+      final bridgedEnums = env._bridgedEnumsRaw;
       if (env._ambiguousBridgeNamesRaw?[name] case final ambiguous?
-          when env._bridgedEnums.containsKey(name) ||
+          when (bridgedEnums != null && bridgedEnums.containsKey(name)) ||
               env._values.containsKey(name)) {
         return _resolveAmbiguityInImportScope(name, env, ambiguous);
       }
 
       // Check for bridged enums
-      if (env._bridgedEnums.isNotEmpty && env._bridgedEnums.containsKey(name)) {
+      if (bridgedEnums != null && bridgedEnums.containsKey(name)) {
         if (Logger.isDebug) {
           Logger.debug(
             " [Env.get] Found bridged enum '$name' locally in env: ${env.hashCode}",
           );
         }
-        return env._bridgedEnums[name];
+        return bridgedEnums[name];
       }
 
       // Move up the lexical scope chain (iterative — no recursion).
@@ -2282,6 +2313,132 @@ class Environment {
     return kNotFound;
   }
 
+  /// Sentinel returned by [lookupForIdentifier] when [name] resolved directly
+  /// to an instance member on the innermost `InterpretedInstance` `'this'`
+  /// before reaching module/global scopes. The receiver is in [lastSeenThis].
+  static final Object kImplicitThisHit = Object();
+
+  /// Innermost `'this'` binding encountered by the most recent
+  /// [lookupForIdentifier] call (read immediately by `visitSimpleIdentifier`
+  /// before any re-entrant call).
+  static Object? lastSeenThis;
+
+  /// Single-pass identifier resolution for `visitSimpleIdentifier`.
+  ///
+  /// Walks the lexical chain ONCE:
+  /// - Locals / method params / enclosing closures hit before `'this'` return
+  ///   immediately with zero `'this'` or global re-lookup.
+  /// - At the `'this'`-owning frame (detected in O(1) via [_thisBinding]), an
+  ///   `InterpretedInstance` member short-circuits via [kImplicitThisHit]
+  ///   before touching module/global bridge tables (matching Dart scoping:
+  ///   locals → instance members → library/imports).
+  /// - On [kNotFound], [lastSeenThis] already holds any `'this'` seen along
+  ///   the chain, avoiding a second walk or exception from `environment.get('this')`.
+  Object? lookupForIdentifier(String name) {
+    Environment? env = this;
+    Object? seenThis;
+    while (env != null) {
+      final prefixed = env._prefixedImportsRaw;
+      if (prefixed != null && prefixed.isNotEmpty) {
+        final prefixedHit = prefixed[name];
+        if (prefixedHit != null) {
+          lastSeenThis = seenThis;
+          return prefixedHit;
+        }
+        if (name.contains('.')) {
+          final parts = name.split('.');
+          if (parts.length == 2) {
+            final prefixEnv = prefixed[parts[0]];
+            if (prefixEnv != null) {
+              try {
+                final hit = prefixEnv.get(parts[1]);
+                lastSeenThis = seenThis;
+                return hit;
+              } on RuntimeD4rtException catch (e) {
+                throw RuntimeD4rtException.resolutionFailure(
+                  "Undefined name '${parts[1]}' in imported prefix '${parts[0]}'. Original error: ${e.message}",
+                  originalException: e.originalException,
+                  originalStackTrace: e.originalStackTrace,
+                );
+              }
+            }
+          } else {
+            throw RuntimeD4rtException(
+              "Complex prefixed access not supported: $name. Use the form prefix.identifier.",
+            );
+          }
+        }
+      }
+
+      final cells = env._cellsRaw;
+      if (cells != null) {
+        final cell = cells[name];
+        if (cell != null) {
+          final val = cell.read();
+          lastSeenThis = seenThis;
+          return val;
+        }
+      }
+
+      final localValue = env._values[name];
+      if (env._ambiguousBridgeNamesRaw?[name] case final ambiguous?
+          when localValue != null || env._values.containsKey(name)) {
+        return _resolveAmbiguityInImportScope(name, env, ambiguous);
+      }
+      if (localValue != null || env._values.containsKey(name)) {
+        if (localValue is GlobalGetter) {
+          final val = localValue();
+          lastSeenThis = seenThis;
+          return val;
+        }
+        lastSeenThis = seenThis;
+        return localValue;
+      }
+
+      // Check implicit `this.<name>` right at the `this`-owning frame before
+      // climbing into module/global scopes (locals & params above already won).
+      if (seenThis == null) {
+        final thisVal = env._thisBinding;
+        if (thisVal != null) {
+          seenThis = thisVal;
+          if (thisVal is InterpretedInstance &&
+              thisVal.hasInstanceMember(name)) {
+            lastSeenThis = thisVal;
+            return kImplicitThisHit;
+          }
+        }
+      }
+
+      final bridgedClasses = env._bridgedClassesRaw;
+      if (bridgedClasses != null && bridgedClasses.containsKey(name)) {
+        final ambiguous = env._ambiguousBridgeNamesRaw?[name];
+        if (ambiguous != null) {
+          return _resolveAmbiguityInImportScope(name, env, ambiguous);
+        }
+        final bc = bridgedClasses[name];
+        lastSeenThis = seenThis;
+        return bc;
+      }
+
+      final bridgedEnums = env._bridgedEnumsRaw;
+      if (env._ambiguousBridgeNamesRaw?[name] case final ambiguous?
+          when (bridgedEnums != null && bridgedEnums.containsKey(name)) ||
+              env._values.containsKey(name)) {
+        return _resolveAmbiguityInImportScope(name, env, ambiguous);
+      }
+      if (bridgedEnums != null && bridgedEnums.containsKey(name)) {
+        final be = bridgedEnums[name];
+        lastSeenThis = seenThis;
+        return be;
+      }
+
+      env = env._enclosing;
+    }
+
+    lastSeenThis = seenThis;
+    return kNotFound;
+  }
+
   /// Unwraps bridge wrappers for setter assignment.
   ///
   /// GEN-054: BridgedEnumValue wraps native enum values during interpretation.
@@ -2300,16 +2457,19 @@ class Environment {
         "[Env.assign] Attempting to assign '$name' = $value in env: $hashCode",
       );
     }
-    final cell = _cells[name];
-    if (cell != null) {
-      cell.write(value);
-      // S3b additive: a slotted local's slot mirror stays in sync when the
-      // write arrives through a path other than the original `define`.
-      if (_slotIndex != null) {
-        final slot = _slotIndex![name];
-        if (slot != null) _slots![slot] = value;
+    final cells = _cellsRaw;
+    if (cells != null) {
+      final cell = cells[name];
+      if (cell != null) {
+        cell.write(value);
+        // S3b additive: a slotted local's slot mirror stays in sync when the
+        // write arrives through a path other than the original `define`.
+        if (_slotIndex != null) {
+          final slot = _slotIndex![name];
+          if (slot != null) _slots![slot] = value;
+        }
+        return value;
       }
-      return value;
     }
     if (_values.containsKey(name)) {
       final existing = _values[name];
@@ -3019,7 +3179,7 @@ class Environment {
     // Share cell-backed bindings by reference (Phase 3): an importer must
     // observe the same storage as the exporting module, otherwise a reload or a
     // write in one frame would be invisible in the other.
-    _cells.forEach((name, cell) {
+    _cellsRaw?.forEach((name, cell) {
       bool include = true;
       if (showNames != null) {
         include = showNames.contains(name);
@@ -3027,7 +3187,7 @@ class Environment {
         include = !hideNames.contains(name);
       }
       if (include) {
-        newEnv._cells[name] = cell;
+        newEnv._cellsOrNew[name] = cell;
       }
     });
 
@@ -3241,8 +3401,8 @@ class Environment {
     // Share cell-backed bindings by reference: an imported top-level variable
     // must be the SAME storage the exporting module reads and writes, so a
     // reload (or a write through either frame) is visible on both sides.
-    sourceEnvToImportFrom._cells.forEach((name, cell) {
-      final existingCell = _cells[name];
+    sourceEnvToImportFrom._cellsRaw?.forEach((name, cell) {
+      final existingCell = _cellsRaw?[name];
       if (existingCell != null) {
         if (identical(existingCell, cell)) return;
         if (errorOnConflict) {
@@ -3250,13 +3410,15 @@ class Environment {
             "Name conflict in environment: Symbol '$name' is already defined.",
           );
         }
-        Logger.debug(
-          "[Environment.importEnvironment] Overriding cell-backed value '$name' "
-          "with the imported declaration",
-        );
+        if (Logger.isDebug) {
+          Logger.debug(
+            "[Environment.importEnvironment] Overriding cell-backed value '$name' "
+            "with the imported declaration",
+          );
+        }
       }
       _values.remove(name);
-      _cells[name] = cell;
+      _cellsOrNew[name] = cell;
     });
 
     sourceEnvToImportFrom._bridgedClasses.forEach((name, bridgedClass) {

@@ -103,7 +103,7 @@ jobs:
     # on `main`, and `v*` tags always build. Example, once a branch should
     # build on its pull request:
     #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
-    if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d","chore/dartnative-1.10.1-ci"]'), github.head_ref)) }}
+    if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d","chore/dartnative-1.10.1-ci","feat/silly-benchmark"]'), github.head_ref)) }}
     runs-on: macos-latest
     timeout-minutes: 90
 
