@@ -23,7 +23,7 @@
     "package:dngo_ui/src/devtool/inspect/devtool_widgets.dart": "-259566fdfa83d0d0",
     "package:dngo_ui/src/devtool/inspect/log_list_view.dart": "-4bd416e461dc2034",
     "package:dngo_ui/src/devtool/inspect/network_detail_view.dart": "-50161ae9508b944f",
-    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "-3e903c180ab43c11",
+    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "3c0191ed55e13dcf",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart": "625f3c3245a5f82b",
     "package:dngo_ui/src/launcher/project_card.dart": "11466342da8b8370",
     "package:dngo_ui/src/launcher/recent_projects_list.dart": "5c48f589fe18a000",
@@ -87,22 +87,23 @@
       "builtIn": true,
       "hasFontFile": false,
       "url": null,
-      "glyphCount": 48,
+      "glyphCount": 50,
       "names": [
         "app",
         "app_fill",
-        "arrow_up_arrow_down",
+        "bolt_fill",
         "checkmark",
+        "checkmark_circle_fill",
         "chevron_down",
         "chevron_left",
         "chevron_right",
         "circle",
-        "clock",
         "ellipsis",
         "eye",
         "eye_slash",
         "gear_alt",
         "gear_alt_fill",
+        "globe",
         "house_alt",
         "house_alt_fill",
         "link",
@@ -111,17 +112,17 @@
         "search",
         "sun_max_fill",
         "trash_1",
-        "xmark",
-        "xmark_1"
+        "xmark_1",
+        "xmark_circle_fill"
       ],
       "codePoints": [
-        62167,
         62199,
+        62318,
         62418,
         62419,
         62461,
+        62463,
         62465,
-        62466,
         62468,
         62500,
         62525,
@@ -132,9 +133,10 @@
         62665,
         62685,
         62688,
-        62751,
+        62872,
         62933,
         63074,
+        63117,
         63205,
         63259,
         63715,
@@ -1832,7 +1834,7 @@
       "codePoints": []
     }
   ],
-  "iconFontsHash": "eafd51ced850632c",
+  "iconFontsHash": "19d4f28bb54dde05",
   "fonts": [],
   "profile": false,
   "supportedPlugins": {
@@ -1847,10 +1849,10 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-04T06:16:14.729131Z",
+    "builtAt": "2026-12-04T06:26:53.544325Z",
     "dngoVersion": "0.1.0",
     "entryPoint": "package:dngo_ui/main.dart",
     "moduleCount": 17,
-    "byteSize": 630535
+    "byteSize": 638288
   }
 }

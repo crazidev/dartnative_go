@@ -1,13 +1,25 @@
+import 'dart:io';
+
 import 'package:dartnative/dartnative.dart';
+import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../../theme/host_ui_theme.dart';
 import 'devtool_records.dart';
 import 'devtool_widgets.dart';
 
+int _osMajor(String version) {
+  final match = RegExp(r'(\d+)').firstMatch(version);
+  if (match == null) return 0;
+  return int.tryParse(match.group(1)!) ?? 0;
+}
+
+bool get _sheetIsGlass =>
+    Platform.isIOS && _osMajor(Platform.operatingSystemVersion) >= 26;
+
 /// Connection list for the DevTools sheet.
 ///
-/// A compact [AppBar] (clear and sort), filter chips, grouped rows, and a
-/// search field on the bottom bar. [onOpen] receives the index in [calls].
+/// A custom header (the same row the DevTools sheet uses), one scrolling
+/// chip row, and grouped rows. [onOpen] receives the index in [calls].
 class NetworkListView extends StatefulWidget {
   final HostUiThemeData theme;
   final List<DevToolNetworkCall> calls;
@@ -37,6 +49,8 @@ class _NetworkListViewState extends State<NetworkListView> {
   NetworkSort _sort = NetworkSort.newest;
   String? _host;
   String _query = '';
+  bool _searchOpen = false;
+  bool _menuOpen = false;
 
   @override
   void dispose() {
@@ -66,20 +80,36 @@ class _NetworkListViewState extends State<NetworkListView> {
     }
   }
 
-  Future<void> _pickStatus() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: widget.theme.background,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return _SelectItemsSheet(
-          theme: widget.theme,
-          options: const ['Any', 'Success', 'Failed', 'Active'],
-          selected: _status == NetworkStatusFilter.any ? 'Any' : _statusLabel,
-        );
-      },
-    );
-    if (picked == null || !mounted) return;
+  List<_PickOption> _statusOptions(HostUiThemeData theme) {
+    return [
+      _PickOption(
+        'Any',
+        'Any',
+        CupertinoIcons.circle,
+        theme.mutedForeground,
+      ),
+      _PickOption(
+        'Success',
+        'Success',
+        CupertinoIcons.checkmark_circle_fill,
+        const Color(0xFF30D158),
+      ),
+      _PickOption(
+        'Failed',
+        'Failed',
+        CupertinoIcons.xmark_circle_fill,
+        const Color(0xFFFF453A),
+      ),
+      _PickOption(
+        'Active',
+        'Active',
+        CupertinoIcons.bolt_fill,
+        const Color(0xFF0A84FF),
+      ),
+    ];
+  }
+
+  void _applyStatus(String picked) {
     setState(() {
       switch (picked) {
         case 'Success':
@@ -94,21 +124,63 @@ class _NetworkListViewState extends State<NetworkListView> {
     });
   }
 
-  Future<void> _pickHost() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: widget.theme.background,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return _SelectItemsSheet(
-          theme: widget.theme,
-          options: ['Any host', ..._hosts],
-          selected: _host ?? 'Any host',
-        );
+  void _pickStatus() {
+    _openPicker(
+      options: _statusOptions(widget.theme),
+      selected: _status == NetworkStatusFilter.any ? 'Any' : _statusLabel,
+      onPicked: _applyStatus,
+    );
+  }
+
+  void _pickHost() {
+    final theme = widget.theme;
+    _openPicker(
+      options: [
+        _PickOption(
+          'Any host',
+          'Any host',
+          CupertinoIcons.globe,
+          theme.mutedForeground,
+        ),
+        for (final host in _hosts)
+          _PickOption(host, host, CupertinoIcons.globe, theme.foreground),
+      ],
+      selected: _host ?? 'Any host',
+      onPicked: (picked) {
+        setState(() => _host = picked == 'Any host' ? null : picked);
       },
     );
-    if (picked == null || !mounted) return;
-    setState(() => _host = picked == 'Any host' ? null : picked);
+  }
+
+  void _openPicker({
+    required List<_PickOption> options,
+    required String selected,
+    required Function onPicked,
+  }) {
+    String? picked;
+    showBottomSheet(
+      context,
+      detents: const [DNSheetDetent.contentFit],
+      initialDetent: DNSheetDetent.contentFit,
+      showGrabber: true,
+      cornerRadius: 30,
+      builder: (sheetContext, controller) {
+        return _SelectItemsSheet(
+          theme: widget.theme,
+          options: options,
+          selected: selected,
+          onSelect: (value) {
+            picked = value;
+            controller.dismiss();
+          },
+          onClose: () => controller.dismiss(),
+        );
+      },
+      onDismissed: () {
+        if (!mounted || picked == null) return;
+        onPicked(picked);
+      },
+    );
   }
 
   void _clear() {
@@ -119,6 +191,21 @@ class _NetworkListViewState extends State<NetworkListView> {
       _sort = NetworkSort.newest;
       _host = null;
       _query = '';
+      _searchOpen = false;
+      _menuOpen = false;
+    });
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _menuOpen = false;
+      if (_searchOpen) {
+        _search.clear();
+        _query = '';
+        _searchOpen = false;
+      } else {
+        _searchOpen = true;
+      }
     });
   }
 
@@ -150,130 +237,152 @@ class _NetworkListViewState extends State<NetworkListView> {
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
-    // The sheet is already inside the safe area. A nested scaffold would
-    // inset for the status bar a second time and push the bar down.
-    final media = MediaQuery.of(context);
-    return MediaQuery(
-      data: media.copyWith(
-        padding: EdgeInsets.zero,
-        viewPadding: EdgeInsets.zero,
-      ),
-      child: Scaffold(
-        backgroundColor: theme.background,
-        brightness: theme.brightness,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          centerTitle: false,
-          toolbarHeight: 44,
-          backgroundColor: theme.background,
-          brightness: theme.brightness,
-          leading: BackButton(
-            iconColor: theme.foreground,
-            onTap: () => widget.onBack(),
+    final activeStatus = _statusOptions(theme).firstWhere(
+      (option) =>
+          option.value ==
+          (_status == NetworkStatusFilter.any ? 'Any' : _statusLabel),
+    );
+    return Column(
+      children: [
+        _header(theme),
+        SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            children: [
+              _chip(theme, 'All', _kind == NetworkKindFilter.all, () {
+                setState(() => _kind = NetworkKindFilter.all);
+              }),
+              _chip(
+                theme,
+                'Requests',
+                _kind == NetworkKindFilter.requests,
+                () {
+                  setState(() => _kind = NetworkKindFilter.requests);
+                },
+              ),
+              _chip(theme, 'Assets', _kind == NetworkKindFilter.assets, () {
+                setState(() => _kind = NetworkKindFilter.assets);
+              }),
+              _pickerChip(
+                theme,
+                activeStatus.label == 'Any' ? 'Status' : activeStatus.label,
+                activeStatus.icon,
+                activeStatus.color,
+                _status != NetworkStatusFilter.any,
+                _pickStatus,
+              ),
+              _pickerChip(
+                theme,
+                _host ?? 'Hostname',
+                CupertinoIcons.globe,
+                theme.foreground,
+                _host != null,
+                _pickHost,
+              ),
+            ],
           ),
-          title: Text(
-            widget.demo ? 'Network · Demo' : 'Network',
+        ),
+        Expanded(child: _list(theme)),
+      ],
+    );
+  }
+
+  Widget _header(HostUiThemeData theme) {
+    final dateOn = _sort == NetworkSort.newest || _sort == NetworkSort.oldest;
+    final sizeOn =
+        _sort == NetworkSort.largest || _sort == NetworkSort.smallest;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: Row(
+        children: [
+          _glassIcon(theme, CupertinoIcons.chevron_left, () => widget.onBack()),
+          const SizedBox(width: 8),
+          if (_searchOpen)
+            Expanded(
+              child: _searchField(theme, _search, (value) {
+                setState(() => _query = value);
+              }),
+            )
+          else
+            Expanded(
+              child: Text(
+                widget.demo ? 'Network · Demo' : 'Network',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: theme.foreground,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          if (_menuOpen && !_searchOpen) ...[
+            _glassLabel(theme, 'Clear', false, _clear),
+            const SizedBox(width: 8),
+            _glassLabel(theme, 'Date', dateOn, () {
+              setState(() => _sort = NetworkSort.newest);
+            }),
+            const SizedBox(width: 8),
+            _glassLabel(theme, 'Size', sizeOn, () {
+              setState(() => _sort = NetworkSort.largest);
+            }),
+            const SizedBox(width: 8),
+            _glassIcon(theme, CupertinoIcons.xmark_1, () {
+              setState(() => _menuOpen = false);
+            }),
+          ] else ...[
+            _glassIcon(
+              theme,
+              _searchOpen ? CupertinoIcons.xmark_1 : CupertinoIcons.search,
+              _toggleSearch,
+            ),
+            if (!_searchOpen) ...[
+              const SizedBox(width: 8),
+              _glassIcon(theme, CupertinoIcons.ellipsis, () {
+                setState(() => _menuOpen = true);
+              }),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _glassIcon(HostUiThemeData theme, IconData icon, Function onTap) {
+    return GlassEffectContainer(
+      borderRadius: BorderRadius.circular(100),
+      child: IconButton(
+        padding: const EdgeInsets.all(6),
+        icon: Icon(icon, color: theme.foreground, size: 18),
+        onPressed: () => onTap(),
+      ),
+    );
+  }
+
+  Widget _glassLabel(
+    HostUiThemeData theme,
+    String label,
+    bool selected,
+    Function onTap,
+  ) {
+    return GlassEffectContainer(
+      borderRadius: BorderRadius.circular(100),
+      tint: selected ? theme.foreground.withOpacity(0.18) : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTap(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(
+            label,
             style: TextStyle(
               color: theme.foreground,
-              fontSize: 17,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
-          ),
-          actions: [
-            BarButtonItem(
-              icon: 'ellipsis',
-              fontIcon: CupertinoIcons.ellipsis,
-              menu: [
-                MenuAction(
-                  title: 'Clear',
-                  icon: CupertinoIcons.xmark,
-                  onTap: _clear,
-                ),
-                MenuAction(
-                  title: 'Date',
-                  icon: CupertinoIcons.clock,
-                  onTap: () => setState(() => _sort = NetworkSort.newest),
-                ),
-                MenuAction(
-                  title: 'Size',
-                  icon: CupertinoIcons.arrow_up_arrow_down,
-                  onTap: () => setState(() => _sort = NetworkSort.largest),
-                ),
-              ],
-            ),
-          ],
-        ),
-        bottomInputBar: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: TextField(
-            controller: _search,
-            prefixIcon: CupertinoIcons.search,
-            prefixIconColor: theme.mutedForeground,
-            textInputAction: TextInputAction.search,
-            style: TextStyle(color: theme.foreground, fontSize: 16),
-            cursorColor: theme.primary,
-            decoration: InputDecoration(
-              hintText: 'Search',
-              hintStyle: TextStyle(color: theme.mutedForeground, fontSize: 16),
-              filled: true,
-              fillColor: theme.secondary,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
-              ),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-            ),
-            onChanged: (value) => setState(() => _query = value),
-          ),
-        ),
-        body: ColoredBox(
-          color: theme.background,
-          child: Column(
-            children: [
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
-                  children: [
-                    _chip(theme, 'All', _kind == NetworkKindFilter.all, () {
-                      setState(() => _kind = NetworkKindFilter.all);
-                    }),
-                    _chip(
-                      theme,
-                      'Requests',
-                      _kind == NetworkKindFilter.requests,
-                      () {
-                        setState(() => _kind = NetworkKindFilter.requests);
-                      },
-                    ),
-                    _chip(
-                      theme,
-                      'Assets',
-                      _kind == NetworkKindFilter.assets,
-                      () {
-                        setState(() => _kind = NetworkKindFilter.assets);
-                      },
-                    ),
-                    _pickerChip(
-                      theme,
-                      _statusLabel,
-                      _status != NetworkStatusFilter.any,
-                      _pickStatus,
-                    ),
-                    _pickerChip(
-                      theme,
-                      _host ?? 'Hostname',
-                      _host != null,
-                      _pickHost,
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(child: _list(theme)),
-            ],
           ),
         ),
       ),
@@ -289,22 +398,22 @@ class _NetworkListViewState extends State<NetworkListView> {
     final fill = selected ? theme.foreground : theme.muted;
     final ink = selected ? theme.background : theme.foreground;
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onTap(),
         child: Container(
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
             color: fill,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
             label,
             style: TextStyle(
               color: ink,
-              fontSize: 12,
+              fontSize: 15,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -316,36 +425,40 @@ class _NetworkListViewState extends State<NetworkListView> {
   Widget _pickerChip(
     HostUiThemeData theme,
     String label,
+    IconData icon,
+    Color color,
     bool selected,
     Function onTap,
   ) {
-    final fill = selected ? theme.foreground : theme.muted;
-    final ink = selected ? theme.background : theme.foreground;
+    final fill = selected ? color.withOpacity(0.2) : theme.muted;
+    final ink = selected ? color : theme.foreground;
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onTap(),
         child: Container(
           alignment: Alignment.center,
-          padding: const EdgeInsets.only(left: 10, right: 8),
+          padding: const EdgeInsets.only(left: 12, right: 10),
           decoration: BoxDecoration(
             color: fill,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Icon(icon, size: 16, color: ink),
+              const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   color: ink,
-                  fontSize: 12,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(CupertinoIcons.chevron_down, size: 11, color: ink),
+              Icon(CupertinoIcons.chevron_down, size: 13, color: ink),
             ],
           ),
         ),
@@ -586,16 +699,60 @@ Color _dotColor(HostUiThemeData theme, DevToolNetworkCall call) {
   return devToolStatusColor(theme, call);
 }
 
+class _PickOption {
+  final String value;
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  const _PickOption(this.value, this.label, this.icon, this.color);
+}
+
+Widget _searchField(
+  HostUiThemeData theme,
+  TextEditingController controller,
+  Function onChanged, {
+  bool autofocus = false,
+}) {
+  return TextField(
+    controller: controller,
+    autofocus: autofocus,
+    prefixIcon: CupertinoIcons.search,
+    prefixIconColor: theme.mutedForeground,
+    textInputAction: TextInputAction.search,
+    style: TextStyle(color: theme.foreground, fontSize: 16),
+    cursorColor: theme.primary,
+    decoration: InputDecoration(
+      hintText: 'Search',
+      hintStyle: TextStyle(color: theme.mutedForeground, fontSize: 16),
+      filled: true,
+      fillColor: theme.secondary,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+    ),
+    onChanged: (value) => onChanged(value),
+  );
+}
+
 /// Picker presented in its own sheet for status or hostname.
+///
+/// The sheet background follows the DevTools sheet: clear on iOS 26 so the
+/// system glass shows through, and the theme background everywhere else.
 class _SelectItemsSheet extends StatefulWidget {
   final HostUiThemeData theme;
-  final List<String> options;
+  final List<_PickOption> options;
   final String selected;
+  final Function onSelect;
+  final Function onClose;
 
   const _SelectItemsSheet({
     required this.theme,
     required this.options,
     required this.selected,
+    required this.onSelect,
+    required this.onClose,
   });
 
   @override
@@ -605,6 +762,7 @@ class _SelectItemsSheet extends StatefulWidget {
 class _SelectItemsSheetState extends State<_SelectItemsSheet> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  bool _searchOpen = false;
 
   @override
   void dispose() {
@@ -612,12 +770,12 @@ class _SelectItemsSheetState extends State<_SelectItemsSheet> {
     super.dispose();
   }
 
-  List<String> get _visible {
+  List<_PickOption> get _visible {
     final needle = _query.trim().toLowerCase();
     if (needle.isEmpty) return widget.options;
     return [
       for (final option in widget.options)
-        if (option.toLowerCase().contains(needle)) option,
+        if (option.label.toLowerCase().contains(needle)) option,
     ];
   }
 
@@ -625,46 +783,63 @@ class _SelectItemsSheetState extends State<_SelectItemsSheet> {
   Widget build(BuildContext context) {
     final theme = widget.theme;
     final visible = _visible;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+    return Container(
+      color: _sheetIsGlass ? null : theme.background,
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const SizedBox(width: 28),
-              Expanded(
-                child: Text(
-                  'Select Items',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: theme.foreground,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
+              if (_searchOpen)
+                Expanded(
+                  child: _searchField(theme, _search, (value) {
+                    setState(() => _query = value);
+                  }, autofocus: true),
+                )
+              else
+                Expanded(
+                  child: Text(
+                    'Select Items',
+                    style: TextStyle(
+                      color: theme.foreground,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
+              const SizedBox(width: 8),
+              _GlassIconButton(
+                theme: theme,
+                icon: _searchOpen
+                    ? CupertinoIcons.xmark_1
+                    : CupertinoIcons.search,
+                onTap: () {
+                  setState(() {
+                    if (_searchOpen) {
+                      _search.clear();
+                      _query = '';
+                    }
+                    _searchOpen = !_searchOpen;
+                  });
+                },
               ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.pop(context),
-                child: Icon(
-                  CupertinoIcons.xmark,
-                  size: 18,
-                  color: theme.foreground,
-                ),
+              const SizedBox(width: 8),
+              _GlassIconButton(
+                theme: theme,
+                icon: CupertinoIcons.xmark_1,
+                onTap: () => widget.onClose(),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           if (visible.isEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  'No matches',
-                  style: TextStyle(color: theme.mutedForeground, fontSize: 15),
-                ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No matches',
+                style: TextStyle(color: theme.mutedForeground, fontSize: 15),
               ),
             )
           else
@@ -676,10 +851,10 @@ class _SelectItemsSheetState extends State<_SelectItemsSheet> {
                   Divider(color: theme.background, height: 2, thickness: 2),
               itemBuilder: (context, index) {
                 final option = visible[index];
-                final chosen = option == widget.selected;
+                final chosen = option.value == widget.selected;
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => Navigator.pop(context, option),
+                  onTap: () => widget.onSelect(option.value),
                   child: ClipRRect(
                     borderRadius: _groupRadius(index, visible.length),
                     child: ColoredBox(
@@ -688,19 +863,22 @@ class _SelectItemsSheetState extends State<_SelectItemsSheet> {
                         width: double.infinity,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                            horizontal: 16,
                             vertical: 14,
                           ),
                           child: Row(
                             children: [
+                              Icon(option.icon, size: 18, color: option.color),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  option,
+                                  option.label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: theme.foreground,
+                                    color: option.color,
                                     fontSize: 16,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
@@ -719,30 +897,31 @@ class _SelectItemsSheetState extends State<_SelectItemsSheet> {
                 );
               },
             ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _search,
-            prefixIcon: CupertinoIcons.search,
-            prefixIconColor: theme.mutedForeground,
-            textInputAction: TextInputAction.search,
-            style: TextStyle(color: theme.foreground, fontSize: 16),
-            cursorColor: theme.primary,
-            decoration: InputDecoration(
-              hintText: 'Search',
-              hintStyle: TextStyle(color: theme.mutedForeground, fontSize: 16),
-              filled: true,
-              fillColor: theme.secondary,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 8,
-              ),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-            ),
-            onChanged: (value) => setState(() => _query = value),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+class _GlassIconButton extends StatelessWidget {
+  final HostUiThemeData theme;
+  final IconData icon;
+  final Function onTap;
+
+  const _GlassIconButton({
+    required this.theme,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassEffectContainer(
+      borderRadius: BorderRadius.circular(100),
+      child: IconButton(
+        padding: const EdgeInsets.all(6),
+        icon: Icon(icon, color: theme.foreground, size: 18),
+        onPressed: () => onTap(),
       ),
     );
   }

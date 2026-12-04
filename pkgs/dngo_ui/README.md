@@ -90,8 +90,11 @@ they show built-in demo calls and log lines, so the tools can be previewed
 without a native rebuild. A host rebuild is what turns the same screens onto
 real requests and logs.
 
-The network page is a compact scaffold. Filter chips sit on one horizontal
-row: All, Requests, and Assets select immediately. Status and Hostname open
-their own sheet, with a searchable list, and those chips show a chevron.
-One app-bar menu holds Clear and the sort. Date is the default sort. Search
-sits on the bottom bar. Rows use the same grouped card as the project list.
+The network page uses the same custom header as the DevTools sheet: a glass
+back button, the title, a search action that expands into the title, and one
+button that expands to Clear, Date, and Size. Date is the default sort.
+Filter chips sit on one horizontal row and are taller. Status and Hostname
+show an icon and a chevron. Status takes the color of the chosen state
+(green, red, or blue) on the chip and in its picker. That picker is its own
+sheet, with the DevTools glass background, inset list, and a glass close
+button. Rows use the same grouped card as the project list.
