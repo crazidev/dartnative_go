@@ -19,25 +19,36 @@ fail=0
 
 check() {
   local label="$1" path="$2" expect="$3"
-  local out status type size magic
+  local out status type size magic location
   out="$(mktemp)"
-  status="$(curl -sS -o "$out" -w '%{http_code}' -m 30 "$BASE$path" || echo 000)"
-  type="$(curl -sSI -m 30 "$BASE$path" 2>/dev/null | awk -F': ' 'tolower($1)=="content-type"{print $2}' | tr -d '\r' | tail -1)"
+  status="$(curl -sS -o "$out" -D /tmp/dngo_headers -w '%{http_code}' -m 30 "$BASE$path" || echo 000)"
+  location="$(awk -F': ' 'tolower($1)=="location"{print $2}' /tmp/dngo_headers 2>/dev/null | tr -d '\r' | tail -1)"
+  type="$(awk -F': ' 'tolower($1)=="content-type"{print $2}' /tmp/dngo_headers 2>/dev/null | tr -d '\r' | tail -1)"
   size="$(wc -c < "$out" | tr -d ' ')"
   magic="$(xxd -p -l 4 "$out" 2>/dev/null || echo '')"
 
   printf '%-22s status=%s type=%s size=%s magic=%s\n' \
     "$label" "$status" "${type:-?}" "$size" "${magic:-?}"
 
-  if [[ "$status" != "200" ]]; then
+  if [[ "$status" == "301" || "$status" == "302" || "$status" == "307" || "$status" == "308" ]]; then
+    echo "  ✖ redirected instead of serving the file"
+    if [[ "$location" == *"sso-api"* || "$location" == *"vercel.com/sso"* ]]; then
+      echo "    → Vercel Deployment Protection is ON (Vercel Authentication)."
+      echo "      Disable Settings → Deployment Protection → Vercel Authentication,"
+      echo "      or use a domain that is not protected."
+    else
+      echo "    → location: $location"
+    fi
+    fail=1
+  elif [[ "$status" != "200" ]]; then
     echo "  ✖ expected HTTP 200"
+    echo "    body: $(head -c 120 "$out" | tr '\n' ' ')"
     fail=1
   elif [[ "$expect" == "zip" && "$magic" != "504b0304" ]]; then
     echo "  ✖ not a ZIP bundle (expected magic 504b0304)"
     if [[ "$magic" == "3c21"* || "$magic" == "3c68"* ]]; then
-      echo "    → the host returned HTML. Vercel Deployment Protection is"
-      echo "      likely on: use the production domain, or disable"
-      echo "      Settings → Deployment Protection → Vercel Authentication."
+      echo "    → the host returned HTML. If Deployment Protection is on, the"
+      echo "      app follows the login redirect and receives the HTML page."
     fi
     echo "    body: $(head -c 120 "$out" | tr '\n' ' ')"
     fail=1
@@ -48,7 +59,7 @@ check() {
   else
     echo "  ✔ ok"
   fi
-  rm -f "$out"
+  rm -f "$out" /tmp/dngo_headers
 }
 
 echo "Verifying $BASE"
