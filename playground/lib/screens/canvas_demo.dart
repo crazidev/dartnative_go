@@ -191,6 +191,16 @@ half4 main(float2 fragCoord) {
 }
 ''';
 
+/// Shared phase clock for the merging-ball painters.
+///
+/// A layout pass can rebuild those surfaces and construct a new painter.
+/// Driving time from this epoch keeps the sine wave on the same phase, so
+/// the balls do not jump back to their start pose.
+final DateTime _kMergeEpoch = DateTime.now();
+
+double _mergeTimeSeconds() =>
+    DateTime.now().difference(_kMergeEpoch).inMicroseconds / 1000000.0;
+
 class LiquidGlassShaderPainter extends CustomPainter {
   SkiaImage? image;
 
@@ -199,9 +209,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
   // Compiled once — reused across all frames.
   RuntimeEffect? _effect;
   bool _effectCompiled = false;
-
-  // Monotonically-increasing time in seconds (updated each paint call).
-  double _time = 0.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -228,7 +235,13 @@ class LiquidGlassShaderPainter extends CustomPainter {
     final imageShader = img.asShader();
     try {
       final shader = effect.makeShaderWithChildren(
-        [_time, w, h, img.width.toDouble(), img.height.toDouble()],
+        [
+          _mergeTimeSeconds(),
+          w,
+          h,
+          img.width.toDouble(),
+          img.height.toDouble(),
+        ],
         [imageShader],
       );
       canvas.drawPaint(Paint()..shader = shader);
@@ -236,8 +249,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
     } finally {
       imageShader.dispose();
     }
-
-    _time += 1.0 / 60.0;
   }
 
   @override
@@ -258,8 +269,6 @@ class LiquidGlassShaderPainter extends CustomPainter {
 ///   5. colorBurn rect:  makes the blurred interior solid black
 ///   6. screen rect:     overlays a radial gradient for colour
 class GooeyBlobPainter extends CustomPainter {
-  double _time = 0.0;
-
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
@@ -281,7 +290,7 @@ class GooeyBlobPainter extends CustomPainter {
     // Two black circles that slowly oscillate left/right.
     const baseRadius1 = 70.0;
     const baseRadius2 = 55.0;
-    final offset = math.sin(_time * 1.2) * 28.0;
+    final offset = math.sin(_mergeTimeSeconds() * 1.2) * 28.0;
     final circlePaint = Paint()..color = const Color(0xFF000000);
     canvas.drawCircle(
       Offset(w / 2 - 48 - offset, h / 2),
@@ -323,8 +332,6 @@ class GooeyBlobPainter extends CustomPainter {
         ..blendMode = BlendMode.screen,
     );
     gradient.dispose();
-
-    _time += 1.0 / 60.0;
   }
 
   @override
@@ -464,8 +471,8 @@ class CanvasDemo extends StatelessWidget {
   }
 }
 
-/// Gooey metaball. The painter lives on this [State] so a sibling `setState`
-/// (the Core Animation pulse) cannot construct a new painter and zero `_time`.
+/// Gooey metaball. The painter is process-wide so a sibling relayout cannot
+/// construct a new one. Phase comes from [_mergeTimeSeconds].
 class _GooeyBlobSurface extends StatefulWidget {
   const _GooeyBlobSurface();
 
@@ -474,7 +481,9 @@ class _GooeyBlobSurface extends StatefulWidget {
 }
 
 class _GooeyBlobSurfaceState extends State<_GooeyBlobSurface> {
-  final _painter = GooeyBlobPainter();
+  // One painter for the life of the process. A layout-driven remount must
+  // not construct another and drop the compiled frame state.
+  static final _painter = GooeyBlobPainter();
 
   @override
   Widget build(BuildContext context) {
@@ -505,13 +514,12 @@ class _LiquidGlassSurface extends StatefulWidget {
 }
 
 class _LiquidGlassSurfaceState extends State<_LiquidGlassSurface> {
-  final _painter = LiquidGlassShaderPainter();
-  SkiaImage? _bgImage;
+  static final _painter = LiquidGlassShaderPainter();
 
   @override
   void initState() {
     super.initState();
-    _loadBgImage();
+    if (_painter.image == null) _loadBgImage();
   }
 
   Future<void> _loadBgImage() async {
@@ -543,18 +551,14 @@ class _LiquidGlassSurfaceState extends State<_LiquidGlassSurface> {
           image.dispose();
           return;
         }
+        final previous = _painter.image;
         _painter.image = image;
-        setState(() => _bgImage = image);
+        previous?.dispose();
+        setState(() {});
       }
     } catch (e, st) {
       dnLog('[canvas_demo] _loadBgImage error: $e\n$st');
     }
-  }
-
-  @override
-  void dispose() {
-    _bgImage?.dispose();
-    super.dispose();
   }
 
   @override
@@ -567,7 +571,7 @@ class _LiquidGlassSurfaceState extends State<_LiquidGlassSurface> {
           subtitle: 'SkSL RuntimeEffect · liquid glass SDF shader',
         ),
         const SizedBox(height: 8),
-        if (_bgImage != null)
+        if (_painter.image != null)
           CanvasSurface(
             height: 280,
             backgroundColor: const Color(0xFFE6E0D6),
@@ -608,7 +612,7 @@ class _ParticleSurface extends StatefulWidget {
 }
 
 class _ParticleSurfaceState extends State<_ParticleSurface> {
-  final _painter = TextParticleEffect(text: 'SKIA');
+  static final _painter = TextParticleEffect(text: 'SKIA');
 
   @override
   Widget build(BuildContext context) {
@@ -640,8 +644,11 @@ class _ParticleSurfaceState extends State<_ParticleSurface> {
   }
 }
 
-/// Opacity + scale pulse. `setState` stays inside this widget so the canvas
-/// surfaces above are not rebuilt and their painters keep their clocks.
+/// Opacity + scale pulse.
+///
+/// The badge used to change its layout width and height. That reflowed the
+/// scroll view, and the merging-ball surfaces above restarted. The slot
+/// stays 120×120; scale and opacity paint inside it and do not move siblings.
 class _CoreAnimationPulse extends StatefulWidget {
   const _CoreAnimationPulse();
 
@@ -691,26 +698,33 @@ class _CoreAnimationPulseState extends State<_CoreAnimationPulse> {
         ),
         const SizedBox(height: 16),
         Center(
-          child: Opacity(
-            opacity: _visible ? 1.0 : 0.15,
-            child: Container(
-              width: 120 * _scale,
-              height: 120 * _scale,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
-                ),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: const Center(
-                child: Text(
-                  'CA',
-                  style: TextStyle(
-                    color: Color(0xFFFFFFFF),
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+          child: SizedBox(
+            width: 120,
+            height: 120,
+            child: Opacity(
+              opacity: _visible ? 1.0 : 0.15,
+              child: Transform.scale(
+                scale: _scale,
+                child: Container(
+                  width: 120,
+                  height: 120,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
+                    ),
+                    borderRadius: BorderRadius.all(Radius.circular(24)),
+                  ),
+                  child: const Center(
+                    child: Text(
+                      'CA',
+                      style: TextStyle(
+                        color: Color(0xFFFFFFFF),
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ),
               ),
