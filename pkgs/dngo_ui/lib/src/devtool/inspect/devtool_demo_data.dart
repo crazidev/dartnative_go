@@ -322,6 +322,30 @@ List<DevToolNetworkCall> demoNetworkCalls() {
       ),
     ),
     DevToolNetworkCall(
+      id: 'missing',
+      method: 'GET',
+      url: 'https://cdn.example.com/assets/missing.png',
+      status: 404,
+      duration: const Duration(milliseconds: 40),
+      startedAt: DateTime.utc(2026, 12, 4, 16, 1, 2),
+      request: describeHttpMessage(
+        headers: const [DevToolHeader('Accept', 'image/png,image/*')],
+      ),
+      response: describeHttpMessage(
+        headers: const [DevToolHeader('Content-Type', 'text/plain')],
+        text: 'Not found',
+      ),
+    ),
+    DevToolNetworkCall(
+      id: 'active',
+      method: 'GET',
+      url: 'https://cdn.example.com/v1/stream',
+      startedAt: DateTime.utc(2026, 12, 4, 16, 2, 18),
+      request: describeHttpMessage(
+        headers: const [DevToolHeader('Accept', 'text/event-stream')],
+      ),
+    ),
+    DevToolNetworkCall(
       id: 'timeout',
       method: 'GET',
       url: 'https://api.example.com/v1/slow?wait=8',
@@ -384,7 +408,8 @@ List<DevToolLogEntry> demoLogEntries() {
       time: DateTime.utc(2026, 12, 4, 16, 1, 50),
       level: DevToolLogLevel.error,
       message: 'Connection timed out after 8.0 s',
-      stack: '#0 HttpClient.getUrl (dart:io)\n#1 Api.fetchStatus (package:guest/api.dart:40)',
+      stack:
+          '#0 HttpClient.getUrl (dart:io)\n#1 Api.fetchStatus (package:guest/api.dart:40)',
     ),
     DevToolLogEntry(
       time: DateTime.utc(2026, 12, 4, 16, 1, 11),

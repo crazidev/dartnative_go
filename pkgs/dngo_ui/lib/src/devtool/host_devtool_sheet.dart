@@ -266,6 +266,18 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
       _ => 'Network',
     };
     final demo = _page == _SheetPage.logs ? _logsAreDemo : _networkIsDemo;
+    if (_page == _SheetPage.network) {
+      return SizedBox(
+        height: _toolHeight(context),
+        child: NetworkListView(
+          theme: theme,
+          calls: _calls,
+          demo: _networkIsDemo,
+          onOpen: (index) => _openCall(index),
+          onBack: _back,
+        ),
+      );
+    }
     final isIOS26 =
         Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
     return Container(
@@ -294,11 +306,7 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   Widget _toolBody(HostUiThemeData theme, DevToolNetworkCall? call) {
     switch (_page) {
       case _SheetPage.network:
-        return NetworkListView(
-          theme: theme,
-          calls: _calls,
-          onOpen: (index) => _openCall(index),
-        );
+        return const SizedBox.shrink();
       case _SheetPage.detail:
         if (call == null) return const SizedBox.shrink();
         return NetworkDetailView(theme: theme, call: call);

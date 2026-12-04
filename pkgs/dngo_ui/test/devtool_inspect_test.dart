@@ -124,6 +124,39 @@ void main() {
       expect(copied, contains('#0 BundleLoader.load'));
     });
 
+    test('filters, endpoint, and sequence follow the demo feed', () {
+      final calls = demoNetworkCalls();
+      final active = calls.singleWhere((call) => call.id == 'active');
+      final timeout = calls.singleWhere((call) => call.id == 'timeout');
+      final image = calls.singleWhere((call) => call.id == 'image-get');
+      final multipart = calls.singleWhere((call) => call.id == 'multipart');
+      expect(
+        networkCallMatchesFilter(active, NetworkListFilter.active),
+        isTrue,
+      );
+      expect(networkCallMatchesFilter(active, NetworkListFilter.http), isFalse);
+      expect(
+        networkCallMatchesFilter(timeout, NetworkListFilter.failed),
+        isTrue,
+      );
+      expect(
+        networkCallMatchesFilter(timeout, NetworkListFilter.active),
+        isFalse,
+      );
+      expect(networkCallMatchesFilter(image, NetworkListFilter.images), isTrue);
+      expect(networkCallMatchesFilter(image, NetworkListFilter.media), isTrue);
+      expect(
+        networkCallMatchesFilter(multipart, NetworkListFilter.images),
+        isTrue,
+      );
+      expect(networkCallMatchesHost(image, 'cdn.example.com'), isTrue);
+      expect(networkCallMatchesQuery(calls.first, 'lovelace'), isTrue);
+      expect(displayEndpoint(calls.first.url), 'api.example.com:443');
+      expect(networkCallSequence(calls, calls.indexOf(active)), calls.length);
+      expect(networkCallSequence(calls, calls.indexOf(timeout)), 1);
+      expect(formatDevToolClock(active.startedAt), hasLength(5));
+    });
+
     test('demo calls cover image, font, form, and a failure', () {
       final calls = demoNetworkCalls();
       expect(

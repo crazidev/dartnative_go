@@ -11,6 +11,19 @@ enum DevToolBodyKind { empty, text, json, form, multipart, image, font, binary }
 
 enum DevToolLogLevel { debug, info, warning, error }
 
+/// Coarse filter for the network list. Host and search apply on top.
+enum NetworkListFilter {
+  all,
+  http,
+  active,
+  failed,
+  images,
+  fonts,
+  json,
+  form,
+  media,
+}
+
 /// One header. Order is the order captured on the wire.
 class DevToolHeader {
   final String name;
@@ -776,6 +789,99 @@ String logCopyText(DevToolLogEntry entry) {
   final stack = entry.stack;
   if (stack != null && stack.isNotEmpty) buffer.writeln(stack);
   return buffer.toString().trimRight();
+}
+
+/// `host:port`, using the scheme default when the URL omits a port.
+String displayEndpoint(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return url;
+  return '${uri.host}:${uri.port}';
+}
+
+/// Hour and minute in local time, matching a connection row.
+String formatDevToolClock(DateTime time) {
+  final local = time.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}';
+}
+
+/// 1-based chronological index. The earliest call is 1.
+int networkCallSequence(List<DevToolNetworkCall> calls, int index) {
+  var older = 0;
+  final call = calls[index];
+  for (var i = 0; i < calls.length; i++) {
+    if (i == index) continue;
+    final compared = calls[i].startedAt.compareTo(call.startedAt);
+    if (compared < 0 || (compared == 0 && i < index)) older++;
+  }
+  return older + 1;
+}
+
+bool networkCallIsActive(DevToolNetworkCall call) {
+  return call.response == null && (call.error == null || call.error!.isEmpty);
+}
+
+bool networkCallIsFailed(DevToolNetworkCall call) {
+  if (call.error != null && call.error!.isNotEmpty) return true;
+  final status = call.status;
+  return status != null && status >= 400;
+}
+
+bool _messageHasKind(DevToolHttpMessage? message, DevToolBodyKind kind) {
+  if (message == null) return false;
+  if (message.kind == kind) return true;
+  for (final part in message.parts) {
+    if (part.kind == kind) return true;
+  }
+  return false;
+}
+
+bool _callHasKind(DevToolNetworkCall call, DevToolBodyKind kind) {
+  return _messageHasKind(call.request, kind) ||
+      _messageHasKind(call.response, kind);
+}
+
+bool networkCallMatchesFilter(
+  DevToolNetworkCall call,
+  NetworkListFilter filter,
+) {
+  switch (filter) {
+    case NetworkListFilter.all:
+      return true;
+    case NetworkListFilter.http:
+      return call.status != null;
+    case NetworkListFilter.active:
+      return networkCallIsActive(call);
+    case NetworkListFilter.failed:
+      return networkCallIsFailed(call);
+    case NetworkListFilter.images:
+      return _callHasKind(call, DevToolBodyKind.image);
+    case NetworkListFilter.fonts:
+      return _callHasKind(call, DevToolBodyKind.font);
+    case NetworkListFilter.json:
+      return _callHasKind(call, DevToolBodyKind.json);
+    case NetworkListFilter.form:
+      return _callHasKind(call, DevToolBodyKind.form) ||
+          _callHasKind(call, DevToolBodyKind.multipart);
+    case NetworkListFilter.media:
+      return _callHasKind(call, DevToolBodyKind.image) ||
+          _callHasKind(call, DevToolBodyKind.font);
+  }
+}
+
+bool networkCallMatchesHost(DevToolNetworkCall call, String? host) {
+  if (host == null || host.isEmpty) return true;
+  return displayHost(call.url).toLowerCase() == host.toLowerCase();
+}
+
+bool networkCallMatchesQuery(DevToolNetworkCall call, String query) {
+  final needle = query.trim().toLowerCase();
+  if (needle.isEmpty) return true;
+  final status = call.status?.toString() ?? '';
+  final haystack =
+      '${call.method} ${call.url} $status ${call.error ?? ''} ${displayHost(call.url)}'
+          .toLowerCase();
+  return haystack.contains(needle);
 }
 
 String bodyKindLabel(DevToolBodyKind kind) {
