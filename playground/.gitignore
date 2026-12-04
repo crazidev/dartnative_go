@@ -70,3 +70,16 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Vercel static build output (assembled by scripts/build-preview.mjs).
+/dist/
+
+# Vercel CLI state.
+.vercel/
+
+# The committed preview bundle is deployment input, not a build artifact:
+# Vercel cannot compile guest.ast. Media assets are materialized at build time
+# from ../assets, so only the compiled artifacts and generated icon/splash are
+# committed here.
+!/preview/guest.ast
+.vercel
