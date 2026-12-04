@@ -1,60 +1,7 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
 
 import '../theme/host_ui_theme.dart';
-
-/// Decodes a manifest icon. Accepts raw base64 or a data URL.
-Uint8List? _decodeIcon(String? encoded) {
-  if (encoded == null) return null;
-  var raw = encoded.trim();
-  if (raw.isEmpty) return null;
-  final comma = raw.indexOf(',');
-  if (raw.startsWith('data:') && comma != -1) {
-    raw = raw.substring(comma + 1).trim();
-  }
-  try {
-    final bytes = base64Decode(raw);
-    if (!_isRasterIcon(bytes)) return null;
-    return bytes;
-  } catch (_) {
-    return null;
-  }
-}
-
-bool _isRasterIcon(Uint8List bytes) {
-  if (bytes.length >= 8 &&
-      bytes[0] == 0x89 &&
-      bytes[1] == 0x50 &&
-      bytes[2] == 0x4E &&
-      bytes[3] == 0x47) {
-    return true;
-  }
-  if (bytes.length >= 3 &&
-      bytes[0] == 0xFF &&
-      bytes[1] == 0xD8 &&
-      bytes[2] == 0xFF) {
-    return true;
-  }
-  if (bytes.length >= 6 &&
-      bytes[0] == 0x47 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x38) {
-    return true;
-  }
-  return bytes.length >= 12 &&
-      bytes[0] == 0x52 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x46 &&
-      bytes[8] == 0x57 &&
-      bytes[9] == 0x45 &&
-      bytes[10] == 0x42 &&
-      bytes[11] == 0x50;
-}
 
 enum ProjectPosition {
   first,
@@ -105,27 +52,73 @@ class ProjectCard extends StatefulWidget {
 class _ProjectCardState extends State<ProjectCard> {
   bool _pressed = false;
 
+  /// Icon URL whose download has finished. The network image is built only
+  /// after this matches [DartGoProject.iconUrl], so the row does not paint a
+  /// half-loaded icon.
+  String? _fetchedUrl;
+  int _fetchGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchIcon();
+  }
+
+  @override
+  void didUpdateWidget(ProjectCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.project.iconUrl != widget.project.iconUrl) {
+      _fetchedUrl = null;
+      _fetchIcon();
+    }
+  }
+
   void _setPressed(bool value) {
     if (_pressed == value) return;
     setState(() => _pressed = value);
   }
 
-  /// App icon from the manifest's base64 payload, then the icon URL, then
-  /// the host logo. The base64 value changes with the content hash, so a
-  /// replaced icon paints on the next project snapshot.
-  Widget _projectImage(DartGoProject project) {
-    final bytes = _decodeIcon(project.iconBase64);
-    if (bytes != null) {
-      return Image.memory(
-        bytes,
-        key: ValueKey('${project.url}|${project.iconBase64.hashCode}'),
-        width: 42,
-        height: 42,
-        fit: BoxFit.cover,
-      );
+  /// Downloads [DartGoProject.iconUrl] into the image cache before the row
+  /// shows it. A changed URL (new content hash) is fetched again; the
+  /// previous picture is not reused.
+  void _fetchIcon() {
+    final url = widget.project.iconUrl;
+    if (url == null || url.isEmpty) return;
+    if (ImageCache.isCached(url)) {
+      _fetchedUrl = url;
+      return;
     }
+    final gen = ++_fetchGen;
+    _loadIcon(url, gen);
+  }
+
+  Future<void> _loadIcon(String url, int gen) async {
+    try {
+      await precacheImage(NetworkImage(url));
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (gen == _fetchGen && !ImageCache.isCached(url)) {
+        if (DateTime.now().isAfter(deadline)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      }
+    } catch (_) {}
+    if (!mounted || gen != _fetchGen) return;
+    if (widget.project.iconUrl != url) return;
+    setState(() => _fetchedUrl = url);
+  }
+
+  Widget _logo() {
+    return Image.asset(
+      'assets/dn-logo.png',
+      width: 42,
+      height: 42,
+      fit: BoxFit.contain,
+    );
+  }
+
+  /// Network icon once it has been fetched, otherwise the host logo.
+  Widget _projectImage(DartGoProject project) {
     final iconUrl = project.iconUrl;
-    if (iconUrl != null && iconUrl.isNotEmpty) {
+    if (iconUrl != null && iconUrl.isNotEmpty && _fetchedUrl == iconUrl) {
       return Image.network(
         iconUrl,
         key: ValueKey(iconUrl),
@@ -133,14 +126,10 @@ class _ProjectCardState extends State<ProjectCard> {
         height: 42,
         fit: BoxFit.cover,
         cachePolicy: ImageCachePolicy.standard,
+        errorWidget: _logo(),
       );
     }
-    return Image.asset(
-      'assets/dn-logo.png',
-      width: 42,
-      height: 42,
-      fit: BoxFit.contain,
-    );
+    return _logo();
   }
 
   @override
