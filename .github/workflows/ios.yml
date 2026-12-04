@@ -38,11 +38,6 @@ on:
         description: Build number of the IPA artifact to re-publish (defaults to the newest)
         required: false
         type: string
-      skip_simulator:
-        description: Skip the Simulator .app build (IPA only)
-        required: false
-        default: false
-        type: boolean
   # Gate the publishing build on the Linux test workflow: a red `Tests` run on
   # `main` never produces or uploads an IPA. Manual dispatches run this
   # workflow directly. Pull requests match the trigger below, but the build
@@ -85,9 +80,7 @@ env:
   # `pod install` with "transitive dependencies that include statically linked
   # binaries". The clone is checked against the lockfile below.
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
-  # Temporary: pin the 1.10.1 SheetNativeBindings fix until it lands on `dev`.
-  # Revert to `dev` after crazidev/native_bottomsheet#1 merges.
-  NATIVE_BOTTOMSHEET_REF: cursor/fix-sheet-bindings-1101-a1d0
+  NATIVE_BOTTOMSHEET_REF: dev
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The DartNative release this app is built with. `pubspec.lock` and
