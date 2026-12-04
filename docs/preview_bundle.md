@@ -68,6 +68,21 @@ Relative manifest URLs are understood by the device (`BundleLoader` resolves
 them against the server URL), so a static host that never runs server code
 still works.
 
+### Host UI preview (`pkgs/dngo_ui`)
+
+The launcher is configured as its own Vercel project on the same GitHub
+repository, with root directory `pkgs/dngo_ui`. `pkgs/dngo_ui/scripts/build-preview.mjs` installs
+DartNative, clones `native_bottomsheet`, and runs `dngo build preview`, so
+every commit publishes a fresh `guest.ast`. `ignoreCommand` is `exit 1`, which
+tells Vercel to build even when the change is outside `pkgs/dngo_ui`.
+
+Project name: `dartnative_go-dngo-ui`. Framework preset **Other**. The install,
+build, and output commands are in `pkgs/dngo_ui/vercel.json`.
+
+Open the deployment URL in the DartNative Go app. Deployment Protection must
+stay off for that project, or the app receives an HTML login page instead of
+`manifest.json`.
+
 ### Publish the example app on Vercel
 
 Vercel cannot run the Dart build: `guest.ast` needs the Dart analyzer, and the

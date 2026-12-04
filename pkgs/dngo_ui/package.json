@@ -1,0 +1,11 @@
+{
+  "name": "dngo-ui-preview",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static DartNative Go preview of the host launcher. Vercel rebuilds it with dngo build preview on every commit.",
+  "scripts": {
+    "build": "node scripts/build-preview.mjs",
+    "serve": "node dist/server.mjs"
+  }
+}

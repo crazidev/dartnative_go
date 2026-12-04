@@ -1,0 +1,10 @@
+# Assembled by scripts/build-preview.mjs. Vercel serves this directory.
+/dist/
+
+# Fresh output of `dngo build preview` for this package. Rebuilt on Vercel.
+/preview/
+
+/node_modules/
+
+# Vercel CLI state.
+.vercel/

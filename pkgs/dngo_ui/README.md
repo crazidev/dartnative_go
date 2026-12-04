@@ -22,6 +22,22 @@ Edits to this package hot-reload inside the host. Theme, discovery, open,
 verbose, reload, and go-home buttons call the shell — they are not fake
 callbacks.
 
+### Vercel
+
+Connect this directory as a Vercel project named `dartnative_go-dngo-ui` on
+the same GitHub repository as the example and playground apps. The GitHub
+integration then rebuilds it on every commit: `node scripts/build-preview.mjs`
+installs DartNative, runs `dngo build preview`, and publishes `dist/`. Open
+the deployment URL in the DartNative Go app.
+
+| Setting | Value |
+| :--- | :--- |
+| Framework Preset | Other |
+| Root Directory | `pkgs/dngo_ui` |
+| Install Command | `npm install --no-audit --no-fund` |
+| Build Command | `node scripts/build-preview.mjs` |
+| Output Directory | `dist` |
+
 ## Launch splash
 
 `ProjectSplashScreen` is what the shell shows while a project opens.
