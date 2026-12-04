@@ -70,12 +70,18 @@ still works.
 
 ### Host UI preview (`pkgs/dngo_ui`)
 
-The launcher is configured as its own Vercel project on the same GitHub
-repository, with root directory `pkgs/dngo_ui`. `pkgs/dngo_ui/scripts/build-preview.mjs` installs
-DartNative, clones `native_bottomsheet` into the temp directory (the folder
-beside the Vercel checkout is not always writable), and runs `dngo build preview`, so
-every commit publishes a fresh `guest.ast`. `ignoreCommand` is `exit 1`, which
-tells Vercel to build even when the change is outside `pkgs/dngo_ui`.
+The launcher is its own Vercel project on the same GitHub repository, with
+root directory `pkgs/dngo_ui`. The compiled bundle is committed at
+`pkgs/dngo_ui/preview/`, the same way `example/preview/` and
+`playground/preview/` are. `pkgs/dngo_ui/scripts/build-preview.mjs` checks that
+bundle and copies it to `dist/`. Vercel does not install DartNative or run
+`dngo build preview`.
+
+Refresh the committed bundle after changing the host UI:
+
+```sh
+dngo build preview --project=pkgs/dngo_ui --output=pkgs/dngo_ui/preview
+```
 
 Project name: `dartnative_go-dngo_ui`. Framework preset **Other**. The install,
 build, and output commands are in `pkgs/dngo_ui/vercel.json`.

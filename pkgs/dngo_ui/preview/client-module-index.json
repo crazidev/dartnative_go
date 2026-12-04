@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "fingerprint": "2c3d7910e37d5e20",
+  "modules": [
+    "package:dngo_ui/main.dart",
+    "package:dngo_ui/src/devtool/host_devtool_button.dart",
+    "package:dngo_ui/src/devtool/host_devtool_sheet.dart",
+    "package:dngo_ui/src/launcher/host_launcher.dart",
+    "package:dngo_ui/src/launcher/launcher_app_bar.dart",
+    "package:dngo_ui/src/launcher/project_card.dart",
+    "package:dngo_ui/src/launcher/recent_projects_list.dart",
+    "package:dngo_ui/src/theme/host_ui_theme.dart",
+    "package:dngo_ui/src/theme/shadcn_theme.dart",
+    "package:dngo_ui/src/theme/theme_storage.dart",
+    "package:lucide_kit/lucide_kit.dart"
+  ]
+}

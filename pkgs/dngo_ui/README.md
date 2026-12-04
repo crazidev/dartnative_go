@@ -25,10 +25,15 @@ callbacks.
 ### Vercel
 
 Connect this directory as a Vercel project named `dartnative_go-dngo_ui` on
-the same GitHub repository as the example and playground apps. The GitHub
-integration then rebuilds it on every commit: `node scripts/build-preview.mjs`
-installs DartNative, runs `dngo build preview`, and publishes `dist/`. Open
-the deployment URL in the DartNative Go app.
+the same GitHub repository as the example and playground apps. The compiled
+bundle is committed in `preview/`. Vercel copies that folder to `dist/` and
+does not run the Dart build. Refresh the bundle after changing this package:
+
+```sh
+dngo build preview --project=pkgs/dngo_ui --output=pkgs/dngo_ui/preview
+```
+
+Open the deployment URL in the DartNative Go app.
 
 | Setting | Value |
 | :--- | :--- |

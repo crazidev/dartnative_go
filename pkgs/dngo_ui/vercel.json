@@ -5,7 +5,6 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
-  "ignoreCommand": "exit 1",
   "headers": [
     {
       "source": "/guest.ast",
