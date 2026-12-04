@@ -22,6 +22,15 @@ Edits to this package hot-reload inside the host. Theme, discovery, open,
 verbose, reload, and go-home buttons call the shell — they are not fake
 callbacks.
 
+## Launch splash
+
+`ProjectSplashScreen` is what the shell shows while a project opens.
+
+1. Until the app name, icon, splash image, and splash color are loaded, the
+   screen is only a centered progress indicator and "Fetching project metadata".
+2. Those details then stay on screen while the remaining assets and the AST
+   bundle download. The status line under the branding tracks that work.
+
 ## DevTools
 
 `HostDevToolButton` (floating pill) and `HostDevToolSheet` (native bottom

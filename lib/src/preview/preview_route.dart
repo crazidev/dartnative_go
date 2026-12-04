@@ -1,7 +1,7 @@
 import 'package:dartnative/dartnative.dart';
+import 'package:dngo_ui/dngo_ui.dart';
 
 import '../client/error_display_storage.dart';
-import '../widgets/project_splash_screen.dart';
 
 /// Immutable snapshot of the launch/preview surface published to pushed routes.
 class PreviewState {
@@ -18,8 +18,18 @@ class PreviewState {
   final Widget? widget;
   final String? splashUrl;
   final String? iconUrl;
+
+  /// Splash image bytes fetched with the manifest, before assets and ASTs.
+  final List<int>? splashBytes;
+
+  /// App icon bytes fetched with the manifest. Used when there is no splash.
+  final List<int>? iconBytes;
   final String? splashBackgroundColor;
   final String? splashBackgroundColorDark;
+
+  /// False until name, icon, and splash color have been loaded. The splash
+  /// then shows only "Fetching project metadata".
+  final bool metadataReady;
 
   /// The failure's message, already stripped of host/interpreter framing.
   final String? errorMessage;
@@ -53,8 +63,11 @@ class PreviewState {
     this.widget,
     this.splashUrl,
     this.iconUrl,
+    this.splashBytes,
+    this.iconBytes,
     this.splashBackgroundColor,
     this.splashBackgroundColorDark,
+    this.metadataReady = false,
     this.errorMessage,
     this.errorType,
     this.errorStackTrace,
@@ -137,12 +150,15 @@ class PreviewScreen extends StatelessWidget {
           appName: s.appName,
           splashUrl: s.splashUrl,
           iconUrl: s.iconUrl,
+          splashBytes: s.splashBytes,
+          iconBytes: s.iconBytes,
           backgroundColorHex: s.splashBackgroundColor,
           backgroundColorDarkHex: s.splashBackgroundColorDark,
           statusMessage: s.statusMessage,
           downloadProgress: s.downloadProgress,
           downloadedCount: s.downloadedCount,
           downloadTotal: s.downloadTotal,
+          metadataReady: s.metadataReady,
         );
       },
     );
