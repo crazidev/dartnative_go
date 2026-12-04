@@ -321,22 +321,32 @@ class _ProjectManifest {
 ///
 /// Relative icon paths are resolved against [serverUrl]. Returns null when
 /// the server does not answer with a DartNative manifest.
+///
+/// The request stays on the calls that the interpreter already runs for
+/// guest images (`HttpClient.getUrl` / `close` / `await for`). Setting
+/// `connectionTimeout` or calling `Future.timeout` hands the host a bridged
+/// [Duration], and that cast throws before any bytes arrive.
 Future<_ProjectManifest?> _readProjectManifest(String serverUrl) async {
-  final base = serverUrl.endsWith('/')
-      ? serverUrl.substring(0, serverUrl.length - 1)
-      : serverUrl;
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+  final trimmed = serverUrl.trim();
+  if (trimmed.isEmpty) return null;
+  final base = trimmed.endsWith('/')
+      ? trimmed.substring(0, trimmed.length - 1)
+      : trimmed;
+  final uri = Uri.tryParse('$base/manifest.json');
+  if (uri == null || !uri.hasScheme) return null;
+  final client = HttpClient();
   try {
-    final request = await client
-        .getUrl(Uri.parse('$base/manifest.json'))
-        .timeout(const Duration(seconds: 3));
-    final response = await request.close().timeout(const Duration(seconds: 3));
-    if (response.statusCode != HttpStatus.ok) {
+    final request = await client.getUrl(uri);
+    final response = await request.close();
+    if (response.statusCode != 200) {
       await response.drain<void>();
       return null;
     }
-    final body = await response.transform(utf8.decoder).join();
-    final decoded = jsonDecode(body);
+    final chunks = <int>[];
+    await for (final chunk in response) {
+      chunks.addAll(chunk);
+    }
+    final decoded = jsonDecode(utf8.decode(chunks));
     if (decoded is! Map) return null;
     final name = decoded['appName']?.toString();
     var icon = decoded['iconUrl']?.toString();
@@ -350,6 +360,6 @@ Future<_ProjectManifest?> _readProjectManifest(String serverUrl) async {
   } catch (_) {
     return null;
   } finally {
-    client.close(force: true);
+    client.close();
   }
 }
