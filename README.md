@@ -2,7 +2,7 @@
 
 A **dartnative** client runtime and development shell (similar to _Expo Go_ for React Native), powered by `tom_d4rt`. It allows authoring, interpreting, and live hot-reloading multi-file DartNative apps dynamically over Wi-Fi / localhost.
 
-> 📖 **Docs**: [Website](website/) · [docs/README.md](docs/README.md) · [Prebuild & plugin `build_config`](docs/prebuild.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+> 📖 **Docs**: [Website](website/) · [docs/README.md](docs/README.md) · [Prebuild & plugin `build_config`](docs/prebuild.md) · [Development builds](docs/development_builds.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## DartNative Go CLI (`dngo`)
 
@@ -19,10 +19,10 @@ dart run tool/install_global.dart
 Once installed, use `dngo` directly anywhere:
 
 ```sh
-# Start the Go interpreter server (best on physical devices)
+# Serve your app to the DartNative Go client (preferred on real devices)
 dngo start
 
-# Ship a JIT development build on a simulator/emulator (plugins without bridges)
+# Run a debug build on a simulator/emulator so plugins work without Go bridges
 dngo run
 
 # Check plugin compatibility and assets
@@ -41,13 +41,16 @@ See [docs/prebuild.md](docs/prebuild.md).
 ### Key Features
 
 - **Plugin Version Validation**: Validates that all native plugins in `pubspec.yaml` match the versions compiled into DartNative Go runtime (e.g. `dartnative`, `dartnative_share`, `dartnative_webview` at `^1.0.0`).
+- **Simulator development builds (`dngo run`)**: On a simulator or emulator, run a native debug build so custom plugins work without interpreter bridges; DartNative attaches over the network for hot reload. Prefer `dngo start` on physical devices.
 - **DartNative Compatibility Layer**: Built-in bridge support for `package:dartnative/flutter_compat.dart` enabling drop-in compatibility for common DartNative widgets and paradigms.
 - **VS Code Debug Adapter (DAP)**: Start with `dngo start --dap` to enable IDE breakpoints, stepping, variable inspection, and stack trace navigation directly in VS Code.
 - **Asset Detection & Serving**: Auto-discovers app icons and splash screen configurations (`dartnative_splash`), serving them via `/assets/icon.png`, `/assets/splash.png`, and `/manifest.json`.
 - **Port Range & Multi-Port UDP Broadcast**: Automatically finds an available port across a range (`8088..8098`) and broadcasts discovery beacons across the local network so mobile clients can auto-connect.
 - **Terminal QR Code**: Prints an ANSI half-block QR code directly in the terminal for instant mobile camera connection.
 
-## Run it
+## Run the DartNative Go app
+
+Install the Go shell on a device or simulator with the DartNative CLI (`dn`):
 
 ```sh
 dn pub get
