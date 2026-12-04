@@ -7,10 +7,11 @@ name: iOS
 # AppDrop re-signs the IPA with each installer's Apple ID, so the runner needs
 # no certificates, provisioning profiles or Apple developer account.
 #
-# Every build publishes its IPA to the same AppDrop link, including builds from
-# `main`, tags and pull requests, so a branch build can always be installed on
-# a phone. For an unsigned iPhone IPA with no publishing at all, see
-# ios-unsigned.yml.
+# Every build that actually runs publishes its IPA to the same AppDrop link,
+# including builds from `main`, tags, a manual run, and a pull request whose
+# head branch is listed below, so that build can be installed on a phone.
+# Other pull requests do not build. For an unsigned iPhone IPA with no
+# publishing at all, see ios-unsigned.yml.
 #
 # See docs/ci.md for the required secrets.
 
@@ -33,6 +34,9 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Pull requests still match this trigger, but the build job skips unless the
+  # head branch is listed in its `if` (or someone runs the workflow by hand).
+  # A skip does not start a macOS runner.
   pull_request:
     paths:
       - ".github/workflows/ios.yml"
@@ -83,7 +87,13 @@ jobs:
     name: Build unsigned IPA + Simulator
     # `publish_only` re-publishes an existing artifact instead (see the
     # `publish-only` job), so the expensive build is skipped entirely.
-    if: ${{ !inputs.publish_only }}
+    #
+    # Pull requests do not build until the head branch is added to the JSON
+    # array below. Manual runs (workflow_dispatch), pushes to `main`, and `v*`
+    # tags always build. Example, once a branch should build on its pull
+    # request:
+    #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
+    if: ${{ !inputs.publish_only && (github.event_name != 'pull_request' || contains(fromJSON('[]'), github.head_ref)) }}
     runs-on: macos-latest
     timeout-minutes: 90
 
@@ -506,9 +516,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Publishes on every event, including pull requests, so a branch build can
-      # be installed on a phone. No dispatch input can skip it; it is skipped
-      # only when the secret is unavailable (fork PRs cannot read secrets).
+      # Publishes whenever this job runs (main, a tag, a manual run, or a pull
+      # request whose branch was added above), so that build can be installed
+      # on a phone. No dispatch input can skip it; it is skipped only when the
+      # secret is unavailable (fork PRs cannot read secrets).
       # APPDROP_UPDATE_LINK is
       # required: AppDrop shows the app's update link only once, when the link
       # is first created, and this workflow deliberately does not keep it (see

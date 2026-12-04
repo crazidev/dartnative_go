@@ -48,16 +48,30 @@ license key, which is compiled into the app.
 
 ## Triggers
 
-- **`workflow_dispatch`** — run it by hand. Optional `label`, `publish_only`
-  and `artifact_build` inputs.
+- **`workflow_dispatch`** — run it by hand, on any branch. Optional `label`,
+  `publish_only` and `artifact_build` inputs. This is how you build a pull
+  request whose branch is not on the list below.
 - **Push to `main`** — builds, uploads artifacts and publishes to AppDrop.
 - **Push a `v*` tag** — builds, uploads artifacts and publishes.
-- **Pull request** — builds, uploads artifacts and publishes, so a branch
-  build can be installed on a phone.
+- **Pull request** — does not build, unless the pull request's head branch
+  has been added to the allowlist in
+  [`.github/workflows/ios.yml`](../.github/workflows/ios.yml) (the `fromJSON`
+  array in the build job's `if`). Any other pull request is skipped before a
+  runner starts, so it does not use macOS minutes. The same path filter as
+  before still applies to a branch that is listed.
 
-Every build publishes; there is no `publish` input to turn it off. The step is
-skipped only when `APPDROP_UPDATE_LINK` is unavailable (fork PRs cannot read
-repository secrets). For a build with no publishing at all, use
+```sh
+# Build a branch that is not on the allowlist
+gh workflow run ios.yml --ref <branch>
+```
+
+To opt a branch in, add its name to that array and merge the change to the
+pull request's base (or commit it on the branch itself). The next pull-request
+event for that branch then builds. Until then, use the manual run above.
+
+Every build that runs publishes; there is no `publish` input to turn it off.
+The step is skipped only when `APPDROP_UPDATE_LINK` is unavailable (fork PRs
+cannot read repository secrets). For a build with no publishing at all, use
 `ios-unsigned.yml`.
 
 ### Re-publishing without rebuilding
