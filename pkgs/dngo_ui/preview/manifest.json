@@ -23,7 +23,7 @@
     "package:dngo_ui/src/devtool/inspect/devtool_widgets.dart": "-259566fdfa83d0d0",
     "package:dngo_ui/src/devtool/inspect/log_list_view.dart": "-4bd416e461dc2034",
     "package:dngo_ui/src/devtool/inspect/network_detail_view.dart": "-50161ae9508b944f",
-    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "55e174a5934ee5ce",
+    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "7f24ed59ae4ebc0c",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart": "625f3c3245a5f82b",
     "package:dngo_ui/src/launcher/project_card.dart": "11466342da8b8370",
     "package:dngo_ui/src/launcher/recent_projects_list.dart": "5c48f589fe18a000",
@@ -87,11 +87,10 @@
       "builtIn": true,
       "hasFontFile": false,
       "url": null,
-      "glyphCount": 38,
+      "glyphCount": 36,
       "names": [
         "app",
         "app_fill",
-        "arrow_up_arrow_down",
         "chevron_left",
         "chevron_right",
         "circle",
@@ -123,7 +122,6 @@
         62665,
         62685,
         62688,
-        62751,
         63074,
         63205,
         63259,
@@ -1822,7 +1820,7 @@
       "codePoints": []
     }
   ],
-  "iconFontsHash": "3e4222bf2a5d9526",
+  "iconFontsHash": "1a41b83ccfe7103e",
   "fonts": [],
   "profile": false,
   "supportedPlugins": {
@@ -1837,10 +1835,10 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-04T06:00:04.665603Z",
+    "builtAt": "2026-12-04T06:07:59.783276Z",
     "dngoVersion": "0.1.0",
     "entryPoint": "package:dngo_ui/main.dart",
     "moduleCount": 17,
-    "byteSize": 622494
+    "byteSize": 622337
   }
 }

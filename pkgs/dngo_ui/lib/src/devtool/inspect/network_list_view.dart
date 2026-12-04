@@ -162,8 +162,6 @@ class _NetworkListViewState extends State<NetworkListView> {
             ),
             BarButtonItem(
               title: _sortLabel,
-              icon: 'arrow.up.arrow.down',
-              fontIcon: CupertinoIcons.arrow_up_arrow_down,
               titleStyle: barStyle,
               onPressed: _cycleSort,
             ),
@@ -341,24 +339,19 @@ class _NetworkListViewState extends State<NetworkListView> {
         ),
       );
     }
-    return FastList(
-      itemCount: visible.length,
+    return ListView.separated(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      itemCount: visible.length,
+      separatorBuilder: (context, index) =>
+          Divider(color: theme.background, height: 2, thickness: 2),
       itemBuilder: (context, index) {
         final callIndex = visible[index];
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ConnectionRow(
-              theme: theme,
-              call: widget.calls[callIndex],
-              sequence: networkCallSequence(widget.calls, callIndex),
-              radius: _groupRadius(index, visible.length),
-              onTap: () => widget.onOpen(callIndex),
-            ),
-            if (index != visible.length - 1)
-              Divider(color: theme.background, height: 2, thickness: 2),
-          ],
+        return _ConnectionRow(
+          theme: theme,
+          call: widget.calls[callIndex],
+          sequence: networkCallSequence(widget.calls, callIndex),
+          radius: _groupRadius(index, visible.length),
+          onTap: () => widget.onOpen(callIndex),
         );
       },
     );
@@ -402,101 +395,104 @@ class _ConnectionRow extends StatelessWidget {
         borderRadius: radius,
         child: ColoredBox(
           color: theme.secondary,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: _dotColor(theme, call),
-                        shape: BoxShape.circle,
+          child: SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: _dotColor(theme, call),
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      formatDevToolClock(call.startedAt),
-                      style: TextStyle(
-                        color: theme.foreground,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(width: 8),
+                      Text(
+                        formatDevToolClock(call.startedAt),
+                        style: TextStyle(
+                          color: theme.foreground,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '#$sequence',
-                      style: TextStyle(
-                        color: theme.mutedForeground,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                      const SizedBox(width: 8),
+                      Text(
+                        '#$sequence',
+                        style: TextStyle(
+                          color: theme.mutedForeground,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    if (secure) ...[
-                      const SizedBox(width: 6),
+                      if (secure) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          CupertinoIcons.lock_fill,
+                          size: 11,
+                          color: theme.mutedForeground,
+                        ),
+                      ],
+                      const Spacer(),
                       Icon(
-                        CupertinoIcons.lock_fill,
-                        size: 11,
+                        CupertinoIcons.chevron_right,
+                        size: 14,
                         color: theme.mutedForeground,
                       ),
                     ],
-                    const Spacer(),
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 14,
-                      color: theme.mutedForeground,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  displayEndpoint(call.url),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: theme.cardForeground,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.1,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    _MethodBadge(method: call.method),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _statusLine(call),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: theme.mutedForeground,
-                          fontSize: 12,
+                  const SizedBox(height: 3),
+                  Text(
+                    displayEndpoint(call.url),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: theme.cardForeground,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      _MethodBadge(method: call.method),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _statusLine(call),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.mutedForeground,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                    ),
-                    Text(
-                      '↑ ${formatByteSize(call.request.byteLength)}',
-                      style: TextStyle(
-                        color: theme.mutedForeground,
-                        fontSize: 11,
+                      Text(
+                        '↑ ${formatByteSize(call.request.byteLength)}',
+                        style: TextStyle(
+                          color: theme.mutedForeground,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '↓ ${formatByteSize(down)}',
-                      style: TextStyle(
-                        color: theme.mutedForeground,
-                        fontSize: 11,
+                      const SizedBox(width: 8),
+                      Text(
+                        '↓ ${formatByteSize(down)}',
+                        style: TextStyle(
+                          color: theme.mutedForeground,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
