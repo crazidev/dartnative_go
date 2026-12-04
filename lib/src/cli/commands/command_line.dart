@@ -3,6 +3,7 @@ import 'dart:io';
 /// Commands exposed by the `dart_go` executable.
 enum DartGoCommand {
   start,
+  run,
   open,
   doctor,
   version,
@@ -51,6 +52,24 @@ class DartGoCommandLine {
   /// `open --qr`: also render the link as a terminal QR code.
   final bool deepLinkQr;
 
+  /// `run --device=<id>`: explicit simulator/emulator/device id for JIT.
+  final String? jitDeviceId;
+
+  /// `run -t` / `--target=`: Dart entrypoint for the development build.
+  final String? jitTarget;
+
+  /// `run --use-application-binary=`: reuse a debug `.app`/APK (fast path).
+  final String? jitUseApplicationBinary;
+
+  /// `run --dn=<path>`: override the `dn` executable.
+  final String? jitDnPath;
+
+  /// `run --allow-physical`: allow physical devices (default: simulators only).
+  final bool jitAllowPhysical;
+
+  /// Extra args forwarded to `dn run` after the structured flags.
+  final List<String> jitExtraArgs;
+
   const DartGoCommandLine({
     required this.command,
     required this.commandArgs,
@@ -68,6 +87,12 @@ class DartGoCommandLine {
     this.deepLinkName,
     this.deepLinkDevice = false,
     this.deepLinkQr = false,
+    this.jitDeviceId,
+    this.jitTarget,
+    this.jitUseApplicationBinary,
+    this.jitDnPath,
+    this.jitAllowPhysical = false,
+    this.jitExtraArgs = const [],
   });
 
   factory DartGoCommandLine.parse(
@@ -116,6 +141,9 @@ class DartGoCommandLine {
     }
     if (first == 'create') {
       return _simple(DartGoCommand.create, args.skip(1).toList(), baseDir);
+    }
+    if (first == 'run') {
+      return _run(args.skip(1).toList(), baseDir, env);
     }
     if (first == 'open') {
       return _open(args.skip(1).toList(), baseDir);
@@ -203,6 +231,94 @@ class DartGoCommandLine {
       return _isTruthyEnv(qrEnv);
     }
     return true;
+  }
+
+  static DartGoCommandLine _run(
+    List<String> args,
+    Directory baseDir,
+    Map<String, String> env,
+  ) {
+    // `--device` without a value means "auto-pick a simulator" (null id).
+    // `--device=<id>` / `-d <id>` pin a concrete target.
+    String? deviceId = _flagValueOrNull(args, 'device') ?? _flagValueOrNull(args, 'd');
+    if (deviceId != null &&
+        (deviceId == 'true' ||
+            deviceId == 'auto' ||
+            deviceId.isEmpty ||
+            deviceId.startsWith('-'))) {
+      deviceId = null;
+    }
+
+    final extras = <String>[];
+    for (var i = 0; i < args.length; i++) {
+      final arg = args[i];
+      if (_isRunStructuredFlag(arg)) {
+        // Skip the value of `--flag value` pairs when present.
+        if (!arg.contains('=') &&
+            _runFlagsTakingValue.contains(arg) &&
+            i + 1 < args.length) {
+          i++;
+        }
+        continue;
+      }
+      extras.add(arg);
+    }
+
+    return DartGoCommandLine(
+      command: DartGoCommand.run,
+      commandArgs: args,
+      projectDir: _projectDir(args, baseDir),
+      startPort: 8088,
+      endPort: 8098,
+      host: _value(args, 'host'),
+      verbose: args.contains('-v') || args.contains('--verbose'),
+      broadcast: true,
+      qrCode: true,
+      rebuildAst: true,
+      profile: false,
+      jitDeviceId: deviceId,
+      jitTarget:
+          _flagValueOrNull(args, 'target') ?? _flagValueOrNull(args, 't'),
+      jitUseApplicationBinary: _flagValueOrNull(
+        args,
+        'use-application-binary',
+      ),
+      jitDnPath: _flagValueOrNull(args, 'dn') ?? env['DN_PATH'],
+      jitAllowPhysical: args.contains('--allow-physical'),
+      jitExtraArgs: extras,
+    );
+  }
+
+  static const _runFlagsTakingValue = {
+    '--project',
+    '--device',
+    '-d',
+    '--target',
+    '-t',
+    '--use-application-binary',
+    '--dn',
+    '--host',
+  };
+
+  static bool _isRunStructuredFlag(String arg) {
+    if (_runFlagsTakingValue.contains(arg)) return true;
+    const exact = {
+      '--allow-physical',
+      '-v',
+      '--verbose',
+    };
+    if (exact.contains(arg)) return true;
+    const prefixes = [
+      '--project=',
+      '--device=',
+      '-d=',
+      '--target=',
+      '-t=',
+      '--use-application-binary=',
+      '--dn=',
+      '--host=',
+    ];
+    return prefixes.any(arg.startsWith);
   }
 
   static DartGoCommandLine _open(List<String> args, Directory baseDir) {
@@ -300,8 +416,23 @@ class DartGoCommandLine {
       if (name == 'p' && arg.startsWith('-p=')) return arg.substring(3);
       if (arg == '--$name' && i + 1 < args.length) return args[i + 1];
       if (name == 'p' && arg == '-p' && i + 1 < args.length) return args[i + 1];
+      if (name.length == 1 && arg == '-$name' && i + 1 < args.length) {
+        return args[i + 1];
+      }
+      if (name.length == 1 && arg.startsWith('-$name=')) {
+        return arg.substring(3);
+      }
     }
     return null;
+  }
+
+  /// Like [_value], but returns null when the next token is another flag
+  /// (so bare `--device` means auto-pick rather than eating `--verbose`).
+  static String? _flagValueOrNull(List<String> args, String name) {
+    final value = _value(args, name);
+    if (value == null) return null;
+    if (value.startsWith('-')) return null;
+    return value;
   }
 
   static bool _isTruthyEnv(String? value) {

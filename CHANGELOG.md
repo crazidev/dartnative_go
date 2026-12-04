@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`dngo run` — JIT development builds on simulators/emulators** — ship the
+  project as a native Dart debug/JIT app via `dn run` so plugins execute as
+  real FFI (no Go interpreter bridges). DartNative attaches over the network
+  (VM service) for continued hot reload. Prefer this path on simulators;
+  keep `dngo start` for physical devices where the interpreter is faster.
+  See [docs/development_builds.md](docs/development_builds.md).
+  - Auto-picks the first available simulator/emulator (`dn devices`).
+  - Supports `--use-application-binary` for network attach to an existing
+    debug `.app`/APK, plus `--host` for LAN/NAT advertise.
+  - `dngo doctor` tips unsupported plugins toward `dngo run` on simulators.
+
 ### Toolchain
 - **DartNative 1.10.1** — moved the SDK pin from 1.8.0 and re-resolved the workspace (`dn pub upgrade`). First-party plugins advanced within their constraints: `dartnative_audio` 1.0.3, `dartnative_live_activities` 0.1.2, `dartnative_media_picker` 1.2.0, `dartnative_notifications` 1.1.0, `dartnative_onnxruntime` 1.6.7, `dartnative_permissions` 1.0.2, `dartnative_shared_preferences` 1.1.1, `dartnative_social_sign_in` 1.0.3, `dartnative_splash` 1.0.3, `dartnative_supertonic_tts` 1.0.3, `dartnative_video_player` 1.3.3.
   - `dartnative_onnxruntime` 1.6.7 vendors `onnxruntime.xcframework`, so the CI-only onnxruntime CocoaPods mirror workaround is retired.

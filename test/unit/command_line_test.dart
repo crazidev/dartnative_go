@@ -140,6 +140,43 @@ void main() {
       );
     });
 
+    test('parses run (JIT development build) options', () {
+      final parsed = DartGoCommandLine.parse([
+        'run',
+        '--project=/tmp/example',
+        '--device=emulator-5554',
+        '-t',
+        'lib/main.dart',
+        '--host=10.0.0.5',
+        '--use-application-binary=build/app.apk',
+        '--dn=/opt/dn',
+        '--allow-physical',
+        '--no-pub',
+      ], currentDir: cwd);
+
+      expect(parsed.command, DartGoCommand.run);
+      expect(parsed.projectDir.path, '/tmp/example');
+      expect(parsed.jitDeviceId, 'emulator-5554');
+      expect(parsed.jitTarget, 'lib/main.dart');
+      expect(parsed.host, '10.0.0.5');
+      expect(parsed.jitUseApplicationBinary, 'build/app.apk');
+      expect(parsed.jitDnPath, '/opt/dn');
+      expect(parsed.jitAllowPhysical, isTrue);
+      expect(parsed.jitExtraArgs, contains('--no-pub'));
+    });
+
+    test('run --device without value auto-picks a simulator', () {
+      final parsed = DartGoCommandLine.parse([
+        'run',
+        '--device',
+        '--verbose',
+      ], currentDir: cwd);
+
+      expect(parsed.command, DartGoCommand.run);
+      expect(parsed.jitDeviceId, isNull);
+      expect(parsed.verbose, isTrue);
+    });
+
     test('supports disabling QR via --no-qr, --no-qrcode, --qr=false, and env', () {
       expect(
         DartGoCommandLine.parse(['start', '--no-qr'], currentDir: cwd).qrCode,

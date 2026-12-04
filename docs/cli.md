@@ -67,11 +67,37 @@ dngo open dartnativego://open?url=10.0.0.5%3A8088
 
 ---
 
+## `dngo run`
+
+Ships a **JIT development build** of the project on a simulator or emulator
+and lets DartNative attach over the network. Plugins run as real compiled
+Dart + FFI — no Go interpreter bridges. Prefer this on simulators; keep
+[`dngo start`](#dngo-start) for physical devices. Full guide:
+[Development Builds](development_builds.md).
+
+```sh
+dngo run
+dngo run --project=/path/to/my_app
+dngo run -d emulator-5554
+dngo run --use-application-binary=build/ios/iphonesimulator/Runner.app
+```
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--project=<path>` | cwd | App directory. |
+| `-d, --device=<id>` | first sim/emulator | Device id from `dn devices`. |
+| `-t, --target=<file>` | `dn` default | Dart entrypoint. |
+| `--use-application-binary=<path>` | — | Reuse a debug binary and attach over the network. |
+| `--host=<ip>` | — | LAN/NAT host advertised for attach tooling. |
+| `--dn=<path>` | `dn` on PATH | Override the DartNative CLI (`DN_PATH` also works). |
+| `--allow-physical` | off | Allow physical devices (otherwise simulators only). |
+
 ## `dngo start`
 
-Starts the live dev server: HTTP bundle serving, WebSocket hot reload, UDP
-discovery beacon, and a terminal QR code. This is the default command, so
-`dngo` alone is equivalent to `dngo start`.
+Starts the live Go interpreter server: HTTP bundle serving, WebSocket hot
+reload, UDP discovery beacon, and a terminal QR code. Best on physical
+devices. This is the default command, so `dngo` alone is equivalent to
+`dngo start`.
 
 ```sh
 dngo start [options] [project-directory]

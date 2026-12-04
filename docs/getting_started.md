@@ -5,7 +5,7 @@ on a real device. Total time: ~10 minutes.
 
 ## What you're building
 
-Two processes work together:
+Two processes work together on physical devices:
 
 1. **DartNative Go app** — a native iOS/Android shell (this repo) installed on
    your device once. It contains a Dart interpreter and all native bridges.
@@ -14,6 +14,11 @@ Two processes work together:
 
 You edit Dart files in any DartNative project; the app on your phone reloads
 in milliseconds. No Xcode/Android Studio builds after the initial install.
+
+On a **simulator or emulator**, prefer a JIT [development build](development_builds.md)
+instead (`dngo run`): plugins run without Go bridges, and DartNative attaches
+over the network. JIT is faster on simulators; the Go interpreter is faster on
+real devices.
 
 ```
  your computer                         your phone

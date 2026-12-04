@@ -15,6 +15,7 @@ under 50 ms — no native recompilation.
 | [Architecture by feature](architecture/README.md) | Per-feature ownership, flows, and invariants. |
 | [Dev Server & Protocol](dev_server.md) | HTTP endpoints, WebSocket messages, discovery beacons, dependency packaging. |
 | [Runtime Modes](runtime_modes.md) | AST mode vs Source mode — what they are and when to use which. |
+| [Development Builds](development_builds.md) | `dngo run`: JIT on simulators/emulators so plugins work without Go bridges. |
 | [Hot Reload](hot_reload.md) | How state survives a reload: declaration cells, generations, module reuse. |
 | [Testing](testing.md) | The test lab layout, how to run suites, and the UI automation protocol. |
 | [Tools & Code Generation](tools.md) | Bridge generation, AST bundling, app assets, theme tokens. |

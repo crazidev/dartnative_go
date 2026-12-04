@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
 import 'package:dartnative_go/src/cli/commands/command_line.dart';
 import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
+import 'package:dartnative_go/src/cli/commands/jit_dev_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
 import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dartnative_go/src/cli/server/server.dart';
@@ -25,6 +26,8 @@ Future<void> main(List<String> args) async {
     case DartGoCommand.doctor:
       _runDoctor(cli.projectDir);
       return;
+    case DartGoCommand.run:
+      exit(await runJitDevCommand(cli));
     case DartGoCommand.dap:
       await runDartNativeDap(cli.commandArgs);
       return;
@@ -210,7 +213,8 @@ USAGE:
   dngo <command> [arguments]
 
 AVAILABLE COMMANDS:
-  start          Start live dev server with QR code, asset serving & hot reload (default)
+  start          Start live Go interpreter server (best on physical devices)
+  run            Ship a JIT development build on a simulator/emulator (plugins without bridges)
   open           Open a project in the app through a dartnativego:// deep link
   dap            Start DAP (Debug Adapter Protocol) server for VS Code debugging
   debug_adapter  Alias for 'dap'
@@ -220,6 +224,17 @@ AVAILABLE COMMANDS:
   create         Run dn create, select supported plugins, and generate config
   version        Display CLI version and bundled native plugin compatibility matrix
   help           Show this help message
+
+OPTIONS FOR 'run':
+      --project=<path>        Path to DartNative project directory (default: current directory)
+  -d, --device=<id>           Simulator/emulator id (default: first available sim/emulator)
+  -t, --target=<file>         Dart entrypoint (default: lib/main.dart via dn)
+      --use-application-binary=<path>
+                              Reuse a debug .app/APK and attach over the network
+      --host=<ip>             LAN/NAT host advertised for network attach
+      --dn=<path>             Override the dn executable (or set DN_PATH)
+      --allow-physical        Allow physical devices (default: simulators/emulators only)
+  -v, --verbose               Forwarded; also enables dngo banner detail
 
 OPTIONS FOR 'open':
       --url=<host:port>       Dev server address to open (or pass a whole link)
@@ -254,6 +269,8 @@ OPTIONS FOR 'start':
 EXAMPLES:
   dngo start
   dngo start --project=/path/to/my_app
+  dngo run --project=/path/to/my_app
+  dngo run -d emulator-5554 --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk
   dngo start --project=/path/to/my_app --rebuild-ast
   dngo start -p 8090
   dngo open --url=192.168.1.10:8088 --device
