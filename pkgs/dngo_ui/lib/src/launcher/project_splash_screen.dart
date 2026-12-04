@@ -10,16 +10,24 @@ const String fetchingProjectMetadataLabel = 'Fetching project metadata';
 /// Shown with the project branding while assets and the AST bundle finish.
 const String loadingProjectAssetsLabel = 'Loading assets & ASTs...';
 
+/// How long a launch keeps the fetching screen up while the splash image is
+/// downloaded into the image cache, after the manifest has loaded.
+const Duration splashImagePrecacheBudget = Duration(seconds: 2);
+
 /// Renders the project splash while a launch is in progress.
 ///
 /// Two phases:
 ///
 /// 1. [metadataReady] is false. The screen is only a centered progress
 ///    indicator and [fetchingProjectMetadataLabel]. Name, icon, and splash
-///    color stay hidden so a placeholder project cannot flash.
+///    color stay hidden so a placeholder project cannot flash. The host keeps
+///    this phase up after the manifest arrives, for at most
+///    [splashImagePrecacheBudget], while the splash image is precached.
 /// 2. [metadataReady] is true. The app name, splash (or icon), and splash
 ///    color stay on screen while the host keeps loading assets and ASTs.
 ///    [statusMessage] and the download bar describe that remaining work.
+///    Network images use the standard cache so a precached splash paints
+///    immediately instead of downloading again.
 ///
 /// When no splash color is configured, the screen uses the shell
 /// [ShadcnTheme] background so it follows light and dark mode. A configured
@@ -105,7 +113,7 @@ class ProjectSplashScreen extends StatelessWidget {
         width: 100,
         height: 100,
         fit: BoxFit.contain,
-        cachePolicy: ImageCachePolicy.none,
+        cachePolicy: ImageCachePolicy.standard,
       );
     }
     final icon = iconBytes;
@@ -118,7 +126,7 @@ class ProjectSplashScreen extends StatelessWidget {
         width: 90,
         height: 90,
         fit: BoxFit.contain,
-        cachePolicy: ImageCachePolicy.none,
+        cachePolicy: ImageCachePolicy.standard,
       );
     }
     return Image.asset('assets/app-logo.png', width: 90, height: 90);

@@ -49,8 +49,16 @@ Open the deployment URL in the DartNative Go app.
 
 1. Until the app name, icon, splash image, and splash color are loaded, the
    screen is only a centered progress indicator and "Fetching project metadata".
-2. Those details then stay on screen while the remaining assets and the AST
-   bundle download. The status line under the branding tracks that work.
+2. After that metadata arrives, the splash image is fetched into the image
+   cache. The fetching screen stays up until the image is cached, for at most
+   two seconds, so the branded splash does not appear empty.
+3. The name, image, and splash color then stay on screen while the remaining
+   assets and the AST bundle download. The status line under the branding
+   tracks that work.
+
+The package name shown on a server card comes from `dngo.config.dart`
+(`dngo UI`). The card reads it from the server manifest when the host still
+has the hostname.
 
 The launcher row shows the app name and loads the project icon with
 `Image.network`. The icon is fetched into the image cache before that widget

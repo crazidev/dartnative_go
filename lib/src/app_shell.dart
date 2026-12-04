@@ -979,6 +979,37 @@ class _DartNativeGoState extends State<DartNativeGo> {
     );
   }
 
+  /// Downloads the splash and icon into [ImageCache] so the branded splash
+  /// paints them immediately. Bytes already in [meta] skip the network.
+  /// The wait stops as soon as both URLs are cached, and never exceeds
+  /// [splashImagePrecacheBudget].
+  Future<void> _precacheLaunchImages(ProjectLaunchMetadata meta) async {
+    final urls = <String>[
+      if ((meta.splashBytes == null || meta.splashBytes!.isEmpty) &&
+          meta.splashUrl != null &&
+          meta.splashUrl!.isNotEmpty)
+        meta.splashUrl!,
+      if ((meta.iconBytes == null || meta.iconBytes!.isEmpty) &&
+          meta.iconUrl != null &&
+          meta.iconUrl!.isNotEmpty &&
+          meta.iconUrl != meta.splashUrl)
+        meta.iconUrl!,
+    ];
+    if (urls.isEmpty) return;
+    final deadline = DateTime.now().add(splashImagePrecacheBudget);
+    await Future.wait(
+      urls.map((url) async {
+        try {
+          await precacheImage(NetworkImage(url));
+        } catch (_) {}
+      }),
+    );
+    while (DateTime.now().isBefore(deadline)) {
+      if (urls.every(ImageCache.isCached)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+  }
+
   /// Puts the launch splash on the project's name, icon, and splash color.
   ///
   /// Called once those fields (and their image bytes) are loaded, and before
@@ -1073,6 +1104,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
         if (!loaded.hasRaster) {
           loaded = await _bundleLoader.loadLaunchImages(loaded);
         }
+        if (!mounted || launchSeq != _reloadSeq) return;
+        await _precacheLaunchImages(loaded);
         if (!mounted || launchSeq != _reloadSeq) return;
         _showLaunchMetadata(loaded, serverUrl);
         _scanner.cacheLaunchMetadata(serverUrl, loaded);
