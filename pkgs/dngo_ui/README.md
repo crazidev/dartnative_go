@@ -24,7 +24,7 @@ callbacks.
 
 ### Vercel
 
-Connect this directory as a Vercel project named `dartnative_go-dngo-ui` on
+Connect this directory as a Vercel project named `dartnative_go-dngo_ui` on
 the same GitHub repository as the example and playground apps. The GitHub
 integration then rebuilds it on every commit: `node scripts/build-preview.mjs`
 installs DartNative, runs `dngo build preview`, and publishes `dist/`. Open

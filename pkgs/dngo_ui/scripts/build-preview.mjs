@@ -24,9 +24,11 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -68,24 +70,84 @@ function commandExists(command) {
   return result.status === 0;
 }
 
+function bottomsheetReady(dir) {
+  return existsSync(join(dir, 'pubspec.yaml'));
+}
+
+// The workspace pubspecs point at a sibling checkout. Vercel's build can see
+// the rest of this repo, but the directory next to the clone is not always
+// writable, so the checkout itself lives under $TMPDIR and the pubspecs are
+// pointed at it when the sibling path cannot be created.
 function ensureBottomsheet() {
-  // pkgs/dngo_ui/pubspec.yaml resolves this path from the package directory.
-  const dest = resolve(projectDir, '../../../dartnative_bottomsheet');
-  if (existsSync(join(dest, 'pubspec.yaml'))) {
-    log(`native_bottomsheet: ${dest}`);
+  const sibling = resolve(repoRoot, '../dartnative_bottomsheet');
+  if (bottomsheetReady(sibling)) {
+    log(`native_bottomsheet: ${sibling}`);
     return;
   }
-  log(`cloning native_bottomsheet (${bottomsheetRef}) into ${dest}`);
-  mkdirSync(resolve(dest, '..'), { recursive: true });
-  run('git', [
-    'clone',
-    '--depth',
-    '1',
-    '--branch',
-    bottomsheetRef,
-    bottomsheetRepo,
-    dest,
-  ]);
+  const cache = join(tmpdir(), 'dartnative_bottomsheet');
+  if (!bottomsheetReady(cache)) {
+    rmSync(cache, { recursive: true, force: true });
+    log(`cloning native_bottomsheet (${bottomsheetRef}) into ${cache}`);
+    run('git', [
+      'clone',
+      '--depth',
+      '1',
+      '--branch',
+      bottomsheetRef,
+      bottomsheetRepo,
+      cache,
+    ]);
+  } else {
+    log(`native_bottomsheet cache: ${cache}`);
+  }
+  let linked = false;
+  try {
+    mkdirSync(resolve(sibling, '..'), { recursive: true });
+    if (existsSync(sibling)) rmSync(sibling, { recursive: true, force: true });
+    symlinkSync(cache, sibling, 'dir');
+    linked = bottomsheetReady(sibling);
+  } catch (error) {
+    log(`sibling link skipped: ${error.message}`);
+  }
+  if (linked) {
+    log(`native_bottomsheet: ${sibling} -> ${cache}`);
+    return;
+  }
+  const pattern = /^(\s*path:\s*)(?:\.\.\/)+dartnative_bottomsheet\s*$/;
+  const pubs = [
+    join(repoRoot, 'pubspec.yaml'),
+    join(repoRoot, 'example/pubspec.yaml'),
+    join(projectDir, 'pubspec.yaml'),
+  ];
+  let rewritten = 0;
+  for (const file of pubs) {
+    if (!existsSync(file)) continue;
+    const lines = readFileSync(file, 'utf8').split('\n');
+    let changed = false;
+    const next = lines.map((line) => {
+      const match = line.match(pattern);
+      if (!match) return line;
+      changed = true;
+      return `${match[1]}${cache}`;
+    });
+    if (!changed) continue;
+    writeFileSync(file, next.join('\n'));
+    rewritten += 1;
+    log(`pubspec path -> ${cache} (${file})`);
+  }
+  if (rewritten === 0) {
+    fail(`native_bottomsheet is not at ${sibling} and no pubspec path could be retargeted`);
+  }
+}
+
+function ensureRepoRoot() {
+  const entry = join(repoRoot, 'bin/dngo.dart');
+  if (existsSync(entry)) return;
+  fail(
+    `cannot see ${entry}. The Vercel root directory is pkgs/dngo_ui, and this ` +
+      'build runs the repo CLI. Enable "Include files outside the root directory ' +
+      'in the Build Step" on the project.',
+  );
 }
 
 function ensureDartNative() {
@@ -198,6 +260,9 @@ function rebase(manifest, base) {
 }
 
 function main() {
+  log(`node ${process.version}`);
+  log(`repo ${repoRoot}`);
+  ensureRepoRoot();
   ensureBottomsheet();
   ensureDartNative();
   buildBundle();
