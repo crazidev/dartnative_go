@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_simulator:
+        description: Build only the unsigned device IPA (skip the Simulator .app)
+        required: false
+        default: false
+        type: boolean
       artifact_build:
         description: Build number of the IPA artifact to re-publish (defaults to the newest)
         required: false
@@ -93,7 +98,7 @@ jobs:
     # tags always build. Example, once a branch should build on its pull
     # request:
     #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
-    if: ${{ !inputs.publish_only && (github.event_name != 'pull_request' || contains(fromJSON('[]'), github.head_ref)) }}
+    if: ${{ !inputs.publish_only && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d"]'), github.head_ref)) }}
     runs-on: macos-latest
     timeout-minutes: 90
 
@@ -483,12 +488,14 @@ jobs:
 
       # Release mode cannot be built for the Simulator, so use debug.
       - name: Build Simulator app
+        if: ${{ !inputs.skip_simulator }}
         run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
 
       # Uploaded as the .app directory itself (no `ditto` zip): the artifact
       # is already stored as a zip by upload-artifact, and keeping the bundle
       # intact means it can be dragged straight into an iOS Simulator.
       - name: Collect Simulator app
+        if: ${{ !inputs.skip_simulator }}
         id: simulator
         run: |
           set -euo pipefail
@@ -509,6 +516,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Simulator app
+        if: ${{ !inputs.skip_simulator }}
         uses: actions/upload-artifact@v4
         with:
           name: dngo-simulator-${{ env.BUILD_NUMBER }}
