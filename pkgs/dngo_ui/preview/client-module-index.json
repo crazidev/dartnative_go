@@ -1,10 +1,16 @@
 {
   "version": 1,
-  "fingerprint": "-37b66a3992cdeb41",
+  "fingerprint": "6f30087888c524fd",
   "modules": [
     "package:dngo_ui/main.dart",
     "package:dngo_ui/src/devtool/host_devtool_button.dart",
     "package:dngo_ui/src/devtool/host_devtool_sheet.dart",
+    "package:dngo_ui/src/devtool/inspect/devtool_demo_data.dart",
+    "package:dngo_ui/src/devtool/inspect/devtool_records.dart",
+    "package:dngo_ui/src/devtool/inspect/devtool_widgets.dart",
+    "package:dngo_ui/src/devtool/inspect/log_list_view.dart",
+    "package:dngo_ui/src/devtool/inspect/network_detail_view.dart",
+    "package:dngo_ui/src/devtool/inspect/network_list_view.dart",
     "package:dngo_ui/src/launcher/host_launcher.dart",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart",
     "package:dngo_ui/src/launcher/project_card.dart",

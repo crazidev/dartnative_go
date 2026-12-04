@@ -12,12 +12,18 @@
   "astPending": false,
   "astModuleFingerprints": {
     "package:dngo_ui/main.dart": "1037bdf85e7f771",
-    "package:dngo_ui/src/launcher/host_launcher.dart": "-44ee340f5cf6dadf",
+    "package:dngo_ui/src/launcher/host_launcher.dart": "3b5ea8499feb32e5",
     "package:dngo_ui/src/devtool/host_devtool_button.dart": "7590fe5094552ccc",
     "package:dngo_ui/src/theme/host_ui_theme.dart": "44c9b611597fa795",
     "package:dngo_ui/src/theme/shadcn_theme.dart": "-7539aec180d35794",
     "package:dngo_ui/src/theme/theme_storage.dart": "-2c8dfa11716d03c6",
-    "package:dngo_ui/src/devtool/host_devtool_sheet.dart": "2f7d0aa9b9939418",
+    "package:dngo_ui/src/devtool/host_devtool_sheet.dart": "4b062419695266e1",
+    "package:dngo_ui/src/devtool/inspect/devtool_demo_data.dart": "4ab0bd1a8111030a",
+    "package:dngo_ui/src/devtool/inspect/devtool_records.dart": "3b199d66e25993ec",
+    "package:dngo_ui/src/devtool/inspect/devtool_widgets.dart": "-259566fdfa83d0d0",
+    "package:dngo_ui/src/devtool/inspect/log_list_view.dart": "-4bd416e461dc2034",
+    "package:dngo_ui/src/devtool/inspect/network_detail_view.dart": "-50161ae9508b944f",
+    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "-33ed13d425e2a3d3",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart": "625f3c3245a5f82b",
     "package:dngo_ui/src/launcher/project_card.dart": "11466342da8b8370",
     "package:dngo_ui/src/launcher/recent_projects_list.dart": "5c48f589fe18a000",
@@ -81,12 +87,15 @@
       "builtIn": true,
       "hasFontFile": false,
       "url": null,
-      "glyphCount": 26,
+      "glyphCount": 32,
       "names": [
         "app",
         "app_fill",
+        "chevron_left",
         "chevron_right",
         "circle",
+        "eye",
+        "eye_slash",
         "gear_alt",
         "gear_alt_fill",
         "house_alt",
@@ -99,14 +108,17 @@
       ],
       "codePoints": [
         62199,
+        62418,
         62419,
         62465,
         62468,
+        62500,
         62525,
         62647,
         62660,
         62685,
         62688,
+        63074,
         63205,
         63259,
         63715,
@@ -1804,7 +1816,7 @@
       "codePoints": []
     }
   ],
-  "iconFontsHash": "f12dd2f8e4b480dd",
+  "iconFontsHash": "4c0f3e3606650c8e",
   "fonts": [],
   "profile": false,
   "supportedPlugins": {
@@ -1819,10 +1831,10 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-04T03:42:33.897753Z",
+    "builtAt": "2026-12-04T05:31:47.742139Z",
     "dngoVersion": "0.1.0",
     "entryPoint": "package:dngo_ui/main.dart",
-    "moduleCount": 11,
-    "byteSize": 470642
+    "moduleCount": 17,
+    "byteSize": 597306
   }
 }
