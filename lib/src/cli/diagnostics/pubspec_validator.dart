@@ -90,7 +90,16 @@ class PubspecValidationResult {
       }
       buffer.writeln(
         '   \x1B[33m! This project includes native plugins not bundled in DartNative Go.\n'
-        '     Native method calls for these packages may fail at runtime.\x1B[0m',
+        '     Native method calls for these packages may fail under `dngo start`.\x1B[0m',
+      );
+      buffer.writeln(
+        '   \x1B[36m[TIP] On a simulator/emulator, ship a JIT development '
+        'build instead of Go bridges:\n'
+        '         dngo run --project=<app>\n'
+        '     Plugins (${unsupportedNativePlugins.join(', ')}) execute as '
+        'real Dart + FFI; DartNative attaches over the network.\n'
+        '     Keep `dngo start` for physical devices (interpreter is faster '
+        'there).\x1B[0m',
       );
     }
 

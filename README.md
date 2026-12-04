@@ -19,8 +19,11 @@ dart run tool/install_global.dart
 Once installed, use `dngo` directly anywhere:
 
 ```sh
-# Start the dev server in any DartNative project
+# Start the Go interpreter server (best on physical devices)
 dngo start
+
+# Ship a JIT development build on a simulator/emulator (plugins without bridges)
+dngo run
 
 # Check plugin compatibility and assets
 dngo doctor
