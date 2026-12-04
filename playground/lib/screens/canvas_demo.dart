@@ -16,6 +16,7 @@ import 'dart:typed_data';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_skia/dartnative_skia.dart';
+
 import 'home/demo_ui.dart';
 
 // ── SkSL liquid glass shader ─────────────────────────────────────────────────
@@ -191,7 +192,7 @@ half4 main(float2 fragCoord) {
 ''';
 
 class LiquidGlassShaderPainter extends CustomPainter {
-  final SkiaImage? image;
+  SkiaImage? image;
 
   LiquidGlassShaderPainter({this.image});
 
@@ -332,43 +333,184 @@ class GooeyBlobPainter extends CustomPainter {
 
 // ── Screen widget ─────────────────────────────────────────────────────────────
 
-class CanvasDemo extends StatefulWidget {
+class CanvasDemo extends StatelessWidget {
   const CanvasDemo({super.key});
 
   @override
-  State<CanvasDemo> createState() => _CanvasDemoState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kHomeBg,
+      extendBodyBehindAppBar: isIOS26,
+      appBar: AppBar(
+        title: Text(
+          'Canvas Surface',
+          style: TextStyle(
+            color: kTextPrimary,
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        backgroundColor: kBarBg,
+      ),
+      body: Container(
+        color: kHomeBg,
+        child: ListView(
+          children: [
+            SizedBox(
+              // Bar clearance is AUTOMATIC (extendBodyBehindAppBar +
+              // null-padding scrollable -> Scaffold applies safeTop+toolbar);
+              // keep only a small gap.
+              height: isIOS26 ? 8 : 24,
+            ),
+
+            // ── Section header ──────────────────────────────────────────────
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'GPU-accelerated canvas',
+                style: TextStyle(
+                  color: kTextPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                Platform.isAndroid
+                    ? 'CanvasSurface embeds a Skia Graphite Vulkan SurfaceView '
+                          'inside the native view hierarchy. The CustomPainter '
+                          'runs in the main Dart isolate over dart:ffi — no '
+                          'separate engine, no secondary isolate.'
+                    : 'CanvasSurface embeds a Skia Graphite CAMetalLayer inside '
+                          'the UIKit hierarchy. The CustomPainter runs in the '
+                          'main Dart isolate over dart:ffi — no separate '
+                          'engine, no secondary isolate.',
+                style: TextStyle(color: kTextSecondary, fontSize: 15),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Own State: the pulse below must not rebuild this painter.
+            const _GooeyBlobSurface(),
+            const SizedBox(height: 4),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Gooey metaball using saveLayer+blur, colorDodge, colorBurn, '
+                'and a screen-blend radial gradient. No SkSL — pure canvas ops.',
+                style: TextStyle(color: kTextSecondary, fontSize: 12),
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            const _LiquidGlassSurface(),
+            const SizedBox(height: 28),
+
+            const _ParticleSurface(),
+            const SizedBox(height: 28),
+
+            const _CoreAnimationPulse(),
+            const SizedBox(height: 32),
+
+            // ── Metadata ────────────────────────────────────────────────────
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Surface details',
+                style: TextStyle(
+                  color: kTextSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const _InfoRow(label: 'Tier 2 renderer', value: 'Skia Graphite'),
+            _InfoRow(
+              label: 'GPU backend',
+              value: Platform.isAndroid
+                  ? 'Vulkan (SurfaceView)'
+                  : 'Metal (CAMetalLayer)',
+            ),
+            _InfoRow(
+              label: 'Binary (bare tier)',
+              value: Platform.isAndroid ? '4.2 MB arm64' : '7.8 MB arm64',
+            ),
+            const _InfoRow(
+              label: 'Frame driver',
+              value: 'Display vsync (up to 120 Hz)',
+            ),
+            const _InfoRow(label: 'Isolate', value: 'Main (no secondary)'),
+            _InfoRow(
+              label: 'Tier 1 renderer',
+              value: Platform.isAndroid
+                  ? 'HWUI (RenderNode)'
+                  : 'Core Animation',
+            ),
+            _InfoRow(
+              label: 'Tier 1 cost',
+              value: Platform.isAndroid
+                  ? '0 CPU — RenderThread'
+                  : '0 CPU — render server',
+            ),
+            const SizedBox(height: 48),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _CanvasDemoState extends State<CanvasDemo> {
-  // ── Core Animation demo state ─────────────────────────────────────────────
+/// Gooey metaball. The painter lives on this [State] so a sibling `setState`
+/// (the Core Animation pulse) cannot construct a new painter and zero `_time`.
+class _GooeyBlobSurface extends StatefulWidget {
+  const _GooeyBlobSurface();
 
-  bool _visible = true;
-  double _scale = 1.0;
-  Timer? _coreAnimTimer;
+  @override
+  State<_GooeyBlobSurface> createState() => _GooeyBlobSurfaceState();
+}
 
-  // ── Frosted glass image ───────────────────────────────────────────────────
+class _GooeyBlobSurfaceState extends State<_GooeyBlobSurface> {
+  final _painter = GooeyBlobPainter();
 
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionLabel(
+          label: 'TIER 2 — SKIA GRAPHITE (GPU)',
+          subtitle: 'saveLayer + blur + colorDodge/colorBurn blend modes',
+        ),
+        const SizedBox(height: 8),
+        CanvasSurface(
+          height: 220,
+          backgroundColor: const Color(0xFFFFFFFF),
+          painter: _painter,
+        ),
+      ],
+    );
+  }
+}
+
+/// Liquid-glass shader. Image loading calls `setState` only on this subtree.
+class _LiquidGlassSurface extends StatefulWidget {
+  const _LiquidGlassSurface();
+
+  @override
+  State<_LiquidGlassSurface> createState() => _LiquidGlassSurfaceState();
+}
+
+class _LiquidGlassSurfaceState extends State<_LiquidGlassSurface> {
+  final _painter = LiquidGlassShaderPainter();
   SkiaImage? _bgImage;
-
-  // Persist painter across rebuilds so _time isn't reset by setState.
-  final _dissolvePainter = TextParticleEffect(text: 'SKIA');
 
   @override
   void initState() {
     super.initState();
-    // Toggle the Core Animation widgets every 1.6 s so observers can see
-    // UIKit's implicit animations running alongside the Skia surface.
-    _coreAnimTimer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
-      // Dart timers keep firing in background; each toggle animates and pays
-      // a full relayout. Skip while backgrounded (checked per tick — cheaper
-      // than observer wiring for a demo).
-      if (!WidgetsBinding.instance.isForeground) return;
-      setState(() {
-        _visible = !_visible;
-        _scale = _visible ? 1.0 : 0.6;
-      });
-    });
-    // Load the background image for the frosted-glass shader asynchronously.
     _loadBgImage();
   }
 
@@ -398,11 +540,10 @@ class _CanvasDemoState extends State<CanvasDemo> {
       );
       if (image != null) {
         if (!mounted) {
-          // Widget left the tree while the network/decode was in flight —
-          // drop the image so we don't leak the native handle.
           image.dispose();
           return;
         }
+        _painter.image = image;
         setState(() => _bgImage = image);
       }
     } catch (e, st) {
@@ -412,244 +553,188 @@ class _CanvasDemoState extends State<CanvasDemo> {
 
   @override
   void dispose() {
-    _coreAnimTimer?.cancel();
     _bgImage?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kHomeBg,
-      extendBodyBehindAppBar: isIOS26,
-      appBar: AppBar(
-        title: Text(
-          'Canvas Surface',
-          style: TextStyle(
-            color: kTextPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionLabel(
+          label: 'TIER 2 — SKIA GRAPHITE (GPU)',
+          subtitle: 'SkSL RuntimeEffect · liquid glass SDF shader',
+        ),
+        const SizedBox(height: 8),
+        if (_bgImage != null)
+          CanvasSurface(
+            height: 280,
+            backgroundColor: const Color(0xFFE6E0D6),
+            painter: _painter,
+          )
+        else
+          Container(
+            height: 280,
+            color: const Color(0xFFE6E0D6),
+            child: Center(
+              child: Text(
+                'Loading image…',
+                style: TextStyle(color: kTextSecondary, fontSize: 14),
+              ),
+            ),
+          ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'Two glass pills merge with a refractive gooey neck — SDF '
+            'smooth-min, UV displacement from surface normals bends the '
+            'grid background like real glass. Pure GPU via RuntimeEffect.',
+            style: TextStyle(color: kTextSecondary, fontSize: 12),
           ),
         ),
-        backgroundColor: kBarBg,
-      ),
-      body: Container(
-        color: kHomeBg,
-        child: ListView(
-          children: [
-            SizedBox(
-                // Bar clearance is AUTOMATIC (extendBodyBehindAppBar +
-                // null-padding scrollable -> Scaffold applies safeTop+toolbar);
-                // keep only a small gap.
-                height: isIOS26 ? 8 : 24),
+      ],
+    );
+  }
+}
 
-            // ── Section header ──────────────────────────────────────────────
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'GPU-accelerated canvas',
-                style: TextStyle(
-                  color: kTextPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                Platform.isAndroid
-                    ? 'CanvasSurface embeds a Skia Graphite Vulkan SurfaceView '
-                        'inside the native view hierarchy. The CustomPainter '
-                        'runs in the main Dart isolate over dart:ffi — no '
-                        'separate engine, no secondary isolate.'
-                    : 'CanvasSurface embeds a Skia Graphite CAMetalLayer inside '
-                        'the UIKit hierarchy. The CustomPainter runs in the '
-                        'main Dart isolate over dart:ffi — no separate '
-                        'engine, no secondary isolate.',
-                style: TextStyle(color: kTextSecondary, fontSize: 15),
-              ),
-            ),
-            const SizedBox(height: 20),
+/// Particle dissolve. Painter is retained so its sample phase survives rebuilds.
+class _ParticleSurface extends StatefulWidget {
+  const _ParticleSurface();
 
-            // ── Tier 2: Skia Surface — Gooey Blobs ─────────────────────────
-            _SectionLabel(
-              label: 'TIER 2 — SKIA GRAPHITE (GPU)',
-              subtitle: 'saveLayer + blur + colorDodge/colorBurn blend modes',
-            ),
-            const SizedBox(height: 8),
-            CanvasSurface(
-              height: 220,
-              backgroundColor: const Color(0xFFFFFFFF),
-              painter: GooeyBlobPainter(),
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Gooey metaball using saveLayer+blur, colorDodge, colorBurn, '
-                'and a screen-blend radial gradient. No SkSL — pure canvas ops.',
-                style: TextStyle(color: kTextSecondary, fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 28),
+  @override
+  State<_ParticleSurface> createState() => _ParticleSurfaceState();
+}
 
-            // ── Tier 2: Skia Surface — SkSL liquid glass ──────────────────
-            _SectionLabel(
-              label: 'TIER 2 — SKIA GRAPHITE (GPU)',
-              subtitle: 'SkSL RuntimeEffect · liquid glass SDF shader',
-            ),
-            const SizedBox(height: 8),
-            if (_bgImage != null)
-              CanvasSurface(
-                height: 280,
-                backgroundColor: const Color(0xFFE6E0D6),
-                painter: LiquidGlassShaderPainter(image: _bgImage),
-              )
-            else
-              Container(
-                height: 280,
-                color: const Color(0xFFE6E0D6),
-                child: Center(
-                  child: Text(
-                    'Loading image…',
-                    style: TextStyle(color: kTextSecondary, fontSize: 14),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Two glass pills merge with a refractive gooey neck — SDF '
-                'smooth-min, UV displacement from surface normals bends the '
-                'grid background like real glass. Pure GPU via RuntimeEffect.',
-                style: TextStyle(color: kTextSecondary, fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 28),
+class _ParticleSurfaceState extends State<_ParticleSurface> {
+  final _painter = TextParticleEffect(text: 'SKIA');
 
-            // ── Tier 2a: CPU particle dissolve ─────────────────────────
-            _SectionLabel(
-              label: 'TIER 2 — SKIA GRAPHITE (GPU)',
-              subtitle: 'CPU particle system · drawCircle · staggered dissolve',
-            ),
-            const SizedBox(height: 8),
-            CanvasSurface(
-              height: 260,
-              backgroundColor: const Color(0xFF0A0A1A),
-              painter: _dissolvePainter,
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Same offscreen "SKIA" texture sampled via readPixels — '
-                '~2500 particles drawn with canvas.drawCircle(). Each dot '
-                'scatters, rises, shrinks, and fades with staggered timing.',
-                style: TextStyle(color: kTextSecondary, fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 28),
-
-            // ── Tier 1: Core Animation ──────────────────────────────────────
-            _SectionLabel(
-              label: Platform.isAndroid
-                  ? 'TIER 1 — NATIVE VIEWS (HWUI)'
-                  : 'TIER 1 — CORE ANIMATION (compositor)',
-              subtitle: Platform.isAndroid
-                  ? 'Opacity + Container · native View/RenderNode'
-                  : 'Opacity + Container · native UIView/CALayer',
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: Opacity(
-                opacity: _visible ? 1.0 : 0.15,
-                child: Container(
-                  width: 120 * _scale,
-                  height: 120 * _scale,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'CA',
-                      style: TextStyle(
-                        color: Color(0xFFFFFFFF),
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                Platform.isAndroid
-                    ? 'Tier 1 widgets (Opacity + Container) map to native '
-                        'View/RenderNode — zero Skia overhead. State changes '
-                        'drive HWUI property updates natively. Tier 1 and '
-                        'Tier 2 composite on the same GPU pass.'
-                    : 'Tier 1 widgets (Opacity + Container) map to native '
-                        'UIView/CALayer — zero Skia overhead. State changes '
-                        'drive Core Animation property updates natively. Tier '
-                        '1 and Tier 2 composite on the same GPU pass.',
-                style: TextStyle(color: kTextSecondary, fontSize: 12),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // ── Metadata ────────────────────────────────────────────────────
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Surface details',
-                style: TextStyle(
-                  color: kTextSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const _InfoRow(label: 'Tier 2 renderer', value: 'Skia Graphite'),
-            _InfoRow(
-              label: 'GPU backend',
-              value: Platform.isAndroid
-                  ? 'Vulkan (SurfaceView)'
-                  : 'Metal (CAMetalLayer)',
-            ),
-            _InfoRow(
-              label: 'Binary (bare tier)',
-              value: Platform.isAndroid ? '4.2 MB arm64' : '7.8 MB arm64',
-            ),
-            const _InfoRow(label: 'Frame driver', value: 'Display vsync (up to 120 Hz)'),
-            const _InfoRow(label: 'Isolate', value: 'Main (no secondary)'),
-            _InfoRow(
-              label: 'Tier 1 renderer',
-              value:
-                  Platform.isAndroid ? 'HWUI (RenderNode)' : 'Core Animation',
-            ),
-            _InfoRow(
-              label: 'Tier 1 cost',
-              value: Platform.isAndroid
-                  ? '0 CPU — RenderThread'
-                  : '0 CPU — render server',
-            ),
-            const SizedBox(height: 48),
-          ],
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionLabel(
+          label: 'TIER 2 — SKIA GRAPHITE (GPU)',
+          subtitle: 'CPU particle system · drawCircle · staggered dissolve',
         ),
-      ),
+        const SizedBox(height: 8),
+        CanvasSurface(
+          height: 260,
+          backgroundColor: const Color(0xFF0A0A1A),
+          painter: _painter,
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'Same offscreen "SKIA" texture sampled via readPixels — '
+            '~2500 particles drawn with canvas.drawCircle(). Each dot '
+            'scatters, rises, shrinks, and fades with staggered timing.',
+            style: TextStyle(color: kTextSecondary, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Opacity + scale pulse. `setState` stays inside this widget so the canvas
+/// surfaces above are not rebuilt and their painters keep their clocks.
+class _CoreAnimationPulse extends StatefulWidget {
+  const _CoreAnimationPulse();
+
+  @override
+  State<_CoreAnimationPulse> createState() => _CoreAnimationPulseState();
+}
+
+class _CoreAnimationPulseState extends State<_CoreAnimationPulse> {
+  bool _visible = true;
+  double _scale = 1.0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Toggle every 1.6 s so observers can see the compositor animation
+    // running alongside the Skia surfaces.
+    _timer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
+      // Dart timers keep firing in background; each toggle animates and pays
+      // a full relayout. Skip while backgrounded (checked per tick — cheaper
+      // than observer wiring for a demo).
+      if (!WidgetsBinding.instance.isForeground) return;
+      setState(() {
+        _visible = !_visible;
+        _scale = _visible ? 1.0 : 0.6;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _SectionLabel(
+          label: Platform.isAndroid
+              ? 'TIER 1 — NATIVE VIEWS (HWUI)'
+              : 'TIER 1 — CORE ANIMATION (compositor)',
+          subtitle: Platform.isAndroid
+              ? 'Opacity + Container · native View/RenderNode'
+              : 'Opacity + Container · native UIView/CALayer',
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: Opacity(
+            opacity: _visible ? 1.0 : 0.15,
+            child: Container(
+              width: 120 * _scale,
+              height: 120 * _scale,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF6B21A8), Color(0xFF1D4ED8)],
+                ),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: const Center(
+                child: Text(
+                  'CA',
+                  style: TextStyle(
+                    color: Color(0xFFFFFFFF),
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            Platform.isAndroid
+                ? 'Tier 1 widgets (Opacity + Container) map to native '
+                      'View/RenderNode — zero Skia overhead. State changes '
+                      'drive HWUI property updates natively. Tier 1 and '
+                      'Tier 2 composite on the same GPU pass.'
+                : 'Tier 1 widgets (Opacity + Container) map to native '
+                      'UIView/CALayer — zero Skia overhead. State changes '
+                      'drive Core Animation property updates natively. Tier '
+                      '1 and Tier 2 composite on the same GPU pass.',
+            style: TextStyle(color: kTextSecondary, fontSize: 12),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -678,10 +763,7 @@ class _SectionLabel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: TextStyle(color: kTextSecondary, fontSize: 13),
-          ),
+          Text(subtitle, style: TextStyle(color: kTextSecondary, fontSize: 13)),
         ],
       ),
     );
@@ -705,14 +787,8 @@ class _InfoRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(color: kTextSecondary, fontSize: 14),
-          ),
-          Text(
-            value,
-            style: TextStyle(color: kTextPrimary, fontSize: 14),
-          ),
+          Text(label, style: TextStyle(color: kTextSecondary, fontSize: 14)),
+          Text(value, style: TextStyle(color: kTextPrimary, fontSize: 14)),
         ],
       ),
     );
