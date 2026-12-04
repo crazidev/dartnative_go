@@ -23,7 +23,7 @@
     "package:dngo_ui/src/devtool/inspect/devtool_widgets.dart": "-259566fdfa83d0d0",
     "package:dngo_ui/src/devtool/inspect/log_list_view.dart": "-4bd416e461dc2034",
     "package:dngo_ui/src/devtool/inspect/network_detail_view.dart": "-50161ae9508b944f",
-    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "7f24ed59ae4ebc0c",
+    "package:dngo_ui/src/devtool/inspect/network_list_view.dart": "-3e903c180ab43c11",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart": "625f3c3245a5f82b",
     "package:dngo_ui/src/launcher/project_card.dart": "11466342da8b8370",
     "package:dngo_ui/src/launcher/recent_projects_list.dart": "5c48f589fe18a000",
@@ -87,13 +87,18 @@
       "builtIn": true,
       "hasFontFile": false,
       "url": null,
-      "glyphCount": 36,
+      "glyphCount": 48,
       "names": [
         "app",
         "app_fill",
+        "arrow_up_arrow_down",
+        "checkmark",
+        "chevron_down",
         "chevron_left",
         "chevron_right",
         "circle",
+        "clock",
+        "ellipsis",
         "eye",
         "eye_slash",
         "gear_alt",
@@ -106,22 +111,29 @@
         "search",
         "sun_max_fill",
         "trash_1",
+        "xmark",
         "xmark_1"
       ],
       "codePoints": [
+        62167,
         62199,
         62418,
         62419,
+        62461,
         62465,
+        62466,
         62468,
         62500,
         62525,
+        62570,
         62629,
         62647,
         62660,
         62665,
         62685,
         62688,
+        62751,
+        62933,
         63074,
         63205,
         63259,
@@ -1820,7 +1832,7 @@
       "codePoints": []
     }
   ],
-  "iconFontsHash": "1a41b83ccfe7103e",
+  "iconFontsHash": "eafd51ced850632c",
   "fonts": [],
   "profile": false,
   "supportedPlugins": {
@@ -1835,10 +1847,10 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-04T06:07:59.783276Z",
+    "builtAt": "2026-12-04T06:16:14.729131Z",
     "dngoVersion": "0.1.0",
     "entryPoint": "package:dngo_ui/main.dart",
     "moduleCount": 17,
-    "byteSize": 622337
+    "byteSize": 630535
   }
 }
