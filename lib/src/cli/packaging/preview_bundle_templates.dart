@@ -78,7 +78,7 @@ const String kPreviewIndexHtml = r'''<!doctype html>
         <a class="button" id="open-link" href="#">Open in DartNative Go</a>
         <button class="secondary" id="copy-link" type="button">Copy link</button>
         <a class="secondary button" href="manifest.json">Manifest</a>
-        <a class="secondary button" href="logs?pin=2468">Device logs</a>
+        <a class="secondary button" href="logs">Logs</a>
       </div>
     </div>
     <footer>Built {{BUILD_TIME}}{{APP_VERSION_SUFFIX}}</footer>

@@ -128,7 +128,7 @@ void main() {
       }
       expect(
         File('${result.outputDir.path}/index.html').readAsStringSync(),
-        contains('logs?pin=2468'),
+        contains('href="logs"'),
       );
 
       final package =
