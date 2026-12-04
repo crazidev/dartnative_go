@@ -51,15 +51,9 @@ class ProjectStorage implements IProjectStorage {
     final index = current.indexWhere((p) => p.url == project.url);
 
     if (index != -1) {
-      current[index] = project.copyWith(
-        appName: project.appName,
-        lastSeen: project.lastSeen,
-        isActive: project.isActive,
-        manifestUrl: project.manifestUrl ?? current[index].manifestUrl,
-        bundleUrl: project.bundleUrl ?? current[index].bundleUrl,
-        wsUrl: project.wsUrl ?? current[index].wsUrl,
-        iconUrl: project.iconUrl ?? current[index].iconUrl,
-      );
+      // The scanner passes a fully merged project, including a cleared icon
+      // when the content hash changed and the new image is absent.
+      current[index] = project;
     } else {
       current.insert(0, project);
     }

@@ -31,6 +31,11 @@ callbacks.
 2. Those details then stay on screen while the remaining assets and the AST
    bundle download. The status line under the branding tracks that work.
 
+The dev server and `dngo build preview` put the icon and splash in
+`manifest.json` as base64 (`iconBase64`, `splashBase64`) with a content hash.
+The launcher row paints that icon and the app name immediately. The bytes are
+cached on the device and replaced only when the hash changes.
+
 ## DevTools
 
 `HostDevToolButton` (floating pill) and `HostDevToolSheet` (native bottom

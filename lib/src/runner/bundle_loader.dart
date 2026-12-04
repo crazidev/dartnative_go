@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 
 import '../interpreter/auto_import_parser.dart';
+import '../launch/launch_image.dart';
 import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
 import 'dep_cache.dart';
 import 'dep_entry.dart';
@@ -146,9 +147,10 @@ class ProjectBundle {
 
 /// Name, icon, and splash resolved from `/manifest.json` before the bundle.
 ///
-/// A launch paints these first. [splashBytes] and [iconBytes] are filled by
-/// [BundleLoader.loadLaunchImages] so the branded splash does not wait on a
-/// second image request. Assets and AST bytes are intentionally absent.
+/// A launch paints these first. [splashBytes] and [iconBytes] come from the
+/// manifest's base64 fields when the server sends them, so the splash does
+/// not wait on a second image request. [iconHash] and [splashHash] are the
+/// content hashes clients cache against.
 class ProjectLaunchMetadata {
   final String appName;
   final String? appVersion;
@@ -158,6 +160,10 @@ class ProjectLaunchMetadata {
   final String? splashBackgroundColorDark;
   final List<int>? splashBytes;
   final List<int>? iconBytes;
+  final String? splashBase64;
+  final String? iconBase64;
+  final String? splashHash;
+  final String? iconHash;
 
   const ProjectLaunchMetadata({
     required this.appName,
@@ -168,7 +174,15 @@ class ProjectLaunchMetadata {
     this.splashBackgroundColorDark,
     this.splashBytes,
     this.iconBytes,
+    this.splashBase64,
+    this.iconBase64,
+    this.splashHash,
+    this.iconHash,
   });
+
+  bool get hasRaster =>
+      (splashBytes != null && splashBytes!.isNotEmpty) ||
+      (iconBytes != null && iconBytes!.isNotEmpty);
 
   /// Reads the branding fields [fetchBundle] uses, and nothing else.
   ///
@@ -187,6 +201,12 @@ class ProjectLaunchMetadata {
         : (fallback.isNotEmpty ? fallback : 'DartNative App');
     final hasSplash = manifest['hasSplash'] == true;
     final hasIcon = manifest['hasIcon'] == true;
+    final splashImage = manifest['hasSplash'] == false
+        ? null
+        : decodeLaunchImage(manifest['splashBase64']?.toString());
+    final iconImage = manifest['hasIcon'] == false
+        ? null
+        : decodeLaunchImage(manifest['iconBase64']?.toString());
     return ProjectLaunchMetadata(
       appName: appName,
       appVersion: manifest['appVersion']?.toString(),
@@ -207,6 +227,18 @@ class ProjectLaunchMetadata {
       splashBackgroundColor: manifest['splashBackgroundColor']?.toString(),
       splashBackgroundColorDark: manifest['splashBackgroundColorDark']
           ?.toString(),
+      splashBytes: splashImage?.bytes,
+      iconBytes: iconImage?.bytes,
+      splashBase64: splashImage?.base64,
+      iconBase64: iconImage?.base64,
+      // An empty hash is authoritative: the manifest removed that image, so
+      // a cached copy must not stay on screen.
+      splashHash: manifest['hasSplash'] == false
+          ? ''
+          : (manifest['splashHash']?.toString() ?? splashImage?.hash),
+      iconHash: manifest['hasIcon'] == false
+          ? ''
+          : (manifest['iconHash']?.toString() ?? iconImage?.hash),
     );
   }
 
@@ -214,6 +246,10 @@ class ProjectLaunchMetadata {
     List<int>? splashBytes,
     List<int>? iconBytes,
   }) {
+    final splash = splashBytes == null
+        ? null
+        : embedLaunchImageBytes(splashBytes);
+    final icon = iconBytes == null ? null : embedLaunchImageBytes(iconBytes);
     return ProjectLaunchMetadata(
       appName: appName,
       appVersion: appVersion,
@@ -221,8 +257,12 @@ class ProjectLaunchMetadata {
       iconUrl: iconUrl,
       splashBackgroundColor: splashBackgroundColor,
       splashBackgroundColorDark: splashBackgroundColorDark,
-      splashBytes: splashBytes,
-      iconBytes: iconBytes,
+      splashBytes: splash?.bytes ?? splashBytes ?? this.splashBytes,
+      iconBytes: icon?.bytes ?? iconBytes ?? this.iconBytes,
+      splashBase64: splash?.base64 ?? splashBase64,
+      iconBase64: icon?.base64 ?? iconBase64,
+      splashHash: splash?.hash ?? splashHash,
+      iconHash: icon?.hash ?? iconHash,
     );
   }
 }
@@ -1259,8 +1299,11 @@ class BundleLoader {
     ProjectLaunchMetadata metadata, {
     Duration timeout = const Duration(seconds: 4),
   }) async {
-    final splashUrl = metadata.splashUrl;
-    final iconUrl = metadata.iconUrl;
+    if (metadata.splashBytes != null && metadata.iconBytes != null) {
+      return metadata;
+    }
+    final splashUrl = metadata.splashBytes != null ? null : metadata.splashUrl;
+    final iconUrl = metadata.iconBytes != null ? null : metadata.iconUrl;
     if ((splashUrl == null || splashUrl.isEmpty) &&
         (iconUrl == null || iconUrl.isEmpty)) {
       return metadata;
@@ -1269,7 +1312,10 @@ class BundleLoader {
       _fetchLaunchImage(splashUrl, timeout),
       _fetchLaunchImage(iconUrl, timeout),
     ]);
-    return metadata.withImages(splashBytes: results[0], iconBytes: results[1]);
+    return metadata.withImages(
+      splashBytes: metadata.splashBytes ?? results[0],
+      iconBytes: metadata.iconBytes ?? results[1],
+    );
   }
 
   Future<List<int>?> _fetchLaunchImage(String? url, Duration timeout) async {
@@ -1311,47 +1357,11 @@ class BundleLoader {
   /// SVG and anything that does not start with a raster signature is rejected
   /// so a login page or HTML error cannot be painted as the project icon.
   static bool looksLikeLaunchImage(List<int> bytes, {String? contentType}) {
-    if (bytes.isEmpty || bytes.length > _maxLaunchImageBytes) return false;
-    final type = contentType?.toLowerCase() ?? '';
-    if (type.contains('svg')) return false;
-    if (bytes.length >= 8 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4E &&
-        bytes[3] == 0x47 &&
-        bytes[4] == 0x0D &&
-        bytes[5] == 0x0A &&
-        bytes[6] == 0x1A &&
-        bytes[7] == 0x0A) {
-      return true;
-    }
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xFF &&
-        bytes[1] == 0xD8 &&
-        bytes[2] == 0xFF) {
-      return true;
-    }
-    if (bytes.length >= 6 &&
-        bytes[0] == 0x47 &&
-        bytes[1] == 0x49 &&
-        bytes[2] == 0x46 &&
-        bytes[3] == 0x38 &&
-        (bytes[4] == 0x37 || bytes[4] == 0x39) &&
-        bytes[5] == 0x61) {
-      return true;
-    }
-    if (bytes.length >= 12 &&
-        bytes[0] == 0x52 &&
-        bytes[1] == 0x49 &&
-        bytes[2] == 0x46 &&
-        bytes[3] == 0x46 &&
-        bytes[8] == 0x57 &&
-        bytes[9] == 0x45 &&
-        bytes[10] == 0x42 &&
-        bytes[11] == 0x50) {
-      return true;
-    }
-    return false;
+    return isLaunchImage(
+      bytes,
+      contentType: contentType,
+      maxBytes: _maxLaunchImageBytes,
+    );
   }
 
   void close() {

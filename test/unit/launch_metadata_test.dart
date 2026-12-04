@@ -1,7 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartnative_go/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
+
+/// 1x1 PNG.
+const _pngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8'
+    '/x8AAwMCAO+9l9sAAAAASUVORK5CYII=';
 
 void main() {
   group('ProjectLaunchMetadata.fromManifest', () {
@@ -45,6 +51,39 @@ void main() {
       expect(meta.appName, 'Recent Notes');
       expect(meta.iconUrl, isNull);
       expect(meta.splashUrl, isNull);
+    });
+
+    test('decodes icon and splash base64 from the manifest', () {
+      final meta = ProjectLaunchMetadata.fromManifest(
+        'http://127.0.0.1:9',
+        {
+          'appName': 'Notes',
+          'hasIcon': true,
+          'hasSplash': true,
+          'iconBase64': _pngBase64,
+          'splashBase64': _pngBase64,
+        },
+      );
+
+      expect(meta.iconBytes, base64Decode(_pngBase64));
+      expect(meta.splashBytes, base64Decode(_pngBase64));
+      expect(meta.iconBase64, _pngBase64);
+      expect(meta.splashBase64, _pngBase64);
+      expect(meta.iconHash, hasLength(16));
+      expect(meta.splashHash, hasLength(16));
+      expect(meta.hasRaster, isTrue);
+    });
+
+    test('an explicit missing icon clears a cached hash', () {
+      final meta = ProjectLaunchMetadata.fromManifest(
+        'http://127.0.0.1:9',
+        {'hasIcon': false, 'hasSplash': false},
+      );
+
+      expect(meta.iconHash, isEmpty);
+      expect(meta.splashHash, isEmpty);
+      expect(meta.iconBytes, isNull);
+      expect(meta.splashBytes, isNull);
     });
 
     test('falls back to DartNative App when no name is known', () {
@@ -113,6 +152,25 @@ void main() {
       expect(loaded.splashBackgroundColor, '#ffffff');
       expect(loaded.iconBytes, png);
       expect(loaded.splashBytes, isNull);
+    });
+
+    test('does not download images the manifest already embedded', () async {
+      server.listen((request) {
+        fail('unexpected request ${request.uri}');
+      });
+      final png = base64Decode(_pngBase64);
+      final loaded = await loader.loadLaunchImages(
+        ProjectLaunchMetadata(
+          appName: 'Notes',
+          iconUrl: 'http://127.0.0.1:${server.port}/icon.png',
+          splashUrl: 'http://127.0.0.1:${server.port}/splash.png',
+          iconBytes: png,
+          splashBytes: png,
+        ),
+      );
+
+      expect(loaded.iconBytes, png);
+      expect(loaded.splashBytes, png);
     });
 
     test('keeps metadata when the image host is down', () async {

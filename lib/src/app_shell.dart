@@ -8,6 +8,7 @@ import 'package:dngo_ui/dngo_ui.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'client/deep_link.dart';
+import 'launch/launch_image.dart';
 import 'client/error_display_storage.dart';
 import 'client/network_scanner.dart';
 import 'client/project_model.dart';
@@ -956,6 +957,28 @@ class _DartNativeGoState extends State<DartNativeGo> {
     await _awaitFrame();
   }
 
+  /// Branding saved from the last manifest for [serverUrl], if it has pixels.
+  ProjectLaunchMetadata? _cachedLaunchMetadata(String serverUrl) {
+    final project = _scanner.projectFor(serverUrl);
+    if (project == null) return null;
+    final splash = decodeLaunchImage(project.splashBase64);
+    final icon = decodeLaunchImage(project.iconBase64);
+    if (splash == null && icon == null) return null;
+    return ProjectLaunchMetadata(
+      appName: project.appName,
+      appVersion: project.appVersion,
+      iconUrl: project.iconUrl,
+      splashBackgroundColor: project.splashBackgroundColor,
+      splashBackgroundColorDark: project.splashBackgroundColorDark,
+      splashBytes: splash?.bytes,
+      iconBytes: icon?.bytes,
+      splashBase64: splash?.base64,
+      iconBase64: icon?.base64,
+      splashHash: project.splashHash ?? splash?.hash,
+      iconHash: project.iconHash ?? icon?.hash,
+    );
+  }
+
   /// Puts the launch splash on the project's name, icon, and splash color.
   ///
   /// Called once those fields (and their image bytes) are loaded, and before
@@ -1003,20 +1026,27 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _errorMessage = null;
     _errorType = null;
     _errorStackTrace = null;
-    _metadataReady = false;
-    _launchSplashBytes = null;
-    _launchIconBytes = null;
-    _statusMessage = fetchingProjectMetadataLabel;
     _downloadProgress = null;
     _downloadedCount = null;
     _downloadTotal = null;
-    _activeBundle = ProjectBundle(
-      appName: fallbackAppName ?? 'DartNative App',
-      serverUrl: serverUrl,
-      sources: const {},
-      entrypointCode: '',
-      entrypointLibrary: 'main.dart',
-    );
+    final cached = _cachedLaunchMetadata(serverUrl);
+    if (cached != null && cached.hasRaster) {
+      // Cached base64 icon and splash paint immediately. The manifest fetch
+      // below replaces them when their content hash changed.
+      _showLaunchMetadata(cached, serverUrl);
+    } else {
+      _metadataReady = false;
+      _launchSplashBytes = null;
+      _launchIconBytes = null;
+      _statusMessage = fetchingProjectMetadataLabel;
+      _activeBundle = ProjectBundle(
+        appName: fallbackAppName ?? 'DartNative App',
+        serverUrl: serverUrl,
+        sources: const {},
+        entrypointCode: '',
+        entrypointLibrary: 'main.dart',
+      );
+    }
     _publishPreview();
 
     try {
@@ -1035,15 +1065,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
       final manifest = await _bundleLoader.fetchManifest(serverUrl);
       if (!mounted || launchSeq != _reloadSeq) return;
       if (manifest != null) {
-        final loaded = await _bundleLoader.loadLaunchImages(
-          ProjectLaunchMetadata.fromManifest(
-            serverUrl,
-            manifest,
-            fallbackAppName: fallbackAppName,
-          ),
+        var loaded = ProjectLaunchMetadata.fromManifest(
+          serverUrl,
+          manifest,
+          fallbackAppName: fallbackAppName,
         );
+        if (!loaded.hasRaster) {
+          loaded = await _bundleLoader.loadLaunchImages(loaded);
+        }
         if (!mounted || launchSeq != _reloadSeq) return;
         _showLaunchMetadata(loaded, serverUrl);
+        _scanner.cacheLaunchMetadata(serverUrl, loaded);
         _publishPreview();
       }
 

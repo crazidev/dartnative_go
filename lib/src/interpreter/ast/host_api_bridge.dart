@@ -162,6 +162,7 @@ ast.BridgedClass _projectClass() {
           isActive: named['isActive'] as bool? ?? false,
           appVersion: named['appVersion'] as String?,
           iconUrl: named['iconUrl'] as String?,
+          iconBase64: named['iconBase64'] as String?,
         );
       },
     },
@@ -171,6 +172,7 @@ ast.BridgedClass _projectClass() {
       'isActive': (visitor, target) => (target as DartGoProject).isActive,
       'appVersion': (visitor, target) => (target as DartGoProject).appVersion,
       'iconUrl': (visitor, target) => (target as DartGoProject).iconUrl,
+      'iconBase64': (visitor, target) => (target as DartGoProject).iconBase64,
     },
     getterSignatures: {
       'appName': 'String get appName',
@@ -178,6 +180,7 @@ ast.BridgedClass _projectClass() {
       'isActive': 'bool get isActive',
       'appVersion': 'String? get appVersion',
       'iconUrl': 'String? get iconUrl',
+      'iconBase64': 'String? get iconBase64',
     },
   );
 }
