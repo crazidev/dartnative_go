@@ -47,7 +47,9 @@ env:
   # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`;
   # GitHub only checks this repository out, so clone the dependency beside it.
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
-  NATIVE_BOTTOMSHEET_REF: dev
+  # Temporary: pin the 1.10.1 SheetNativeBindings fix until it lands on `dev`.
+  # Revert to `dev` after crazidev/native_bottomsheet#1 merges.
+  NATIVE_BOTTOMSHEET_REF: cursor/fix-sheet-bindings-1101-a1d0
 
 jobs:
   host:

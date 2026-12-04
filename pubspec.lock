@@ -508,7 +508,7 @@ packages:
       path: "../dartnative_bottomsheet"
       relative: true
     source: path
-    version: "0.1.1"
+    version: "0.1.2"
   native_synchronization_temp:
     dependency: transitive
     description:
