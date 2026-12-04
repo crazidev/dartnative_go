@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 
 import '../interpreter/auto_import_parser.dart';
+import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
 import 'dep_cache.dart';
 import 'dep_entry.dart';
 import 'logger.dart';
@@ -295,6 +296,10 @@ class BundleLoader {
     final baseUrl = normalizeUrl(serverUrl);
     try {
       final req = await _client.getUrl(Uri.parse('$baseUrl/guest.ast'));
+      // Bundle bytes are already compressed (ZIP/gzip). Ask for them verbatim
+      // so a transport-level `Content-Encoding` can never be mistaken for the
+      // bundle format.
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
       final cached = _astCache[baseUrl];
       if (cached != null) {
         req.headers.set(HttpHeaders.ifNoneMatchHeader, cached.etag);
@@ -305,11 +310,25 @@ class BundleLoader {
       }
       if (res.statusCode != HttpStatus.ok) return null;
       final etag = res.headers.value(HttpHeaders.etagHeader);
+      final contentType = res.headers.contentType?.mimeType.toLowerCase() ?? '';
       final bytes = await res.fold<List<int>>(
         <int>[],
         (prev, el) => prev..addAll(el),
       );
       if (bytes.isEmpty) return null;
+      // A host behind authentication (Vercel Deployment Protection, a login
+      // proxy) answers 200 with an HTML page. Returning those bytes would make
+      // the interpreter fail with an opaque `Invalid GZip Signature`, so treat
+      // it as "no bundle" and say exactly what happened.
+      if (!looksLikeAstBundle(bytes)) {
+        DartGoLogger.warn(
+          '[BundleLoader] /guest.ast is not a bundle '
+          '(content-type: ${contentType.isEmpty ? 'unknown' : contentType}, '
+          '${bytes.length} bytes). ${describeUnusableBundleBytes(bytes)}',
+          tag: 'AST',
+        );
+        return null;
+      }
       if (etag != null && etag.isNotEmpty) {
         _astCache[baseUrl] = (etag: etag, bytes: bytes);
       }
@@ -327,6 +346,32 @@ class BundleLoader {
     } catch (_) {
       return null;
     }
+  }
+
+  /// True when [bytes] start with a bundle magic number or a JSON object.
+  ///
+  /// Mirrors [decodeAstBundleBytes]' detection so a non-bundle response (an
+  /// HTML auth/error page) is rejected at fetch time with a clear log instead
+  /// of surfacing later as an opaque decode failure.
+  static bool looksLikeAstBundle(List<int> bytes) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        bytes[2] == 0x03 &&
+        bytes[3] == 0x04) {
+      return true;
+    }
+    if (bytes.length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B) {
+      return true;
+    }
+    for (final byte in bytes.take(64)) {
+      if (byte == 0xEF || byte == 0xBB || byte == 0xBF) continue;
+      if (byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D) {
+        continue;
+      }
+      return byte == 0x7B; // '{'
+    }
+    return false;
   }
 
   /// Best-effort fetch of pre-compiled `AstBundle` bytes from `/guest.ast`,

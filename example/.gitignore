@@ -74,3 +74,13 @@ app.*.map.json
 # Generated AST bundles (now written to .dart_tool/bundles/, which is ignored;
 # kept for stale artifacts from older versions)
 assets/bundles/*
+
+# Vercel static build output (assembled by scripts/build-preview.mjs).
+/dist/
+
+# The committed preview bundle is deployment input, not a build artifact:
+# Vercel cannot compile guest.ast, so `preview/` ships as-is.
+!/preview/guest.ast
+
+# Vercel CLI state / prebuilt output.
+.vercel/
