@@ -1,25 +1,25 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 6 files
-// Generated: 2026-11-24T16:21:24.939275 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:47:54.935224 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:dartnative_onnxruntime/src/onnxruntime.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_1;
-import 'package:dartnative_onnxruntime/src/ort_ffi_bindings.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_2;
-import 'package:dartnative_onnxruntime/src/ort_model_metadata.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_3;
-import 'package:dartnative_onnxruntime/src/ort_provider.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_4;
-import 'package:dartnative_onnxruntime/src/ort_session.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_5;
-import 'package:dartnative_onnxruntime/src/ort_value.dart'
+import 'package:dartnative_onnxruntime/dartnative_onnxruntime.dart'
     as $dartnative_onnxruntime_6;
 
 /// Bridge class for dartnative_onnxruntime module.
@@ -119,6 +119,11 @@ class DartnativeOnnxruntimeBridge {
     return [];
   }
 
+  /// Positional arity of each function typedef in [functionTypedefs].
+  static Map<String, ({int required, int max})> functionTypedefArity() {
+    return {};
+  }
+
   /// Returns all bridged enum definitions.
   static List<BridgedEnumDefinition> bridgedEnums() {
     return [
@@ -205,8 +210,25 @@ class DartnativeOnnxruntimeBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -214,6 +236,7 @@ class DartnativeOnnxruntimeBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -232,6 +255,7 @@ class DartnativeOnnxruntimeBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -300,10 +324,7 @@ class DartnativeOnnxruntimeBridge {
   }
 
   /// Returns a list of bridged enum names.
-  static List<String> get enumNames => [
-    'OrtDataType',
-    'OrtProvider',
-  ];
+  static List<String> get enumNames => ['OrtDataType', 'OrtProvider'];
 }
 
 // =============================================================================
@@ -348,9 +369,7 @@ BridgedClass _createOnnxRuntimeBridge() {
         return t.getAvailableProviders();
       },
     },
-    constructorSignatures: {
-      '': 'OnnxRuntime()',
-    },
+    constructorSignatures: {'': 'OnnxRuntime()'},
     methodSignatures: {
       'createSession':
           'Future<OrtSession> createSession(String modelPath, {OrtSessionOptions? options})',
@@ -552,9 +571,7 @@ BridgedClass _createOrtSessionOptionsBridge() {
     constructorSignatures: {
       '': 'OrtSessionOptions({int? intraOpNumThreads, int? interOpNumThreads, List<OrtProvider>? providers, bool? useArena, int? deviceId})',
     },
-    methodSignatures: {
-      'toMap': 'Map<String, dynamic> toMap()',
-    },
+    methodSignatures: {'toMap': 'Map<String, dynamic> toMap()'},
     getterSignatures: {
       'intraOpNumThreads': 'int? get intraOpNumThreads',
       'interOpNumThreads': 'int? get interOpNumThreads',
@@ -624,9 +641,7 @@ BridgedClass _createOrtRunOptionsBridge() {
     constructorSignatures: {
       '': 'OrtRunOptions({int? logSeverityLevel, int? logVerbosityLevel, bool? terminate})',
     },
-    methodSignatures: {
-      'toMap': 'Map<String, dynamic> toMap()',
-    },
+    methodSignatures: {'toMap': 'Map<String, dynamic> toMap()'},
     getterSignatures: {
       'logSeverityLevel': 'int? get logSeverityLevel',
       'logVerbosityLevel': 'int? get logVerbosityLevel',
@@ -869,9 +884,7 @@ BridgedClass _createOrtModelMetadataBridge() {
       '': 'OrtModelMetadata({required String producerName, required String graphName, required String domain, required String description, required int version, required Map<String, String> customMetadataMap})',
       'fromMap': 'factory OrtModelMetadata.fromMap(Map<String, dynamic> map)',
     },
-    methodSignatures: {
-      'toMap': 'Map<String, dynamic> toMap()',
-    },
+    methodSignatures: {'toMap': 'Map<String, dynamic> toMap()'},
     getterSignatures: {
       'producerName': 'String get producerName',
       'graphName': 'String get graphName',
@@ -1126,11 +1139,7 @@ BridgedClass _createOrtFFIBindingsBridge() {
       'getValueBytes': 'Uint8List getValueBytes(String valueId)',
       'releaseValue': 'void releaseValue(String valueId)',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
-    staticGetterSignatures: {
-      'instance': 'OrtFFIBindings get instance',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
+    staticGetterSignatures: {'instance': 'OrtFFIBindings get instance'},
   );
 }

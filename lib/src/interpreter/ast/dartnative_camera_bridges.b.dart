@@ -1,8 +1,8 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 5 files
-// Generated: 2026-11-24T16:25:42.146554 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:49:59.866989 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
@@ -11,16 +11,16 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:dartnative/src/core.dart' as $dartnative_1;
-import 'package:dartnative/src/painting.dart' as $dartnative_2;
+import 'package:dartnative/dartnative.dart' as $dartnative_2;
 import 'package:dartnative_camera/src/camera_controller.dart'
     as $dartnative_camera_1;
 import 'package:dartnative_camera/src/camera_ffi_bindings.dart'
     as $dartnative_camera_2;
-import 'package:dartnative_camera/src/camera_preview.dart'
+import 'package:dartnative_camera/dartnative_camera.dart'
     as $dartnative_camera_3;
-import 'package:dartnative_camera/src/camera_types.dart'
+import 'package:dartnative_camera/dartnative_camera.dart'
     as $dartnative_camera_4;
-import 'package:dartnative_camera/src/dartnative_camera.dart'
+import 'package:dartnative_camera/dartnative_camera.dart'
     as $dartnative_camera_5;
 
 /// Bridge class for dartnative_camera module.
@@ -129,11 +129,7 @@ class DartnativeCameraBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'RecordingEventListener',
-      'ImageFrameListener',
-      'CodeScanListener',
-    ];
+    return ['RecordingEventListener', 'ImageFrameListener', 'CodeScanListener'];
   }
 
   /// Returns all bridged enum definitions.
@@ -204,9 +200,7 @@ class DartnativeCameraBridge {
       BridgedEnumDefinition<$dartnative_camera_4.CodeFormat>(
         name: 'CodeFormat',
         values: $dartnative_camera_4.CodeFormat.values,
-        staticGetters: {
-          'all': () => $dartnative_camera_4.CodeFormat.all,
-        },
+        staticGetters: {'all': () => $dartnative_camera_4.CodeFormat.all},
       ),
       BridgedEnumDefinition<$dartnative_camera_4.CaptureOrientation>(
         name: 'CaptureOrientation',
@@ -287,8 +281,25 @@ class DartnativeCameraBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -296,6 +307,7 @@ class DartnativeCameraBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -314,6 +326,7 @@ class DartnativeCameraBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -326,6 +339,7 @@ class DartnativeCameraBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -337,7 +351,10 @@ class DartnativeCameraBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -491,9 +508,7 @@ BridgedClass _createCameraDescriptionBridge() {
     constructorSignatures: {
       '': 'const CameraDescription({required String name, required CameraLensDirection lensDirection, required int sensorOrientation})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'name': 'String get name',
       'lensDirection': 'CameraLensDirection get lensDirection',
@@ -568,9 +583,7 @@ BridgedClass _createRecordingEventBridge() {
     constructorSignatures: {
       '': 'const RecordingEvent({required RecordingEventKind kind, required int durationUs, required int sizeBytes})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'kind': 'RecordingEventKind get kind',
       'durationUs': 'int get durationUs',
@@ -797,9 +810,7 @@ BridgedClass _createCameraExceptionBridge() {
     constructorSignatures: {
       '': 'const CameraException(String code, [String? description])',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'code': 'String get code',
       'description': 'String? get description',
@@ -1421,9 +1432,7 @@ BridgedClass _createCameraPreviewBridge() {
     constructorSignatures: {
       '': 'const CameraPreview({Key? key, required CameraController controller, bool enablePinchToZoom = true, bool enableTapToFocus = true})',
     },
-    methodSignatures: {
-      'createState': 'State<CameraPreview> createState()',
-    },
+    methodSignatures: {'createState': 'State<CameraPreview> createState()'},
     getterSignatures: {
       'controller': 'CameraController get controller',
       'enablePinchToZoom': 'bool get enablePinchToZoom',
@@ -2536,11 +2545,7 @@ BridgedClass _createCameraFfiBindingsBridge() {
       'imageFrameListener': 'set imageFrameListener(ImageFrameListener? value)',
       'codeScanListener': 'set codeScanListener(CodeScanListener? value)',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
-    staticGetterSignatures: {
-      'instance': 'CameraFfiBindings get instance',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
+    staticGetterSignatures: {'instance': 'CameraFfiBindings get instance'},
   );
 }

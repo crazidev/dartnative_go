@@ -1,16 +1,17 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 3 files
-// Generated: 2026-11-16T04:50:50.848927 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:49:39.732052 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 
-import 'package:dartnative_splash/src/android_generator.dart'
+import 'package:dartnative_splash/dartnative_splash.dart'
     as $dartnative_splash_1;
-import 'package:dartnative_splash/src/config.dart' as $dartnative_splash_2;
-import 'package:dartnative_splash/src/ios_generator.dart'
+import 'package:dartnative_splash/dartnative_splash.dart'
+    as $dartnative_splash_2;
+import 'package:dartnative_splash/dartnative_splash.dart'
     as $dartnative_splash_3;
 
 /// Bridge class for dartnative_splash module.
@@ -148,8 +149,25 @@ class DartnativeSplashBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -157,6 +175,7 @@ class DartnativeSplashBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -406,15 +425,9 @@ BridgedClass _createIosGeneratorBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'const IosGenerator(SplashConfig config)',
-    },
-    methodSignatures: {
-      'generate': 'void generate()',
-    },
-    getterSignatures: {
-      'config': 'SplashConfig get config',
-    },
+    constructorSignatures: {'': 'const IosGenerator(SplashConfig config)'},
+    methodSignatures: {'generate': 'void generate()'},
+    getterSignatures: {'config': 'SplashConfig get config'},
   );
 }
 
@@ -457,14 +470,8 @@ BridgedClass _createAndroidGeneratorBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'const AndroidGenerator(SplashConfig config)',
-    },
-    methodSignatures: {
-      'generate': 'void generate()',
-    },
-    getterSignatures: {
-      'config': 'SplashConfig get config',
-    },
+    constructorSignatures: {'': 'const AndroidGenerator(SplashConfig config)'},
+    methodSignatures: {'generate': 'void generate()'},
+    getterSignatures: {'config': 'SplashConfig get config'},
   );
 }

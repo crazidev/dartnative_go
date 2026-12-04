@@ -1,36 +1,35 @@
 // D4rt Bridge - Generated file, do not edit
-// Sources: 13 files
-// Generated: 2026-11-24T16:25:15.330492 by tom_d4rt_generator 1.26.2
+// Sources: 14 files
+// Generated: 2026-12-04T17:49:45.988949 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 
-import 'package:dartnative_sqlite/src/sqlite_batch.dart'
+import 'package:dartnative_sqlite/dartnative_sqlite.dart'
     as $dartnative_sqlite_1;
-import 'package:dartnative_sqlite/src/sqlite_database.dart'
+import 'package:dartnative_sqlite/dartnative_sqlite.dart'
     as $dartnative_sqlite_2;
-import 'package:dartnative_sqlite/src/sqlite_schema.dart'
+import 'package:dartnative_sqlite/dartnative_sqlite.dart'
     as $dartnative_sqlite_3;
-import 'package:dartnative_sqlite/src/unprotected_folder.dart'
+import 'package:dartnative_sqlite/dartnative_sqlite.dart'
     as $dartnative_sqlite_4;
 import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_1;
-import 'package:sqflite_common/src/database_executor_iterate_ext.dart'
-    as $sqflite_common_2;
-import 'package:sqflite_common/src/database_ext.dart' as $sqflite_common_3;
-import 'package:sqflite_common/src/database_mixin.dart' as $sqflite_common_4;
+import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_2;
+import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_3;
+import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_4;
+import 'package:sqflite_common/src/database_mixin.dart' as $sqflite_common_5;
 import 'package:sqflite_common/src/logger/sqflite_logger.dart'
-    as $sqflite_common_5;
-import 'package:sqflite_common/src/sqflite_debug.dart' as $sqflite_common_6;
-import 'package:sqflite_common/src/sql_builder.dart' as $sqflite_common_7;
-import 'package:sqflite_common/src/sql_command_executor_ext.dart'
-    as $sqflite_common_8;
-import 'package:sqflite_common/src/transaction.dart' as $sqflite_common_9;
-import 'package:sqflite_common/src/compat.dart' as $aux_sqflite_common_2;
+    as $sqflite_common_6;
+import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_7;
+import 'package:sqflite_common/src/sql_builder.dart' as $sqflite_common_8;
+import 'package:sqflite_common/sqlite_api.dart' as $sqflite_common_9;
+import 'package:sqflite_common/src/transaction.dart' as $sqflite_common_10;
+import 'package:sqflite_common/sqflite_dev.dart' as $aux_sqflite_common_2;
 import 'package:sqflite_common/src/database.dart' as $aux_sqflite_common;
-import 'package:sqflite_common/src/sql_command.dart' as $aux_sqflite_common_3;
+import 'package:sqflite_common/sqlite_api.dart' as $aux_sqflite_common_3;
 
 /// Bridge class for dartnative_sqlite module.
 class DartnativeSqliteBridge {
@@ -128,9 +127,9 @@ class DartnativeSqliteBridge {
   /// Returns all bridged enum definitions.
   static List<BridgedEnumDefinition> bridgedEnums() {
     return [
-      BridgedEnumDefinition<$sqflite_common_7.ConflictAlgorithm>(
+      BridgedEnumDefinition<$sqflite_common_8.ConflictAlgorithm>(
         name: 'ConflictAlgorithm',
-        values: $sqflite_common_7.ConflictAlgorithm.values,
+        values: $sqflite_common_8.ConflictAlgorithm.values,
       ),
     ];
   }
@@ -284,6 +283,20 @@ class DartnativeSqliteBridge {
         },
       ),
       BridgedExtensionDefinition(
+        name: 'SqfliteDatabaseFactorySandboxExtension',
+        onTypeName: 'DatabaseFactory',
+        methods: {
+          'sandbox': (visitor, target, positional, named, typeArgs) {
+            final t = target as $sqflite_common_1.DatabaseFactory;
+            return Function.apply(
+              t.sandbox,
+              positional,
+              named.map((k, v) => MapEntry(Symbol(k), v)),
+            );
+          },
+        },
+      ),
+      BridgedExtensionDefinition(
         name: 'OpenDatabaseOptionsLogger',
         onTypeName: 'OpenDatabaseOptions',
         methods: {
@@ -302,7 +315,7 @@ class DartnativeSqliteBridge {
         onTypeName: 'SqfliteLoggerEvent',
         methods: {
           'dump': (visitor, target, positional, named, typeArgs) {
-            final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+            final t = target as $sqflite_common_6.SqfliteLoggerEvent;
             final printRaw = named['print'];
             final noStopwatch = D4.getOptionalNamedArg<bool?>(
               named,
@@ -325,7 +338,7 @@ class DartnativeSqliteBridge {
         onTypeName: 'SqfliteLoggerEvent',
         methods: {
           'toMapNoStopwatch': (visitor, target, positional, named, typeArgs) {
-            final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+            final t = target as $sqflite_common_6.SqfliteLoggerEvent;
             return Function.apply(
               t.toMapNoStopwatch,
               positional,
@@ -333,7 +346,7 @@ class DartnativeSqliteBridge {
             );
           },
           'toMapNoOperations': (visitor, target, positional, named, typeArgs) {
-            final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+            final t = target as $sqflite_common_6.SqfliteLoggerEvent;
             return Function.apply(
               t.toMapNoOperations,
               positional,
@@ -342,7 +355,7 @@ class DartnativeSqliteBridge {
           },
           'toMapNoOperationsNoStopwatch':
               (visitor, target, positional, named, typeArgs) {
-                final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+                final t = target as $sqflite_common_6.SqfliteLoggerEvent;
                 return Function.apply(
                   t.toMapNoOperationsNoStopwatch,
                   positional,
@@ -350,7 +363,7 @@ class DartnativeSqliteBridge {
                 );
               },
           'toLogString': (visitor, target, positional, named, typeArgs) {
-            final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+            final t = target as $sqflite_common_6.SqfliteLoggerEvent;
             return Function.apply(
               t.toLogString,
               positional,
@@ -359,7 +372,7 @@ class DartnativeSqliteBridge {
           },
           'toStringNoStopwatch':
               (visitor, target, positional, named, typeArgs) {
-                final t = target as $sqflite_common_5.SqfliteLoggerEvent;
+                final t = target as $sqflite_common_6.SqfliteLoggerEvent;
                 return Function.apply(
                   t.toStringNoStopwatch,
                   positional,
@@ -611,6 +624,8 @@ class DartnativeSqliteBridge {
           'package:sqflite_common/sqlite_api.dart',
       'SqfliteDatabaseExt@Database':
           'package:sqflite_common/src/database_ext.dart',
+      'SqfliteDatabaseFactorySandboxExtension@DatabaseFactory':
+          'package:sqflite_common/src/database_factory_sandbox.dart',
       'OpenDatabaseOptionsLogger@OpenDatabaseOptions':
           'package:sqflite_common/src/logger/sqflite_logger.dart',
       'SqfliteLoggerEventExt@SqfliteLoggerEvent':
@@ -712,6 +727,12 @@ class DartnativeSqliteBridge {
       ),
       (
         source: 'package:sqflite_common/sqlite_api.dart',
+        target: 'package:sqflite_common/src/database_factory_sandbox.dart',
+        show: {'SqfliteDatabaseFactorySandboxExtension'},
+        hide: null,
+      ),
+      (
+        source: 'package:sqflite_common/sqlite_api.dart',
         target: 'package:sqflite_common/src/exception.dart',
         show: {'DatabaseException'},
         hide: null,
@@ -746,8 +767,25 @@ class DartnativeSqliteBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -755,6 +793,7 @@ class DartnativeSqliteBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -773,6 +812,7 @@ class DartnativeSqliteBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -785,6 +825,7 @@ class DartnativeSqliteBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -799,6 +840,7 @@ class DartnativeSqliteBridge {
     final extSources = extensionSourceUris();
     for (final extDef in extensions) {
       final extKey = '${extDef.name ?? '<unnamed>'}@${extDef.onTypeName}';
+      if (!include(extSources[extKey])) continue;
       interpreter.registerBridgedExtension(
         extDef,
         importPath,
@@ -808,7 +850,10 @@ class DartnativeSqliteBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -1069,7 +1114,7 @@ BridgedClass _createSqliteDatabaseBridge() {
         }
         final values = D4.coerceMap<String, Object?>(positional[1], 'values');
         final conflictAlgorithm = D4
-            .getOptionalNamedArg<$sqflite_common_7.ConflictAlgorithm?>(
+            .getOptionalNamedArg<$sqflite_common_8.ConflictAlgorithm?>(
               named,
               'conflictAlgorithm',
             );
@@ -1099,7 +1144,7 @@ BridgedClass _createSqliteDatabaseBridge() {
           'whereArgs',
         );
         final conflictAlgorithm = D4
-            .getOptionalNamedArg<$sqflite_common_7.ConflictAlgorithm?>(
+            .getOptionalNamedArg<$sqflite_common_8.ConflictAlgorithm?>(
               named,
               'conflictAlgorithm',
             );
@@ -1349,7 +1394,7 @@ BridgedClass _createSqliteBatchBridge() {
         }
         final values = D4.coerceMap<String, Object?>(positional[1], 'values');
         final conflictAlgorithm = D4
-            .getOptionalNamedArg<$sqflite_common_7.ConflictAlgorithm?>(
+            .getOptionalNamedArg<$sqflite_common_8.ConflictAlgorithm?>(
               named,
               'conflictAlgorithm',
             );
@@ -1380,7 +1425,7 @@ BridgedClass _createSqliteBatchBridge() {
           'whereArgs',
         );
         final conflictAlgorithm = D4
-            .getOptionalNamedArg<$sqflite_common_7.ConflictAlgorithm?>(
+            .getOptionalNamedArg<$sqflite_common_8.ConflictAlgorithm?>(
               named,
               'conflictAlgorithm',
             );

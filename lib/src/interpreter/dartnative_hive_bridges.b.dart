@@ -1,8 +1,8 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 25 files
-// Generated: 2026-11-24T16:20:41.576359 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-04T17:47:30.042343 by tom_d4rt_generator 1.67.0
 
-// ignore_for_file: experimental_member_use, unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
@@ -12,53 +12,33 @@ import 'dart:math' as $dart_math;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dartnative_hive/src/hive/hive.dart' as $dartnative_hive_1;
-import 'package:dartnative_hive/src/hive/src/annotations/generate_adapters.dart'
-    as $dartnative_hive_2;
-import 'package:dartnative_hive/src/hive/src/annotations/hive_field.dart'
-    as $dartnative_hive_3;
-import 'package:dartnative_hive/src/hive/src/annotations/hive_type.dart'
-    as $dartnative_hive_4;
-import 'package:dartnative_hive/src/hive/src/binary/binary_reader.dart'
-    as $dartnative_hive_5;
-import 'package:dartnative_hive/src/hive/src/binary/binary_writer.dart'
-    as $dartnative_hive_6;
-import 'package:dartnative_hive/src/hive/src/box/box.dart'
-    as $dartnative_hive_7;
-import 'package:dartnative_hive/src/hive/src/box/box_base.dart'
-    as $dartnative_hive_8;
-import 'package:dartnative_hive/src/hive/src/box/lazy_box.dart'
-    as $dartnative_hive_9;
-import 'package:dartnative_hive/src/hive/src/crypto/hive_aes_cipher.dart'
-    as $dartnative_hive_10;
-import 'package:dartnative_hive/src/hive/src/crypto/hive_cipher.dart'
-    as $dartnative_hive_11;
-import 'package:dartnative_hive/src/hive/src/hive.dart' as $dartnative_hive_12;
-import 'package:dartnative_hive/src/hive/src/hive_error.dart'
-    as $dartnative_hive_13;
-import 'package:dartnative_hive/src/hive/src/isolate/isolate_name_server.dart'
-    as $dartnative_hive_14;
-import 'package:dartnative_hive/src/hive/src/isolate/isolated_box.dart'
-    as $dartnative_hive_15;
-import 'package:dartnative_hive/src/hive/src/isolate/isolated_compaction_strategy.dart'
-    as $dartnative_hive_16;
-import 'package:dartnative_hive/src/hive/src/isolate/isolated_hive.dart'
-    as $dartnative_hive_17;
-import 'package:dartnative_hive/src/hive/src/object/hive_collection.dart'
-    as $dartnative_hive_18;
-import 'package:dartnative_hive/src/hive/src/object/hive_list.dart'
-    as $dartnative_hive_19;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_1;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_2;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_3;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_4;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_5;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_6;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_7;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_8;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_9;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_10;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_11;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_12;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_13;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_14;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_15;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_16;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_17;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_18;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_19;
 import 'package:dartnative_hive/src/hive/src/object/hive_object.dart'
     as $dartnative_hive_20;
-import 'package:dartnative_hive/src/hive/src/object/hive_storage_backend_preference.dart'
-    as $dartnative_hive_21;
-import 'package:dartnative_hive/src/hive/src/registry/type_adapter.dart'
-    as $dartnative_hive_22;
-import 'package:dartnative_hive/src/hive/src/registry/type_registry.dart'
-    as $dartnative_hive_23;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_21;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_22;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_23;
 import 'package:dartnative_hive/src/hive/src/util/extensions.dart'
     as $dartnative_hive_24;
-import 'package:dartnative_hive/src/hive_init.dart' as $dartnative_hive_25;
+import 'package:dartnative_hive/dartnative_hive.dart' as $dartnative_hive_25;
 
 /// Bridge class for dartnative_hive module.
 class DartnativeHiveBridge {
@@ -264,10 +244,7 @@ class DartnativeHiveBridge {
   /// are registered so that code using the alias name can resolve to the
   /// bridged class under its canonical name.
   static Map<String, String> classAliases() {
-    return {
-      'HiveLogger': 'Logger',
-      'HiveLoggerLevel': 'LoggerLevel',
-    };
+    return {'HiveLogger': 'Logger', 'HiveLoggerLevel': 'LoggerLevel'};
   }
 
   /// Returns the list of function typedef names declared in this library.
@@ -275,10 +252,15 @@ class DartnativeHiveBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'KeyComparator',
-      'CompactionStrategy',
-    ];
+    return ['KeyComparator', 'CompactionStrategy'];
+  }
+
+  /// Positional arity of each function typedef in [functionTypedefs].
+  static Map<String, ({int required, int max})> functionTypedefArity() {
+    return {
+      'KeyComparator': (required: 2, max: 2),
+      'CompactionStrategy': (required: 2, max: 2),
+    };
   }
 
   /// Returns all bridged enum definitions.
@@ -358,9 +340,7 @@ class DartnativeHiveBridge {
       BridgedExtensionDefinition(
         name: 'StringX',
         onTypeName: 'String',
-        getters: {
-          'isAscii': (visitor, target) => (target as String).isAscii,
-        },
+        getters: {'isAscii': (visitor, target) => (target as String).isAscii},
       ),
       BridgedExtensionDefinition(
         name: 'ListIntX',
@@ -627,8 +607,25 @@ class DartnativeHiveBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -636,6 +633,7 @@ class DartnativeHiveBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -654,6 +652,7 @@ class DartnativeHiveBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -662,13 +661,14 @@ class DartnativeHiveBridge {
     }
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // Register bridged extensions with source URIs for deduplication
     final extensions = bridgedExtensions();
     final extSources = extensionSourceUris();
     for (final extDef in extensions) {
       final extKey = '${extDef.name ?? '<unnamed>'}@${extDef.onTypeName}';
+      if (!include(extSources[extKey])) continue;
       interpreter.registerBridgedExtension(
         extDef,
         importPath,
@@ -679,13 +679,24 @@ class DartnativeHiveBridge {
     // Register class aliases (typedef type aliases)
     final aliases = classAliases();
     for (final entry in aliases.entries) {
+      // An alias follows the class it names; it has no source of its own.
+      if (ownPrefix != null && !include(classSources[entry.value])) continue;
       interpreter.registerClassAlias(entry.key, entry.value, importPath);
     }
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    final typedefArity = functionTypedefArity();
+    // Function typedefs carry no source; a sub-package barrel gets none.
     for (final name in typedefs) {
-      interpreter.registerFunctionTypedef(name, importPath);
+      if (ownPrefix != null) break;
+      final arity = typedefArity[name];
+      interpreter.registerFunctionTypedef(
+        name,
+        importPath,
+        requiredPositional: arity?.required,
+        maxPositional: arity?.max,
+      );
     }
 
     // GEN-107: Register library re-exports
@@ -704,28 +715,38 @@ class DartnativeHiveBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'Hive',
-        $dartnative_hive_1.Hive,
-        importPath,
-        sourceUri: 'package:dartnative_hive/src/hive/hive.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "Hive": $e');
+    if (include == null ||
+        include('package:dartnative_hive/src/hive/hive.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'Hive',
+          $dartnative_hive_1.Hive,
+          importPath,
+          sourceUri: 'package:dartnative_hive/src/hive/hive.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "Hive": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'IsolatedHive',
-        $dartnative_hive_1.IsolatedHive,
-        importPath,
-        sourceUri: 'package:dartnative_hive/src/hive/hive.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "IsolatedHive": $e');
+    if (include == null ||
+        include('package:dartnative_hive/src/hive/hive.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'IsolatedHive',
+          $dartnative_hive_1.IsolatedHive,
+          importPath,
+          sourceUri: 'package:dartnative_hive/src/hive/hive.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "IsolatedHive": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -802,9 +823,7 @@ class DartnativeHiveBridge {
   }
 
   /// Returns a list of bridged enum names.
-  static List<String> get enumNames => [
-    'HiveStorageBackendPreference',
-  ];
+  static List<String> get enumNames => ['HiveStorageBackendPreference'];
 }
 
 // =============================================================================
@@ -1013,9 +1032,7 @@ BridgedClass _createAdapterSpecBridge() {
     constructorSignatures: {
       '': 'const AdapterSpec({Set<String> ignoredFields = const {}})',
     },
-    getterSignatures: {
-      'ignoredFields': 'Set<String> get ignoredFields',
-    },
+    getterSignatures: {'ignoredFields': 'Set<String> get ignoredFields'},
   );
 }
 
@@ -1357,9 +1374,7 @@ BridgedClass _createBinaryReaderBridge() {
       'availableBytes': 'int get availableBytes',
       'usedBytes': 'int get usedBytes',
     },
-    staticGetterSignatures: {
-      'utf8Decoder': 'Utf8Decoder get utf8Decoder',
-    },
+    staticGetterSignatures: {'utf8Decoder': 'Utf8Decoder get utf8Decoder'},
   );
 }
 
@@ -1730,9 +1745,7 @@ BridgedClass _createBinaryWriterBridge() {
           'void writeHiveList(HiveList<HiveObjectMixin> list, {bool writeLength = true})',
       'write': 'void write(T value, {bool withTypeId = true})',
     },
-    staticGetterSignatures: {
-      'utf8Encoder': 'Utf8Encoder get utf8Encoder',
-    },
+    staticGetterSignatures: {'utf8Encoder': 'Utf8Encoder get utf8Encoder'},
   );
 }
 
@@ -1750,7 +1763,8 @@ BridgedClass _createBoxBridge() {
     constructors: {},
     getters: {
       'values': (visitor, target) =>
-          D4.validateTarget<$dartnative_hive_7.Box>(target, 'Box').values,
+          (D4.validateTarget<$dartnative_hive_7.Box>(target, 'Box') as dynamic)
+              .values,
       'name': (visitor, target) =>
           D4.validateTarget<$dartnative_hive_7.Box>(target, 'Box').name,
       'isOpen': (visitor, target) =>
@@ -2706,9 +2720,7 @@ BridgedClass _createHiveAesCipherBridge() {
         return t.maxEncryptedSize(inp);
       },
     },
-    constructorSignatures: {
-      '': 'HiveAesCipher(List<int> key)',
-    },
+    constructorSignatures: {'': 'HiveAesCipher(List<int> key)'},
     methodSignatures: {
       'calculateKeyCrc': 'int calculateKeyCrc()',
       'decrypt':
@@ -3342,12 +3354,8 @@ BridgedClass _createHiveErrorBridge() {
         return t.toString();
       },
     },
-    constructorSignatures: {
-      '': 'HiveError(String message)',
-    },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    constructorSignatures: {'': 'HiveError(String message)'},
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'message': 'String get message',
       'stackTrace': 'StackTrace? get stackTrace',
@@ -3386,18 +3394,20 @@ BridgedClass _createHiveCollectionBridge() {
             'HiveCollection',
           )
           .length,
-      'reversed': (visitor, target) => D4
-          .validateTarget<$dartnative_hive_18.HiveCollection>(
-            target,
-            'HiveCollection',
-          )
-          .reversed,
-      'iterator': (visitor, target) => D4
-          .validateTarget<$dartnative_hive_18.HiveCollection>(
-            target,
-            'HiveCollection',
-          )
-          .iterator,
+      'reversed': (visitor, target) =>
+          (D4.validateTarget<$dartnative_hive_18.HiveCollection>(
+                    target,
+                    'HiveCollection',
+                  )
+                  as dynamic)
+              .reversed,
+      'iterator': (visitor, target) =>
+          (D4.validateTarget<$dartnative_hive_18.HiveCollection>(
+                    target,
+                    'HiveCollection',
+                  )
+                  as dynamic)
+              .iterator,
       'isEmpty': (visitor, target) => D4
           .validateTarget<$dartnative_hive_18.HiveCollection>(
             target,
@@ -4556,12 +4566,14 @@ BridgedClass _createHiveListBridge() {
       'length': (visitor, target) => D4
           .validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
           .length,
-      'reversed': (visitor, target) => D4
-          .validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
-          .reversed,
-      'iterator': (visitor, target) => D4
-          .validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
-          .iterator,
+      'reversed': (visitor, target) =>
+          (D4.validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
+                  as dynamic)
+              .reversed,
+      'iterator': (visitor, target) =>
+          (D4.validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
+                  as dynamic)
+              .iterator,
       'isEmpty': (visitor, target) => D4
           .validateTarget<$dartnative_hive_19.HiveList>(target, 'HiveList')
           .isEmpty,
@@ -5734,9 +5746,7 @@ BridgedClass _createTypeAdapterBridge() {
       'read': 'T read(BinaryReader reader)',
       'write': 'void write(BinaryWriter writer, T obj)',
     },
-    getterSignatures: {
-      'typeId': 'int get typeId',
-    },
+    getterSignatures: {'typeId': 'int get typeId'},
   );
 }
 
@@ -6580,12 +6590,13 @@ BridgedClass _createIsolatedBoxBridge() {
             'IsolatedBox',
           )
           .isNotEmpty,
-      'values': (visitor, target) => D4
-          .validateTarget<$dartnative_hive_15.IsolatedBox>(
-            target,
-            'IsolatedBox',
-          )
-          .values,
+      'values': (visitor, target) =>
+          (D4.validateTarget<$dartnative_hive_15.IsolatedBox>(
+                    target,
+                    'IsolatedBox',
+                  )
+                  as dynamic)
+              .values,
     },
     methods: {
       'keyAt': (visitor, target, positional, named, typeArgs) {
