@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "-506a97f49435b582",
+  "fingerprint": "35c3a7bc6740e966",
   "modules": [
     "package:dngo_ui/main.dart",
     "package:dngo_ui/src/devtool/host_devtool_button.dart",

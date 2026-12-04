@@ -90,7 +90,7 @@ they show built-in demo calls and log lines, so the tools can be previewed
 without a native rebuild. A host rebuild is what turns the same screens onto
 real requests and logs.
 
-The network page is a scaffold: large title, search in the app bar, a chip
-row (HTTP, Active, Failed, body kind, and host), and a bottom bar for All,
-HTTP, Failed, and Media. Rows show the time, sequence, endpoint, method, and
-transfer sizes.
+The network page is a compact scaffold. Chips filter All, Requests, and
+Assets, then status and hostname. The app bar clears the filters and cycles
+the sort between date and size. Search sits on the bottom bar. Rows use the
+same grouped card as the project list, with a divider between them.

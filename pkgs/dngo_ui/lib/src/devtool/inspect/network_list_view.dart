@@ -6,8 +6,8 @@ import 'devtool_widgets.dart';
 
 /// Connection list for the DevTools sheet.
 ///
-/// A [Scaffold] with a large-title [AppBar], in-place search, filter chips,
-/// and a [BottomNavigationBar]. [onOpen] receives the index in [calls].
+/// A compact [AppBar] (clear and sort), filter chips, grouped rows, and a
+/// search field on the bottom bar. [onOpen] receives the index in [calls].
 class NetworkListView extends StatefulWidget {
   final HostUiThemeData theme;
   final List<DevToolNetworkCall> calls;
@@ -31,40 +31,17 @@ class NetworkListView extends StatefulWidget {
 }
 
 class _NetworkListViewState extends State<NetworkListView> {
-  NetworkListFilter _filter = NetworkListFilter.all;
+  final TextEditingController _search = TextEditingController();
+  NetworkKindFilter _kind = NetworkKindFilter.all;
+  NetworkStatusFilter _status = NetworkStatusFilter.any;
+  NetworkSort _sort = NetworkSort.newest;
   String? _host;
   String _query = '';
 
-  int get _section {
-    switch (_filter) {
-      case NetworkListFilter.http:
-        return 1;
-      case NetworkListFilter.failed:
-        return 2;
-      case NetworkListFilter.media:
-      case NetworkListFilter.images:
-      case NetworkListFilter.fonts:
-        return 3;
-      default:
-        return 0;
-    }
-  }
-
-  void _select(NetworkListFilter filter) {
-    setState(() => _filter = filter);
-  }
-
-  void _selectSection(int index) {
-    switch (index) {
-      case 1:
-        _select(NetworkListFilter.http);
-      case 2:
-        _select(NetworkListFilter.failed);
-      case 3:
-        _select(NetworkListFilter.media);
-      default:
-        _select(NetworkListFilter.all);
-    }
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   List<String> get _hosts {
@@ -76,33 +53,63 @@ class _NetworkListViewState extends State<NetworkListView> {
     return hosts;
   }
 
-  void _cycleHost() {
-    final hosts = _hosts;
-    final current = _host;
-    if (hosts.isEmpty) return;
+  String get _sortLabel {
+    switch (_sort) {
+      case NetworkSort.newest:
+        return 'Newest';
+      case NetworkSort.oldest:
+        return 'Oldest';
+      case NetworkSort.largest:
+        return 'Largest';
+      case NetworkSort.smallest:
+        return 'Smallest';
+    }
+  }
+
+  void _cycleSort() {
     setState(() {
-      if (current == null) {
-        _host = hosts.first;
-        return;
+      switch (_sort) {
+        case NetworkSort.newest:
+          _sort = NetworkSort.oldest;
+        case NetworkSort.oldest:
+          _sort = NetworkSort.largest;
+        case NetworkSort.largest:
+          _sort = NetworkSort.smallest;
+        case NetworkSort.smallest:
+          _sort = NetworkSort.newest;
       }
-      final index = hosts.indexOf(current);
-      _host = index < 0 || index + 1 >= hosts.length ? null : hosts[index + 1];
+    });
+  }
+
+  void _clear() {
+    _search.clear();
+    setState(() {
+      _kind = NetworkKindFilter.all;
+      _status = NetworkStatusFilter.any;
+      _sort = NetworkSort.newest;
+      _host = null;
+      _query = '';
     });
   }
 
   List<int> get _visible {
     final ordered = <int>[for (var i = 0; i < widget.calls.length; i++) i];
     ordered.sort((a, b) {
-      final byTime = widget.calls[b].startedAt.compareTo(
-        widget.calls[a].startedAt,
+      final bySort = networkCallSortCompare(
+        widget.calls[a],
+        widget.calls[b],
+        _sort,
       );
-      if (byTime != 0) return byTime;
-      return b.compareTo(a);
+      if (bySort != 0) return bySort;
+      final newestFirst =
+          _sort == NetworkSort.newest || _sort == NetworkSort.largest;
+      return newestFirst ? b.compareTo(a) : a.compareTo(b);
     });
     final visible = <int>[];
     for (final index in ordered) {
       final call = widget.calls[index];
-      if (!networkCallMatchesFilter(call, _filter)) continue;
+      if (!networkCallMatchesKind(call, _kind)) continue;
+      if (!networkCallMatchesStatus(call, _status)) continue;
       if (!networkCallMatchesHost(call, _host)) continue;
       if (!networkCallMatchesQuery(call, _query)) continue;
       visible.add(index);
@@ -110,17 +117,17 @@ class _NetworkListViewState extends State<NetworkListView> {
     return visible;
   }
 
-  void _copyVisible() {
-    final urls = [for (final index in _visible) widget.calls[index].url];
-    Clipboard.setData(ClipboardData(text: urls.join('\n')));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
     // The sheet is already inside the safe area. A nested scaffold would
-    // inset for the status bar and the home indicator a second time.
+    // inset for the status bar a second time and push the bar down.
     final media = MediaQuery.of(context);
+    final barStyle = TextStyle(
+      color: theme.foreground,
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+    );
     return MediaQuery(
       data: media.copyWith(
         padding: EdgeInsets.zero,
@@ -129,154 +136,159 @@ class _NetworkListViewState extends State<NetworkListView> {
       child: Scaffold(
         backgroundColor: theme.background,
         brightness: theme.brightness,
-        extendBody: true,
-        ios: const ScaffoldIOSConfig(
-          scrollEdgeEffectStyle: ScrollEdgeEffectStyle.soft,
-        ),
         appBar: AppBar(
           automaticallyImplyLeading: false,
           centerTitle: false,
+          toolbarHeight: 44,
+          backgroundColor: theme.background,
           brightness: theme.brightness,
-          largeTitleSize: MaterialAppBarSize.large,
           leading: BackButton(
             iconColor: theme.foreground,
             onTap: () => widget.onBack(),
           ),
           title: Text(
-            'Network',
+            widget.demo ? 'Network · Demo' : 'Network',
             style: TextStyle(
               color: theme.foreground,
               fontSize: 17,
               fontWeight: FontWeight.w600,
             ),
           ),
-          largeTitle: Text(
-            'Network',
-            style: TextStyle(
-              color: theme.foreground,
-              fontSize: 34,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          subtitle: widget.demo
-              ? Text(
-                  'Demo',
-                  style: TextStyle(color: theme.mutedForeground, fontSize: 13),
-                )
-              : null,
-          searchBar: SearchBar(
-            hintText: 'Search',
-            backgroundColor: theme.input,
-            surfaceColor: theme.background,
-            onChanged: (value) => setState(() => _query = value),
-            suggestions: _browser(theme, clearance: false),
-          ),
           actions: [
             BarButtonItem(
-              icon: 'ellipsis',
-              fontIcon: CupertinoIcons.ellipsis,
-              menu: [
-                MenuAction(
-                  title: 'Copy URLs',
-                  icon: CupertinoIcons.doc_on_doc,
-                  onTap: _copyVisible,
-                ),
-                if (_host != null)
-                  MenuAction(
-                    title: 'All hosts',
-                    icon: CupertinoIcons.globe,
-                    onTap: () => setState(() => _host = null),
-                  ),
-              ],
+              title: 'Clear',
+              titleStyle: barStyle,
+              onPressed: _clear,
+            ),
+            BarButtonItem(
+              title: _sortLabel,
+              icon: 'arrow.up.arrow.down',
+              fontIcon: CupertinoIcons.arrow_up_arrow_down,
+              titleStyle: barStyle,
+              onPressed: _cycleSort,
             ),
           ],
         ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _section,
-          onTap: _selectSection,
-          iconColor: theme.mutedForeground,
-          selectedIconColor: theme.foreground,
-          labelFontStyle: TextStyle(fontSize: 10, color: theme.mutedForeground),
-          selectedLabelFontStyle: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: theme.foreground,
+        bottomInputBar: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: TextField(
+            controller: _search,
+            prefixIcon: CupertinoIcons.search,
+            prefixIconColor: theme.mutedForeground,
+            textInputAction: TextInputAction.search,
+            style: TextStyle(color: theme.foreground, fontSize: 16),
+            cursorColor: theme.primary,
+            decoration: InputDecoration(
+              hintText: 'Search',
+              hintStyle: TextStyle(color: theme.mutedForeground, fontSize: 16),
+              filled: true,
+              fillColor: theme.secondary,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+            ),
+            onChanged: (value) => setState(() => _query = value),
           ),
-          items: const [
-            BottomNavigationBarItem(
-              label: 'All',
-              icon: Icon(CupertinoIcons.list_bullet),
-            ),
-            BottomNavigationBarItem(
-              label: 'HTTP',
-              icon: Icon(CupertinoIcons.globe),
-            ),
-            BottomNavigationBarItem(
-              label: 'Failed',
-              icon: Icon(CupertinoIcons.exclamationmark_circle),
-              activeIcon: Icon(CupertinoIcons.exclamationmark_circle_fill),
-            ),
-            BottomNavigationBarItem(
-              label: 'Media',
-              icon: Icon(CupertinoIcons.photo),
-              activeIcon: Icon(CupertinoIcons.photo_fill),
-            ),
-          ],
         ),
-        body: _browser(theme, clearance: true),
+        body: ColoredBox(
+          color: theme.background,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                child: Column(
+                  children: [
+                    _chipRow(theme, [
+                      _chip(theme, 'All', _kind == NetworkKindFilter.all, () {
+                        setState(() => _kind = NetworkKindFilter.all);
+                      }),
+                      _chip(
+                        theme,
+                        'Requests',
+                        _kind == NetworkKindFilter.requests,
+                        () {
+                          setState(() => _kind = NetworkKindFilter.requests);
+                        },
+                      ),
+                      _chip(
+                        theme,
+                        'Assets',
+                        _kind == NetworkKindFilter.assets,
+                        () {
+                          setState(() => _kind = NetworkKindFilter.assets);
+                        },
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    _chipRow(theme, [
+                      _chip(
+                        theme,
+                        'Any',
+                        _status == NetworkStatusFilter.any,
+                        () {
+                          setState(() => _status = NetworkStatusFilter.any);
+                        },
+                      ),
+                      _chip(
+                        theme,
+                        'Success',
+                        _status == NetworkStatusFilter.success,
+                        () {
+                          setState(
+                            () => _status = NetworkStatusFilter.success,
+                          );
+                        },
+                      ),
+                      _chip(
+                        theme,
+                        'Failed',
+                        _status == NetworkStatusFilter.failed,
+                        () {
+                          setState(() => _status = NetworkStatusFilter.failed);
+                        },
+                      ),
+                      _chip(
+                        theme,
+                        'Active',
+                        _status == NetworkStatusFilter.active,
+                        () {
+                          setState(() => _status = NetworkStatusFilter.active);
+                        },
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    _chipRow(theme, [
+                      _chip(theme, 'Any host', _host == null, () {
+                        setState(() => _host = null);
+                      }),
+                      for (final host in _hosts)
+                        _chip(theme, host, _host == host, () {
+                          setState(() => _host = host);
+                        }),
+                    ]),
+                  ],
+                ),
+              ),
+              Expanded(child: _list(theme)),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _browser(HostUiThemeData theme, {required bool clearance}) {
-    return ColoredBox(
-      color: theme.background,
-      child: Column(
-        children: [
-          // The large-title band is drawn over the body, not the search surface.
-          if (clearance) const SizedBox(height: 64),
-          _filters(theme),
-          Expanded(child: _list(theme)),
-        ],
-      ),
-    );
-  }
-
-  Widget _filters(HostUiThemeData theme) {
-    final chips = <Widget>[
-      _chip(theme, 'All', _filter == NetworkListFilter.all, () {
-        _select(NetworkListFilter.all);
-      }),
-      _chip(theme, 'HTTP', _filter == NetworkListFilter.http, () {
-        _select(NetworkListFilter.http);
-      }),
-      _chip(theme, 'Active', _filter == NetworkListFilter.active, () {
-        _select(NetworkListFilter.active);
-      }),
-      _chip(theme, 'Failed', _filter == NetworkListFilter.failed, () {
-        _select(NetworkListFilter.failed);
-      }),
-      _chip(theme, 'Images', _filter == NetworkListFilter.images, () {
-        _select(NetworkListFilter.images);
-      }),
-      _chip(theme, 'Fonts', _filter == NetworkListFilter.fonts, () {
-        _select(NetworkListFilter.fonts);
-      }),
-      _chip(theme, 'JSON', _filter == NetworkListFilter.json, () {
-        _select(NetworkListFilter.json);
-      }),
-      _chip(theme, 'Form', _filter == NetworkListFilter.form, () {
-        _select(NetworkListFilter.form);
-      }),
-      _chip(theme, _host ?? 'Host', _host != null, _cycleHost),
-    ];
+  Widget _chipRow(HostUiThemeData theme, List<Widget> chips) {
     return SizedBox(
-      height: 44,
+      height: 26,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+        padding: EdgeInsets.zero,
         itemCount: chips.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
+        separatorBuilder: (context, index) => const SizedBox(width: 6),
         itemBuilder: (context, index) => chips[index],
       ),
     );
@@ -288,23 +300,23 @@ class _NetworkListViewState extends State<NetworkListView> {
     bool selected,
     Function onTap,
   ) {
-    final fill = selected ? theme.foreground : theme.secondary;
+    final fill = selected ? theme.foreground : theme.muted;
     final ink = selected ? theme.background : theme.foreground;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onTap(),
       child: Container(
         alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
           color: fill,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(13),
         ),
         child: Text(
           label,
           style: TextStyle(
             color: ink,
-            fontSize: 13,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -321,7 +333,7 @@ class _NetworkListViewState extends State<NetworkListView> {
       return Align(
         alignment: Alignment.topLeft,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
           child: Text(
             message,
             style: TextStyle(color: theme.mutedForeground, fontSize: 15),
@@ -331,31 +343,51 @@ class _NetworkListViewState extends State<NetworkListView> {
     }
     return FastList(
       itemCount: visible.length,
-      itemExtent: 84,
-      padding: const EdgeInsets.only(bottom: 96),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
       itemBuilder: (context, index) {
         final callIndex = visible[index];
-        return _ConnectionRow(
-          theme: theme,
-          call: widget.calls[callIndex],
-          sequence: networkCallSequence(widget.calls, callIndex),
-          onTap: () => widget.onOpen(callIndex),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ConnectionRow(
+              theme: theme,
+              call: widget.calls[callIndex],
+              sequence: networkCallSequence(widget.calls, callIndex),
+              radius: _groupRadius(index, visible.length),
+              onTap: () => widget.onOpen(callIndex),
+            ),
+            if (index != visible.length - 1)
+              Divider(color: theme.background, height: 2, thickness: 2),
+          ],
         );
       },
     );
   }
 }
 
+BorderRadius _groupRadius(int index, int length) {
+  if (length <= 1) return BorderRadius.circular(15);
+  if (index == 0) {
+    return BorderRadius.vertical(top: Radius.circular(20));
+  }
+  if (index == length - 1) {
+    return BorderRadius.vertical(bottom: Radius.circular(20));
+  }
+  return BorderRadius.zero;
+}
+
 class _ConnectionRow extends StatelessWidget {
   final HostUiThemeData theme;
   final DevToolNetworkCall call;
   final int sequence;
+  final BorderRadius radius;
   final Function onTap;
 
   const _ConnectionRow({
     required this.theme,
     required this.call,
     required this.sequence,
+    required this.radius,
     required this.onTap,
   });
 
@@ -363,49 +395,39 @@ class _ConnectionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final secure = Uri.tryParse(call.url)?.scheme == 'https';
     final down = call.response?.byteLength ?? 0;
-    final status = _statusLine(call);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onTap(),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: theme.border, width: 0.5)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 14, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: _dotColor(theme, call),
-                      shape: BoxShape.circle,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ColoredBox(
+          color: theme.secondary,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: _dotColor(theme, call),
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    formatDevToolClock(call.startedAt),
-                    style: TextStyle(
-                      color: theme.foreground,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(width: 8),
+                    Text(
+                      formatDevToolClock(call.startedAt),
+                      style: TextStyle(
+                        color: theme.foreground,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.secondary,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
+                    const SizedBox(width: 8),
+                    Text(
                       '#$sequence',
                       style: TextStyle(
                         color: theme.mutedForeground,
@@ -413,70 +435,69 @@ class _ConnectionRow extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                  if (secure) ...[
-                    const SizedBox(width: 6),
+                    if (secure) ...[
+                      const SizedBox(width: 6),
+                      Icon(
+                        CupertinoIcons.lock_fill,
+                        size: 11,
+                        color: theme.mutedForeground,
+                      ),
+                    ],
+                    const Spacer(),
                     Icon(
-                      CupertinoIcons.lock_fill,
-                      size: 11,
+                      CupertinoIcons.chevron_right,
+                      size: 14,
                       color: theme.mutedForeground,
                     ),
                   ],
-                  const Spacer(),
-                  Icon(
-                    CupertinoIcons.chevron_right,
-                    size: 14,
-                    color: theme.mutedForeground,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 3),
-              Text(
-                displayEndpoint(call.url),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: theme.foreground,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
                 ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  _MethodBadge(method: call.method),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: networkCallIsFailed(call)
-                            ? theme.foreground
-                            : theme.mutedForeground,
-                        fontSize: 13,
+                const SizedBox(height: 3),
+                Text(
+                  displayEndpoint(call.url),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.cardForeground,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    _MethodBadge(method: call.method),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _statusLine(call),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: theme.mutedForeground,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    '↑ ${formatByteSize(call.request.byteLength)}',
-                    style: TextStyle(
-                      color: theme.mutedForeground,
-                      fontSize: 11,
+                    Text(
+                      '↑ ${formatByteSize(call.request.byteLength)}',
+                      style: TextStyle(
+                        color: theme.mutedForeground,
+                        fontSize: 11,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '↓ ${formatByteSize(down)}',
-                    style: TextStyle(
-                      color: theme.mutedForeground,
-                      fontSize: 11,
+                    const SizedBox(width: 8),
+                    Text(
+                      '↓ ${formatByteSize(down)}',
+                      style: TextStyle(
+                        color: theme.mutedForeground,
+                        fontSize: 11,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

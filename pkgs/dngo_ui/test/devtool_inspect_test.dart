@@ -130,24 +130,50 @@ void main() {
       final timeout = calls.singleWhere((call) => call.id == 'timeout');
       final image = calls.singleWhere((call) => call.id == 'image-get');
       final multipart = calls.singleWhere((call) => call.id == 'multipart');
+      expect(networkCallMatchesKind(image, NetworkKindFilter.assets), isTrue);
       expect(
-        networkCallMatchesFilter(active, NetworkListFilter.active),
-        isTrue,
-      );
-      expect(networkCallMatchesFilter(active, NetworkListFilter.http), isFalse);
-      expect(
-        networkCallMatchesFilter(timeout, NetworkListFilter.failed),
-        isTrue,
-      );
-      expect(
-        networkCallMatchesFilter(timeout, NetworkListFilter.active),
+        networkCallMatchesKind(image, NetworkKindFilter.requests),
         isFalse,
       );
-      expect(networkCallMatchesFilter(image, NetworkListFilter.images), isTrue);
-      expect(networkCallMatchesFilter(image, NetworkListFilter.media), isTrue);
       expect(
-        networkCallMatchesFilter(multipart, NetworkListFilter.images),
+        networkCallMatchesKind(active, NetworkKindFilter.requests),
         isTrue,
+      );
+      expect(
+        networkCallMatchesKind(multipart, NetworkKindFilter.assets),
+        isTrue,
+      );
+      expect(
+        networkCallMatchesStatus(active, NetworkStatusFilter.active),
+        isTrue,
+      );
+      expect(
+        networkCallMatchesStatus(active, NetworkStatusFilter.success),
+        isFalse,
+      );
+      expect(
+        networkCallMatchesStatus(timeout, NetworkStatusFilter.failed),
+        isTrue,
+      );
+      expect(
+        networkCallMatchesStatus(calls.first, NetworkStatusFilter.success),
+        isTrue,
+      );
+      expect(
+        networkCallSortCompare(active, timeout, NetworkSort.newest),
+        lessThan(0),
+      );
+      expect(
+        networkCallTransferSize(multipart),
+        greaterThan(networkCallTransferSize(timeout)),
+      );
+      expect(
+        networkCallSortCompare(multipart, timeout, NetworkSort.largest),
+        lessThan(0),
+      );
+      expect(
+        networkCallSortCompare(timeout, multipart, NetworkSort.smallest),
+        lessThan(0),
       );
       expect(networkCallMatchesHost(image, 'cdn.example.com'), isTrue);
       expect(networkCallMatchesQuery(calls.first, 'lovelace'), isTrue);

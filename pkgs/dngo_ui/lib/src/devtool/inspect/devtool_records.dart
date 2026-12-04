@@ -11,18 +11,14 @@ enum DevToolBodyKind { empty, text, json, form, multipart, image, font, binary }
 
 enum DevToolLogLevel { debug, info, warning, error }
 
-/// Coarse filter for the network list. Host and search apply on top.
-enum NetworkListFilter {
-  all,
-  http,
-  active,
-  failed,
-  images,
-  fonts,
-  json,
-  form,
-  media,
-}
+/// Whether a call is an API request or a fetched asset.
+enum NetworkKindFilter { all, requests, assets }
+
+/// Status chip. [any] leaves the status alone.
+enum NetworkStatusFilter { any, success, failed, active }
+
+/// List order. Date uses [DevToolNetworkCall.startedAt]. Size is both sides.
+enum NetworkSort { newest, oldest, largest, smallest }
 
 /// One header. Order is the order captured on the wire.
 class DevToolHeader {
@@ -841,31 +837,59 @@ bool _callHasKind(DevToolNetworkCall call, DevToolBodyKind kind) {
       _messageHasKind(call.response, kind);
 }
 
-bool networkCallMatchesFilter(
-  DevToolNetworkCall call,
-  NetworkListFilter filter,
-) {
-  switch (filter) {
-    case NetworkListFilter.all:
+bool networkCallIsAsset(DevToolNetworkCall call) {
+  return _callHasKind(call, DevToolBodyKind.image) ||
+      _callHasKind(call, DevToolBodyKind.font);
+}
+
+bool networkCallMatchesKind(DevToolNetworkCall call, NetworkKindFilter kind) {
+  switch (kind) {
+    case NetworkKindFilter.all:
       return true;
-    case NetworkListFilter.http:
-      return call.status != null;
-    case NetworkListFilter.active:
-      return networkCallIsActive(call);
-    case NetworkListFilter.failed:
+    case NetworkKindFilter.requests:
+      return !networkCallIsAsset(call);
+    case NetworkKindFilter.assets:
+      return networkCallIsAsset(call);
+  }
+}
+
+bool networkCallMatchesStatus(
+  DevToolNetworkCall call,
+  NetworkStatusFilter status,
+) {
+  switch (status) {
+    case NetworkStatusFilter.any:
+      return true;
+    case NetworkStatusFilter.success:
+      final code = call.status;
+      return code != null && code < 400 && !networkCallIsFailed(call);
+    case NetworkStatusFilter.failed:
       return networkCallIsFailed(call);
-    case NetworkListFilter.images:
-      return _callHasKind(call, DevToolBodyKind.image);
-    case NetworkListFilter.fonts:
-      return _callHasKind(call, DevToolBodyKind.font);
-    case NetworkListFilter.json:
-      return _callHasKind(call, DevToolBodyKind.json);
-    case NetworkListFilter.form:
-      return _callHasKind(call, DevToolBodyKind.form) ||
-          _callHasKind(call, DevToolBodyKind.multipart);
-    case NetworkListFilter.media:
-      return _callHasKind(call, DevToolBodyKind.image) ||
-          _callHasKind(call, DevToolBodyKind.font);
+    case NetworkStatusFilter.active:
+      return networkCallIsActive(call);
+  }
+}
+
+/// Request bytes plus response bytes. A missing response counts as zero.
+int networkCallTransferSize(DevToolNetworkCall call) {
+  return call.request.byteLength + (call.response?.byteLength ?? 0);
+}
+
+/// Negative when [a] should appear before [b].
+int networkCallSortCompare(
+  DevToolNetworkCall a,
+  DevToolNetworkCall b,
+  NetworkSort sort,
+) {
+  switch (sort) {
+    case NetworkSort.newest:
+      return b.startedAt.compareTo(a.startedAt);
+    case NetworkSort.oldest:
+      return a.startedAt.compareTo(b.startedAt);
+    case NetworkSort.largest:
+      return networkCallTransferSize(b).compareTo(networkCallTransferSize(a));
+    case NetworkSort.smallest:
+      return networkCallTransferSize(a).compareTo(networkCallTransferSize(b));
   }
 }
 
