@@ -10,10 +10,12 @@ import '../../client/deep_link.dart';
 import '../diagnostics/asset_detector.dart';
 import '../diagnostics/icon_font_detector.dart';
 import '../packaging/ast_builder.dart';
+import 'agent_control.dart';
 import 'broadcaster.dart';
 import 'dev_socket_hub.dart';
 import 'http_support.dart';
 import 'loading_page.dart';
+import 'screenshot_service.dart';
 import 'terminal_ui.dart';
 import '../diagnostics/version_info.dart';
 import '../diagnostics/pubspec_validator.dart';
@@ -76,14 +78,26 @@ class DartGoServer {
   late final DevSocketHub _socketHub = DevSocketHub(
     options.projectDir,
     console: _console,
+    agentControl: _agent,
   );
+  final AgentControl _agent = AgentControl();
   List<Map<String, dynamic>> get _activeBreakpoints => _socketHub.breakpoints;
   bool _astRebuildInFlight = false;
   bool _astRebuildQueued = false;
   final Set<String> _pendingDartChanges = {};
   Timer? _codeDebounceTimer;
 
-  DartGoServer(this.options) {
+  /// Changes that arrived while an agent task was running. They are flushed as
+  /// one rebuild + reload when the task finishes.
+  final Set<String> _deferredDartChanges = {};
+  final Set<String> _deferredAssetChanges = {};
+  Directory? _codeDir;
+
+  /// Host-side screenshot capture (overridable in tests).
+  final ScreenshotService screenshots;
+
+  DartGoServer(this.options, {ScreenshotService? screenshots})
+    : screenshots = screenshots ?? ScreenshotService(options.projectDir) {
     DartGoLogger.verbose = options.verbose;
     DartGoLogger.devLogs = options.devLogs;
   }
@@ -127,6 +141,7 @@ class DartGoServer {
       );
       exit(1);
     }
+    _codeDir = codeDir;
 
     // 3. Bind HTTP Server across port range (binding to customHost IP if provided)
     final bindAddress = await _resolveBindAddress(options.customHost);
@@ -220,6 +235,10 @@ class DartGoServer {
         }
         assetsDebounceTimer?.cancel();
         assetsDebounceTimer = Timer(const Duration(milliseconds: 150), () {
+          if (_agent.isWorking) {
+            _deferredAssetChanges.add(event.path);
+            return;
+          }
           final rel = _relativeToProject(event.path, projectDir);
           _console.beginAssetReload(
             assetPath: rel,
@@ -304,6 +323,10 @@ class DartGoServer {
     Directory projectDir,
   ) async {
     if (changedPaths.isEmpty) return;
+    if (_agent.isWorking) {
+      _deferDartChanges(changedPaths);
+      return;
+    }
     final sw = Stopwatch()..start();
     final relFiles =
         changedPaths
@@ -312,6 +335,10 @@ class DartGoServer {
           ..sort();
 
     if (!options.rebuildAst) {
+      if (_agent.isWorking) {
+        _deferDartChanges(changedPaths);
+        return;
+      }
       _console.beginCodeReload(
         changedFiles: relFiles,
         rebuildMs: sw.elapsedMilliseconds,
@@ -356,6 +383,12 @@ class DartGoServer {
     // current generation. The warning above (plus the next successful save)
     // is the whole signal.
     if (!buildOk) return;
+    // An agent may have started while the build was running. Keep its result
+    // and defer the broadcast so the editor can finish its edit batch.
+    if (_agent.isWorking) {
+      _deferDartChanges(changedPaths);
+      return;
+    }
     final patchBytes = patchBytesForProject(projectDir)?.length;
     _console.beginCodeReload(
       changedFiles: relFiles,
@@ -408,6 +441,335 @@ class DartGoServer {
     )..start();
   }
 
+  /// Handles the agent/control surface. Returns true when [request] belongs to
+  /// it and a response has been sent.
+  Future<bool> _handleControlRequest(
+    HttpRequest request, {
+    required Directory projectDir,
+    required String serverUrl,
+  }) async {
+    final path = request.uri.path;
+    final route = path.startsWith('/agent/')
+        ? path.substring('/agent'.length)
+        : (path == '/agent' ? '/status' : path);
+    final isScreenshotFile =
+        route.startsWith('/screenshots/') || route == '/screenshots.json';
+    if (!isScreenshotFile &&
+        route != '/status' &&
+        route != '/working' &&
+        route != '/start' &&
+        route != '/done' &&
+        route != '/finish' &&
+        route != '/cancel' &&
+        route != '/reload' &&
+        route != '/restart' &&
+        route != '/screenshot' &&
+        route != '/screenshots.json') {
+      return false;
+    }
+
+    if (route == '/screenshots.json' && request.method == 'GET') {
+      sendJson(request, {
+        'directory': ScreenshotService.relativeDirectory,
+        'screenshots': screenshots.list(urlPrefix: serverUrl),
+      });
+      return true;
+    }
+
+    if (route.startsWith('/screenshots/')) {
+      if (request.method != 'GET') {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'method_not_allowed'},
+          status: HttpStatus.methodNotAllowed,
+        );
+        return true;
+      }
+      final name = route.substring('/screenshots/'.length);
+      final file = screenshots.resolve(name);
+      if (file == null) {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'not_found', 'name': name},
+          status: HttpStatus.notFound,
+        );
+        return true;
+      }
+      await serveFile(request, file);
+      return true;
+    }
+
+    Map<String, dynamic> body = const {};
+    if (request.method == 'POST') {
+      try {
+        body = await readJsonObject(request);
+      } on FormatException catch (e) {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'invalid_json', 'message': e.message},
+          status: HttpStatus.badRequest,
+        );
+        return true;
+      }
+    }
+
+    String? param(String name) {
+      final fromBody = body[name];
+      if (fromBody is String && fromBody.trim().isNotEmpty) {
+        return fromBody.trim();
+      }
+      final fromQuery = request.uri.queryParameters[name];
+      if (fromQuery != null && fromQuery.trim().isNotEmpty) {
+        return fromQuery.trim();
+      }
+      return null;
+    }
+
+    bool flag(String name) {
+      final value = body[name] ?? request.uri.queryParameters[name];
+      return value == true || value == 'true' || value == '1';
+    }
+
+    switch (route) {
+      case '/status':
+        if (request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'clients': _socketHub.clientCount,
+          'serverUrl': serverUrl,
+          'screenshotDirectory': ScreenshotService.relativeDirectory,
+          'capabilities': const [
+            'status',
+            'working',
+            'done',
+            'reload',
+            'restart',
+            'screenshot',
+          ],
+          'endpoints': const {
+            'status': 'GET /agent/status',
+            'working': 'POST /agent/working  {"task": "..."}',
+            'done': 'POST /agent/done  {"reload": true}',
+            'cancel': 'POST /agent/cancel',
+            'reload': 'POST /agent/reload  ?force=1',
+            'restart': 'POST /agent/restart  ?force=1',
+            'screenshot':
+                'POST /agent/screenshot  {"name": "...", "device": "..."}',
+            'screenshots': 'GET /agent/screenshots.json',
+          },
+        });
+        return true;
+
+      case '/working':
+      case '/start':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final snapshot = _agent.start(param('task'));
+        _socketHub.broadcastAgentState();
+        print('[DevServer] [AGENT] Working: ${snapshot.task}');
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'message': 'Agent working; automatic reloads are deferred.',
+        });
+        return true;
+
+      case '/done':
+      case '/finish':
+      case '/cancel':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final reload = route == '/cancel' ? false : !flag('noReload');
+        final finishedTask = _agent.finish();
+        var reloaded = false;
+        if (reload) {
+          await _flushDeferredReload(projectDir);
+          reloaded = true;
+        }
+        // Announce completion after the reload broadcast so the app's
+        // "finished · reloaded" notice matches what actually happened.
+        if (!_agent.isWorking) {
+          _socketHub.broadcastAgentState(completed: true);
+        }
+        print(
+          '[DevServer] [AGENT] Done: ${finishedTask ?? 'task'}'
+          '${reloaded ? ' · reloaded' : ' · reload skipped'}',
+        );
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'task': finishedTask,
+          'completed': true,
+          'reloaded': reloaded,
+        });
+        return true;
+
+      case '/reload':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        if (_agent.isWorking && !flag('force')) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'agent_working',
+              'message':
+                  'Reload deferred while an agent task is running. '
+                  'Call /agent/done, or pass force=1.',
+              ..._agentStatusJson(),
+            },
+            status: HttpStatus.conflict,
+          );
+          return true;
+        }
+        _broadcastReload();
+        print('[DevServer] [AGENT] Reload requested via HTTP /reload');
+        sendJson(request, {'ok': true, 'reloaded': true});
+        return true;
+
+      case '/restart':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        if (_agent.isWorking && !flag('force')) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'agent_working',
+              'message':
+                  'Restart deferred while an agent task is running. '
+                  'Call /agent/done, or pass force=1.',
+              ..._agentStatusJson(),
+            },
+            status: HttpStatus.conflict,
+          );
+          return true;
+        }
+        _socketHub.broadcastRestart(origin: 'agent');
+        print('[DevServer] [AGENT] Restart requested via HTTP /restart');
+        sendJson(request, {'ok': true, 'restarted': true});
+        return true;
+
+      case '/screenshot':
+        if (request.method != 'POST' && request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        try {
+          final shot = await screenshots.capture(
+            device: param('device'),
+            name: param('name'),
+          );
+          final url = '$serverUrl/${shot.relativePath}';
+          print('[DevServer] [AGENT] Screenshot saved: ${shot.relativePath}');
+          sendJson(request, {'ok': true, ...shot.toJson(url: url)});
+        } on ScreenshotException catch (e) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': e.message,
+              'exitCode': e.exitCode,
+              'details': e.details,
+            },
+            status: HttpStatus.serviceUnavailable,
+          );
+        } catch (e) {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'screenshot_failed', 'details': '$e'},
+            status: HttpStatus.internalServerError,
+          );
+        }
+        return true;
+    }
+    return false;
+  }
+
+  Map<String, dynamic> _agentStatusJson() => {
+    'working': _agent.isWorking,
+    'task': _agent.task,
+    'startedAt': _agent.startedAt?.toUtc().toIso8601String(),
+    'pendingCodeChanges': _deferredDartChanges.length,
+    'pendingAssetChanges': _deferredAssetChanges.length,
+  };
+
+  /// Adds [paths] (plus anything already waiting for the in-flight build) to
+  /// the deferred batch, so a finishing agent never misses an edit.
+  void _deferDartChanges(Iterable<String> paths) {
+    _deferredDartChanges.addAll(paths);
+    _deferredDartChanges.addAll(_pendingDartChanges);
+    _pendingDartChanges.clear();
+    _astRebuildQueued = false;
+  }
+
+  /// Flushes deferred agent edits: one AST rebuild + reload, or an asset-only
+  /// reload when no Dart file changed.
+  Future<void> _flushDeferredReload(Directory projectDir) async {
+    _deferredDartChanges.addAll(_pendingDartChanges);
+    _pendingDartChanges.clear();
+    _astRebuildQueued = false;
+    final codeChanges = Set<String>.of(_deferredDartChanges);
+    _deferredDartChanges.clear();
+    final assetChanges = Set<String>.of(_deferredAssetChanges);
+    _deferredAssetChanges.clear();
+
+    if (codeChanges.isNotEmpty) {
+      await _onCodeChangedBatch(
+        codeChanges,
+        _codeDir ?? Directory(p.join(projectDir.path, 'lib')),
+        projectDir,
+      );
+      if (assetChanges.isNotEmpty) {
+        _broadcastReload(assetChanges, projectDir.path, true);
+      }
+      return;
+    }
+    if (assetChanges.isNotEmpty) {
+      _broadcastReload(assetChanges, projectDir.path, true);
+      return;
+    }
+    // No watched change arrived (for example the agent only ran a formatter):
+    // still reload so the device matches the files on disk.
+    _broadcastReload();
+  }
+
   Future<void> _handleHttpRequest({
     required HttpRequest request,
     required Directory projectDir,
@@ -417,6 +779,18 @@ class DartGoServer {
     IconFontReport? iconFonts,
   }) async {
     final path = request.uri.path;
+
+    if (request.method == 'OPTIONS') {
+      sendCorsPreflight(request);
+      return;
+    }
+    if (await _handleControlRequest(
+      request,
+      projectDir: projectDir,
+      serverUrl: serverUrl,
+    )) {
+      return;
+    }
 
     if (path == '/ws') {
       await _socketHub.accept(request);

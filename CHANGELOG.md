@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `harness_pubspec_bundle_test` now seeds FakeDevServer `/guest.ast` payloads that pass `BundleLoader.looksLikeAstBundle` (JSON object prefix), matching the codec rewrite on `main`.
 
 ### Added
+- **Remote agent control for the dev server**:
+  - New `/agent/working` and `/agent/done` endpoints mark an AI task as in
+    progress. File-change reloads are deferred until the task finishes, then a
+    single AST rebuild + reload flushes the batch. `/agent/cancel` clears the
+    task without reloading.
+  - Connected apps show a snackbar-style **“Agent is working: <task>”** banner
+    (with a brief “finished · reloaded” state) over every route.
+  - New `/reload` and `/restart` POST endpoints, plus `/agent/status`, so a
+    remote agent can drive the app over a LAN IP or Cloudflare tunnel.
+  - New `/agent/screenshot` endpoint (also `/screenshot`) captures the attached
+    simulator/emulator through `dn screenshot`, saves the PNG under
+    `<project>/screenshots/`, and serves it back at `/screenshots/<name>.png`.
 - **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
   suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the
   Go AST interpreter on JIT and AOT with exact checksum parity, on the headless host, the

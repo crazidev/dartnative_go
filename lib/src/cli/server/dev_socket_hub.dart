@@ -7,6 +7,7 @@ import 'dart:io';
 
 import '../../runner/logger.dart';
 import '../packaging/ast_builder.dart';
+import 'agent_control.dart';
 import 'http_support.dart';
 import 'terminal_ui.dart';
 
@@ -34,11 +35,16 @@ const _uiResults = {
 };
 
 class DevSocketHub {
-  DevSocketHub(this.projectDir, {DevServerConsole? console})
-    : console = console ?? DevServerConsole();
+  DevSocketHub(
+    this.projectDir, {
+    DevServerConsole? console,
+    AgentControl? agentControl,
+  }) : console = console ?? DevServerConsole(),
+       agentControl = agentControl ?? AgentControl();
 
   final Directory projectDir;
   final DevServerConsole console;
+  final AgentControl agentControl;
   StartupScreenInfo? startupInfo;
   final List<WebSocket> _sockets = [];
   final Map<WebSocket, String> _deviceNames = {};
@@ -70,6 +76,9 @@ class DevSocketHub {
       socket.add(
         jsonEncode({'type': 'breakpoints', 'breakpoints': breakpoints}),
       );
+    }
+    if (agentControl.isWorking) {
+      socket.add(jsonEncode(agentControl.snapshot.toJson()));
     }
 
     socket.listen(
@@ -138,6 +147,12 @@ class DevSocketHub {
       'origin': origin,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
+  }
+
+  /// Pushes the current agent task state to every app. [completed] is set on
+  /// the terminal message so the app can show a short "finished" notice.
+  void broadcastAgentState({bool? completed}) {
+    broadcast(agentControl.snapshot.toJson(completed: completed));
   }
 
   void closeAll() {
@@ -221,8 +236,12 @@ class DevSocketHub {
       mode: data['mode']?.toString(),
       totalMs: totalMs,
       timings: timings,
-      bundleBytes: data['bundleBytes'] is int ? data['bundleBytes'] as int : null,
-      moduleCount: data['moduleCount'] is int ? data['moduleCount'] as int : null,
+      bundleBytes: data['bundleBytes'] is int
+          ? data['bundleBytes'] as int
+          : null,
+      moduleCount: data['moduleCount'] is int
+          ? data['moduleCount'] as int
+          : null,
       assetCount: data['assetCount'] is int ? data['assetCount'] as int : null,
     );
   }
