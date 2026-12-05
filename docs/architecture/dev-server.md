@@ -25,7 +25,7 @@
 | `/assets/*`, `/asset`, `/assets.json`, icon/splash | Project assets. |
 | `/server-components/*`, `/client-module-index.json` | See server-components.md. |
 | `/ws` | Reload, verbose sync, breakpoints, UI-automation relay. |
-| `/agent/*`, `/reload`, `/restart`, `/screenshot` | Remote agent control: task state, deferred reloads, host-side screenshots. |
+| `/agent/*`, `/reload`, `/restart`, `/screenshot` | Remote agent control: task state, deferred reloads, host-side screenshots, pushed notifications. |
 
 ## Flow
 

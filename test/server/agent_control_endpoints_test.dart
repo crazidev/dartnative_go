@@ -92,7 +92,14 @@ void main() {
       expect(json['working'], isFalse);
       expect(
         json['capabilities'],
-        containsAll(['working', 'done', 'reload', 'restart', 'screenshot']),
+        containsAll([
+          'working',
+          'done',
+          'reload',
+          'restart',
+          'screenshot',
+          'notify',
+        ]),
       );
       expect(json['screenshotDirectory'], 'screenshots');
     });
@@ -171,6 +178,55 @@ void main() {
         (list['screenshots'] as List).map((e) => (e as Map)['name']),
         contains('agent-view.png'),
       );
+    });
+
+    test('notify pushes a message over the live socket', () async {
+      final socket = await WebSocket.connect(
+        'ws://127.0.0.1:${server.boundPort}/ws',
+      );
+      final received = StreamIterator<dynamic>(socket);
+      try {
+        // First frame is always the verbose sync.
+        await received.moveNext().timeout(const Duration(seconds: 3));
+
+        final (status, json) = await request(
+          'POST',
+          '/agent/notify',
+          body: {
+            'title': 'Build finished',
+            'body': 'The agent fixed the checkout screen.',
+            'level': 'info',
+          },
+        );
+
+        expect(status, HttpStatus.ok);
+        expect(json['ok'], isTrue);
+        expect(json['title'], 'Build finished');
+        expect(json['body'], 'The agent fixed the checkout screen.');
+
+        expect(
+          await received.moveNext().timeout(const Duration(seconds: 3)),
+          isTrue,
+        );
+        final frame = jsonDecode(received.current as String) as Map;
+        expect(frame['type'], 'notify');
+        expect(frame['title'], 'Build finished');
+        expect(frame['body'], 'The agent fixed the checkout screen.');
+        expect(frame['level'], 'info');
+      } finally {
+        await socket.close();
+      }
+    });
+
+    test('notify requires a body', () async {
+      final (status, json) = await request(
+        'POST',
+        '/agent/notify',
+        body: {'title': 'Missing body'},
+      );
+
+      expect(status, HttpStatus.badRequest);
+      expect(json['error'], 'missing_body');
     });
 
     test('OPTIONS gets CORS preflight headers', () async {

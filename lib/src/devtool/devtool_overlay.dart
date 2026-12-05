@@ -51,6 +51,14 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   final bool verboseLogs;
   final Function? onToggleVerbose;
 
+  /// Whether the in-app "Agent is working" banner is shown.
+  final bool agentBannerEnabled;
+  final Function? onToggleAgentBanner;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  final bool remoteNotificationsEnabled;
+  final Function? onToggleRemoteNotifications;
+
   /// Shell-only section (the AST bundle explorer) rendered after the runtime
   /// selector. Null for non-profile sessions.
   final Widget? extraSection;
@@ -66,6 +74,9 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// Agent activity snackbar, drawn above the routes while a remote agent is
   /// editing this project. Also a positioned child.
   final Widget? agentSurface;
+
+  /// Dev-server push notice, drawn above the routes. Also positioned.
+  final Widget? notificationSurface;
 
   const DevToolOverlay({
     super.key,
@@ -84,9 +95,14 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.onSelectRuntimeMode,
     this.verboseLogs = false,
     this.onToggleVerbose,
+    this.agentBannerEnabled = true,
+    this.onToggleAgentBanner,
+    this.remoteNotificationsEnabled = false,
+    this.onToggleRemoteNotifications,
     this.extraSection,
     this.errorSurface,
     this.agentSurface,
+    this.notificationSurface,
   });
 
   @override
@@ -177,6 +193,10 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
             .setPreference(ThemePreference.values[index]),
         verbose: widget.verboseLogs,
         onToggleVerbose: widget.onToggleVerbose,
+        agentBanner: widget.agentBannerEnabled,
+        onToggleAgentBanner: widget.onToggleAgentBanner,
+        remoteNotifications: widget.remoteNotificationsEnabled,
+        onToggleRemoteNotifications: widget.onToggleRemoteNotifications,
         cacheLabel: widget.cacheLabel,
         onClearCache: widget.onClearCache,
         onGoHome: widget.onGoHome,
@@ -209,6 +229,9 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
 
         // 2b. Agent activity snackbar.
         ?widget.agentSurface,
+
+        // 2c. Dev-server push notice.
+        ?widget.notificationSurface,
 
         // 3. Floating, draggable DevTools button (only once a guest is up)
         if (widget.isEnabled)

@@ -86,6 +86,7 @@ dartnative:
     # enable-lldb-debugging: true
   assets:
     - assets/dn-logo.png
+    - assets/keepalive_silence.wav
 
 dependency_overrides:
   # DartNative: local patch of riverpod 3.3.2 that swaps `package:test` for

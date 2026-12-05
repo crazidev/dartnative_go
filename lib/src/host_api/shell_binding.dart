@@ -36,6 +36,13 @@ class ShellHostBinding implements DartGoHostBinding {
     required this.readConnected,
     required this.readCacheLabel,
     required this.clearCache,
+    required this.readAgentBanner,
+    required this.writeAgentBanner,
+    required this.readRemoteNotifications,
+    required this.writeRemoteNotifications,
+    required this.readKeepAliveMode,
+    required this.readKeepAliveModes,
+    required this.writeKeepAliveMode,
   });
 
   final List<host.DartGoProject> Function() readProjects;
@@ -65,6 +72,13 @@ class ShellHostBinding implements DartGoHostBinding {
   final bool Function() readConnected;
   final String Function() readCacheLabel;
   final Future<void> Function() clearCache;
+  final bool Function() readAgentBanner;
+  final void Function(bool enabled) writeAgentBanner;
+  final bool Function() readRemoteNotifications;
+  final Future<void> Function(bool enabled) writeRemoteNotifications;
+  final String Function() readKeepAliveMode;
+  final List<String> Function() readKeepAliveModes;
+  final Future<void> Function(String mode) writeKeepAliveMode;
 
   final List<void Function()> _listeners = [];
 
@@ -211,6 +225,36 @@ class ShellHostBinding implements DartGoHostBinding {
   @override
   Future<void> clearDependencyCache() async {
     await clearCache();
+    notify();
+  }
+
+  @override
+  bool get agentBannerEnabled => readAgentBanner();
+
+  @override
+  Future<void> setAgentBannerEnabled(bool enabled) async {
+    writeAgentBanner(enabled);
+    notify();
+  }
+
+  @override
+  bool get remoteNotificationsEnabled => readRemoteNotifications();
+
+  @override
+  Future<void> setRemoteNotificationsEnabled(bool enabled) async {
+    await writeRemoteNotifications(enabled);
+    notify();
+  }
+
+  @override
+  String get keepAliveMode => readKeepAliveMode();
+
+  @override
+  List<String> get keepAliveModes => readKeepAliveModes();
+
+  @override
+  Future<void> setKeepAliveMode(String mode) async {
+    await writeKeepAliveMode(mode);
     notify();
   }
 

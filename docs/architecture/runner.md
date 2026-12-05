@@ -11,7 +11,8 @@ Downloads guest code, evaluates it, and keeps state across reloads.
 | `ast_interpreter_runner.dart` | AST engine (default): one persistent core runner, generations. |
 | `interpreter_runner.dart` | Source engine (analyzer-based, legacy). |
 | `runtime_mode.dart` | `RuntimeMode { source, ast }`. |
-| `live_connection.dart` | WebSocket client: reload, verbose sync, device logs, probes. |
+| `live_connection.dart` | WebSocket client: reload, verbose sync, device logs, probes, agent state, pushed notifications. |
+| `keep_alive_controller.dart` | Background survival: silent looping audio (`ambient` session) or iOS location updates, selected from the launcher Settings. |
 | `app_cache.dart`, `dep_cache.dart` | Persistent offline caches for bundles and packages. |
 | `asset_cache_controller.dart` | Version-aware asset cache: dedup, checksum verify, `304` revalidation, LRU eviction. |
 | `native_bottomsheet_manager.dart` | Rebinds bottom sheets (own reconciler) on reload. |

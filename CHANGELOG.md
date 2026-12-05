@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New `/agent/screenshot` endpoint (also `/screenshot`) captures the attached
     simulator/emulator through `dn screenshot`, saves the PNG under
     `<project>/screenshots/`, and serves it back at `/screenshots/<name>.png`.
+  - New `/agent/notify` endpoint (also `/notify`) pushes a notification to every
+    connected app over the same live socket. Apps always show an in-app banner
+    and can additionally raise a native OS notification (DevTools → Remote
+    notifications).
+  - DevTools gained **Agent banner** and **Remote notifications** switches, and
+    the launcher's **Settings → Background** section can keep the shell alive
+    with silent audio (mixes with other apps' audio) or background location so a
+    remote agent can still reach it. iOS gains the `audio`/`location` background
+    modes plus Runner keep-alive hooks.
 - **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
   suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the
   Go AST interpreter on JIT and AOT with exact checksum parity, on the headless host, the

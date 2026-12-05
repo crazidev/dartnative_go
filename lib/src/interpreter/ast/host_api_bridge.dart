@@ -64,6 +64,21 @@ ast.BridgedClass _hostClass() {
       },
       'clearDependencyCache': (visitor, positional, named, typeArgs) =>
           DartGoHost.clearDependencyCache(),
+      'setAgentBannerEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setAgentBannerEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
+      'setRemoteNotificationsEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setRemoteNotificationsEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
+      'setKeepAliveMode': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setKeepAliveMode(
+          _stringArg(positional, named, 'mode'),
+        );
+      },
       'cycleRuntimeMode': (visitor, positional, named, typeArgs) =>
           DartGoHost.cycleRuntimeMode(),
       'addListener': (visitor, positional, named, typeArgs) {
@@ -104,6 +119,11 @@ ast.BridgedClass _hostClass() {
       'serverUrl': (visitor) => DartGoHost.serverUrl,
       'isConnected': (visitor) => DartGoHost.isConnected,
       'dependencyCacheLabel': (visitor) => DartGoHost.dependencyCacheLabel,
+      'agentBannerEnabled': (visitor) => DartGoHost.agentBannerEnabled,
+      'remoteNotificationsEnabled': (visitor) =>
+          DartGoHost.remoteNotificationsEnabled,
+      'keepAliveMode': (visitor) => DartGoHost.keepAliveMode,
+      'keepAliveModes': (visitor) => DartGoHost.keepAliveModes,
     },
     staticMethodSignatures: {
       'discover': 'Future<List<DartGoProject>> discover()',
@@ -122,6 +142,11 @@ ast.BridgedClass _hostClass() {
       'setRuntimeMode': 'Future<void> setRuntimeMode(String label)',
       'setTheme': 'Future<String> setTheme(String mode)',
       'clearDependencyCache': 'Future<void> clearDependencyCache()',
+      'setAgentBannerEnabled':
+          'Future<void> setAgentBannerEnabled(bool enabled)',
+      'setRemoteNotificationsEnabled':
+          'Future<void> setRemoteNotificationsEnabled(bool enabled)',
+      'setKeepAliveMode': 'Future<void> setKeepAliveMode(String mode)',
       'cycleRuntimeMode': 'Future<void> cycleRuntimeMode()',
       'addListener': 'void addListener(void Function() listener)',
       'removeListener': 'void removeListener(void Function() listener)',
@@ -143,6 +168,10 @@ ast.BridgedClass _hostClass() {
       'serverUrl': 'String get serverUrl',
       'isConnected': 'bool get isConnected',
       'dependencyCacheLabel': 'String get dependencyCacheLabel',
+      'agentBannerEnabled': 'bool get agentBannerEnabled',
+      'remoteNotificationsEnabled': 'bool get remoteNotificationsEnabled',
+      'keepAliveMode': 'String get keepAliveMode',
+      'keepAliveModes': 'List<String> get keepAliveModes',
     },
   );
 }

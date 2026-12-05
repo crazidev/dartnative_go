@@ -175,6 +175,28 @@ abstract class DartGoHostBinding {
   /// Empties the on-device dependency cache.
   Future<void> clearDependencyCache();
 
+  /// Whether the in-app "Agent is working" banner is shown.
+  bool get agentBannerEnabled;
+
+  /// Shows or hides the agent banner.
+  Future<void> setAgentBannerEnabled(bool enabled);
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  bool get remoteNotificationsEnabled;
+
+  /// Enables native notifications (asks for permission the first time).
+  Future<void> setRemoteNotificationsEnabled(bool enabled);
+
+  /// How the shell keeps the app alive in the background: `off`,
+  /// `silentAudio`, or `location`.
+  String get keepAliveMode;
+
+  /// Selectable keep-alive modes, in display order.
+  List<String> get keepAliveModes;
+
+  /// Selects a keep-alive mode by name.
+  Future<void> setKeepAliveMode(String mode);
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -301,6 +323,23 @@ class DartGoHost {
   static String get dependencyCacheLabel => _api.dependencyCacheLabel;
 
   static Future<void> clearDependencyCache() => _api.clearDependencyCache();
+
+  static bool get agentBannerEnabled => _api.agentBannerEnabled;
+
+  static Future<void> setAgentBannerEnabled(bool enabled) =>
+      _api.setAgentBannerEnabled(enabled);
+
+  static bool get remoteNotificationsEnabled => _api.remoteNotificationsEnabled;
+
+  static Future<void> setRemoteNotificationsEnabled(bool enabled) =>
+      _api.setRemoteNotificationsEnabled(enabled);
+
+  static String get keepAliveMode => _api.keepAliveMode;
+
+  static List<String> get keepAliveModes => _api.keepAliveModes;
+
+  static Future<void> setKeepAliveMode(String mode) =>
+      _api.setKeepAliveMode(mode);
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

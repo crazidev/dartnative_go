@@ -6,6 +6,23 @@ import 'device_name.dart';
 
 export 'device_name.dart' show appleModelDisplayName, resolveDeviceName;
 
+/// A notification pushed by the dev server over the live socket.
+class RemoteNotification {
+  final String id;
+  final String title;
+  final String body;
+  final String? level;
+  final String? icon;
+
+  const RemoteNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.level,
+    this.icon,
+  });
+}
+
 /// Manages the real-time WebSocket connection to the DartNative Go dev server.
 class LiveConnection {
   final String serverUrl;
@@ -40,6 +57,9 @@ class LiveConnection {
   /// a short "finished" notice.
   final void Function(bool working, String? task, {bool completed})?
   onAgentState;
+
+  /// A remote notification pushed by the dev server (`POST /agent/notify`).
+  final void Function(RemoteNotification notification)? onNotification;
   WebSocket? _socket;
   bool _isDisposed = false;
   Completer<bool> _initialVerboseState = Completer<bool>();
@@ -69,6 +89,7 @@ class LiveConnection {
     this.autoReconnect = true,
     this.onRestart,
     this.onAgentState,
+    this.onNotification,
   }) : deviceName = (deviceName != null && deviceName.trim().isNotEmpty)
            ? deviceName.trim()
            : resolveDeviceName();
@@ -153,6 +174,22 @@ class LiveConnection {
                 data['task']?.toString(),
                 completed: data['completed'] == true,
               );
+            } else if (type == 'notify') {
+              final title = data['title']?.toString() ?? 'DartNative Go';
+              final body = data['body']?.toString() ?? '';
+              if (body.isNotEmpty) {
+                onNotification?.call(
+                  RemoteNotification(
+                    id:
+                        data['id']?.toString() ??
+                        DateTime.now().millisecondsSinceEpoch.toString(),
+                    title: title,
+                    body: body,
+                    level: data['level']?.toString(),
+                    icon: data['icon']?.toString(),
+                  ),
+                );
+              }
             } else if (type == 'set_verbose') {
               final enabled = data['enabled'] == true;
               onSetVerbose?.call(enabled);
