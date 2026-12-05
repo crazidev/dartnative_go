@@ -3,16 +3,20 @@ import 'dart:io';
 
 import 'package:app_links_kit/app_links_kit.dart';
 import 'package:dartnative/dartnative.dart';
+import 'package:dartnative_notifications/dartnative_notifications.dart';
 import 'package:dngo_api/host_api.dart' hide DartGoProject;
 import 'package:dngo_ui/dngo_ui.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'client/deep_link.dart';
 import 'launch/launch_image.dart';
+import 'client/agent_banner_storage.dart';
 import 'client/error_display_storage.dart';
+import 'client/keep_alive_storage.dart';
 import 'client/network_scanner.dart';
 import 'client/project_model.dart';
 import 'client/project_storage.dart';
+import 'client/remote_notification_storage.dart';
 import 'client/runtime_mode_storage.dart';
 import 'devtool/ast_profile_panel.dart';
 import 'devtool/devtool_overlay.dart';
@@ -27,6 +31,7 @@ import 'runner/bundle_loader.dart';
 import 'runner/guest_error_format.dart';
 import 'runner/guest_runner.dart';
 import 'runner/icon_font_manager.dart';
+import 'runner/keep_alive_controller.dart';
 import 'runner/live_connection.dart';
 import 'runner/logger.dart';
 import 'runner/native_bottomsheet_manager.dart';
@@ -36,6 +41,7 @@ import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
 import 'widgets/agent_working_banner.dart';
 import 'widgets/interpreter_error_view.dart';
+import 'widgets/remote_notification_banner.dart';
 
 /// Host shell: launcher, preview route, guest mounting and DevTools overlay.
 ///
@@ -132,6 +138,18 @@ class _DartNativeGoState extends State<DartNativeGo> {
   bool _agentCompleted = false;
   Timer? _agentNoticeTimer;
 
+  /// Whether the "Agent is working" banner is shown (DevTools toggle).
+  bool _agentBannerEnabled = AgentBannerStorage.currentEnabled;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  bool _remoteNotificationsEnabled = RemoteNotificationStorage.currentEnabled;
+  RemoteNotification? _remoteNotice;
+  Timer? _remoteNoticeTimer;
+
+  /// Keeps the app alive in the background while an agent drives it.
+  final KeepAliveController _keepAlive = KeepAliveController();
+  KeepAliveMode _keepAliveMode = KeepAliveStorage.currentMode;
+
   /// Monotonic tokens to ensure only the newest lifecycle operation commits.
   int _reloadSeq = 0;
   int _restartSeq = 0;
@@ -227,6 +245,15 @@ class _DartNativeGoState extends State<DartNativeGo> {
       readConnected: () => _liveConnection?.isConnected ?? false,
       readCacheLabel: _dependencyCacheLabel,
       clearCache: _clearDependencyCache,
+      readAgentBanner: () => _agentBannerEnabled,
+      writeAgentBanner: _setAgentBanner,
+      readRemoteNotifications: () => _remoteNotificationsEnabled,
+      writeRemoteNotifications: _setRemoteNotifications,
+      readKeepAliveMode: () => keepAliveModeLabel(_keepAliveMode),
+      readKeepAliveModes: () => [
+        for (final mode in kSelectableKeepAliveModes) keepAliveModeLabel(mode),
+      ],
+      writeKeepAliveMode: _setKeepAliveMode,
     );
     DartGoHost.bind(_hostBinding);
     DartGoLogger.logSink = (msg, {level = 'INFO'}) {
@@ -244,6 +271,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
         _interpreterRunner.breakpointInstrumenter;
     _initAppCache();
     _restoreSavedRuntimeMode();
+    _restoreAgentBannerSetting();
+    _restoreRemoteNotificationSetting();
+    _restoreKeepAliveSetting();
     _initScanner();
     _listenForDeepLinks();
   }
@@ -341,6 +371,126 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _interpreterRunner.useAst = _useAst;
     _errorDisplayMode = errorDisplayMode;
     _publishPreview();
+  }
+
+  /// Loads the persisted agent-banner setting and repaints when it is known.
+  Future<void> _restoreAgentBannerSetting() async {
+    final enabled = await AgentBannerStorage.loadEnabled();
+    if (!mounted) return;
+    _agentBannerEnabled = enabled;
+    _publishPreview();
+  }
+
+  /// Shows or hides the agent banner and persists the choice. The dev server
+  /// still defers reloads while an agent works; only the notice is hidden.
+  void _setAgentBanner(bool enabled) {
+    _agentBannerEnabled = enabled;
+    AgentBannerStorage.saveEnabled(enabled);
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _restoreRemoteNotificationSetting() async {
+    final enabled = await RemoteNotificationStorage.loadEnabled();
+    if (!mounted) return;
+    _remoteNotificationsEnabled = enabled;
+    _publishPreview();
+  }
+
+  /// Enables/disables native OS notifications for dev-server pushes and asks
+  /// for permission the first time it is turned on.
+  Future<void> _setRemoteNotifications(bool enabled) async {
+    _remoteNotificationsEnabled = enabled;
+    await RemoteNotificationStorage.saveEnabled(enabled);
+    if (enabled) {
+      try {
+        final granted = await DartNativeNotifications.requestPermission();
+        if (!granted && mounted) {
+          _showRemoteNotice(
+            const RemoteNotification(
+              id: 'dngo-notifications-denied',
+              title: 'Notifications are off',
+              body:
+                  'Allow notifications in Settings to get dev-server pushes '
+                  'while the app is in the background.',
+              level: 'warning',
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  void _showRemoteNotice(RemoteNotification notification) {
+    if (!mounted) return;
+    _remoteNoticeTimer?.cancel();
+    _remoteNotice = notification;
+    _remoteNoticeTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      _remoteNotice = null;
+      _publishPreview();
+    });
+    _publishPreview();
+  }
+
+  /// Handles a `notify` push from the dev server: an in-app banner always, plus
+  /// a native OS notification when the user enabled it.
+  void _handleRemoteNotification(RemoteNotification notification) {
+    _showRemoteNotice(notification);
+    if (!_remoteNotificationsEnabled) return;
+    try {
+      DartNativeNotifications.show(
+        id: notification.id,
+        title: notification.title,
+        body: notification.body,
+        payload: 'dev-server',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _restoreKeepAliveSetting() async {
+    final mode = await KeepAliveStorage.loadMode();
+    if (!mounted) return;
+    await _applyKeepAlive(mode);
+  }
+
+  /// Applies a keep-alive mode, persisting the choice when it starts. A mode
+  /// that cannot start (no location plugin on this build, permission denied)
+  /// falls back to `off` and surfaces the reason in the notice banner.
+  Future<void> _applyKeepAlive(KeepAliveMode mode) async {
+    try {
+      await _keepAlive.apply(mode);
+      _keepAliveMode = mode;
+      await KeepAliveStorage.saveMode(mode);
+    } catch (e) {
+      await _keepAlive.stop();
+      _keepAliveMode = KeepAliveMode.off;
+      await KeepAliveStorage.saveMode(KeepAliveMode.off);
+      if (mode != KeepAliveMode.off) {
+        _showRemoteNotice(
+          RemoteNotification(
+            id: 'dngo-keepalive-${mode.name}',
+            title: 'Background keep-alive unavailable',
+            body: '$e',
+            level: 'warning',
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setKeepAliveMode(String label) async {
+    final mode = kSelectableKeepAliveModes.firstWhere(
+      (m) => keepAliveModeLabel(m).toLowerCase() == label.trim().toLowerCase(),
+      orElse: () => KeepAliveMode.off,
+    );
+    await _applyKeepAlive(mode);
   }
 
   /// Propagates live-socket open/close to the DevTools overlay and host API.
@@ -739,6 +889,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _scanner.dispose();
     _urlController.dispose();
     _agentNoticeTimer?.cancel();
+    _remoteNoticeTimer?.cancel();
+    _keepAlive.stop();
     _liveConnection?.disconnect();
     _bundleLoader.close();
     _interpreterRunner.unmount();
@@ -752,6 +904,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// a root swap.
   void _startProject(String rawUrl, {String? fallbackAppName}) {
     _astProfileEnabled = false;
+    // Re-arm the selected background strategy if it was stopped when the
+    // previous preview left the stack.
+    unawaited(_applyKeepAlive(_keepAliveMode));
     // Persist as a recent only when a project is actually opened — discovery
     // alone must not inflate the Recents list.
     unawaited(
@@ -1202,6 +1357,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
           }
           _publishPreview();
         },
+        onNotification: _handleRemoteNotification,
         onBreakpoints: (bps) {
           _interpreterRunner.setBreakpoints(bps);
           _reloadApp();
@@ -1853,6 +2009,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _agentTask = null;
     _agentCompleted = false;
     _agentNoticeTimer?.cancel();
+    _remoteNotice = null;
+    _remoteNoticeTimer?.cancel();
+    _keepAlive.stop();
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
     _guestOwnsDevTools = false;
@@ -1877,13 +2036,23 @@ class _DartNativeGoState extends State<DartNativeGo> {
       valueListenable: _previewState,
       builder: (context, s, _) {
         final errorSurface = _buildGuestErrorSurface(s);
-        final agentSurface = (s.agentWorking || s.agentCompleted)
+        final agentSurface =
+            _agentBannerEnabled && (s.agentWorking || s.agentCompleted)
             ? AgentWorkingBanner(
                 working: s.agentWorking,
                 task: s.agentTask,
                 completed: s.agentCompleted,
               )
             : null;
+        final notice = _remoteNotice;
+        final notificationSurface = notice == null
+            ? null
+            : RemoteNotificationBanner(
+                title: notice.title,
+                body: notice.body,
+                level: notice.level,
+                bottomInset: agentSurface != null ? 76 : 12,
+              );
         // The floating pill defaults to the bottom-right, where it would sit on
         // top of the full-screen error view's actions and steal their taps. The
         // error view owns Home/Reload, so hide the pill while it is up. A
@@ -1923,6 +2092,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
                 _setMode(selectableRuntimeModes[index]),
             verboseLogs: _verboseLogs,
             onToggleVerbose: _setVerbose,
+            agentBannerEnabled: _agentBannerEnabled,
+            onToggleAgentBanner: _setAgentBanner,
+            remoteNotificationsEnabled: _remoteNotificationsEnabled,
+            onToggleRemoteNotifications: _setRemoteNotifications,
             extraSection: _useAst && _astProfileEnabled
                 ? _buildAstProfileSection()
                 : null,
@@ -1930,6 +2103,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
             errorSurface: errorSurface,
             // Agent activity notice (snackbar) above the routes.
             agentSurface: agentSurface,
+            // Dev-server push notice above the routes.
+            notificationSurface: notificationSurface,
             // The routes (and the app overlay) show through underneath.
             child: content,
           ),

@@ -73,6 +73,20 @@ void main() {
     DartGoHost.unbind(fake);
     expect(DartGoHost.discover, throwsStateError);
   });
+
+  test('agent notice and keep-alive settings reach the binding', () async {
+    await DartGoHost.setAgentBannerEnabled(false);
+    await DartGoHost.setRemoteNotificationsEnabled(true);
+    await DartGoHost.setKeepAliveMode('Silent audio');
+
+    expect(DartGoHost.agentBannerEnabled, isFalse);
+    expect(DartGoHost.remoteNotificationsEnabled, isTrue);
+    expect(DartGoHost.keepAliveMode, 'Silent audio');
+    expect(
+      DartGoHost.keepAliveModes,
+      ['Off', 'Silent audio', 'Background location'],
+    );
+  });
 }
 
 class _FakeHost implements DartGoHostBinding {
@@ -91,6 +105,9 @@ class _FakeHost implements DartGoHostBinding {
   bool reloaded = false;
   bool wentHome = false;
   bool cycledMode = false;
+  bool agentBanner = true;
+  bool remoteNotifications = false;
+  String keepAlive = 'Off';
   final List<void Function()> listeners = [];
 
   @override
@@ -195,6 +212,37 @@ class _FakeHost implements DartGoHostBinding {
 
   @override
   Future<void> clearDependencyCache() async {}
+
+  @override
+  bool get agentBannerEnabled => agentBanner;
+
+  @override
+  Future<void> setAgentBannerEnabled(bool enabled) async {
+    agentBanner = enabled;
+  }
+
+  @override
+  bool get remoteNotificationsEnabled => remoteNotifications;
+
+  @override
+  Future<void> setRemoteNotificationsEnabled(bool enabled) async {
+    remoteNotifications = enabled;
+  }
+
+  @override
+  String get keepAliveMode => keepAlive;
+
+  @override
+  List<String> get keepAliveModes => const [
+    'Off',
+    'Silent audio',
+    'Background location',
+  ];
+
+  @override
+  Future<void> setKeepAliveMode(String mode) async {
+    keepAlive = mode;
+  }
 
   @override
   Future<String> setTheme(String mode) async {

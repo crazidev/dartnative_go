@@ -45,6 +45,14 @@ class HostDevToolSheet extends StatefulWidget {
   final bool verbose;
   final Function? onToggleVerbose;
 
+  /// Whether the in-app "Agent is working" banner is shown.
+  final bool agentBanner;
+  final Function? onToggleAgentBanner;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  final bool remoteNotifications;
+  final Function? onToggleRemoteNotifications;
+
   /// Formatted dependency cache summary, or null to hide the section.
   final String? cacheLabel;
   final Function? onClearCache;
@@ -84,6 +92,10 @@ class HostDevToolSheet extends StatefulWidget {
     this.onSelectTheme,
     this.verbose = false,
     this.onToggleVerbose,
+    this.agentBanner = true,
+    this.onToggleAgentBanner,
+    this.remoteNotifications = false,
+    this.onToggleRemoteNotifications,
     this.cacheLabel,
     this.onClearCache,
     this.onRescan,
@@ -103,6 +115,8 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   // ignore: unused_field, prefer_final_fields
   bool _isCacheCleared = false;
   late bool _verbose;
+  late bool _agentBanner;
+  late bool _remoteNotifications;
   late int _selectedModeIndex;
   late int _selectedThemeIndex;
 
@@ -115,6 +129,8 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   void initState() {
     super.initState();
     _verbose = widget.verbose;
+    _agentBanner = widget.agentBanner;
+    _remoteNotifications = widget.remoteNotifications;
     _selectedModeIndex = widget.selectedRuntimeModeIndex;
     _selectedThemeIndex = widget.selectedThemeIndex;
     _isConnected = widget.isConnected;
@@ -132,6 +148,12 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     }
     if (oldWidget.verbose != widget.verbose) {
       _verbose = widget.verbose;
+    }
+    if (oldWidget.agentBanner != widget.agentBanner) {
+      _agentBanner = widget.agentBanner;
+    }
+    if (oldWidget.remoteNotifications != widget.remoteNotifications) {
+      _remoteNotifications = widget.remoteNotifications;
     }
     if (oldWidget.selectedThemeIndex != widget.selectedThemeIndex) {
       _selectedThemeIndex = widget.selectedThemeIndex;
@@ -531,6 +553,74 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                               _verbose = v;
                             });
                             widget.onToggleVerbose?.call(v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'AGENT BANNER',
+                              style: TextStyle(
+                                // color: theme.mutedForeground,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 25,
+                        child: Switch(
+                          value: _agentBanner,
+                          android: AndroidSwitchStyle(checkIcon: true),
+                          onChanged: (v) {
+                            setState(() {
+                              _agentBanner = v;
+                            });
+                            widget.onToggleAgentBanner?.call(v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'REMOTE NOTIFICATIONS',
+                              style: TextStyle(
+                                // color: theme.mutedForeground,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 25,
+                        child: Switch(
+                          value: _remoteNotifications,
+                          android: AndroidSwitchStyle(checkIcon: true),
+                          onChanged: (v) {
+                            setState(() {
+                              _remoteNotifications = v;
+                            });
+                            widget.onToggleRemoteNotifications?.call(v);
                           },
                         ),
                       ),

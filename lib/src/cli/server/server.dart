@@ -464,6 +464,7 @@ class DartGoServer {
         route != '/reload' &&
         route != '/restart' &&
         route != '/screenshot' &&
+        route != '/notify' &&
         route != '/screenshots.json') {
       return false;
     }
@@ -553,6 +554,7 @@ class DartGoServer {
             'reload',
             'restart',
             'screenshot',
+            'notify',
           ],
           'endpoints': const {
             'status': 'GET /agent/status',
@@ -563,6 +565,9 @@ class DartGoServer {
             'restart': 'POST /agent/restart  ?force=1',
             'screenshot':
                 'POST /agent/screenshot  {"name": "...", "device": "..."}',
+            'notify':
+                'POST /agent/notify  {"title": "...", "body": "...", '
+                '"level": "info"}',
             'screenshots': 'GET /agent/screenshots.json',
           },
         });
@@ -680,6 +685,45 @@ class DartGoServer {
         _socketHub.broadcastRestart(origin: 'agent');
         print('[DevServer] [AGENT] Restart requested via HTTP /restart');
         sendJson(request, {'ok': true, 'restarted': true});
+        return true;
+
+      case '/notify':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final title = param('title') ?? 'DartNative Go';
+        final body = param('body') ?? param('message');
+        if (body == null) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'missing_body',
+              'message': 'Send {"title": "...", "body": "..."}.',
+            },
+            status: HttpStatus.badRequest,
+          );
+          return true;
+        }
+        _socketHub.broadcastNotification(
+          title: title,
+          body: body,
+          id: param('id'),
+          level: param('level'),
+          icon: param('icon'),
+        );
+        print('[DevServer] [NOTIFY] $title: $body');
+        sendJson(request, {
+          'ok': true,
+          'deliveredTo': _socketHub.clientCount,
+          'title': title,
+          'body': body,
+        });
         return true;
 
       case '/screenshot':

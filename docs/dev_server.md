@@ -116,6 +116,7 @@ All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 | `/agent/reload`, `/reload` | POST | Broadcasts a reload. Returns `409 agent_working` while a task runs unless `?force=1`. |
 | `/agent/restart`, `/restart` | POST | Broadcasts a hot restart. Returns `409 agent_working` while a task runs unless `?force=1`. |
 | `/agent/screenshot`, `/screenshot` | POST/GET | Captures the connected simulator/emulator with `dn screenshot`, saves it under `<project>/screenshots/`, and returns `{path, file, bytes, url}`. Optional `name` and `device` parameters. |
+| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info"}`. Apps show an in-app banner, and optionally a native OS notification when the user enables it in DevTools → Remote notifications. |
 | `/agent/screenshots.json`, `/screenshots.json` | GET | Lists saved screenshots, newest first. |
 | `/screenshots/<name>.png` | GET | Serves a saved screenshot (traversal-safe). |
 | `/ws` | GET (upgrade) | The WebSocket channel — see below. |
@@ -141,6 +142,11 @@ curl -X POST "$SERVER/agent/screenshot" \
 
 # 4. Finish: one rebuild + reload for everything the agent changed
 curl -X POST "$SERVER/agent/done"
+
+# 5. Push a notification (in-app banner; native when enabled in DevTools)
+curl -X POST "$SERVER/agent/notify" \
+  -H 'content-type: application/json' \
+  -d '{"title":"Agent finished","body":"Checkout screen reloaded","level":"info"}'
 ```
 
 While a task is working, `POST /reload` and `POST /restart` answer
@@ -152,6 +158,28 @@ current task, start time, deferred-change counts, and endpoint list.
 currently attached simulator/emulator. Pass `{"device":"<id>"}` when several
 devices are attached; `dn devices` lists ids. A missing `dn` binary or an
 unreachable device returns `503` with the command output.
+
+### Keeping the app reachable in the background
+
+iOS can suspend or terminate a backgrounded shell, which drops the WebSocket
+the agent uses. The launcher's **Settings → Background** section offers:
+
+- **Off** — normal lifecycle.
+- **Silent audio** — loops a silent one-second track in an `ambient` audio
+  session. The session mixes with other apps, so music and calls keep playing;
+  the `audio` background mode keeps the process alive.
+- **Background location** — requests always-location permission and starts
+  background location updates through the iOS Runner. Android reports it as
+  unavailable (the OS keeps apps alive much longer); use silent audio there.
+
+The choice persists across launches. If a mode cannot start (permission
+denied, symbol missing), the shell falls back to **Off** and explains why in
+the in-app notice banner.
+
+DevTools also has **Agent banner** and **Remote notifications** switches.
+Native notifications are off by default; turning them on asks for notification
+permission and lets `/agent/notify` reach the user while the app is in the
+background.
 
 ### `/manifest.json` fields
 
@@ -218,10 +246,13 @@ a `type` field.
 | `resume` | — | Continue execution after a breakpoint. |
 | `set_verbose` | `enabled: bool` | Sync verbose logging (from the `v` key or another device). |
 | `set_vm_debugger` | `enabled: bool` | Toggle the VM debugger hook. |
+| `agent_state` | `working: bool`, `task?`, `startedAt?`, `completed?` | An agent task started/finished. The app shows the agent banner and, on completion, a short "reloaded" notice. Replayed on connect. |
+| `notify` | `id`, `title`, `body`, `level?`, `icon?` | A pushed notification from `POST /agent/notify`. The app shows an in-app banner; with Remote notifications enabled it also raises a native OS notification. |
 | `ui_probe_request`, `ui_tap`, `ui_hover`, `ui_focus`, `ui_blur`, `ui_submit`, `ui_type`, `ui_scroll` | automation args | UI automation commands relayed from a test script to the device. |
 
 On connect the server immediately sends the current `set_verbose` state and,
-if any, the active breakpoints, so a newly attached device is in sync.
+if any, the active breakpoints and the current `agent_state`, so a newly
+attached device is in sync.
 
 ### Device → server
 
