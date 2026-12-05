@@ -63,6 +63,10 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// on screen. Positioned children are fine: this is a `Stack`.
   final Widget? errorSurface;
 
+  /// Agent activity snackbar, drawn above the routes while a remote agent is
+  /// editing this project. Also a positioned child.
+  final Widget? agentSurface;
+
   const DevToolOverlay({
     super.key,
     required this.child,
@@ -82,6 +86,7 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.onToggleVerbose,
     this.extraSection,
     this.errorSurface,
+    this.agentSurface,
   });
 
   @override
@@ -201,6 +206,9 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         // 2. Guest failure surface: above the routes (so a failure on a screen
         //    the guest pushed is visible), below the button.
         ?widget.errorSurface,
+
+        // 2b. Agent activity snackbar.
+        ?widget.agentSurface,
 
         // 3. Floating, draggable DevTools button (only once a guest is up)
         if (widget.isEnabled)

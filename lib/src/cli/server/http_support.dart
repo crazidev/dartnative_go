@@ -29,12 +29,39 @@ void sendJson(
   HttpRequest request,
   Object? body, {
   String cacheControl = 'no-cache',
+  int status = HttpStatus.ok,
 }) {
   request.response
+    ..statusCode = status
     ..headers.contentType = ContentType.json
     ..headers.add(_corsHeader, '*')
+    ..headers.add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    ..headers.add('Access-Control-Allow-Headers', 'Content-Type, Authorization')
     ..headers.add('Cache-Control', cacheControl)
     ..write(jsonEncode(body))
+    ..close();
+}
+
+/// Reads a request body as a JSON object. An empty body is an empty map.
+///
+/// Throws [FormatException] for malformed JSON or non-object payloads.
+Future<Map<String, dynamic>> readJsonObject(HttpRequest request) async {
+  final raw = await utf8.decodeStream(request);
+  if (raw.trim().isEmpty) return const {};
+  final decoded = jsonDecode(raw);
+  if (decoded is Map<String, dynamic>) return decoded;
+  if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  throw const FormatException('Expected a JSON object');
+}
+
+/// Answers a CORS preflight with the methods the dev server accepts.
+void sendCorsPreflight(HttpRequest request) {
+  request.response
+    ..statusCode = HttpStatus.noContent
+    ..headers.add(_corsHeader, '*')
+    ..headers.add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    ..headers.add('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    ..headers.add('Access-Control-Max-Age', '86400')
     ..close();
 }
 

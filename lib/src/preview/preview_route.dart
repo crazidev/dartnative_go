@@ -49,6 +49,16 @@ class PreviewState {
   /// Failure left no rendered child (blank surface).
   final bool guestBlankBuild;
 
+  /// True while the connected dev server reports an agent task in progress.
+  /// The host shows a snackbar-like banner and the dev server defers reloads.
+  final bool agentWorking;
+
+  /// Task name shown in the agent banner ("Agent is working: `<task>`").
+  final String? agentTask;
+
+  /// True for a short window after the task finished and reloaded.
+  final bool agentCompleted;
+
   const PreviewState({
     this.appName = 'DartNative App',
     this.appVersion,
@@ -75,6 +85,9 @@ class PreviewState {
     this.guestEpoch = 0,
     this.failedToStart = false,
     this.guestBlankBuild = false,
+    this.agentWorking = false,
+    this.agentTask,
+    this.agentCompleted = false,
   });
 }
 

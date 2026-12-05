@@ -35,6 +35,11 @@ class LiveConnection {
   /// should drop interpreter state and evaluate fresh.
   final void Function()? onRestart;
 
+  /// Agent task state from the dev server. [working] is true while an agent is
+  /// editing; [completed] is set on the terminal message so the host can show
+  /// a short "finished" notice.
+  final void Function(bool working, String? task, {bool completed})?
+  onAgentState;
   WebSocket? _socket;
   bool _isDisposed = false;
   Completer<bool> _initialVerboseState = Completer<bool>();
@@ -63,6 +68,7 @@ class LiveConnection {
     this.onReconnected,
     this.autoReconnect = true,
     this.onRestart,
+    this.onAgentState,
   }) : deviceName = (deviceName != null && deviceName.trim().isNotEmpty)
            ? deviceName.trim()
            : resolveDeviceName();
@@ -141,6 +147,12 @@ class LiveConnection {
               }
             } else if (type == 'restart') {
               onRestart?.call();
+            } else if (type == 'agent_state') {
+              onAgentState?.call(
+                data['working'] == true,
+                data['task']?.toString(),
+                completed: data['completed'] == true,
+              );
             } else if (type == 'set_verbose') {
               final enabled = data['enabled'] == true;
               onSetVerbose?.call(enabled);

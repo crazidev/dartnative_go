@@ -32,6 +32,7 @@ import 'runner/native_bottomsheet_manager.dart';
 import 'runner/runtime_mode.dart';
 import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
+import 'widgets/agent_working_banner.dart';
 import 'widgets/interpreter_error_view.dart';
 
 /// Host shell: launcher, preview route, guest mounting and DevTools overlay.
@@ -121,6 +122,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
   bool _useAst = kUseAst;
   bool _verboseLogs = DartGoLogger.verbose;
   ErrorDisplayMode _errorDisplayMode = ErrorDisplayMode.overlay;
+
+  /// Agent task state pushed by the dev server. While [_agentWorking] is true
+  /// the server defers file-change reloads and the host shows a banner.
+  bool _agentWorking = false;
+  String? _agentTask;
+  bool _agentCompleted = false;
+  Timer? _agentNoticeTimer;
 
   /// Monotonic tokens to ensure only the newest lifecycle operation commits.
   int _reloadSeq = 0;
@@ -328,8 +336,15 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   /// Propagates live-socket open/close to the DevTools overlay and host API.
-  void _onLiveConnectionChanged(bool _) {
+  void _onLiveConnectionChanged(bool connected) {
     if (!mounted) return;
+    if (!connected && _agentWorking) {
+      // The server that owned the task is gone; do not leave a stale banner.
+      _agentWorking = false;
+      _agentTask = null;
+      _agentCompleted = false;
+      _agentNoticeTimer?.cancel();
+    }
     _publishPreview();
     _hostBinding.notify();
   }
@@ -363,6 +378,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
       guestEpoch: _guestEpoch,
       failedToStart: _guestLoadFailed,
       guestBlankBuild: _guestBlankBuild,
+      agentWorking: _agentWorking,
+      agentTask: _agentTask,
+      agentCompleted: _agentCompleted,
     );
   }
 
@@ -706,6 +724,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _scannerSub?.cancel();
     _scanner.dispose();
     _urlController.dispose();
+    _agentNoticeTimer?.cancel();
     _liveConnection?.disconnect();
     _bundleLoader.close();
     _interpreterRunner.unmount();
@@ -1150,6 +1169,25 @@ class _DartNativeGoState extends State<DartNativeGo> {
         onReloadBatch: (changedList, {bool isAssetChange = false}) =>
             _reloadApp(changedFiles: changedList, isAssetChange: isAssetChange),
         onRestart: () => _restartApp(),
+        onAgentState: (working, task, {bool completed = false}) {
+          if (!mounted) return;
+          _agentWorking = working;
+          _agentTask = task;
+          _agentNoticeTimer?.cancel();
+          if (working) {
+            _agentCompleted = false;
+          } else if (completed) {
+            _agentCompleted = true;
+            _agentNoticeTimer = Timer(const Duration(seconds: 5), () {
+              if (!mounted) return;
+              _agentCompleted = false;
+              _publishPreview();
+            });
+          } else {
+            _agentCompleted = false;
+          }
+          _publishPreview();
+        },
         onSetVerbose: (enabled) {
           if (mounted) {
             _verboseLogs = enabled;
@@ -1644,6 +1682,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _launchIconBytes = null;
     _iconFontManager = null;
     _statusMessage = fetchingProjectMetadataLabel;
+    _agentWorking = false;
+    _agentTask = null;
+    _agentCompleted = false;
+    _agentNoticeTimer?.cancel();
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
     _guestOwnsDevTools = false;
@@ -1668,6 +1710,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
       valueListenable: _previewState,
       builder: (context, s, _) {
         final errorSurface = _buildGuestErrorSurface(s);
+        final agentSurface = (s.agentWorking || s.agentCompleted)
+            ? AgentWorkingBanner(
+                working: s.agentWorking,
+                task: s.agentTask,
+                completed: s.agentCompleted,
+              )
+            : null;
         // The floating pill defaults to the bottom-right, where it would sit on
         // top of the full-screen error view's actions and steal their taps. The
         // error view owns Home/Reload, so hide the pill while it is up. A
@@ -1712,6 +1761,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
                 : null,
             // A guest failure is drawn above the routes, below the button.
             errorSurface: errorSurface,
+            // Agent activity notice (snackbar) above the routes.
+            agentSurface: agentSurface,
             // The routes (and the app overlay) show through underneath.
             child: content,
           ),

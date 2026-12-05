@@ -109,7 +109,49 @@ All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 | `/fonts/<family>[.ttf]` | GET | One icon-font's bytes, served only on request (ETag/`304` supported). 404 for built-ins without a resolvable `.ttf` and unknown families. |
 | `/breakpoints` | GET/POST | List / add active breakpoints. Adding also broadcasts the new set and a reload. |
 | `/resume` | POST | Broadcasts `resume` to continue after a breakpoint hit. |
+| `/agent/status`, `/agent` | GET | Agent task state: `working`, `task`, `startedAt`, deferred change counts, connected clients, capability list. |
+| `/agent/working`, `/agent/start` | POST | Marks an agent task as working (`{"task": "..."}`) and shows the in-app notice. File-change reloads are deferred until `/agent/done`. |
+| `/agent/done`, `/agent/finish` | POST | Clears the task, rebuilds deferred edits once, and broadcasts one reload. `{"noReload": true}` skips the reload. |
+| `/agent/cancel` | POST | Clears the task without reloading. |
+| `/agent/reload`, `/reload` | POST | Broadcasts a reload. Returns `409 agent_working` while a task runs unless `?force=1`. |
+| `/agent/restart`, `/restart` | POST | Broadcasts a hot restart. Returns `409 agent_working` while a task runs unless `?force=1`. |
+| `/agent/screenshot`, `/screenshot` | POST/GET | Captures the connected simulator/emulator with `dn screenshot`, saves it under `<project>/screenshots/`, and returns `{path, file, bytes, url}`. Optional `name` and `device` parameters. |
+| `/agent/screenshots.json`, `/screenshots.json` | GET | Lists saved screenshots, newest first. |
+| `/screenshots/<name>.png` | GET | Serves a saved screenshot (traversal-safe). |
 | `/ws` | GET (upgrade) | The WebSocket channel — see below. |
+
+### Remote agent workflow
+
+The control routes are plain HTTP/JSON so they work the same over a LAN IP,
+`localhost`, or a Cloudflare quick tunnel (HTTPS + WebSocket are both already
+supported). A remote agent can keep reloads from landing mid-edit:
+
+```sh
+# 1. Tell the app an agent is working (the app shows a snackbar)
+curl -X POST "$SERVER/agent/working" \
+  -H 'content-type: application/json' \
+  -d '{"task":"Fix the checkout screen"}'
+
+# 2. Edit files as usual. Saves are queued, not reloaded.
+
+# 3. Capture the result (saved under <project>/screenshots/)
+curl -X POST "$SERVER/agent/screenshot" \
+  -H 'content-type: application/json' \
+  -d '{"name":"checkout-fixed"}'
+
+# 4. Finish: one rebuild + reload for everything the agent changed
+curl -X POST "$SERVER/agent/done"
+```
+
+While a task is working, `POST /reload` and `POST /restart` answer
+`409 {"error":"agent_working"}`. Pass `?force=1` to override (for example to
+recover from a broken intermediate edit). `GET /agent/status` returns the
+current task, start time, deferred-change counts, and endpoint list.
+
+`POST /agent/screenshot` asks the host's `dn screenshot` command to capture the
+currently attached simulator/emulator. Pass `{"device":"<id>"}` when several
+devices are attached; `dn devices` lists ids. A missing `dn` binary or an
+unreachable device returns `503` with the command output.
 
 ### `/manifest.json` fields
 
