@@ -82,6 +82,21 @@ BridgedClass _hostClass() {
           _stringArg(positional, named, 'mode'),
         );
       },
+      'devtoolVisibleFor': (visitor, positional, named, typeArgs) {
+        return DartGoHost.devtoolVisibleFor(
+          _stringArg(positional, named, 'projectUrl'),
+        );
+      },
+      'setDevtoolVisibleFor': (visitor, positional, named, typeArgs) {
+        final url = positional.isNotEmpty ? positional[0] : named['projectUrl'];
+        final visible = positional.length > 1
+            ? positional[1]
+            : named['visible'];
+        return DartGoHost.setDevtoolVisibleFor(
+          url?.toString() ?? '',
+          visible == true,
+        );
+      },
       'cycleRuntimeMode': (visitor, positional, named, typeArgs) =>
           DartGoHost.cycleRuntimeMode(),
       'addListener': (visitor, positional, named, typeArgs) {
@@ -151,6 +166,9 @@ BridgedClass _hostClass() {
       'setRemoteNotificationsEnabled':
           'Future<void> setRemoteNotificationsEnabled(bool enabled)',
       'setKeepAliveMode': 'Future<void> setKeepAliveMode(String mode)',
+      'devtoolVisibleFor': 'bool devtoolVisibleFor(String projectUrl)',
+      'setDevtoolVisibleFor':
+          'Future<void> setDevtoolVisibleFor(String projectUrl, bool visible)',
       'cycleRuntimeMode': 'Future<void> cycleRuntimeMode()',
       'addListener': 'void addListener(void Function() listener)',
       'removeListener': 'void removeListener(void Function() listener)',

@@ -197,6 +197,14 @@ abstract class DartGoHostBinding {
   /// Selects a keep-alive mode by name.
   Future<void> setKeepAliveMode(String mode);
 
+  /// Whether the floating DevTools pill is shown for the project at
+  /// [projectUrl]. True by default.
+  bool devtoolVisibleFor(String projectUrl);
+
+  /// Shows or hides the floating DevTools pill for the project at
+  /// [projectUrl]. The choice is stored per project.
+  Future<void> setDevtoolVisibleFor(String projectUrl, bool visible);
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -340,6 +348,14 @@ class DartGoHost {
 
   static Future<void> setKeepAliveMode(String mode) =>
       _api.setKeepAliveMode(mode);
+
+  static bool devtoolVisibleFor(String projectUrl) =>
+      _api.devtoolVisibleFor(projectUrl);
+
+  static Future<void> setDevtoolVisibleFor(
+    String projectUrl,
+    bool visible,
+  ) => _api.setDevtoolVisibleFor(projectUrl, visible);
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

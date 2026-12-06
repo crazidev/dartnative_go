@@ -59,6 +59,12 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   final bool remoteNotificationsEnabled;
   final Function? onToggleRemoteNotifications;
 
+  /// Whether the floating DevTools pill is drawn. Hiding it keeps shake-to-open
+  /// and the host API working; the choice is per project and re-enabled from
+  /// the project's long-press sheet.
+  final bool showFloatingButton;
+  final Function? onToggleFloatingButton;
+
   /// Shell-only section (the AST bundle explorer) rendered after the runtime
   /// selector. Null for non-profile sessions.
   final Widget? extraSection;
@@ -99,6 +105,8 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.onToggleAgentBanner,
     this.remoteNotificationsEnabled = false,
     this.onToggleRemoteNotifications,
+    this.showFloatingButton = true,
+    this.onToggleFloatingButton,
     this.extraSection,
     this.errorSurface,
     this.agentSurface,
@@ -197,6 +205,8 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         onToggleAgentBanner: widget.onToggleAgentBanner,
         remoteNotifications: widget.remoteNotificationsEnabled,
         onToggleRemoteNotifications: widget.onToggleRemoteNotifications,
+        devtoolButtonVisible: widget.showFloatingButton,
+        onToggleDevtoolButton: widget.onToggleFloatingButton,
         cacheLabel: widget.cacheLabel,
         onClearCache: widget.onClearCache,
         onGoHome: widget.onGoHome,
@@ -233,8 +243,10 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         // 2c. Host warning notice.
         ?widget.noticeSurface,
 
-        // 3. Floating, draggable DevTools button (only once a guest is up)
-        if (widget.isEnabled)
+        // 3. Floating, draggable DevTools button (only once a guest is up).
+        //    `showFloatingButton` hides it for projects that opted out; shake
+        //    and `DevToolsHost.open()` still reach the sheet.
+        if (widget.isEnabled && widget.showFloatingButton)
           HostDevToolButton(
             theme: theme,
             isConnected: widget.isConnected,

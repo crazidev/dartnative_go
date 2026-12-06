@@ -35,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     connected app over the same live socket. Apps deliver it as a native local
     notification through `dartnative_notifications` (`DartNativeNotifications.show`),
     including while backgrounded; DevTools → Remote notifications controls it.
-  - DevTools gained **Agent banner** and **Remote notifications** switches, and
+  - DevTools gained a **Floating devtool** switch that hides the pill per
+    project (long-press the project in the launcher to turn it back on), plus
+    **Agent banner** and **Remote notifications** switches, and
     the launcher's **Settings → Background** section can keep the shell alive
     with silent audio (mixes with other apps' audio) or background location so a
     remote agent can still reach it. iOS gains the `audio`/`location` background
