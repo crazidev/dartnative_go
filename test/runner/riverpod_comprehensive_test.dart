@@ -5,9 +5,7 @@ import 'package:riverpod_kit/riverpod_kit.dart';
 import 'package:riverpod_kit/src/widget_ref.dart';
 import 'package:test/test.dart';
 import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/interpreter/auto_import_parser.dart';
 import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/interpreter_runner.dart';
 
 import '../test_lab/fixtures/riverpod_fixture.dart';
 
@@ -330,134 +328,6 @@ void main() {
         );
         print('   ✅ Reset method verified in AST mode');
         print('   🎉 AST MODE FULLY PASSED!\n');
-
-        // -----------------------------------------------------------------------
-        // PART B: Validate in Source Execution Mode (InterpreterRunner)
-        // -----------------------------------------------------------------------
-        print('▶️  PART B: Validating Source Mode (tom_d4rt interpreter)...');
-
-        final rawFiles = <String, String>{};
-        final libDir = Directory('${projectDir.path}/lib');
-        for (final entity in libDir.listSync(recursive: true)) {
-          if (entity is File && entity.path.endsWith('.dart')) {
-            final rel = entity.path.substring('${projectDir.path}/lib/'.length);
-            rawFiles[rel] = entity.readAsStringSync();
-          }
-        }
-
-        final virtualMap = AutoImportParser.buildVirtualSourceMap(
-          rawFiles,
-          packageName: 'riverpod_test_app',
-        );
-
-        final sourceRunner = InterpreterRunner(
-          onLog: (msg) => print('   [Source Log] $msg'),
-        );
-
-        final mainCode =
-            virtualMap['package:riverpod_test_app/main.dart'] ??
-            virtualMap['main.dart']!;
-        final sourceRoot = await sourceRunner.evaluate(
-          source: mainCode,
-          library: 'package:riverpod_test_app/main.dart',
-          sources: virtualMap,
-          isHotReload: false,
-        );
-        assert(
-          sourceRoot is ProviderScope,
-          'Expected ProviderScope root in Source mode',
-        );
-
-        final sourceScope = sourceRoot as ProviderScope;
-        final sourceScreen = sourceScope.child;
-        final sourceHost = TestConsumerHost();
-        final sourceRef = ConsumerRef(sourceHost);
-
-        // 1. Initial Build
-        print(
-          '   1️⃣  Source Mode: Performing initial ConsumerWidget build...',
-        );
-        final srcInitial =
-            (sourceScreen as dynamic).build(sourceHost.context, sourceRef)
-                as Scaffold;
-        final srcCol = (srcInitial.body as Center).child as Column;
-
-        final srcCountText = srcCol.children[0] as Text;
-        final srcDoubledText = srcCol.children[2] as Text;
-        final srcMsgText = srcCol.children[3] as Text;
-
-        print('      Initial Count Text: "${srcCountText.data}"');
-        print('      Initial Doubled Text: "${srcDoubledText.data}"');
-        print('      Initial Status Message: "${srcMsgText.data}"');
-
-        assert(srcCountText.data == 'Count: 10', 'Expected initial count 10');
-        assert(
-          srcDoubledText.data == 'Doubled: 20',
-          'Computed provider must be 20',
-        );
-        assert(
-          srcMsgText.data == 'Status: ready (Count: 10)',
-          'Expected status message',
-        );
-        print('   ✅ Initial state & computed provider verified in Source mode');
-
-        // 2. Trigger Method: increment()
-        print('   2️⃣  Source Mode: Triggering notifier.increment()...');
-        final srcIncrementBtn = srcCol.children[6] as Button;
-        assert(srcIncrementBtn.onPressed != null);
-        srcIncrementBtn.onPressed!();
-
-        final srcRebuilt1 =
-            (sourceScreen as dynamic).build(sourceHost.context, sourceRef)
-                as Scaffold;
-        final srcCol1 = (srcRebuilt1.body as Center).child as Column;
-        final srcCount1 = srcCol1.children[0] as Text;
-        final srcDoubled1 = srcCol1.children[2] as Text;
-        print(
-          '      After increment: count="${srcCount1.data}", doubled="${srcDoubled1.data}"',
-        );
-
-        assert(srcCount1.data == 'Count: 11', 'Count must increment to 11');
-        assert(
-          srcDoubled1.data == 'Doubled: 22',
-          'Doubled computed provider must be 22',
-        );
-        print(
-          '   ✅ State mutation (increment) & computed derivation verified in Source mode',
-        );
-
-        // 3. Trigger Method: setCustom(77, 'source_custom')
-        print(
-          '   3️⃣  Source Mode: Triggering notifier.setCustom(99, "custom_set")...',
-        );
-        final srcCustomBtn = srcCol1.children[7] as Button;
-        assert(srcCustomBtn.onPressed != null);
-        srcCustomBtn.onPressed!();
-
-        final srcRebuilt2 =
-            (sourceScreen as dynamic).build(sourceHost.context, sourceRef)
-                as Scaffold;
-        final srcCol2 = (srcRebuilt2.body as Center).child as Column;
-        final srcCount2 = srcCol2.children[0] as Text;
-        final srcDoubled2 = srcCol2.children[2] as Text;
-        final srcStatus2 = srcCol2.children[1] as Text;
-        print(
-          '      After setCustom: count="${srcCount2.data}", doubled="${srcDoubled2.data}", status="${srcStatus2.data}"',
-        );
-
-        assert(srcCount2.data == 'Count: 99', 'Count must be 99');
-        assert(
-          srcDoubled2.data == 'Doubled: 198',
-          'Doubled computed provider must be 198',
-        );
-        assert(
-          srcStatus2.data == 'Status: custom_set',
-          'Status must be custom_set',
-        );
-        print(
-          '   ✅ Custom method call with parameters verified in Source mode',
-        );
-        print('   🎉 SOURCE MODE FULLY PASSED!\n');
 
         print(
           '================================================================',

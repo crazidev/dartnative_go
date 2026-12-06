@@ -23,7 +23,6 @@ import 'dart:async';
 import 'package:dartnative_connectivity/src/connectivity.dart';
 import 'package:dartnative_connectivity/src/connectivity_result.dart';
 import 'package:dartnative_connectivity/src/internet_connection.dart';
-import 'package:tom_d4rt/d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 /// Library URIs the generated connectivity bridges are reachable from.
@@ -140,74 +139,4 @@ void Function(ast.D4rtRunner runner) installFakeConnectivityAst() {
       runner.registerBridgedClass(internet, uri);
     }
   };
-}
-
-/// Source-engine counterpart, for `DnHarness(bridgeOverrides: [...])`.
-void installFakeConnectivitySource(src.D4rt interpreter) {
-  final connectivity = src.BridgedClass(
-    nativeType: Connectivity,
-    name: 'Connectivity',
-    isAssignable: (v) => v is Connectivity,
-    constructors: {
-      '': (visitor, positional, named) => FakeConnectivity(),
-    },
-    getters: {
-      'onConnectivityTypeChanged': (visitor, target) =>
-          (target as Connectivity).onConnectivityTypeChanged,
-    },
-    methods: {
-      'checkConnectivityType': (visitor, target, positional, named, typeArgs) =>
-          (target as Connectivity).checkConnectivityType(),
-    },
-    constructorSignatures: const {
-      '': 'factory Connectivity()',
-    },
-    getterSignatures: const {
-      'onConnectivityTypeChanged':
-          'Stream<ConnectivityType> get onConnectivityTypeChanged',
-    },
-    methodSignatures: const {
-      'checkConnectivityType':
-          'Future<ConnectivityType> checkConnectivityType()',
-    },
-  );
-  final internet = src.BridgedClass(
-    nativeType: InternetConnection,
-    name: 'InternetConnection',
-    isAssignable: (v) => v is InternetConnection,
-    constructors: {
-      '': (visitor, positional, named) => FakeInternetConnection(),
-    },
-    getters: {
-      'checkInterval': (visitor, target) =>
-          (target as InternetConnection).checkInterval,
-      'hasInternet': (visitor, target) =>
-          (target as InternetConnection).hasInternet,
-      'isConnected': (visitor, target) =>
-          (target as InternetConnection).isConnected,
-      'onInternetChanged': (visitor, target) =>
-          (target as InternetConnection).onInternetChanged,
-    },
-    setters: {
-      'checkInterval': (visitor, target, value) =>
-          (target as InternetConnection).checkInterval =
-              src.D4.extractBridgedArg<Duration>(value, 'checkInterval'),
-    },
-    constructorSignatures: const {
-      '': 'factory InternetConnection()',
-    },
-    getterSignatures: const {
-      'checkInterval': 'Duration get checkInterval',
-      'hasInternet': 'Future<bool> get hasInternet',
-      'isConnected': 'bool? get isConnected',
-      'onInternetChanged': 'Stream<bool> get onInternetChanged',
-    },
-    setterSignatures: const {
-      'checkInterval': 'set checkInterval(dynamic value)',
-    },
-  );
-  for (final uri in kConnectivityAstBridgeUris) {
-    interpreter.registerBridgedClass(connectivity, uri);
-    interpreter.registerBridgedClass(internet, uri);
-  }
 }

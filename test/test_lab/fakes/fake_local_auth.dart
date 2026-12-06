@@ -5,7 +5,7 @@
 library;
 
 import 'package:local_auth_kit/local_auth_kit.dart';
-import 'package:tom_d4rt/d4rt.dart';
+import 'package:tom_d4rt_ast/d4rt.dart';
 
 /// In-memory backing store.
 class FakeLocalAuthHost {
@@ -86,9 +86,9 @@ BridgedClass buildFakeLocalAuthBridge(FakeLocalAuthHost host) {
 
 /// Installs the fake on [interpreter], shadowing the real native bridge on
 /// all reachable URIs. Call after runner construction, before first evaluate.
-void installFakeLocalAuth(D4rt interpreter, FakeLocalAuthHost host) {
+void installFakeLocalAuth(D4rtRunner runner, FakeLocalAuthHost host) {
   final fake = buildFakeLocalAuthBridge(host);
   for (final uri in kLocalAuthBridgeUris) {
-    interpreter.registerBridgedClass(fake, uri);
+    runner.registerBridgedClass(fake, uri);
   }
 }

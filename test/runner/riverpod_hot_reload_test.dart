@@ -5,14 +5,12 @@ import 'package:riverpod_kit/riverpod_kit.dart';
 import 'package:riverpod_kit/src/widget_ref.dart';
 import 'package:test/test.dart';
 import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/interpreter/auto_import_parser.dart';
 import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/interpreter_runner.dart';
 import '../test_lab/fixtures/riverpod_fixture.dart';
 
 void main() {
   test(
-    'Riverpod state and top-level providers persist across Hot Reload in Source and AST modes',
+    'Riverpod state and top-level providers persist across Hot Reload in AST mode',
     () async {
       final tempDir = Directory.systemTemp.createTempSync(
         'dn_riverpod_hr_test_',
@@ -117,175 +115,7 @@ void main() {
 ''');
 
         // -----------------------------------------------------------------------
-        // PART A: Source Mode Hot Reload State Preservation
-        // -----------------------------------------------------------------------
-        print('▶️  Testing Source Mode Hot Reload State Preservation...');
-        final runner = InterpreterRunner(
-          onLog: (msg) => print('   [Source Log] $msg'),
-        );
-
-        final rawFilesV1 = <String, String>{};
-        for (final entity in libDir.listSync(recursive: true)) {
-          if (entity is File && entity.path.endsWith('.dart')) {
-            final rel = entity.path.substring('${projectDir.path}/lib/'.length);
-            rawFilesV1[rel] = entity.readAsStringSync();
-          }
-        }
-
-        final virtualMapV1 = AutoImportParser.buildVirtualSourceMap(
-          rawFilesV1,
-          packageName: 'riverpod_hr_app',
-        );
-
-        final mainCodeV1 =
-            virtualMapV1['package:riverpod_hr_app/main.dart'] ??
-            virtualMapV1['main.dart']!;
-        final rootV1 = await runner.evaluate(
-          source: mainCodeV1,
-          library: 'package:riverpod_hr_app/main.dart',
-          sources: virtualMapV1,
-          isHotReload: false,
-        );
-
-        expect(rootV1, isA<ProviderScope>());
-        final scopeV1 = rootV1 as ProviderScope;
-        final screenV1 = scopeV1.child;
-
-        final host = TestConsumerHost();
-        final ref = ConsumerRef(host);
-
-        // 1. Initial build: Count = 10
-        final initialScaffold =
-            (screenV1 as dynamic).build(host.context, ref) as Scaffold;
-        final initialCol = (initialScaffold.body as Center).child as Column;
-        final initialCountText = initialCol.children[0] as Text;
-        final initialDoubledText = initialCol.children[1] as Text;
-        expect(initialCountText.data, equals('Count: 10'));
-        expect(initialDoubledText.data, equals('Doubled: 20'));
-        print('   ✅ Initial state: Count = 10, Doubled = 20');
-
-        // 2. Increment state: Count -> 11
-        final incBtn = initialCol.children[2] as Button;
-        incBtn.onPressed!();
-
-        final incScaffold =
-            (screenV1 as dynamic).build(host.context, ref) as Scaffold;
-        final incCol = (incScaffold.body as Center).child as Column;
-        final incCountText = incCol.children[0] as Text;
-        final incDoubledText = incCol.children[1] as Text;
-        expect(incCountText.data, equals('Count: 11'));
-        expect(incDoubledText.data, equals('Doubled: 22'));
-        print('   ✅ Mutated state before reload: Count = 11, Doubled = 22');
-
-        // 3. Update guest code (modify title in HomeScreen)
-        File('${libDir.path}/home_screen.dart').writeAsStringSync('''
-import 'package:dartnative/dartnative.dart';
-import 'package:riverpod_kit/riverpod_kit.dart';
-import 'state.dart';
-
-class CounterScreen extends ConsumerWidget {
-  final String title;
-  const CounterScreen({this.title = 'Reloaded Version 2'});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final counterState = ref.watch(counterProvider);
-    final doubled = ref.watch(doubleCountProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Column(
-          children: [
-            Text('Count: \${counterState.count}'),
-            Text('Doubled: \$doubled'),
-            Button(
-              child: const Text('Increment'),
-              onPressed: () {
-                ref.read(counterProvider.notifier).increment();
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-''');
-
-        // 4. Hot Reload
-        print('   🔄 Performing Hot Reload (isHotReload: true)...');
-        final rawFilesV2 = <String, String>{};
-        for (final entity in libDir.listSync(recursive: true)) {
-          if (entity is File && entity.path.endsWith('.dart')) {
-            final rel = entity.path.substring('${projectDir.path}/lib/'.length);
-            rawFilesV2[rel] = entity.readAsStringSync();
-          }
-        }
-        final virtualMapV2 = AutoImportParser.buildVirtualSourceMap(
-          rawFilesV2,
-          packageName: 'riverpod_hr_app',
-        );
-
-        final mainCodeV2 =
-            virtualMapV2['package:riverpod_hr_app/main.dart'] ??
-            virtualMapV2['main.dart']!;
-        final rootV2 = await runner.evaluate(
-          source: mainCodeV2,
-          library: 'package:riverpod_hr_app/main.dart',
-          sources: virtualMapV2,
-          isHotReload: true,
-        );
-
-        final scopeV2 = rootV2 as ProviderScope;
-        final screenV2 = scopeV2.child;
-
-        // 5. Rebuild after Hot Reload using the retained host/container
-        final reloadedScaffold =
-            (screenV2 as dynamic).build(host.context, ref) as Scaffold;
-        final reloadedCol = (reloadedScaffold.body as Center).child as Column;
-        final reloadedCountText = reloadedCol.children[0] as Text;
-        final reloadedDoubledText = reloadedCol.children[1] as Text;
-        final reloadedTitleText =
-            ((reloadedScaffold.appBar as AppBar).title as Text).data;
-
-        print('      Reloaded Title: "$reloadedTitleText"');
-        print('      Reloaded Count: "${reloadedCountText.data}"');
-        print('      Reloaded Doubled: "${reloadedDoubledText.data}"');
-
-        expect(
-          reloadedTitleText,
-          equals('Reloaded Version 2'),
-          reason: 'Code change must apply',
-        );
-        expect(
-          reloadedCountText.data,
-          equals('Count: 11'),
-          reason: 'Count state (11) must be preserved across Hot Reload',
-        );
-        expect(
-          reloadedDoubledText.data,
-          equals('Doubled: 22'),
-          reason: 'Derived provider must reflect preserved count',
-        );
-        print('   ✅ Hot reload state preservation verified in Source mode!');
-
-        // 6. Mutate again after Hot Reload: Count -> 12
-        final reloadedIncBtn = reloadedCol.children[2] as Button;
-        reloadedIncBtn.onPressed!();
-
-        final postScaffold =
-            (screenV2 as dynamic).build(host.context, ref) as Scaffold;
-        final postCol = (postScaffold.body as Center).child as Column;
-        final postCountText = postCol.children[0] as Text;
-        final postDoubledText = postCol.children[1] as Text;
-        expect(postCountText.data, equals('Count: 12'));
-        expect(postDoubledText.data, equals('Doubled: 24'));
-        print('   ✅ Post-reload mutation verified: Count = 12, Doubled = 24');
-        print('   🎉 SOURCE MODE HOT RELOAD TEST PASSED!\n');
-
-        // -----------------------------------------------------------------------
-        // PART B: AST Mode Hot Reload State Preservation
+        // AST Mode Hot Reload State Preservation
         // -----------------------------------------------------------------------
         print('▶️  Testing AST Mode Hot Reload State Preservation...');
         final astRunner = AstInterpreterRunner(
