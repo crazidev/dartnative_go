@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "-7fd384322dc62a49",
+  "fingerprint": "c9253a59f7a7926",
   "modules": [
     "package:playground/dartnative_plugin_registrant.dart",
     "package:playground/main.dart",
