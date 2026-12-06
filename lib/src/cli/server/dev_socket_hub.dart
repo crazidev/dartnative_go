@@ -204,13 +204,18 @@ class DevSocketHub {
 
   /// Pushes a remote notification to every connected app (same channel as
   /// reloads/restarts). [icon] is a short symbol name the app may render.
+  /// [imageUrl] and [imageBase64] optionally attach a rich image preview.
   void broadcastNotification({
     required String title,
     required String body,
     String? id,
     String? level,
     String? icon,
+    String? imageUrl,
+    String? imageBase64,
   }) {
+    final trimmedImageUrl = imageUrl?.trim();
+    final trimmedImageBase64 = imageBase64?.trim();
     broadcast({
       'type': 'notify',
       'id': id ?? DateTime.now().millisecondsSinceEpoch.toString(),
@@ -218,6 +223,10 @@ class DevSocketHub {
       'body': body,
       'level': level,
       'icon': ?icon,
+      if (trimmedImageUrl != null && trimmedImageUrl.isNotEmpty)
+        'imageUrl': trimmedImageUrl,
+      if (trimmedImageBase64 != null && trimmedImageBase64.isNotEmpty)
+        'imageBase64': trimmedImageBase64,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }

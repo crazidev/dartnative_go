@@ -23,9 +23,11 @@ typedef _KeepAliveNativeDart = int Function();
 /// reach it (screenshots, pushes, reloads).
 ///
 /// Two strategies:
-/// * [KeepAliveMode.silentAudio] loops a silent track in an `ambient` audio
-///   session. That session category mixes with other apps (music keeps
-///   playing) and the `audio` background mode keeps the process alive.
+/// * [KeepAliveMode.silentAudio] loops a silent track in a `playback` +
+///   `mixWithOthers` audio session on iOS (via `dn_keepalive_audio_session_start`,
+///   falling back to `AudioSessionCategory.playback`) and `ambient` on Android.
+///   Mixing keeps other apps' music playing while the `audio` background mode
+///   keeps the process alive in the background.
 /// * [KeepAliveMode.location] requests always-location permission and starts
 ///   background location updates through native functions exported by the iOS
 ///   Runner. Android reports unsupported (the OS keeps apps alive far longer).
@@ -59,10 +61,34 @@ class KeepAliveController {
 
   bool get _isRunning => _player != null || _locationStarted;
 
+  bool _configureIosPlaybackAudioSession() {
+    try {
+      final library = DynamicLibrary.process();
+      if (!library.providesSymbol('dn_keepalive_audio_session_start')) {
+        return false;
+      }
+      final start = library
+          .lookupFunction<_KeepAliveNative, _KeepAliveNativeDart>(
+            'dn_keepalive_audio_session_start',
+          );
+      return start() == 1;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _startSilentAudio() async {
     try {
-      // `ambient` mixes with other audio and never pauses the user's music.
-      AudioSession.setCategory(AudioSessionCategory.ambient);
+      if (Platform.isIOS) {
+        // iOS suspends `.ambient` as soon as the app backgrounds; `.playback`
+        // with `.mixWithOthers` keeps background audio alive without pausing
+        // the user's music.
+        if (!_configureIosPlaybackAudioSession()) {
+          AudioSession.setCategory(AudioSessionCategory.playback);
+        }
+      } else {
+        AudioSession.setCategory(AudioSessionCategory.ambient);
+      }
       final player = AudioPlayer();
       player.setAsset('assets/keepalive_silence.wav');
       player.setLooping(true);
