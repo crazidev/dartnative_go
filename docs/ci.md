@@ -374,10 +374,10 @@ AppDrop keeps the key there and nowhere else.
 ## `android.yml` — universal APK + release signing
 
 [`.github/workflows/android.yml`](../.github/workflows/android.yml) builds a
-**universal release APK** (`armeabi-v7a`, `arm64-v8a`, and `x86_64` in one
-installable file, without `--split-per-abi`) on `ubuntu-latest`, using the same
-pinned DartNative release (`DN_RELEASE: "1.10.1"`) and sibling
-`native_bottomsheet` checkout as `ios.yml`.
+**universal release APK** (`arm64-v8a` and `x86_64` — DartNative's 64-bit
+Android ABIs for physical devices and emulators, without `--split-per-abi`) on
+`ubuntu-latest`, using the same pinned DartNative release (`DN_RELEASE:
+"1.10.1"`) and sibling `native_bottomsheet` checkout as `ios.yml`.
 
 ### Artifacts and triggers
 
@@ -386,7 +386,7 @@ pinned DartNative release (`DN_RELEASE: "1.10.1"`) and sibling
 | **`workflow_dispatch`** | Builds the universal APK on any branch. Optional inputs: `build_number` (Android `versionCode`, defaults to `github.run_number`), `build_name` (Android `versionName`, defaults to `pubspec.yaml`), and `build_aab` (`true` to also build a Google Play `.aab`). |
 | **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the universal APK + `.sha256` as a GitHub Actions artifact. |
 | **Push a `v*` tag** | Builds the universal APK, uploads the Actions artifact, and attaches `dngo-universal-<tag>.apk` + `.sha256` to the GitHub Release for that tag (creating the release with generated notes if it does not exist yet). |
-| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages all three ABIs. |
+| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages both `arm64-v8a` and `x86_64` ABIs. |
 
 ```sh
 # Universal APK from a branch
