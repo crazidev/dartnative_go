@@ -75,8 +75,8 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// editing this project. Also a positioned child.
   final Widget? agentSurface;
 
-  /// Dev-server push notice, drawn above the routes. Also positioned.
-  final Widget? notificationSurface;
+  /// Host warning notice, drawn above the routes. Also positioned.
+  final Widget? noticeSurface;
 
   const DevToolOverlay({
     super.key,
@@ -102,7 +102,7 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.extraSection,
     this.errorSurface,
     this.agentSurface,
-    this.notificationSurface,
+    this.noticeSurface,
   });
 
   @override
@@ -230,8 +230,8 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         // 2b. Agent activity snackbar.
         ?widget.agentSurface,
 
-        // 2c. Dev-server push notice.
-        ?widget.notificationSurface,
+        // 2c. Host warning notice.
+        ?widget.noticeSurface,
 
         // 3. Floating, draggable DevTools button (only once a guest is up)
         if (widget.isEnabled)

@@ -1,10 +1,10 @@
 import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart';
 
-/// Whether dev-server pushes also raise a native OS notification.
+/// Whether dev-server pushes are delivered as native local notifications.
 ///
-/// Off by default so the first launch never shows a permission prompt. Turning
-/// it on asks for notification permission; the in-app banner still shows
-/// regardless, so a denied permission does not hide pushes while foregrounded.
+/// On by default: pushes from `POST /agent/notify` have no in-app fallback, so
+/// leaving this off would silently drop them. Permission is requested the
+/// first time a push arrives (or when the DevTools switch is turned back on).
 class RemoteNotificationStorage {
   static const String kStorageKey = 'dartnative_go_remote_notifications';
 
@@ -16,15 +16,15 @@ class RemoteNotificationStorage {
     if (cached != null) return cached;
     try {
       final prefs = _prefs ??= await SharedPreferences.getInstance();
-      final enabled = prefs.getBool(kStorageKey) ?? false;
+      final enabled = prefs.getBool(kStorageKey) ?? true;
       _memoryEnabled = enabled;
       return enabled;
     } catch (_) {
-      return _memoryEnabled ?? false;
+      return _memoryEnabled ?? true;
     }
   }
 
-  static bool get currentEnabled => _memoryEnabled ?? false;
+  static bool get currentEnabled => _memoryEnabled ?? true;
 
   static Future<void> saveEnabled(bool enabled) async {
     _memoryEnabled = enabled;

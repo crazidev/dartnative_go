@@ -6,9 +6,9 @@ void main() {
   tearDown(() => RemoteNotificationStorage.resetForTesting());
 
   group('RemoteNotificationStorage', () {
-    test('defaults to disabled so no permission prompt appears', () async {
-      expect(RemoteNotificationStorage.currentEnabled, isFalse);
-      expect(await RemoteNotificationStorage.loadEnabled(), isFalse);
+    test('defaults to enabled so pushes are never silently dropped', () async {
+      expect(RemoteNotificationStorage.currentEnabled, isTrue);
+      expect(await RemoteNotificationStorage.loadEnabled(), isTrue);
     });
 
     test('persists an enabled choice', () async {

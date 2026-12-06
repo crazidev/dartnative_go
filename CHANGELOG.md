@@ -32,9 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     simulator/emulator through `dn screenshot`, saves the PNG under
     `<project>/screenshots/`, and serves it back at `/screenshots/<name>.png`.
   - New `/agent/notify` endpoint (also `/notify`) pushes a notification to every
-    connected app over the same live socket. Apps always show an in-app banner
-    and can additionally raise a native OS notification (DevTools → Remote
-    notifications).
+    connected app over the same live socket. Apps deliver it as a native local
+    notification through `dartnative_notifications` (`DartNativeNotifications.show`),
+    including while backgrounded; DevTools → Remote notifications controls it.
   - DevTools gained **Agent banner** and **Remote notifications** switches, and
     the launcher's **Settings → Background** section can keep the shell alive
     with silent audio (mixes with other apps' audio) or background location so a
