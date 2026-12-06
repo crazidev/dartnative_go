@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -34,18 +35,30 @@ class ScreenshotResult {
   final int bytes;
   final DateTime capturedAt;
 
+  /// Where the screenshot came from: `'client'` (captured by the connected
+  /// shell app over WebSocket) or `'host'` (captured via host `dn screenshot`).
+  final String source;
+  final int? width;
+  final int? height;
+
   const ScreenshotResult({
     required this.file,
     required this.relativePath,
     required this.bytes,
     required this.capturedAt,
+    this.source = 'host',
+    this.width,
+    this.height,
   });
 
   Map<String, dynamic> toJson({String? url}) => {
+    'source': source,
     'path': relativePath,
     'file': file.path,
     'bytes': bytes,
     'capturedAt': capturedAt.toUtc().toIso8601String(),
+    'width': ?width,
+    'height': ?height,
     'url': ?url,
   };
 }
@@ -69,6 +82,71 @@ class ScreenshotService {
 
   /// Relative directory name advertised to agents.
   static const String relativeDirectory = 'screenshots';
+
+  /// Saves raw PNG [bytes] (e.g. received from a connected shell client over
+  /// WebSocket) into `<project>/screenshots/` using the same safe naming
+  /// rules as [capture].
+  Future<ScreenshotResult> saveBytes(
+    List<int> bytes, {
+    String? name,
+    String source = 'client',
+    int? width,
+    int? height,
+  }) async {
+    if (bytes.isEmpty) {
+      throw const ScreenshotException(
+        'Screenshot payload is empty',
+        details: 'Client returned 0 bytes of PNG data.',
+      );
+    }
+    final dir = await directory.create(recursive: true);
+    final fileName = _fileName(name);
+    final out = File(p.join(dir.path, fileName));
+    await out.writeAsBytes(bytes, flush: true);
+    final stat = await out.stat();
+    return ScreenshotResult(
+      file: out,
+      relativePath: p.join(relativeDirectory, fileName).replaceAll(r'\', '/'),
+      bytes: stat.size,
+      capturedAt: stat.modified,
+      source: source,
+      width: width,
+      height: height,
+    );
+  }
+
+  /// Decodes a base64-encoded PNG string and saves it via [saveBytes].
+  Future<ScreenshotResult> saveBase64Png(
+    String pngBase64, {
+    String? name,
+    String source = 'client',
+    int? width,
+    int? height,
+  }) async {
+    final trimmed = pngBase64.trim();
+    if (trimmed.isEmpty) {
+      throw const ScreenshotException(
+        'Screenshot payload is empty',
+        details: 'Client returned an empty pngBase64 string.',
+      );
+    }
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(trimmed);
+    } on FormatException catch (e) {
+      throw ScreenshotException(
+        'Invalid base64 PNG payload from client',
+        details: e.message,
+      );
+    }
+    return saveBytes(
+      bytes,
+      name: name,
+      source: source,
+      width: width,
+      height: height,
+    );
+  }
 
   /// Captures the current device screen into `<project>/screenshots/`.
   ///
@@ -130,6 +208,7 @@ class ScreenshotService {
       relativePath: p.join(relativeDirectory, fileName).replaceAll(r'\', '/'),
       bytes: stat.size,
       capturedAt: stat.modified,
+      source: 'host',
     );
   }
 

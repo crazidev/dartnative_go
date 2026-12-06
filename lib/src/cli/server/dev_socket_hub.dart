@@ -2,6 +2,8 @@
 /// message protocol (logs, verbose sync, reload/restart).
 library;
 
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +13,26 @@ import 'agent_control.dart';
 import 'http_support.dart';
 import 'terminal_ui.dart';
 
+/// Outcome of a `screenshot_request` sent to a connected live WS client.
+class ClientScreenshotResponse {
+  final bool ok;
+  final String? pngBase64;
+  final int? width;
+  final int? height;
+  final String? error;
+  final String? message;
+  final String? deviceName;
+
+  const ClientScreenshotResponse({
+    required this.ok,
+    this.pngBase64,
+    this.width,
+    this.height,
+    this.error,
+    this.message,
+    this.deviceName,
+  });
+}
 class DevSocketHub {
   DevSocketHub(
     this.projectDir, {
@@ -19,14 +41,77 @@ class DevSocketHub {
   }) : console = console ?? DevServerConsole(),
        agentControl = agentControl ?? AgentControl();
 
+  /// Maximum number of recent device runtime log entries kept in memory for
+  /// `GET /agent/logs`.
+  static const int maxBufferedLogs = 500;
+
   final Directory projectDir;
   final DevServerConsole console;
   final AgentControl agentControl;
   StartupScreenInfo? startupInfo;
   final List<WebSocket> _sockets = [];
   final Map<WebSocket, String> _deviceNames = {};
+  final ListQueue<Map<String, dynamic>> _logBuffer =
+      ListQueue<Map<String, dynamic>>();
+  int _logSeq = 0;
+  int _screenshotSeq = 0;
+  final Map<String, Completer<ClientScreenshotResponse>> _pendingScreenshots =
+      {};
 
   int get clientCount => _sockets.length;
+  bool get hasClients => _sockets.isNotEmpty;
+  int get bufferedLogCount => _logBuffer.length;
+
+  /// Returns recent buffered runtime logs sent by connected clients, ordered
+  /// oldest-to-newest. If [limit] is positive, only the last [limit] entries
+  /// are returned. If [clear] is true, the buffer is emptied after reading.
+  List<Map<String, dynamic>> getLogs({int? limit, bool clear = false}) {
+    final all = _logBuffer.toList(growable: false);
+    final List<Map<String, dynamic>> result;
+    if (limit != null && limit > 0 && limit < all.length) {
+      result = all.sublist(all.length - limit);
+    } else {
+      result = all;
+    }
+    if (clear) {
+      _logBuffer.clear();
+    }
+    return result;
+  }
+
+  /// Sends a `screenshot_request` to connected live WS clients and awaits the
+  /// first matching `screenshot_response`.
+  Future<ClientScreenshotResponse> requestScreenshot({
+    Duration timeout = const Duration(seconds: 15),
+  }) {
+    if (_sockets.isEmpty) {
+      return Future.value(
+        const ClientScreenshotResponse(
+          ok: false,
+          error: 'no_clients',
+          message: 'No live WebSocket client is connected.',
+        ),
+      );
+    }
+    final requestId =
+        'shot-${++_screenshotSeq}-${DateTime.now().millisecondsSinceEpoch}';
+    final completer = Completer<ClientScreenshotResponse>();
+    _pendingScreenshots[requestId] = completer;
+    broadcast({'type': 'screenshot_request', 'requestId': requestId});
+    return completer.future.timeout(
+      timeout,
+      onTimeout: () {
+        _pendingScreenshots.remove(requestId);
+        return ClientScreenshotResponse(
+          ok: false,
+          error: 'screenshot_timeout',
+          message:
+              'Connected client did not answer screenshot_request within '
+              '${timeout.inSeconds}s.',
+        );
+      },
+    );
+  }
 
   /// Upgrades [request] to a WebSocket and starts handling its messages.
   Future<void> accept(HttpRequest request) async {
@@ -61,10 +146,12 @@ class DevSocketHub {
         final name = _deviceNames.remove(socket);
         _sockets.remove(socket);
         console.onDeviceDisconnected(_sockets.length, deviceName: name);
+        _failPendingScreenshotsIfEmpty();
       },
       onError: (_) {
         _deviceNames.remove(socket);
         _sockets.remove(socket);
+        _failPendingScreenshotsIfEmpty();
       },
     );
   }
@@ -152,6 +239,9 @@ class DevSocketHub {
         ws.close();
       } catch (_) {}
     }
+    _sockets.clear();
+    _deviceNames.clear();
+    _failPendingScreenshotsIfEmpty();
   }
 
   static String _relative(String path, String? baseDir) {
@@ -168,7 +258,10 @@ class DevSocketHub {
           _deviceNames[socket] = name;
         }
       case 'log':
+        _recordDeviceLog(data, socket: socket);
         _printDeviceLog(data);
+      case 'screenshot_response':
+        _onScreenshotResponse(data, socket: socket);
       case 'launch_stats':
         _onLaunchStats(data);
       case 'reload_stats':
@@ -184,6 +277,44 @@ class DevSocketHub {
           fromApp: true,
         );
         broadcast({'type': 'set_verbose', 'enabled': enabled});
+    }
+  }
+
+  void _onScreenshotResponse(Map data, {WebSocket? socket}) {
+    final requestId = data['requestId']?.toString();
+    if (requestId == null || requestId.isEmpty) return;
+    final completer = _pendingScreenshots.remove(requestId);
+    if (completer == null || completer.isCompleted) return;
+    final ok = data['ok'] == true;
+    int? asInt(Object? v) => v is int ? v : (v is num ? v.toInt() : null);
+    completer.complete(
+      ClientScreenshotResponse(
+        ok: ok,
+        pngBase64: data['pngBase64']?.toString(),
+        width: asInt(data['width']),
+        height: asInt(data['height']),
+        error: data['error']?.toString(),
+        message: data['message']?.toString(),
+        deviceName: socket != null ? _deviceNames[socket] : null,
+      ),
+    );
+  }
+
+  void _failPendingScreenshotsIfEmpty() {
+    if (_sockets.isNotEmpty || _pendingScreenshots.isEmpty) return;
+    final pending = _pendingScreenshots.values.toList();
+    _pendingScreenshots.clear();
+    for (final completer in pending) {
+      if (!completer.isCompleted) {
+        completer.complete(
+          const ClientScreenshotResponse(
+            ok: false,
+            error: 'client_disconnected',
+            message:
+                'Connected client disconnected before answering screenshot_request.',
+          ),
+        );
+      }
     }
   }
 
@@ -224,6 +355,37 @@ class DevSocketHub {
       totalMs: totalMs,
       timings: timings,
     );
+  }
+
+  void _recordDeviceLog(Map data, {WebSocket? socket}) {
+    final msg = data['message']?.toString() ?? '';
+    final level = data['level']?.toString() ?? 'INFO';
+    final rawTs = data['timestamp'];
+    String timestamp;
+    if (rawTs is int) {
+      timestamp = DateTime.fromMillisecondsSinceEpoch(
+        rawTs,
+        isUtc: true,
+      ).toIso8601String();
+    } else if (rawTs is String && rawTs.trim().isNotEmpty) {
+      timestamp = rawTs.trim();
+    } else {
+      timestamp = DateTime.now().toUtc().toIso8601String();
+    }
+    final deviceName =
+        data['deviceName']?.toString().trim() ??
+        (socket != null ? _deviceNames[socket] : null);
+    if (_logBuffer.length >= maxBufferedLogs) {
+      _logBuffer.removeFirst();
+    }
+    _logBuffer.addLast({
+      'seq': ++_logSeq,
+      'level': level,
+      'message': msg,
+      'timestamp': timestamp,
+      if (deviceName != null && deviceName.isNotEmpty)
+        'deviceName': deviceName,
+    });
   }
 
   void _printDeviceLog(Map data) {

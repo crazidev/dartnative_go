@@ -35,6 +35,22 @@ String keepAliveModeLabel(KeepAliveMode mode) => switch (mode) {
   KeepAliveMode.location => 'Background location',
 };
 
+/// Parses a display label (`Silent audio`, `Background location`, `Off`) or
+/// short/enum name (`sound`, `silentAudio`, `location`, `off`) into a
+/// [KeepAliveMode]. Returns null when unrecognized.
+KeepAliveMode? keepAliveModeFromInput(String? input) {
+  if (input == null) return null;
+  final normalized = input.trim().toLowerCase();
+  return switch (normalized) {
+    'off' => KeepAliveMode.off,
+    'sound' || 'silentaudio' || 'silent_audio' || 'silent audio' =>
+      KeepAliveMode.silentAudio,
+    'location' || 'background location' || 'background_location' =>
+      KeepAliveMode.location,
+    _ => null,
+  };
+}
+
 /// Persists the selected [KeepAliveMode].
 class KeepAliveStorage {
   static const String kStorageKey = 'dartnative_go_keep_alive_mode';

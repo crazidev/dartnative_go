@@ -60,6 +60,15 @@ class LiveConnection {
 
   /// A remote notification pushed by the dev server (`POST /agent/notify`).
   final void Function(RemoteNotification notification)? onNotification;
+
+  /// Fired when the dev server requests a screenshot of the current app window
+  /// (`POST /agent/screenshot`). The handler replies with
+  /// [sendScreenshotResponse].
+  final void Function(String requestId)? onScreenshotRequest;
+
+  /// Optional gate for [sendDeviceLog]. When provided and returning `false`,
+  /// runtime/console logs are not forwarded to the dev server.
+  final bool Function()? canSendLogs;
   WebSocket? _socket;
   bool _isDisposed = false;
   Completer<bool> _initialVerboseState = Completer<bool>();
@@ -90,6 +99,8 @@ class LiveConnection {
     this.onRestart,
     this.onAgentState,
     this.onNotification,
+    this.onScreenshotRequest,
+    this.canSendLogs,
   }) : deviceName = (deviceName != null && deviceName.trim().isNotEmpty)
            ? deviceName.trim()
            : resolveDeviceName();
@@ -190,6 +201,8 @@ class LiveConnection {
                   ),
                 );
               }
+            } else if (type == 'screenshot_request') {
+              onScreenshotRequest?.call(data['requestId']?.toString() ?? '');
             } else if (type == 'set_verbose') {
               final enabled = data['enabled'] == true;
               onSetVerbose?.call(enabled);
@@ -276,6 +289,8 @@ class LiveConnection {
   /// Sends device logs back to the dev server terminal.
   void sendDeviceLog(String message, {String level = 'INFO'}) {
     if (!isConnected) return;
+    final allowed = canSendLogs;
+    if (allowed != null && !allowed()) return;
     try {
       _socket?.add(
         jsonEncode({
@@ -347,6 +362,33 @@ class LiveConnection {
     } catch (_) {}
   }
 
+  /// Sends the outcome of a `screenshot_request` back to the dev server.
+  void sendScreenshotResponse(
+    String requestId, {
+    required bool ok,
+    String? pngBase64,
+    int? width,
+    int? height,
+    String? error,
+    String? message,
+  }) {
+    if (!isConnected) return;
+    try {
+      _socket?.add(
+        jsonEncode({
+          'type': 'screenshot_response',
+          'requestId': requestId,
+          'ok': ok,
+          'pngBase64': ?pngBase64,
+          'width': ?width,
+          'height': ?height,
+          'error': ?error,
+          'message': ?message,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+    } catch (_) {}
+  }
   /// Closes the connection and cancels any pending reconnect attempts.
   void disconnect() {
     _isDisposed = true;

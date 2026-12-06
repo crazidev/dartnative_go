@@ -75,4 +75,118 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test(
+    'LiveConnection handles screenshot_request and replies with screenshot_response',
+    () async {
+      final receivedByServer = <Map<String, dynamic>>[];
+      final gotResponses = Completer<void>();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final serverSub = server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.listen((raw) {
+          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (msg['type'] == 'screenshot_response') {
+            receivedByServer.add(msg);
+            if (receivedByServer.length == 2 && !gotResponses.isCompleted) {
+              gotResponses.complete();
+            }
+          }
+        });
+        socket.add(
+          jsonEncode({'type': 'screenshot_request', 'requestId': 'req-ok'}),
+        );
+        socket.add(
+          jsonEncode({'type': 'screenshot_request', 'requestId': 'req-deny'}),
+        );
+      });
+
+      late final LiveConnection connection;
+      connection = LiveConnection(
+        serverUrl: 'http://127.0.0.1:${server.port}',
+        autoReconnect: false,
+        onScreenshotRequest: (requestId) {
+          if (requestId == 'req-ok') {
+            connection.sendScreenshotResponse(
+              requestId,
+              ok: true,
+              pngBase64: 'iVBORw==',
+              width: 390,
+              height: 844,
+            );
+          } else {
+            connection.sendScreenshotResponse(
+              requestId,
+              ok: false,
+              error: 'screenshot_disabled',
+              message: 'Screenshots are disabled in Settings.',
+            );
+          }
+        },
+      );
+
+      try {
+        await connection.connect();
+        await gotResponses.future.timeout(const Duration(seconds: 5));
+
+        expect(receivedByServer, hasLength(2));
+        expect(receivedByServer[0]['requestId'], 'req-ok');
+        expect(receivedByServer[0]['ok'], isTrue);
+        expect(receivedByServer[0]['pngBase64'], 'iVBORw==');
+        expect(receivedByServer[0]['width'], 390);
+        expect(receivedByServer[0]['height'], 844);
+
+        expect(receivedByServer[1]['requestId'], 'req-deny');
+        expect(receivedByServer[1]['ok'], isFalse);
+        expect(receivedByServer[1]['error'], 'screenshot_disabled');
+        expect(
+          receivedByServer[1]['message'],
+          'Screenshots are disabled in Settings.',
+        );
+      } finally {
+        connection.disconnect();
+        await serverSub.cancel();
+        await server.close(force: true);
+      }
+    },
+  );
+
+  test('LiveConnection gates sendDeviceLog with canSendLogs', () async {
+    final receivedLogs = <Map<String, dynamic>>[];
+    final gotAllowedLog = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final serverSub = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((raw) {
+        final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+        if (msg['type'] == 'log') {
+          receivedLogs.add(msg);
+          if (!gotAllowedLog.isCompleted) gotAllowedLog.complete();
+        }
+      });
+    });
+
+    var allowLogs = false;
+    final connection = LiveConnection(
+      serverUrl: 'http://127.0.0.1:${server.port}',
+      autoReconnect: false,
+      canSendLogs: () => allowLogs,
+    );
+
+    try {
+      await connection.connect();
+      connection.sendDeviceLog('blocked line', level: 'INFO');
+      allowLogs = true;
+      connection.sendDeviceLog('allowed line', level: 'WARN');
+
+      await gotAllowedLog.future.timeout(const Duration(seconds: 5));
+      expect(receivedLogs, hasLength(1));
+      expect(receivedLogs.single['message'], 'allowed line');
+      expect(receivedLogs.single['level'], 'WARN');
+    } finally {
+      connection.disconnect();
+      await serverSub.cancel();
+      await server.close(force: true);
+    }
+  });
 }
