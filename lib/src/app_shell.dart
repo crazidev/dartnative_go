@@ -17,7 +17,6 @@ import 'client/runtime_mode_storage.dart';
 import 'devtool/ast_profile_panel.dart';
 import 'devtool/devtool_overlay.dart';
 import 'host_api/shell_binding.dart';
-import 'interpreter/asset_bridge.dart';
 import 'interpreter/ast/ast_asset_bridge.dart';
 import 'interpreter/widget_generation_tracker.dart';
 import 'preview/preview_route.dart';
@@ -231,8 +230,6 @@ class _DartNativeGoState extends State<DartNativeGo> {
       onGuestBlankBuild: _showGuestBlankBuild,
       onGuestRecovered: _handleGuestRecovered,
     );
-    _bundleLoader.breakpointInstrumenter =
-        _interpreterRunner.breakpointInstrumenter;
     _initAppCache();
     _restoreSavedRuntimeMode();
     _initScanner();
@@ -251,8 +248,6 @@ class _DartNativeGoState extends State<DartNativeGo> {
       );
     }
 
-    AstAssetResolver.cachedAssetFileProvider = resolveCachedAsset;
-    AssetResolver.cachedAssetFileProvider = resolveCachedAsset;
     // Content-addressed asset URLs (`?v=<hash>`) so a static preview can
     // serve them immutably and the device can reuse its cached copy.
     String? resolveAssetVersion(String assetPath) {
@@ -263,8 +258,6 @@ class _DartNativeGoState extends State<DartNativeGo> {
           hashes[clean.startsWith('assets/') ? clean : 'assets/$clean'];
     }
 
-    AstAssetResolver.assetVersionProvider = resolveAssetVersion;
-    AssetResolver.assetVersionProvider = resolveAssetVersion;
     AstAssetResolver.saveCachedAssetProvider = (assetPath, bytes) async {
       final serverUrl =
           _activeBundle?.serverUrl ?? AstAssetResolver.activeServerUrl;
@@ -1163,13 +1156,6 @@ class _DartNativeGoState extends State<DartNativeGo> {
         onReloadBatch: (changedList, {bool isAssetChange = false}) =>
             _reloadApp(changedFiles: changedList, isAssetChange: isAssetChange),
         onRestart: () => _restartApp(),
-        onBreakpoints: (bps) {
-          _interpreterRunner.setBreakpoints(bps);
-          _reloadApp();
-        },
-        onResume: () {
-          _interpreterRunner.resumeDebugger();
-        },
         onSetVerbose: (enabled) {
           if (mounted) {
             _verboseLogs = enabled;

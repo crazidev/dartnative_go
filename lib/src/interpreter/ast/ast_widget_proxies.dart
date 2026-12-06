@@ -6,7 +6,6 @@ import 'package:dartnative/dartnative.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 import 'package:tom_d4rt_ast/d4rt.dart';
 
-import '../debug_controller.dart';
 import '../widget_generation_tracker.dart';
 import 'ast_perf_trace.dart';
 import '../../runner/native_bottomsheet_manager.dart';
@@ -638,14 +637,6 @@ class InterpretedStateProxy extends State<StatefulWidget>
   void setState(VoidCallback fn) {
     if (!mounted) return;
     AstPerfTrace.recordSetState(stateInstance.klass.name);
-    if (DebugController().isPaused) {
-      DebugController().waitIfPaused().then((_) {
-        if (mounted) {
-          setState(fn);
-        }
-      });
-      return;
-    }
     try {
       super.setState(fn);
     } catch (_) {
@@ -1122,12 +1113,6 @@ class InterpretedConsumerStateProxy
   void setState(VoidCallback fn) {
     if (!mounted) return;
     AstPerfTrace.recordSetState(stateInstance.klass.name);
-    if (DebugController().isPaused) {
-      DebugController().waitIfPaused().then((_) {
-        if (mounted) setState(fn);
-      });
-      return;
-    }
     try {
       super.setState(fn);
     } catch (_) {
