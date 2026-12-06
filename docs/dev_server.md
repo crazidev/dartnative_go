@@ -87,6 +87,12 @@ save never disturbs a working app.
 All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 `Cache-Control: no-cache`; immutable package zips use a year-long cache.
 
+Absolute URLs in JSON (manifest, icon fonts, screenshots, agent status) are
+built from the request's `Host`, honouring `X-Forwarded-Host` and
+`X-Forwarded-Proto`. A device reaching the server through a LAN IP, a port
+forward, or a Cloudflare tunnel therefore gets URLs on the address it actually
+used, not the interface the server bound.
+
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
 | `/health`, `/dart_go/discover` | GET | Liveness + identity: `status`, `protocol: dart_go`, `appName`, version, connected client count. |

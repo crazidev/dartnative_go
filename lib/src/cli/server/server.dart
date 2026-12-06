@@ -614,7 +614,10 @@ class DartGoServer {
         // Announce completion after the reload broadcast so the app's
         // "finished · reloaded" notice matches what actually happened.
         if (!_agent.isWorking) {
-          _socketHub.broadcastAgentState(completed: true);
+          _socketHub.broadcastAgentState(
+            completed: true,
+            completedTask: finishedTask,
+          );
         }
         print(
           '[DevServer] [AGENT] Done: ${finishedTask ?? 'task'}'
@@ -831,7 +834,7 @@ class DartGoServer {
     if (await _handleControlRequest(
       request,
       projectDir: projectDir,
-      serverUrl: serverUrl,
+      serverUrl: publicBaseUrl(request, serverUrl),
     )) {
       return;
     }
@@ -839,6 +842,9 @@ class DartGoServer {
     if (path == '/ws') {
       await _socketHub.accept(request);
     } else if (path == '/manifest.json') {
+      // The manifest's absolute URLs must match the address the client used
+      // (LAN IP, port forward, or Cloudflare tunnel), not the bound interface.
+      final publicUrl = publicBaseUrl(request, serverUrl);
       final astFile = resolveAstBundleFile(projectDir);
       // Icon-font usage is re-detected per manifest fetch (cached by source
       // fingerprint inside IconFontDetector) so newly added
@@ -862,16 +868,16 @@ class DartGoServer {
         'packageName': validation.packageName,
         'appVersion': validation.appVersion,
         ...versions.toJson(),
-        'serverUrl': serverUrl,
+        'serverUrl': publicUrl,
         'hasIcon': assets.hasIcon,
         'iconUrl': assets.hasIcon
-            ? '$serverUrl/assets/icon.png?v=${computeFileVersionToken(assets.iconFile!)}'
+            ? '$publicUrl/assets/icon.png?v=${computeFileVersionToken(assets.iconFile!)}'
             : null,
         if (iconImage != null) 'iconBase64': iconImage.base64,
         if (iconImage != null) 'iconHash': iconImage.hash,
         'hasSplash': assets.hasSplash,
         'splashUrl': assets.hasSplash
-            ? '$serverUrl/assets/splash.png?v=${computeFileVersionToken(assets.splashFile!)}'
+            ? '$publicUrl/assets/splash.png?v=${computeFileVersionToken(assets.splashFile!)}'
             : null,
         if (splashImage != null) 'splashBase64': splashImage.base64,
         if (splashImage != null) 'splashHash': splashImage.hash,
@@ -881,18 +887,18 @@ class DartGoServer {
         'assetEtags': collectProjectAssetEtags(projectDir),
         // On-demand icon fonts: only the families the guest touches are
         // advertised; devices fetch each `.ttf`/`.otf` via its `url` once.
-        'iconFonts': fontsReport.toManifestJson(serverUrl),
+        'iconFonts': fontsReport.toManifestJson(publicUrl),
         'iconFontsHash': fontsReport.hash,
         'fonts': fontsReport.customFonts
             .map(
               (f) => {
                 ...f.toJson(),
-                'url': '$serverUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
+                'url': '$publicUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
               },
             )
             .toList(),
         'hasAstBundle': astFile != null,
-        'astUrl': astFile != null ? '$serverUrl/guest.ast' : null,
+        'astUrl': astFile != null ? '$publicUrl/guest.ast' : null,
         // Tells AST-mode clients whether a bundle is still being built: the
         // initial build runs in the background, so a client that connects in
         // the first seconds sees hasAstBundle=false while bytes are moments
@@ -907,7 +913,7 @@ class DartGoServer {
             : const <String, String>{},
         // Server components (Phase 5): advertised when the last AST build
         // emitted server_components/manifest.json.
-        ...serverComponentsManifest(projectDir, serverUrl),
+        ...serverComponentsManifest(projectDir, publicUrl),
         'supportedPlugins': validation.validSupportedPlugins,
         'unsupportedPlugins': validation.unsupportedNativePlugins,
         'versionMismatches': validation.versionMismatches
@@ -937,6 +943,7 @@ class DartGoServer {
         ..close();
     } else if (path == '/icon-fonts.json' || path == '/fonts.json') {
       // Subset manifest for on-demand font loading: families + used glyphs.
+      final publicUrl = publicBaseUrl(request, serverUrl);
       IconFontReport fontsReport;
       try {
         fontsReport = IconFontDetector(projectDir).detect();
@@ -950,13 +957,13 @@ class DartGoServer {
         ..write(
           jsonEncode({
             'hash': fontsReport.hash,
-            'iconFonts': fontsReport.toManifestJson(serverUrl),
+            'iconFonts': fontsReport.toManifestJson(publicUrl),
             'fonts': fontsReport.customFonts
                 .map(
                   (f) => {
                     ...f.toJson(),
                     'url':
-                        '$serverUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
+                        '$publicUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
                   },
                 )
                 .toList(),
@@ -1309,7 +1316,7 @@ class DartGoServer {
           ..statusCode = HttpStatus.temporaryRedirect
           ..headers.set(
             HttpHeaders.locationHeader,
-            '$kDngoLoadingPath?url=${Uri.encodeQueryComponent(serverUrl)}',
+            '$kDngoLoadingPath?url=${Uri.encodeQueryComponent(publicBaseUrl(request, serverUrl))}',
           )
           ..headers.add('Access-Control-Allow-Origin', '*')
           ..headers.add('Cache-Control', 'no-cache')
@@ -1326,7 +1333,8 @@ class DartGoServer {
               'appName': validation.appName,
               'version': versions.dngoVersion,
               ...versions.toJson(),
-              'loadingUrl': '$serverUrl$kDngoLoadingPath',
+              'loadingUrl':
+                  '${publicBaseUrl(request, serverUrl)}$kDngoLoadingPath',
             }),
           )
           ..close();

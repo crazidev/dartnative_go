@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `harness_pubspec_bundle_test` now seeds FakeDevServer `/guest.ast` payloads that pass `BundleLoader.looksLikeAstBundle` (JSON object prefix), matching the codec rewrite on `main`.
 
 ### Added
+- **Cloudflare tunnel / proxy support for absolute URLs**:
+  - `/manifest.json`, `/icon-fonts.json`, agent status, and screenshot URLs are
+    now built from the request's `Host` (plus `X-Forwarded-Host` /
+    `X-Forwarded-Proto`), so icons, splash, fonts, AST, and screenshots work
+    through a `cloudflared` quick tunnel or any reverse proxy instead of
+    pointing at the bound `127.0.0.1`.
 - **Remote agent control for the dev server**:
   - New `/agent/working` and `/agent/done` endpoints mark an AI task as in
     progress. File-change reloads are deferred until the task finishes, then a
