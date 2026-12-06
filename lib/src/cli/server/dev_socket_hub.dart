@@ -1,5 +1,5 @@
 /// WebSocket side of the dev server: client registry, broadcasts, and the
-/// message protocol (logs, verbose sync, breakpoints, UI-automation relay).
+/// message protocol (logs, verbose sync, reload/restart).
 library;
 
 import 'dart:convert';
@@ -10,29 +10,6 @@ import '../packaging/ast_builder.dart';
 import 'http_support.dart';
 import 'terminal_ui.dart';
 
-/// `ui_*` requests a test script sends to drive the device.
-const _uiRequests = {
-  'ui_probe_request',
-  'ui_tap',
-  'ui_hover',
-  'ui_focus',
-  'ui_blur',
-  'ui_submit',
-  'ui_type',
-  'ui_scroll',
-};
-
-/// `ui_*` answers the device sends back.
-const _uiResults = {
-  'ui_tap_result',
-  'ui_hover_result',
-  'ui_focus_result',
-  'ui_blur_result',
-  'ui_submit_result',
-  'ui_type_result',
-  'ui_scroll_result',
-};
-
 class DevSocketHub {
   DevSocketHub(this.projectDir, {DevServerConsole? console})
     : console = console ?? DevServerConsole();
@@ -42,9 +19,6 @@ class DevSocketHub {
   StartupScreenInfo? startupInfo;
   final List<WebSocket> _sockets = [];
   final Map<WebSocket, String> _deviceNames = {};
-
-  /// Breakpoints replayed to every newly connected client.
-  final List<Map<String, dynamic>> breakpoints = [];
 
   int get clientCount => _sockets.length;
 
@@ -66,11 +40,6 @@ class DevSocketHub {
     socket.add(
       jsonEncode({'type': 'set_verbose', 'enabled': DartGoLogger.verbose}),
     );
-    if (breakpoints.isNotEmpty) {
-      socket.add(
-        jsonEncode({'type': 'breakpoints', 'breakpoints': breakpoints}),
-      );
-    }
 
     socket.listen(
       (message) {
@@ -99,9 +68,6 @@ class DevSocketHub {
       } catch (_) {}
     }
   }
-
-  void broadcastBreakpoints() =>
-      broadcast({'type': 'breakpoints', 'breakpoints': breakpoints});
 
   /// Announces a reload. [changed] is a path or an iterable of paths,
   /// rebased onto [baseDir]. Code reloads carry the patch URL when a delta
@@ -155,7 +121,6 @@ class DevSocketHub {
 
   void _onMessage(Map data, {WebSocket? socket}) {
     final type = data['type'];
-    final fromTest = data['origin'] == 'test';
     switch (type) {
       case 'hello':
         final name = data['deviceName']?.toString().trim();
@@ -179,32 +144,6 @@ class DevSocketHub {
           fromApp: true,
         );
         broadcast({'type': 'set_verbose', 'enabled': enabled});
-      case 'breakpoint_hit':
-        _printBreakpointHit(data);
-      // Test scripts have no filesystem access; only `origin: test` is
-      // honored, so device-originated reloads cannot loop back.
-      case 'reload' when fromTest:
-        if (DartGoLogger.devLogs) {
-          print('[DevServer] [UI] Test-triggered reload requested');
-        }
-        broadcastReload(data['changedFile']?.toString(), projectDir.path);
-      case 'restart' when fromTest:
-        if (DartGoLogger.devLogs) {
-          print('[DevServer] [UI] Test-triggered restart requested');
-        }
-        broadcastRestart(origin: 'test');
-      case 'ui_tree':
-        if (DartGoLogger.devLogs) {
-          print(
-            '[DevServer] [UI] UI tree received (request ${data['requestId'] ?? '?'})',
-          );
-        }
-        broadcast(Map<String, dynamic>.from(data));
-      case final String t when _uiRequests.contains(t):
-        broadcast(Map<String, dynamic>.from(data));
-      case final String t when _uiResults.contains(t):
-        _printUiResult(t, data);
-        broadcast(Map<String, dynamic>.from(data));
     }
   }
 
@@ -249,31 +188,6 @@ class DevSocketHub {
     console.onDeviceLog(msg, level: level);
   }
 
-  void _printBreakpointHit(Map data) {
-    final vars = data['variables'] as Map?;
-    final loc = '${data['file'] ?? '<guest>'}:${data['line'] ?? '?'}';
-    final lines = <String>[
-      if (data['message'] != null) 'note: ${data['message']}',
-      if (vars != null && vars.isNotEmpty)
-        for (final entry in vars.entries) '${entry.key} = ${entry.value}',
-      'press c or POST /resume to continue',
-    ];
-    console.onError('Breakpoint hit · $loc', lines.join('\n'));
-  }
-
-  void _printUiResult(String type, Map data) {
-    if (!DartGoLogger.devLogs) return;
-    final req = data['requestId'] ?? '?';
-    final action = type.replaceFirst('ui_', '').replaceFirst('_result', '');
-    if (data['ok'] == true) {
-      final view = data['viewId'];
-      print(
-        '[DevServer] [UI] $action ok (request $req${view != null ? ', view $view' : ''})',
-      );
-    } else {
-      print('[DevServer] [UI] $action FAILED (request $req): ${data['error']}');
-    }
-  }
 }
 
 /// Colored ON/OFF label for verbose-mode messages.

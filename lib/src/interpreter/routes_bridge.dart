@@ -19,11 +19,9 @@
 library;
 
 import 'package:dartnative/dartnative.dart';
-import 'package:tom_d4rt/tom_d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 import 'ast/ast_widget_proxies.dart' as ast_proxies;
-import 'dn_bridge.dart' show unwrap;
 
 /// The named routes the running guest registered, keyed by path.
 ///
@@ -39,21 +37,6 @@ abstract final class D4rtRoutes {
 }
 
 /// Builds a native [WidgetBuilder] from an interpreted builder closure.
-WidgetBuilder _sourceBuilder(Object? raw, src.InterpreterVisitor visitor) {
-  return (BuildContext context) {
-    final built = src.D4.callInterpreterCallback(visitor, raw, [context]);
-    final widget = unwrap<Widget>(built, visitor: visitor);
-    if (widget == null) {
-      throw StateError(
-        'registerRoutes: route builder returned ${built.runtimeType}, '
-        'not a Widget',
-      );
-    }
-    return widget;
-  };
-}
-
-/// AST counterpart of [_sourceBuilder].
 WidgetBuilder _astBuilder(Object? raw, ast.InterpreterVisitor visitor) {
   return (BuildContext context) {
     final built = ast.D4.callInterpreterCallback(visitor, raw, [context]);
@@ -66,19 +49,6 @@ WidgetBuilder _astBuilder(Object? raw, ast.InterpreterVisitor visitor) {
     }
     return widget;
   };
-}
-
-/// Source-engine `registerRoutes` implementation.
-void registerRoutesSource(
-  src.InterpreterVisitor visitor,
-  List<Object?> positional,
-) {
-  final raw = positional.isNotEmpty ? positional[0] : null;
-  if (raw is! Map) return;
-  raw.forEach((key, value) {
-    if (key is! String || value == null) return;
-    D4rtRoutes.routes[key] = _sourceBuilder(value, visitor);
-  });
 }
 
 /// AST-engine `registerRoutes` implementation.

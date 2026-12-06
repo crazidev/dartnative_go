@@ -4,8 +4,6 @@
 /// lifecycle via an in-memory host fake.
 library;
 
-import 'package:dartnative_go/src/interpreter/local_auth_kit_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/interpreter/ast/local_auth_kit_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
@@ -72,8 +70,8 @@ void main() {
 
 void main() {
   group('LocalAuth bridge surface', () {
-    test('source bridges register LocalAuthentication + types', () {
-      final names = src_bridges.LocalAuthKitBridge.bridgeClasses()
+    test('AST bridges register LocalAuthentication + types', () {
+      final names = ast_bridges.LocalAuthKitBridge.bridgeClasses()
           .map((c) => c.name)
           .toSet();
       expect(names, contains('LocalAuthentication'));
@@ -81,13 +79,13 @@ void main() {
       expect(names, contains('IOSAuthMessages'));
       expect(names, contains('AuthenticationOptions'));
       expect(
-        src_bridges.LocalAuthKitBridge.enumNames,
+        ast_bridges.LocalAuthKitBridge.enumNames,
         contains('BiometricType'),
       );
     });
 
-    test('source LocalAuthentication exposes the full API', () {
-      final classes = src_bridges.LocalAuthKitBridge.bridgeClasses();
+    test('AST LocalAuthentication exposes the full API', () {
+      final classes = ast_bridges.LocalAuthKitBridge.bridgeClasses();
       final auth = classes.firstWhere((c) => c.name == 'LocalAuthentication');
       expect(
         auth.methodSignatures.keys,
@@ -100,20 +98,9 @@ void main() {
       );
       expect(auth.getterSignatures.keys, contains('canCheckBiometrics'));
     });
-
-    test('AST bridges mirror the source bridge surface (parity)', () {
-      final src = src_bridges.LocalAuthKitBridge.bridgeClasses();
-      final ast = ast_bridges.LocalAuthKitBridge.bridgeClasses();
-      final srcAuth = src.firstWhere((c) => c.name == 'LocalAuthentication');
-      final astAuth = ast.firstWhere((c) => c.name == 'LocalAuthentication');
-      expect(
-        astAuth.methodSignatures.keys.toSet(),
-        equals(srcAuth.methodSignatures.keys.toSet()),
-      );
-    });
   });
 
-  group('LocalAuth headless behavior (source mode, host fake)', () {
+  group('LocalAuth headless behavior (AST mode, host fake)', () {
     late DnHarness harness;
     late FakeLocalAuthHost fakeHost;
 
@@ -121,8 +108,8 @@ void main() {
       fakeHost = FakeLocalAuthHost();
       harness = DnHarness(
         onLog: (_) {},
-        bridgeOverrides: [
-          (interpreter) => installFakeLocalAuth(interpreter, fakeHost),
+        astBridgeOverrides: [
+          (runner) => installFakeLocalAuth(runner, fakeHost),
         ],
       );
     });

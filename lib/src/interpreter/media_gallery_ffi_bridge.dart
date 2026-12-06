@@ -26,7 +26,6 @@ library;
 
 // ignore: implementation_imports
 import 'package:dartnative_media_picker/src/gallery_ffi_bindings.dart';
-import 'package:tom_d4rt/tom_d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 /// The library URIs the class is reachable from in guest code.
@@ -179,121 +178,5 @@ void registerAstMediaGalleryFfiBridge(ast.D4rtRunner runner) {
   );
   for (final uri in kMediaGalleryFfiLibraries) {
     runner.registerBridgedClass(bridge, uri);
-  }
-}
-
-/// Source-engine counterpart of [registerAstMediaGalleryFfiBridge].
-void registerSourceMediaGalleryFfiBridge(src.D4rt interpreter) {
-  final bridge = src.BridgedClass(
-    nativeType: MediaGalleryFFIBindings,
-    name: 'MediaGalleryFFIBindings',
-    isAssignable: (v) => v is MediaGalleryFFIBindings,
-    constructors: const {},
-    getters: {
-      'isAvailable': (visitor, value) => _target(value).isAvailable,
-    },
-    staticGetters: {
-      'instance': (visitor) => MediaGalleryFFIBindings.instance,
-    },
-    staticMethods: {
-      'loadSymbols': (visitor, positional, named, typeArgs) {
-        MediaGalleryFFIBindings.loadSymbols();
-        return null;
-      },
-    },
-    methods: {
-      'permission': (visitor, value, positional, named, typeArgs) {
-        final request = src.D4.getNamedArgWithDefault<bool>(
-          named,
-          'request',
-          false,
-        );
-        return _target(value).permission(request: request);
-      },
-      'albums': (visitor, value, positional, named, typeArgs) {
-        src.D4.requireMinArgs(positional, 1, 'albums');
-        return _target(
-          value,
-        ).albums(src.D4.getRequiredArg<int>(positional, 0, 'type', 'albums'));
-      },
-      'assets': (visitor, value, positional, named, typeArgs) {
-        final albumId = src.D4.getRequiredNamedArg<String>(
-          named,
-          'albumId',
-          'assets',
-        );
-        final type = src.D4.getRequiredNamedArg<int>(named, 'type', 'assets');
-        final offset = src.D4.getRequiredNamedArg<int>(
-          named,
-          'offset',
-          'assets',
-        );
-        final limit = src.D4.getRequiredNamedArg<int>(named, 'limit', 'assets');
-        final order = src.D4.getNamedArgWithDefault<String>(named, 'order', '');
-        return _target(value).assets(
-          albumId: albumId,
-          type: type,
-          offset: offset,
-          limit: limit,
-          order: order,
-        );
-      },
-      'preheat': (visitor, value, positional, named, typeArgs) {
-        src.D4.requireMinArgs(positional, 2, 'preheat');
-        return _target(value).preheat(
-          src.D4.getRequiredArg<String>(positional, 0, 'assetIds', 'preheat'),
-          src.D4.getRequiredArg<int>(positional, 1, 'size', 'preheat'),
-        );
-      },
-      'cancelPreheat': (visitor, value, positional, named, typeArgs) =>
-          _target(value).cancelPreheat(),
-      'thumbnail': (visitor, value, positional, named, typeArgs) {
-        src.D4.requireMinArgs(positional, 3, 'thumbnail');
-        return _target(value).thumbnail(
-          src.D4.getRequiredArg<String>(positional, 0, 'assetId', 'thumbnail'),
-          src.D4.getRequiredArg<int>(positional, 1, 'width', 'thumbnail'),
-          src.D4.getRequiredArg<int>(positional, 2, 'height', 'thumbnail'),
-        );
-      },
-      'file': (visitor, value, positional, named, typeArgs) {
-        src.D4.requireMinArgs(positional, 1, 'file');
-        return _target(
-          value,
-        ).file(src.D4.getRequiredArg<String>(positional, 0, 'assetId', 'file'));
-      },
-      'save': (visitor, value, positional, named, typeArgs) {
-        final path = src.D4.getRequiredNamedArg<String>(named, 'path', 'save');
-        final isVideo = src.D4.getRequiredNamedArg<bool>(
-          named,
-          'isVideo',
-          'save',
-        );
-        final albumName = src.D4.getRequiredNamedArg<String>(
-          named,
-          'albumName',
-          'save',
-        );
-        return _target(value).save(
-          path: path,
-          isVideo: isVideo,
-          albumName: albumName,
-        );
-      },
-      'delete': (visitor, value, positional, named, typeArgs) {
-        src.D4.requireMinArgs(positional, 1, 'delete');
-        return _target(
-          value,
-        ).delete(src.D4.getRequiredArg<String>(positional, 0, 'idsJson', 'delete'));
-      },
-    },
-    getterSignatures: const {'isAvailable': 'bool get isAvailable'},
-    staticGetterSignatures: const {
-      'instance': 'MediaGalleryFFIBindings get instance',
-    },
-    staticMethodSignatures: const {'loadSymbols': 'void loadSymbols()'},
-    methodSignatures: _methodSignatures,
-  );
-  for (final uri in kMediaGalleryFfiLibraries) {
-    interpreter.registerBridgedClass(bridge, uri);
   }
 }

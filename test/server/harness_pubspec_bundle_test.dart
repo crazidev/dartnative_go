@@ -208,14 +208,6 @@ dependencies:
       expect(manifest['appName'], equals('Harness App'));
     });
 
-    test('fetchBundle parses multi-file bundle.json', () async {
-      final bundle = await loader.fetchBundle(server.baseUrl, fetchAst: false);
-      expect(bundle.appName, equals('Harness App'));
-      expect(bundle.sources.keys, contains('main.dart'));
-      expect(bundle.sources.keys, contains('helper.dart'));
-      expect(bundle.entrypointCode, contains('Widget main()'));
-    });
-
     test('fetchAstBytes is null when server has no guest.ast', () async {
       expect(await loader.fetchAstBytes(server.baseUrl), isNull);
       final bundle = await loader.fetchBundle(server.baseUrl);

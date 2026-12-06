@@ -20,8 +20,6 @@ import 'crypto_bridges.b.dart' as crypto_bridges;
 import 'native_bottomsheet_bridges.b.dart' as native_bottomsheet_bridges;
 import 'riverpod_kit_bridges.b.dart' as riverpod_kit_bridges;
 import 'dio_bridges.b.dart' as dio_bridges;
-import 'dartnative_flutter_compat_bridges.b.dart'
-    as dartnative_flutter_compat_bridges;
 import 'dartnative_notifications_bridges.b.dart'
     as dartnative_notifications_bridges;
 import 'dartnative_system_bridges.b.dart' as dartnative_system_bridges;
@@ -182,18 +180,6 @@ class DartnativeGoAstBridges {
     // Register under sub-package barrels for direct imports
     for (final barrel in dio_bridges.DioBridge.subPackageBarrels()) {
       dio_bridges.DioBridge.registerBridges(d4rt, barrel);
-    }
-    dartnative_flutter_compat_bridges
-        .DartnativeFlutterCompatBridge.registerBridges(
-      d4rt,
-      'package:dartnative/flutter_compat.dart',
-    );
-    // Register under sub-package barrels for direct imports
-    for (final barrel
-        in dartnative_flutter_compat_bridges
-            .DartnativeFlutterCompatBridge.subPackageBarrels()) {
-      dartnative_flutter_compat_bridges
-          .DartnativeFlutterCompatBridge.registerBridges(d4rt, barrel);
     }
     dartnative_notifications_bridges
         .DartnativeNotificationsBridge.registerBridges(
@@ -515,10 +501,6 @@ class DartnativeGoAstBridges {
     );
     buffer.writeln(riverpod_kit_bridges.RiverpodKitBridge.getImportBlock());
     buffer.writeln(dio_bridges.DioBridge.getImportBlock());
-    buffer.writeln(
-      dartnative_flutter_compat_bridges
-          .DartnativeFlutterCompatBridge.getImportBlock(),
-    );
     buffer.writeln(
       dartnative_notifications_bridges
           .DartnativeNotificationsBridge.getImportBlock(),

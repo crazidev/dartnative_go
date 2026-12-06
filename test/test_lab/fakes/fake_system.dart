@@ -8,7 +8,7 @@
 /// (see `DnHarness.bridgeOverrides`) and BEFORE the first `evaluate`.
 library;
 
-import 'package:tom_d4rt/d4rt.dart';
+import 'package:tom_d4rt_ast/d4rt.dart';
 
 /// Use a DISTINCT host class for `SystemFFIBindings`. If every fake class
 /// used [FakeSystemHost] as `nativeType`, the shared `BridgedInstance`
@@ -186,10 +186,10 @@ BridgedClass _buildSystemFfiBridge(FakeSystemHost host) {
 
 /// Installs the fake on [interpreter], shadowing the real FFI bridge on all
 /// reachable URIs. Call after runner construction, before first evaluate.
-void installFakeSystem(D4rt interpreter, FakeSystemHost host) {
+void installFakeSystem(D4rtRunner runner, FakeSystemHost host) {
   for (final uri in kSystemBridgeUris) {
-    interpreter.registerBridgedClass(_buildPackageInfoBridge(host), uri);
-    interpreter.registerBridgedClass(_buildAppBadgePlusBridge(host), uri);
-    interpreter.registerBridgedClass(_buildSystemFfiBridge(host), uri);
+    runner.registerBridgedClass(_buildPackageInfoBridge(host), uri);
+    runner.registerBridgedClass(_buildAppBadgePlusBridge(host), uri);
+    runner.registerBridgedClass(_buildSystemFfiBridge(host), uri);
   }
 }

@@ -15,7 +15,6 @@
 /// ignored — the guest-visible behaviour (errors reach the handler) matches.
 library;
 
-import 'package:tom_d4rt/tom_d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 /// Calls the interpreted `onError(error, stackTrace)` callback, ignoring any
@@ -31,34 +30,6 @@ void _report(
   try {
     invoke(handler, [error, stack]);
   } catch (_) {}
-}
-
-/// Source engine (`tom_d4rt`) implementation.
-Object? runZonedGuardedSource(
-  src.InterpreterVisitor visitor,
-  List<Object?> positional,
-) {
-  final body = positional.isNotEmpty ? positional[0] : null;
-  final onError = positional.length > 1 ? positional[1] : null;
-
-  Object? invoke(Object? cb, List<Object?> args) =>
-      src.D4.callInterpreterCallback(visitor, cb, args);
-
-  final Object? result;
-  try {
-    result = invoke(body, const []);
-  } catch (error, stack) {
-    _report(onError, error, stack, invoke: invoke);
-    return null;
-  }
-
-  if (result is Future) {
-    return result.catchError((Object error, StackTrace stack) {
-      _report(onError, error, stack, invoke: invoke);
-      return null;
-    });
-  }
-  return result;
 }
 
 /// AST engine (`tom_d4rt_ast`) implementation.

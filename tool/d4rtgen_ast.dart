@@ -8,25 +8,14 @@ import 'package:tom_d4rt_generator/src/v2/d4rtgen_tool.dart';
 import 'd4rtgen_select.dart';
 
 /// Regenerates the AST bridge set (`lib/src/interpreter/ast/`) targeting
-/// `tom_d4rt_ast` (analyzer-free runtime).
-///
-/// The d4rtgen v2 tool only reads `buildkit.yaml`, so this driver swaps in
-/// `buildkit_ast.yaml` for the run and restores the source config in a
-/// `finally` block. `buildkit_ast.yaml` must mirror `buildkit.yaml` modules —
-/// enforced by `test/bridge_config_parity_test.dart`.
+/// `tom_d4rt_ast` (analyzer-free runtime) using `buildkit.yaml`.
 Future<void> main(List<String> args) async {
   const primary = 'buildkit.yaml';
-  const astConfig = 'buildkit_ast.yaml';
   const backup = '.buildkit.src.yaml.bak';
 
   final primaryFile = File(primary);
   if (!primaryFile.existsSync()) {
     stderr.writeln('Missing $primary');
-    exitCode = 1;
-    return;
-  }
-  if (!File(astConfig).existsSync()) {
-    stderr.writeln('Missing $astConfig');
     exitCode = 1;
     return;
   }
@@ -39,7 +28,6 @@ Future<void> main(List<String> args) async {
   }
   final projectDir = Directory.current.path;
   try {
-    File(astConfig).copySync(primary);
     final plan = _prepareAstSelection(
       buildkitPath: primary,
       projectDir: projectDir,
@@ -301,13 +289,6 @@ void _applyAstBridgePostFixes({Set<String>? only}) {
   if (want('lib/src/interpreter/ast/native_bottomsheet_bridges.b.dart')) {
     _patchNativeBottomsheetBridges(
       File('lib/src/interpreter/ast/native_bottomsheet_bridges.b.dart'),
-    );
-  }
-  if (want(
-    'lib/src/interpreter/ast/dartnative_flutter_compat_bridges.b.dart',
-  )) {
-    _patchDartNativeCompatBridges(
-      File('lib/src/interpreter/ast/dartnative_flutter_compat_bridges.b.dart'),
     );
   }
   if (want('lib/src/interpreter/ast/dio_bridges.b.dart')) {

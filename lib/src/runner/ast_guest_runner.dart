@@ -1,7 +1,6 @@
 import 'package:dartnative/dartnative.dart';
 import 'package:tom_d4rt_ast/runtime.dart' as ast_runtime;
 
-import '../interpreter/auto_import_parser.dart' show BreakpointInstrumenter;
 import 'ast_interpreter_runner.dart';
 import 'bundle_loader.dart';
 import 'guest_error_format.dart';
@@ -72,9 +71,6 @@ class AstGuestRunner implements GuestRunner {
 
   @override
   Object? get activeVisitor => _astRunner?.visitor;
-
-  @override
-  BreakpointInstrumenter? get breakpointInstrumenter => null;
 
   @override
   void initInterpreter() {
@@ -160,16 +156,6 @@ class AstGuestRunner implements GuestRunner {
       return StackTrace.fromString(error.guestStackTrace!);
     }
     return stack;
-  }
-
-  @override
-  void setBreakpoints(List<Map<String, dynamic>> breakpoints) {
-    // AST mode has no line debugger; source breakpoints are a no-op here.
-  }
-
-  @override
-  void resumeDebugger() {
-    // AST mode has no line debugger.
   }
 
   @override

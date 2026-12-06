@@ -58,7 +58,6 @@ dependencies:
   riverpod_kit: ^0.1.0
   riverpod: ^3.3.2
   # == Supported plugins ends ===
-  tom_d4rt: any
   tom_d4rt_ast: any
   tom_ast_model: any
   analyzer: any
@@ -78,7 +77,6 @@ dev_dependencies:
   test: any
   tom_d4rt_generator: any
   tom_ast_generator: any
-  tom_d4rt_exec: any
 
 dartnative:
   config:
@@ -104,5 +102,3 @@ dependency_overrides:
     path: third_party/tom_d4rt_ast
   tom_d4rt_generator:
     path: third_party/tom_d4rt_generator
-  tom_d4rt_exec:
-    path: third_party/tom_d4rt_exec

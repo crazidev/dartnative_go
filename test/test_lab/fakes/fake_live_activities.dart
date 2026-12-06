@@ -4,7 +4,7 @@
 /// exercise start/update/end headless without native engine calls.
 library;
 
-import 'package:tom_d4rt/d4rt.dart';
+import 'package:tom_d4rt_ast/d4rt.dart';
 
 /// One started activity as seen by the host fake.
 class FakeLiveActivity {
@@ -201,13 +201,13 @@ BridgedClass buildFakeLiveActivitiesBridge(FakeLiveActivitiesHost host) {
 /// Installs the fake on [interpreter], shadowing the real native bridge on
 /// all reachable URIs. Call after runner construction, before first evaluate.
 void installFakeLiveActivities(
-  D4rt interpreter,
+  D4rtRunner runner,
   FakeLiveActivitiesHost host,
 ) {
   final activities = buildFakeLiveActivitiesBridge(host);
   final activity = buildFakeLiveActivityBridge(host);
   for (final uri in kLiveActivitiesBridgeUris) {
-    interpreter.registerBridgedClass(activities, uri);
-    interpreter.registerBridgedClass(activity, uri);
+    runner.registerBridgedClass(activities, uri);
+    runner.registerBridgedClass(activity, uri);
   }
 }
