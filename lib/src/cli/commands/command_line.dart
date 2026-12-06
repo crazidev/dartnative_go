@@ -6,7 +6,6 @@ enum DartGoCommand {
   open,
   doctor,
   version,
-  dap,
   prebuild,
   prebuildInit,
   create,
@@ -97,9 +96,6 @@ class DartGoCommandLine {
         args,
         _projectDir(args.skip(1), baseDir),
       );
-    }
-    if (first == 'dap' || first == 'debug_adapter') {
-      return _simple(DartGoCommand.dap, args.skip(1).toList(), baseDir);
     }
     if (first == 'prebuild:init') {
       return _simple(

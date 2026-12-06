@@ -106,13 +106,6 @@ void main() {
       'recognizes aliases without treating their arguments as start options',
       () {
         expect(
-          DartGoCommandLine.parse([
-            'debug_adapter',
-            '--verbose',
-          ], currentDir: cwd).command,
-          DartGoCommand.dap,
-        );
-        expect(
           DartGoCommandLine.parse(['--version'], currentDir: cwd).command,
           DartGoCommand.version,
         );
