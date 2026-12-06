@@ -68,6 +68,7 @@ class _HostLauncherState extends State<HostLauncher> {
   bool _agentBanner = true;
   bool _remoteNotifications = false;
   String _keepAliveMode = 'Off';
+  bool _devtoolVisible = true;
   List<String> _keepAliveModes = const [
     'Off',
     'Silent audio',
@@ -138,6 +139,16 @@ class _HostLauncherState extends State<HostLauncher> {
     _remoteNotifications = DartGoHost.remoteNotificationsEnabled;
     _keepAliveMode = DartGoHost.keepAliveMode;
     _keepAliveModes = DartGoHost.keepAliveModes;
+    _devtoolVisible = _devtoolVisibleFor(_serverUrl);
+  }
+
+  /// Per-project floating pill visibility, tolerating an unbound host.
+  bool _devtoolVisibleFor(String url) {
+    try {
+      return DartGoHost.devtoolVisibleFor(url);
+    } catch (_) {
+      return true;
+    }
   }
 
   int get _themeIndex {
@@ -211,6 +222,7 @@ class _HostLauncherState extends State<HostLauncher> {
   void _openSheet({DartGoProject? project}) {
     if (_sheet != null) return;
     final forProject = project != null;
+    final sheetUrl = forProject ? project.url : _serverUrl;
     _sheet = showBottomSheet(
       context,
       detents: const [DNSheetDetent.medium],
@@ -243,6 +255,10 @@ class _HostLauncherState extends State<HostLauncher> {
         remoteNotifications: _remoteNotifications,
         onToggleRemoteNotifications: (value) =>
             _run(() => DartGoHost.setRemoteNotificationsEnabled(value)),
+        devtoolButtonVisible: _devtoolVisibleFor(sheetUrl),
+        onToggleDevtoolButton: (value) => _run(
+          () => DartGoHost.setDevtoolVisibleFor(sheetUrl, value == true),
+        ),
         cacheLabel: _cacheLabel,
         onClearCache: () => _run(() => DartGoHost.clearDependencyCache()),
         onRescan: () => _run(() async {
@@ -829,7 +845,7 @@ class _HostLauncherState extends State<HostLauncher> {
           // DevTools belongs to a preview in progress: the shell's home route
           // shows no pill, matching the shell overlay, which only appears once
           // a guest is mounted. A previewed copy renders and claims its own.
-          final children = _isPreviewed
+          final children = _isPreviewed && _devtoolVisible
               ? <Widget>[
                   launcher,
                   HostDevToolButton(

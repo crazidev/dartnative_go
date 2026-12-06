@@ -43,6 +43,8 @@ class ShellHostBinding implements DartGoHostBinding {
     required this.readKeepAliveMode,
     required this.readKeepAliveModes,
     required this.writeKeepAliveMode,
+    required this.readDevtoolVisible,
+    required this.writeDevtoolVisible,
   });
 
   final List<host.DartGoProject> Function() readProjects;
@@ -79,6 +81,9 @@ class ShellHostBinding implements DartGoHostBinding {
   final String Function() readKeepAliveMode;
   final List<String> Function() readKeepAliveModes;
   final Future<void> Function(String mode) writeKeepAliveMode;
+  final bool Function(String projectUrl) readDevtoolVisible;
+  final Future<void> Function(String projectUrl, bool visible)
+  writeDevtoolVisible;
 
   final List<void Function()> _listeners = [];
 
@@ -255,6 +260,15 @@ class ShellHostBinding implements DartGoHostBinding {
   @override
   Future<void> setKeepAliveMode(String mode) async {
     await writeKeepAliveMode(mode);
+    notify();
+  }
+
+  @override
+  bool devtoolVisibleFor(String projectUrl) => readDevtoolVisible(projectUrl);
+
+  @override
+  Future<void> setDevtoolVisibleFor(String projectUrl, bool visible) async {
+    await writeDevtoolVisible(projectUrl, visible);
     notify();
   }
 

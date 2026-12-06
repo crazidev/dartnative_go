@@ -74,6 +74,15 @@ void main() {
     expect(DartGoHost.discover, throwsStateError);
   });
 
+  test('floating devtool visibility is per project', () async {
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.8:8088'), isTrue);
+
+    await DartGoHost.setDevtoolVisibleFor('http://10.0.0.8:8088', false);
+
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.8:8088'), isFalse);
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.9:8088'), isTrue);
+  });
+
   test('agent notice and keep-alive settings reach the binding', () async {
     await DartGoHost.setAgentBannerEnabled(false);
     await DartGoHost.setRemoteNotificationsEnabled(true);
@@ -108,6 +117,7 @@ class _FakeHost implements DartGoHostBinding {
   bool agentBanner = true;
   bool remoteNotifications = false;
   String keepAlive = 'Off';
+  final Map<String, bool> devtoolVisible = {};
   final List<void Function()> listeners = [];
 
   @override
@@ -242,6 +252,15 @@ class _FakeHost implements DartGoHostBinding {
   @override
   Future<void> setKeepAliveMode(String mode) async {
     keepAlive = mode;
+  }
+
+  @override
+  bool devtoolVisibleFor(String projectUrl) =>
+      devtoolVisible[projectUrl] ?? true;
+
+  @override
+  Future<void> setDevtoolVisibleFor(String projectUrl, bool visible) async {
+    devtoolVisible[projectUrl] = visible;
   }
 
   @override

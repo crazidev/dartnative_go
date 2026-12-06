@@ -53,6 +53,12 @@ class HostDevToolSheet extends StatefulWidget {
   final bool remoteNotifications;
   final Function? onToggleRemoteNotifications;
 
+  /// Whether the floating DevTools pill is shown for this project. Turning the
+  /// switch off hides the pill until it is re-enabled from the project's
+  /// long-press sheet.
+  final bool devtoolButtonVisible;
+  final Function? onToggleDevtoolButton;
+
   /// Formatted dependency cache summary, or null to hide the section.
   final String? cacheLabel;
   final Function? onClearCache;
@@ -96,6 +102,8 @@ class HostDevToolSheet extends StatefulWidget {
     this.onToggleAgentBanner,
     this.remoteNotifications = false,
     this.onToggleRemoteNotifications,
+    this.devtoolButtonVisible = true,
+    this.onToggleDevtoolButton,
     this.cacheLabel,
     this.onClearCache,
     this.onRescan,
@@ -117,6 +125,7 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   late bool _verbose;
   late bool _agentBanner;
   late bool _remoteNotifications;
+  late bool _devtoolButtonVisible;
   late int _selectedModeIndex;
   late int _selectedThemeIndex;
 
@@ -131,6 +140,7 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     _verbose = widget.verbose;
     _agentBanner = widget.agentBanner;
     _remoteNotifications = widget.remoteNotifications;
+    _devtoolButtonVisible = widget.devtoolButtonVisible;
     _selectedModeIndex = widget.selectedRuntimeModeIndex;
     _selectedThemeIndex = widget.selectedThemeIndex;
     _isConnected = widget.isConnected;
@@ -154,6 +164,9 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     }
     if (oldWidget.remoteNotifications != widget.remoteNotifications) {
       _remoteNotifications = widget.remoteNotifications;
+    }
+    if (oldWidget.devtoolButtonVisible != widget.devtoolButtonVisible) {
+      _devtoolButtonVisible = widget.devtoolButtonVisible;
     }
     if (oldWidget.selectedThemeIndex != widget.selectedThemeIndex) {
       _selectedThemeIndex = widget.selectedThemeIndex;
@@ -621,6 +634,47 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                               _remoteNotifications = v;
                             });
                             widget.onToggleRemoteNotifications?.call(v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'FLOATING DEVTOOL',
+                              style: TextStyle(
+                                // color: theme.mutedForeground,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                            Text(
+                              'Off hides the pill for this project only',
+                              style: TextStyle(
+                                color: theme.mutedForeground,
+                                fontSize: 9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 25,
+                        child: Switch(
+                          value: _devtoolButtonVisible,
+                          android: AndroidSwitchStyle(checkIcon: true),
+                          onChanged: (v) {
+                            setState(() {
+                              _devtoolButtonVisible = v;
+                            });
+                            widget.onToggleDevtoolButton?.call(v);
                           },
                         ),
                       ),

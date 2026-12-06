@@ -11,6 +11,7 @@ import 'package:riverpod_kit/riverpod_kit.dart';
 import 'client/deep_link.dart';
 import 'launch/launch_image.dart';
 import 'client/agent_banner_storage.dart';
+import 'client/devtool_visibility_storage.dart';
 import 'client/error_display_storage.dart';
 import 'client/keep_alive_storage.dart';
 import 'client/network_scanner.dart';
@@ -157,6 +158,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
   final KeepAliveController _keepAlive = KeepAliveController();
   KeepAliveMode _keepAliveMode = KeepAliveStorage.currentMode;
 
+  /// Normalized URL of the project currently previewed. Null on the launcher.
+  String? _devtoolProjectUrl;
+
+  /// Whether the floating DevTools pill is shown for [_devtoolProjectUrl].
+  /// Per-project: hiding it for one project leaves the others untouched.
+  bool _devtoolButtonVisible = true;
+
   /// Monotonic tokens to ensure only the newest lifecycle operation commits.
   int _reloadSeq = 0;
   int _restartSeq = 0;
@@ -261,6 +269,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
         for (final mode in kSelectableKeepAliveModes) keepAliveModeLabel(mode),
       ],
       writeKeepAliveMode: _setKeepAliveMode,
+      readDevtoolVisible: DevtoolVisibilityStorage.isVisible,
+      writeDevtoolVisible: _setDevtoolVisibleForProject,
     );
     DartGoHost.bind(_hostBinding);
     DartGoLogger.logSink = (msg, {level = 'INFO'}) {
@@ -279,6 +289,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _restoreAgentBannerSetting();
     _restoreRemoteNotificationSetting();
     _restoreKeepAliveSetting();
+    _restoreDevtoolVisibility();
     _initScanner();
     _listenForDeepLinks();
   }
@@ -543,6 +554,38 @@ class _DartNativeGoState extends State<DartNativeGo> {
       orElse: () => KeepAliveMode.off,
     );
     await _applyKeepAlive(mode);
+  }
+
+  /// Loads the per-project hidden set, then refreshes the pill for the active
+  /// preview (if one is already starting).
+  Future<void> _restoreDevtoolVisibility() async {
+    await DevtoolVisibilityStorage.loadHidden();
+    if (!mounted) return;
+    _refreshDevtoolButtonVisibility();
+    _publishPreview();
+  }
+
+  void _refreshDevtoolButtonVisibility() {
+    final url = _devtoolProjectUrl;
+    _devtoolButtonVisible =
+        url == null || url.isEmpty || DevtoolVisibilityStorage.isVisible(url);
+  }
+
+  /// Shows or hides the floating pill for [projectUrl] and persists the
+  /// choice. When it targets the active preview the pill updates immediately.
+  Future<void> _setDevtoolVisibleForProject(
+    String projectUrl,
+    bool visible,
+  ) async {
+    await DevtoolVisibilityStorage.setHidden(projectUrl, !visible);
+    if (!mounted) return;
+    final active = _devtoolProjectUrl;
+    if (active != null &&
+        DevtoolVisibilityStorage.keyFor(projectUrl) == active) {
+      _devtoolButtonVisible = visible;
+      _publishPreview();
+    }
+    _hostBinding.notify();
   }
 
   /// Propagates live-socket open/close to the DevTools overlay and host API.
@@ -950,6 +993,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// a root swap.
   void _startProject(String rawUrl, {String? fallbackAppName}) {
     _astProfileEnabled = false;
+    // The floating pill is a per-project choice; resolve it before the preview
+    // route builds so a hidden project never flashes the pill.
+    _devtoolProjectUrl = DevtoolVisibilityStorage.keyFor(rawUrl);
+    _refreshDevtoolButtonVisibility();
     // Re-arm the selected background strategy if it was stopped when the
     // previous preview left the stack.
     unawaited(_applyKeepAlive(_keepAliveMode));
@@ -1905,6 +1952,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _localNotice = null;
     _localNoticeTimer?.cancel();
     _keepAlive.stop();
+    // The next project resolves its own pill visibility in [_startProject].
+    _devtoolProjectUrl = null;
+    _devtoolButtonVisible = true;
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
     _guestOwnsDevTools = false;
@@ -1989,6 +2039,12 @@ class _DartNativeGoState extends State<DartNativeGo> {
             onToggleAgentBanner: _setAgentBanner,
             remoteNotificationsEnabled: _remoteNotificationsEnabled,
             onToggleRemoteNotifications: _setRemoteNotifications,
+            showFloatingButton: _devtoolButtonVisible,
+            onToggleFloatingButton: (visible) {
+              final url = _devtoolProjectUrl;
+              if (url == null || url.isEmpty) return;
+              unawaited(_setDevtoolVisibleForProject(url, visible == true));
+            },
             extraSection: _useAst && _astProfileEnabled
                 ? _buildAstProfileSection()
                 : null,
