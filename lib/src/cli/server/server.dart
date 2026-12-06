@@ -1315,19 +1315,45 @@ class DartGoServer {
 
   /// Resolves [customHost] into a bind [InternetAddress], defaulting to
   /// `anyIPv4` when unset.
+  ///
+  /// A host that is not assigned to a local interface (a public/NAT IP on a
+  /// cloud VM, or a DNS name pointing at one) cannot be bound directly. The
+  /// server then listens on `anyIPv4` while still advertising [customHost], so
+  /// devices and agents reach it at the address they were given.
   static Future<InternetAddress> _resolveBindAddress(String? customHost) async {
     final trimmed = customHost?.trim();
     if (trimmed == null || trimmed.isEmpty) return InternetAddress.anyIPv4;
     if (trimmed.toLowerCase() == 'localhost') {
       return InternetAddress.loopbackIPv4;
     }
-    final parsed = InternetAddress.tryParse(trimmed);
-    if (parsed != null) return parsed;
-    try {
-      final results = await InternetAddress.lookup(trimmed);
-      if (results.isNotEmpty) return results.first;
-    } catch (_) {}
+    InternetAddress? parsed = InternetAddress.tryParse(trimmed);
+    if (parsed == null) {
+      try {
+        final results = await InternetAddress.lookup(trimmed);
+        if (results.isNotEmpty) parsed = results.first;
+      } catch (_) {}
+    }
+    if (parsed == null) return InternetAddress.anyIPv4;
+    if (parsed.isLoopback || await _isLocalAddress(parsed)) return parsed;
+    // Public/NAT address: bind every interface and let the advertised host
+    // carry the address clients should use.
     return InternetAddress.anyIPv4;
+  }
+
+  /// Whether [address] is assigned to one of this machine's interfaces.
+  static Future<bool> _isLocalAddress(InternetAddress address) async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: true,
+      );
+      for (final interface in interfaces) {
+        for (final candidate in interface.addresses) {
+          if (candidate.address == address.address) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// Streams the asset file to the HTTP response with CORS, ETag, and 304

@@ -89,9 +89,13 @@ All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 
 Absolute URLs in JSON (manifest, icon fonts, screenshots, agent status) are
 built from the request's `Host`, honouring `X-Forwarded-Host` and
-`X-Forwarded-Proto`. A device reaching the server through a LAN IP, a port
-forward, or a Cloudflare tunnel therefore gets URLs on the address it actually
-used, not the interface the server bound.
+`X-Forwarded-Proto`. A device reaching the server through a LAN IP, a public
+IP, a port forward, or a Cloudflare tunnel therefore gets URLs on the address
+it actually used, not the interface the server bound.
+
+`--host` may name an address that is not assigned locally (a public/NAT IP on a
+cloud VM). The server then binds every interface (`0.0.0.0`) and still
+advertises that host in the banner, QR code, and deep link.
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |

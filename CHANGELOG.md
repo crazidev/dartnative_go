@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `X-Forwarded-Proto`), so icons, splash, fonts, AST, and screenshots work
     through a `cloudflared` quick tunnel or any reverse proxy instead of
     pointing at the bound `127.0.0.1`.
+- **Public/NAT `--host` support**:
+  - `--host` may be a public IP that is not assigned to a local interface (a
+    cloud VM behind NAT). The server binds `0.0.0.0` and advertises the given
+    address instead of failing to bind.
 - **Remote agent control for the dev server**:
   - New `/agent/working` and `/agent/done` endpoints mark an AI task as in
     progress. File-change reloads are deferred until the task finishes, then a
