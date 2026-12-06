@@ -14,8 +14,7 @@ dependencies:
   meta: ^1.17.0
   riverpod_kit: ^0.1.0
   native_bottomsheet:
-    hosted: https://dartpub.dev
-    version: any
+    path: ../../dartnative_bottomsheet
   dngo_config:
     path: ../pkgs/dngo_config
   dartnative_go:

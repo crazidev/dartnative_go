@@ -15,8 +15,7 @@ dependencies:
   dngo_config:
     path: ../dngo_config
   native_bottomsheet:
-    hosted: https://dartpub.dev
-    version: any
+    path: ../../../dartnative_bottomsheet
   # The generated theme persists its appearance via `ThemeStorage`.
   dartnative_shared_preferences: ^1.0.0
 
