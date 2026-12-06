@@ -144,32 +144,6 @@ class DevSocketHub {
           fromApp: true,
         );
         broadcast({'type': 'set_verbose', 'enabled': enabled});
-      case 'breakpoint_hit':
-        _printBreakpointHit(data);
-      // Test scripts have no filesystem access; only `origin: test` is
-      // honored, so device-originated reloads cannot loop back.
-      case 'reload' when fromTest:
-        if (DartGoLogger.devLogs) {
-          print('[DevServer] [UI] Test-triggered reload requested');
-        }
-        broadcastReload(data['changedFile']?.toString(), projectDir.path);
-      case 'restart' when fromTest:
-        if (DartGoLogger.devLogs) {
-          print('[DevServer] [UI] Test-triggered restart requested');
-        }
-        broadcastRestart(origin: 'test');
-      case 'ui_tree':
-        if (DartGoLogger.devLogs) {
-          print(
-            '[DevServer] [UI] UI tree received (request ${data['requestId'] ?? '?'})',
-          );
-        }
-        broadcast(Map<String, dynamic>.from(data));
-      case final String t when _uiRequests.contains(t):
-        broadcast(Map<String, dynamic>.from(data));
-      case final String t when _uiResults.contains(t):
-        _printUiResult(t, data);
-        broadcast(Map<String, dynamic>.from(data));
     }
   }
 

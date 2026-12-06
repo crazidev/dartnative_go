@@ -644,16 +644,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   /// Human-readable dependency-cache summary for the DevTools sheet.
-  String _dependencyCacheLabel() {
-    final cache = _bundleLoader.depCache;
-    if (cache == null) return '0 B (0 packages)';
-    return '${cache.getFormattedCacheSize()} '
-        '(${cache.getCachedPackageCount()} packages)';
-  }
+  String _dependencyCacheLabel() => '0 B (0 packages)';
 
   /// Empties the dependency cache from the DevTools sheet.
   Future<void> _clearDependencyCache() async {
-    await _bundleLoader.depCache?.clearCache();
     await _appCache?.clearAll();
     _iconFontManager?.reset();
     try {
