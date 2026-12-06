@@ -1,0 +1,550 @@
+name: Android
+
+# Builds a universal release APK (`armeabi-v7a`, `arm64-v8a`, `x86_64`) on
+# Linux, with an optional `workflow_dispatch` toggle (`build_aab`) to also
+# produce a Google Play App Bundle (`.aab`).
+#
+# Release signing uses four repository secrets (`ANDROID_KEYSTORE_BASE64`,
+# `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)
+# written to a temporary `android/key.properties` for the build and scrubbed
+# afterwards. When none of the signing secrets are configured (for example on a
+# fork PR or before signing is set up), Gradle falls back to the debug keystore
+# and the artifact is labelled `-debug-signed`.
+#
+# A push to `main` does not build directly: it starts the `Tests` workflow, and
+# this workflow runs only after that succeeds (see `workflow_run` below).
+# Pushing a `v*` tag also attaches the universal APK and its SHA-256 checksum
+# to the corresponding GitHub Release.
+#
+# See docs/ci.md for the required secrets and keystore setup instructions.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Android versionCode (defaults to github.run_number)
+        required: false
+        type: string
+      build_name:
+        description: Android versionName (defaults to pubspec.yaml version)
+        required: false
+        type: string
+      build_aab:
+        description: Also build a Google Play App Bundle (.aab)
+        required: false
+        default: false
+        type: boolean
+  # Gate `main` builds on the Linux test workflow: a red `Tests` run on `main`
+  # never produces an Android build.
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/android.yml"
+      - "android/**"
+      - "lib/**"
+      - "pkgs/**"
+      - "third_party/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "buildkit.yaml"
+      - "buildkit_ast.yaml"
+      - "dn_plugins.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Android `versionCode` is a 32-bit signed int (max 2,100,000,000 on Google
+  # Play). `github.run_id` exceeds Int32, so default to `github.run_number`,
+  # which stays small and increments monotonically on every workflow run.
+  BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+  BUILD_NAME: ${{ inputs.build_name }}
+  # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+  # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # The DartNative release this app is built with (`pubspec.lock` and
+  # `dn_plugins.lock` record 1.10.1).
+  DN_RELEASE: "1.10.1"
+  # Matches `dartnative.compileSdkVersion` and `dartnative.ndkVersion` in the
+  # DartNative 1.10.1 Gradle plugin (`FlutterExtension.kt`).
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+
+jobs:
+  build:
+    name: Build universal APK
+    # A `workflow_run` trigger fires on completion whether the tests passed or
+    # failed; only a green run may build.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    outputs:
+      apk_artifact: ${{ steps.apk.outputs.artifact_name }}
+      apk_filename: ${{ steps.apk.outputs.filename }}
+      signed: ${{ steps.signing.outputs.signed }}
+      build_number: ${{ env.BUILD_NUMBER }}
+
+    steps:
+      - name: Validate build inputs
+        run: |
+          set -euo pipefail
+          if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || [ "$BUILD_NUMBER" -lt 1 ] || [ "$BUILD_NUMBER" -gt 2100000000 ]; then
+            echo "::error::BUILD_NUMBER ('$BUILD_NUMBER') must be an integer between 1 and 2100000000 for Android versionCode."
+            exit 1
+          fi
+          echo "Android versionCode: $BUILD_NUMBER"
+          if [ -n "${BUILD_NAME:-}" ]; then
+            echo "Android versionName override: $BUILD_NAME"
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # A `workflow_run` build must check out the commit the tests ran on,
+          # not whatever `main` happens to point at by the time it starts.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform and NDK
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$sdk_root"
+          export ANDROID_SDK_ROOT="$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(command -v sdkmanager)"
+          fi
+
+          yes | "$sdkmanager" --licenses >/dev/null || true
+
+          packages=()
+          if [ ! -d "$sdk_root/platforms/android-$ANDROID_COMPILE_SDK" ]; then
+            packages+=("platforms;android-$ANDROID_COMPILE_SDK")
+          fi
+          if [ ! -d "$sdk_root/ndk/$ANDROID_NDK_VERSION" ]; then
+            packages+=("ndk;$ANDROID_NDK_VERSION")
+          fi
+
+          if [ "${#packages[@]}" -gt 0 ]; then
+            echo "Installing Android SDK packages: ${packages[*]}"
+            "$sdkmanager" "${packages[@]}"
+          else
+            echo "Android platform $ANDROID_COMPILE_SDK and NDK $ANDROID_NDK_VERSION are already installed."
+          fi
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "DartNative SDK tarball: $sdk_sha"
+          echo "native_bottomsheet:     $bottomsheet_sha"
+
+      # Separate key prefix from `test.yml` so the Android engine artifacts
+      # don't bloat the Linux test cache, while still falling back to `test.yml`'s
+      # SDK cache on a cold run.
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Cache Gradle wrapper and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: dn-gradle-${{ runner.os }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-gradle-${{ runner.os }}-
+
+      - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
+
+      # Compiled into the app. Without it a build still succeeds but shows the
+      # license screen on device, so non-PR builds refuse to continue. Fork PRs
+      # cannot read secrets, so PR builds warn and continue.
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::DN_LICENSE_KEY is not set; this PR build carries the free demo token and will show the license screen on device."
+            else
+              echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+              exit 1
+            fi
+          else
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      # Writes the keystore outside the repo (`$RUNNER_TEMP`) and creates a
+      # temporary `android/key.properties` consumed by `android/app/build.gradle.kts`.
+      # Both files are deleted in the `always()` cleanup step at the end of the job.
+      - name: Configure Android release signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          present=0
+          missing=()
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -n "${!var:-}" ]; then
+              present=$((present + 1))
+            else
+              missing+=("$var")
+            fi
+          done
+
+          if [ "$present" -eq 0 ]; then
+            echo "::warning::Android signing secrets are not set; Gradle will fall back to the debug keystore (see docs/ci.md)."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$present" -lt 4 ]; then
+            echo "::error::Incomplete Android signing configuration. Missing secret(s): ${missing[*]} (see docs/ci.md)."
+            exit 1
+          fi
+
+          keystore="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+
+          # Verify the keystore, store password, and key alias up front so a
+          # bad secret fails in seconds instead of after a full Gradle build.
+          if ! keytool -list -keystore "$keystore" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null; then
+            echo "::error::Failed to open Android keystore with ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+
+          esc() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+          umask 077
+          {
+            printf 'storeFile=%s\n' "$(esc "$keystore")"
+            printf 'storePassword=%s\n' "$(esc "$ANDROID_KEYSTORE_PASSWORD")"
+            printf 'keyAlias=%s\n' "$(esc "$ANDROID_KEY_ALIAS")"
+            printf 'keyPassword=%s\n' "$(esc "$ANDROID_KEY_PASSWORD")"
+          } > android/key.properties
+
+          echo "Release signing configured (key alias validated)."
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      - name: Precache Android engine artifacts
+        run: dn precache --android
+
+      # Builds a single universal APK containing armeabi-v7a, arm64-v8a, and
+      # x86_64 (no --split-per-abi). Icon tree-shaking is disabled because
+      # interpreted guest code constructs IconData at runtime.
+      - name: Build universal release APK
+        run: |
+          set -euo pipefail
+          args=(build apk --release --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -n "${BUILD_NAME:-}" ]; then
+            args+=(--build-name "$BUILD_NAME")
+          fi
+          dn "${args[@]}"
+
+      - name: Collect and verify universal APK
+        id: apk
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          src="build/app/outputs/dn-apk/app-release.apk"
+          if [ ! -f "$src" ]; then
+            echo "::error::Expected universal APK not found at $src"
+            find build/app/outputs -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          suffix=""
+          if [ "$SIGNED" != "true" ]; then
+            suffix="-debug-signed"
+          fi
+          dist_dir="build/app/outputs/dist"
+          mkdir -p "$dist_dir"
+          filename="dngo-universal-${BUILD_NUMBER}${suffix}.apk"
+          dest="$dist_dir/$filename"
+          cp "$src" "$dest"
+
+          # Verify the APK is universal (contains all three target ABIs).
+          abis="$(unzip -Z1 "$dest" 'lib/*/lib*.so' | cut -d/ -f2 | sort -u | tr '\n' ' ' | sed 's/ $//')"
+          echo "Bundled ABIs: $abis"
+          for required_abi in arm64-v8a armeabi-v7a x86_64; do
+            case " $abis " in
+              *" $required_abi "*) ;;
+              *)
+                echo "::error::Universal APK is missing ABI '$required_abi' (found: $abis)."
+                exit 1
+                ;;
+            esac
+          done
+
+          # Verify APK signature with apksigner and print the signing cert info.
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -1)"
+          if [ -n "${apksigner:-}" ]; then
+            "$apksigner" verify --print-certs "$dest"
+          else
+            echo "::warning::apksigner not found under $ANDROID_HOME/build-tools; skipping signature inspection."
+          fi
+
+          (cd "$dist_dir" && sha256sum "$filename" > "${filename}.sha256")
+          sha256="$(cut -d' ' -f1 "${dest}.sha256")"
+          size="$(ls -lh "$dest" | awk '{print $5}')"
+
+          echo "path=$dest" >> "$GITHUB_OUTPUT"
+          echo "sha256_path=${dest}.sha256" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=dngo-android-apk-${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "abis=$abis" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          ls -lh "$dest" "${dest}.sha256"
+
+      - name: Build Play Store App Bundle (AAB)
+        if: ${{ inputs.build_aab == true }}
+        id: aab
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          args=(build appbundle --release --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -n "${BUILD_NAME:-}" ]; then
+            args+=(--build-name "$BUILD_NAME")
+          fi
+          dn "${args[@]}"
+
+          src="build/app/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$src" ]; then
+            echo "::error::Expected App Bundle not found at $src"
+            find build/app/outputs -maxdepth 4 -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          suffix=""
+          if [ "$SIGNED" != "true" ]; then
+            suffix="-debug-signed"
+          fi
+          dist_dir="build/app/outputs/dist"
+          mkdir -p "$dist_dir"
+          filename="dngo-${BUILD_NUMBER}${suffix}.aab"
+          dest="$dist_dir/$filename"
+          cp "$src" "$dest"
+          (cd "$dist_dir" && sha256sum "$filename" > "${filename}.sha256")
+          sha256="$(cut -d' ' -f1 "${dest}.sha256")"
+          size="$(ls -lh "$dest" | awk '{print $5}')"
+
+          echo "path=$dest" >> "$GITHUB_OUTPUT"
+          echo "sha256_path=${dest}.sha256" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=dngo-android-aab-${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          ls -lh "$dest" "${dest}.sha256"
+
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.artifact_name }}
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.sha256_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Play Store App Bundle
+        if: ${{ inputs.build_aab == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.aab.outputs.artifact_name }}
+          path: |
+            ${{ steps.aab.outputs.path }}
+            ${{ steps.aab.outputs.sha256_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          APK_FILENAME: ${{ steps.apk.outputs.filename }}
+          APK_SIZE: ${{ steps.apk.outputs.size }}
+          APK_ABIS: ${{ steps.apk.outputs.abis }}
+          APK_SHA256: ${{ steps.apk.outputs.sha256 }}
+          AAB_FILENAME: ${{ steps.aab.outputs.filename }}
+          AAB_SIZE: ${{ steps.aab.outputs.size }}
+          AAB_SHA256: ${{ steps.aab.outputs.sha256 }}
+        run: |
+          {
+            echo "### Android Universal Build"
+            echo ""
+            if [ "$SIGNED" = "true" ]; then
+              echo "- Signing: **release keystore**"
+            else
+              echo "- Signing: **debug keystore (fallback)** — configure \`ANDROID_KEYSTORE_*\` secrets for release signing (see \`docs/ci.md\`)"
+            fi
+            echo "- \`versionCode\`: \`$BUILD_NUMBER\`"
+            echo "- DartNative: \`$DN_RELEASE\`"
+            echo "- ABIs: \`$APK_ABIS\`"
+            echo "- APK: \`$APK_FILENAME\` ($APK_SIZE)"
+            echo "- SHA-256: \`$APK_SHA256\`"
+            if [ -n "${AAB_FILENAME:-}" ]; then
+              echo "- AAB: \`$AAB_FILENAME\` ($AAB_SIZE)"
+              echo "- AAB SHA-256: \`$AAB_SHA256\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Remove temporary signing material and Gradle lockfiles before caches save.
+      - name: Scrub signing files and Gradle lockfiles
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks"
+          rm -f ~/.gradle/caches/modules-2/modules-2.lock
+          rm -rf ~/.gradle/caches/*/plugin-resolution
+
+  # Attaches the universal APK (and its SHA-256 checksum) to the GitHub Release
+  # when a `v*` tag is pushed. Kept in a separate job so `contents: write` is
+  # never granted to pull-request or branch builds.
+  release:
+    name: Attach APK to GitHub Release
+    needs: build
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download universal APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.apk_artifact }}
+          path: dist
+
+      - name: Upload APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SRC_FILENAME: ${{ needs.build.outputs.apk_filename }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "$SIGNED" != "true" ]; then
+            suffix="-debug-signed"
+          fi
+
+          asset="dngo-universal-${TAG}${suffix}.apk"
+          mv "dist/$SRC_FILENAME" "dist/$asset"
+          (cd dist && sha256sum "$asset" > "${asset}.sha256")
+
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/$asset" "dist/${asset}.sha256" -R "$REPO" --clobber
+          else
+            gh release create "$TAG" "dist/$asset" "dist/${asset}.sha256" \
+              -R "$REPO" \
+              --title "$TAG" \
+              --generate-notes
+          fi
+
+          url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
+          {
+            echo "### GitHub Release"
+            echo ""
+            echo "Attached \`$asset\` to [$TAG]($url)"
+          } >> "$GITHUB_STEP_SUMMARY"
