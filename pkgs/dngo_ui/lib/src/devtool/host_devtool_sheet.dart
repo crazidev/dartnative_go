@@ -571,7 +571,6 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                       ),
                     ],
                   ),
-                  SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -605,7 +604,6 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                       ),
                     ],
                   ),
-                  SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -639,7 +637,6 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                       ),
                     ],
                   ),
-                  SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -791,9 +788,11 @@ class DevToolContainers extends StatelessWidget {
 
   final List<Widget> children;
 
-  Widget buildChild(BuildContext context, Widget child) {
-    var isFirst = children.indexOf(child) == 0;
-
+  Widget buildChild(
+    BuildContext context,
+    Widget child, {
+    required bool isFirst,
+  }) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -823,7 +822,10 @@ class DevToolContainers extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Column(
-        children: children.map((child) => buildChild(context, child)).toList(),
+        children: [
+          for (var i = 0; i < children.length; i++)
+            buildChild(context, children[i], isFirst: i == 0),
+        ],
       ),
     );
   }
