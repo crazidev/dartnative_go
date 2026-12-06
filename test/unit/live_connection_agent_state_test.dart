@@ -189,4 +189,89 @@ void main() {
       await server.close(force: true);
     }
   });
+
+  test('LiveConnection parses optional imageUrl and imageBase64 on notify', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final serverSub = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.add(
+        jsonEncode({
+          'type': 'notify',
+          'id': 'n-plain',
+          'title': 'Plain',
+          'body': 'No image here',
+        }),
+      );
+      socket.add(
+        jsonEncode({
+          'type': 'notify',
+          'id': 'n-url',
+          'title': 'With URL',
+          'body': 'Preview ready',
+          'imageUrl': 'https://example.com/preview.png',
+        }),
+      );
+      socket.add(
+        jsonEncode({
+          'type': 'notify',
+          'id': 'n-b64',
+          'title': 'With Base64',
+          'body': 'Inline preview',
+          'imageBase64': 'data:image/png;base64,iVBORw==',
+        }),
+      );
+      socket.add(
+        jsonEncode({
+          'type': 'notify',
+          'id': 'n-blank',
+          'title': 'Blank image fields',
+          'body': 'Treated as absent',
+          'imageUrl': '   ',
+          'imageBase64': '',
+        }),
+      );
+    });
+
+    final notifications = <RemoteNotification>[];
+    final gotAll = Completer<void>();
+    final connection = LiveConnection(
+      serverUrl: 'http://127.0.0.1:${server.port}',
+      autoReconnect: false,
+      onNotification: (notification) {
+        notifications.add(notification);
+        if (notifications.length == 4 && !gotAll.isCompleted) {
+          gotAll.complete();
+        }
+      },
+    );
+
+    try {
+      await connection.connect();
+      await gotAll.future.timeout(const Duration(seconds: 5));
+
+      expect(notifications[0].id, 'n-plain');
+      expect(notifications[0].imageUrl, isNull);
+      expect(notifications[0].imageBase64, isNull);
+      expect(notifications[0].hasImage, isFalse);
+
+      expect(notifications[1].id, 'n-url');
+      expect(notifications[1].imageUrl, 'https://example.com/preview.png');
+      expect(notifications[1].imageBase64, isNull);
+      expect(notifications[1].hasImage, isTrue);
+
+      expect(notifications[2].id, 'n-b64');
+      expect(notifications[2].imageUrl, isNull);
+      expect(notifications[2].imageBase64, 'data:image/png;base64,iVBORw==');
+      expect(notifications[2].hasImage, isTrue);
+
+      expect(notifications[3].id, 'n-blank');
+      expect(notifications[3].imageUrl, isNull);
+      expect(notifications[3].imageBase64, isNull);
+      expect(notifications[3].hasImage, isFalse);
+    } finally {
+      connection.disconnect();
+      await serverSub.cancel();
+      await server.close(force: true);
+    }
+  });
 }

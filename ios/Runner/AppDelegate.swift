@@ -1,5 +1,7 @@
 import UIKit
+import AVFoundation
 import CoreLocation
+import UserNotifications
 import dartnative_ios
 
 @main
@@ -76,6 +78,23 @@ public func dnKeepAliveLocationStop() -> Int32 {
   return 1
 }
 
+/// Configures the iOS `AVAudioSession` for silent-audio background keep-alive.
+///
+/// `.ambient` is suspended by iOS as soon as the app backgrounds; `.playback`
+/// with `.mixWithOthers` keeps the audio session active in the background
+/// without interrupting other apps' audio.
+@_cdecl("dn_keepalive_audio_session_start")
+public func dnKeepAliveAudioSessionStart() -> Int32 {
+  let session = AVAudioSession.sharedInstance()
+  do {
+    try session.setCategory(.playback, options: [.mixWithOthers])
+    try session.setActive(true)
+    return 1
+  } catch {
+    return 0
+  }
+}
+
 /// Captures the active key window as PNG bytes for agentic remote control.
 ///
 /// Uses non-deprecated iOS APIs (`UIWindowScene` key window +
@@ -149,4 +168,96 @@ public func dnCaptureScreenshotFree(_ ptr: UnsafeMutablePointer<UInt8>?) {
   guard let ptr = ptr else { return }
   free(ptr)
 }
+
+/// Schedules a local iOS notification with a `UNNotificationAttachment` image.
+///
+/// Leaves `UNUserNotificationCenter.current().delegate` untouched so
+/// `dartnative_notifications`'s delegate continues handling foreground display
+/// and tap payloads.
+private enum DNRichNotification {
+  private static let allowedExtensions: Set<String> = [
+    "png", "jpg", "jpeg", "gif", "heic",
+  ]
+
+  static func sanitizeExtension(_ raw: String?) -> String {
+    guard let raw = raw else { return "png" }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+    return allowedExtensions.contains(trimmed) ? trimmed : "png"
+  }
+
+  static func show(
+    id: String,
+    title: String,
+    body: String,
+    imageData: Data,
+    extension rawExt: String?
+  ) -> Bool {
+    guard !imageData.isEmpty else { return false }
+    let identifier = id.isEmpty ? UUID().uuidString : id
+    let ext = sanitizeExtension(rawExt)
+    let fileURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("dn_notify_\(UUID().uuidString).\(ext)")
+
+    do {
+      try imageData.write(to: fileURL, options: .atomic)
+    } catch {
+      return false
+    }
+
+    let attachment: UNNotificationAttachment
+    do {
+      attachment = try UNNotificationAttachment(
+        identifier: identifier,
+        url: fileURL,
+        options: nil
+      )
+    } catch {
+      try? FileManager.default.removeItem(at: fileURL)
+      return false
+    }
+
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = .default
+    content.attachments = [attachment]
+    content.userInfo = ["payload": "dev-server"]
+
+    let request = UNNotificationRequest(
+      identifier: identifier,
+      content: content,
+      trigger: nil
+    )
+    UNUserNotificationCenter.current().add(request)
+    return true
+  }
+}
+
+@_cdecl("dn_show_rich_notification")
+public func dnShowRichNotification(
+  _ idPtr: UnsafePointer<CChar>?,
+  _ titlePtr: UnsafePointer<CChar>?,
+  _ bodyPtr: UnsafePointer<CChar>?,
+  _ imageBytes: UnsafePointer<UInt8>?,
+  _ imageLen: Int32,
+  _ extPtr: UnsafePointer<CChar>?
+) -> Int32 {
+  guard let imageBytes = imageBytes, imageLen > 0 else { return 0 }
+  // Copy all C buffers synchronously so Dart can free them immediately after
+  // this FFI call returns.
+  let id = idPtr.map { String(cString: $0) } ?? ""
+  let title = titlePtr.map { String(cString: $0) } ?? ""
+  let body = bodyPtr.map { String(cString: $0) } ?? ""
+  let ext = extPtr.map { String(cString: $0) }
+  let imageData = Data(bytes: imageBytes, count: Int(imageLen))
+  return DNRichNotification.show(
+    id: id,
+    title: title,
+    body: body,
+    imageData: imageData,
+    extension: ext
+  ) ? 1 : 0
+}
+
 

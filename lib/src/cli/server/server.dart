@@ -577,7 +577,7 @@ class DartGoServer {
             'logs': 'GET /agent/logs  ?limit=100&clear=1',
             'notify':
                 'POST /agent/notify  {"title": "...", "body": "...", '
-                '"level": "info"}',
+                '"level": "info", "imageUrl": "...", "imageBase64": "..."}',
             'screenshots': 'GET /agent/screenshots.json',
           },
         });
@@ -723,12 +723,17 @@ class DartGoServer {
           );
           return true;
         }
+        final imageUrl = _resolveNotifyImageUrl(param('imageUrl'), serverUrl);
+        final imageBase64 = param('imageBase64');
+        final hasImage = imageUrl != null || imageBase64 != null;
         _socketHub.broadcastNotification(
           title: title,
           body: body,
           id: param('id'),
           level: param('level'),
           icon: param('icon'),
+          imageUrl: imageUrl,
+          imageBase64: imageBase64,
         );
         print('[DevServer] [NOTIFY] $title: $body');
         sendJson(request, {
@@ -736,6 +741,8 @@ class DartGoServer {
           'deliveredTo': _socketHub.clientCount,
           'title': title,
           'body': body,
+          'imageUrl': ?imageUrl,
+          if (hasImage) 'hasImage': true,
         });
         return true;
 
@@ -856,6 +863,26 @@ class DartGoServer {
         return true;
     }
     return false;
+  }
+
+  /// Resolves a notification `imageUrl` against [baseUrl] when it is relative
+  /// (for example `/screenshots/foo.png`), leaving absolute URLs untouched.
+  static String? _resolveNotifyImageUrl(String? rawUrl, String baseUrl) {
+    if (rawUrl == null || rawUrl.isEmpty) return null;
+    final parsed = Uri.tryParse(rawUrl);
+    if (parsed != null && parsed.hasScheme) {
+      return rawUrl;
+    }
+    final base = Uri.tryParse(baseUrl);
+    if (base != null && parsed != null) {
+      return base.resolveUri(parsed).toString();
+    }
+    final trimmedBase = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return rawUrl.startsWith('/')
+        ? '$trimmedBase$rawUrl'
+        : '$trimmedBase/$rawUrl';
   }
 
   Map<String, dynamic> _agentStatusJson() => {

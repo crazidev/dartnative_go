@@ -13,6 +13,8 @@ class RemoteNotification {
   final String body;
   final String? level;
   final String? icon;
+  final String? imageUrl;
+  final String? imageBase64;
 
   const RemoteNotification({
     required this.id,
@@ -20,7 +22,13 @@ class RemoteNotification {
     required this.body,
     this.level,
     this.icon,
+    this.imageUrl,
+    this.imageBase64,
   });
+
+  bool get hasImage =>
+      (imageBase64 != null && imageBase64!.trim().isNotEmpty) ||
+      (imageUrl != null && imageUrl!.trim().isNotEmpty);
 }
 
 /// Manages the real-time WebSocket connection to the DartNative Go dev server.
@@ -249,6 +257,8 @@ class LiveConnection {
               final title = data['title']?.toString() ?? 'DartNative Go';
               final body = data['body']?.toString() ?? '';
               if (body.isNotEmpty) {
+                final rawImageUrl = data['imageUrl']?.toString().trim();
+                final rawImageBase64 = data['imageBase64']?.toString().trim();
                 onNotification?.call(
                   RemoteNotification(
                     id:
@@ -258,6 +268,13 @@ class LiveConnection {
                     body: body,
                     level: data['level']?.toString(),
                     icon: data['icon']?.toString(),
+                    imageUrl: (rawImageUrl != null && rawImageUrl.isNotEmpty)
+                        ? rawImageUrl
+                        : null,
+                    imageBase64:
+                        (rawImageBase64 != null && rawImageBase64.isNotEmpty)
+                        ? rawImageBase64
+                        : null,
                   ),
                 );
               }

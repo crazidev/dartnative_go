@@ -399,6 +399,118 @@ void main() {
       }
     });
 
+    test(
+      'notify resolves relative imageUrl against public base URL in HTTP and WS',
+      () async {
+        final socket = await WebSocket.connect(
+          'ws://127.0.0.1:${server.boundPort}/ws',
+        );
+        final received = StreamIterator<dynamic>(socket);
+        try {
+          // First frame is always the verbose sync.
+          await received.moveNext().timeout(const Duration(seconds: 3));
+
+          final (status, json) = await request(
+            'POST',
+            '/agent/notify',
+            body: {
+              'title': 'Screenshot ready',
+              'body': 'Captured the updated home screen.',
+              'imageUrl': '/screenshots/test.png',
+            },
+          );
+
+          final expectedUrl = '$baseUrl/screenshots/test.png';
+          expect(status, HttpStatus.ok);
+          expect(json['ok'], isTrue);
+          expect(json['imageUrl'], expectedUrl);
+          expect(json['hasImage'], isTrue);
+
+          expect(
+            await received.moveNext().timeout(const Duration(seconds: 3)),
+            isTrue,
+          );
+          final frame = jsonDecode(received.current as String) as Map;
+          expect(frame['type'], 'notify');
+          expect(frame['imageUrl'], expectedUrl);
+          expect(frame.containsKey('imageBase64'), isFalse);
+
+          // Also verify tunnel/proxy headers resolve to https://<forwarded-host>/...
+          final proxyReq = await client.openUrl(
+            'POST',
+            Uri.parse('$baseUrl/agent/notify'),
+          );
+          proxyReq.headers.contentType = ContentType.json;
+          proxyReq.headers.set('X-Forwarded-Proto', 'https');
+          proxyReq.headers.set('X-Forwarded-Host', 'demo.trycloudflare.com');
+          proxyReq.write(
+            jsonEncode({
+              'title': 'Tunnel shot',
+              'body': 'Check the preview.',
+              'imageUrl': '/screenshots/test.png',
+            }),
+          );
+          final proxyRes = await proxyReq.close();
+          final proxyText = await proxyRes.transform(utf8.decoder).join();
+          final proxyJson = jsonDecode(proxyText) as Map<String, dynamic>;
+
+          const expectedTunnelUrl =
+              'https://demo.trycloudflare.com/screenshots/test.png';
+          expect(proxyRes.statusCode, HttpStatus.ok);
+          expect(proxyJson['imageUrl'], expectedTunnelUrl);
+          expect(proxyJson['hasImage'], isTrue);
+
+          expect(
+            await received.moveNext().timeout(const Duration(seconds: 3)),
+            isTrue,
+          );
+          final tunnelFrame = jsonDecode(received.current as String) as Map;
+          expect(tunnelFrame['type'], 'notify');
+          expect(tunnelFrame['imageUrl'], expectedTunnelUrl);
+        } finally {
+          await socket.close();
+        }
+      },
+    );
+
+    test('notify forwards imageBase64 in the WS notify frame', () async {
+      final socket = await WebSocket.connect(
+        'ws://127.0.0.1:${server.boundPort}/ws',
+      );
+      final received = StreamIterator<dynamic>(socket);
+      try {
+        // First frame is always the verbose sync.
+        await received.moveNext().timeout(const Duration(seconds: 3));
+
+        final sampleBase64 = base64Encode([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]);
+        final (status, json) = await request(
+          'POST',
+          '/agent/notify',
+          body: {
+            'title': 'Inline image',
+            'body': 'Attached directly as base64.',
+            'imageBase64': sampleBase64,
+          },
+        );
+
+        expect(status, HttpStatus.ok);
+        expect(json['ok'], isTrue);
+        expect(json['hasImage'], isTrue);
+        expect(json.containsKey('imageUrl'), isFalse);
+
+        expect(
+          await received.moveNext().timeout(const Duration(seconds: 3)),
+          isTrue,
+        );
+        final frame = jsonDecode(received.current as String) as Map;
+        expect(frame['type'], 'notify');
+        expect(frame['imageBase64'], sampleBase64);
+        expect(frame.containsKey('imageUrl'), isFalse);
+      } finally {
+        await socket.close();
+      }
+    });
+
     test('notify requires a body', () async {
       final (status, json) = await request(
         'POST',

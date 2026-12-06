@@ -127,7 +127,7 @@ advertises that host in the banner, QR code, and deep link.
 | `/agent/restart`, `/restart` | POST | Broadcasts a hot restart. Returns `409 agent_working` while a task runs unless `?force=1`. |
 | `/agent/screenshot`, `/screenshot` | POST/GET | Captures the current screen and saves it under `<project>/screenshots/`, returning `{source, path, file, bytes, url}`. When a live WebSocket client is connected and no `device` id is passed, requests capture directly from the app (`source: "client"`, returning `403 screenshot_disabled` if disabled in settings); otherwise falls back to host `dn screenshot` (`source: "host"`). Optional `name` and `device` parameters. |
 | `/agent/logs`, `/logs` | GET | Returns recent runtime logs buffered from connected clients (`?limit=N` for the last N entries, `?clear=1` to flush the buffer). |
-| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info"}`. Apps deliver it as a native local notification (DartNativeNotifications), so it also reaches the user while the app is backgrounded. |
+| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info", "imageUrl": "...", "imageBase64": "..."}`. Relative `imageUrl` paths (e.g. `/screenshots/foo.png`) resolve against the request's public base URL. Apps deliver it as a native local notification (with a rich image attachment when `imageUrl` or `imageBase64` is provided), so it also reaches the user while the app is backgrounded. |
 | `/agent/screenshots.json`, `/screenshots.json` | GET | Lists saved screenshots, newest first. |
 | `/screenshots/<name>.png` | GET | Serves a saved screenshot (traversal-safe). |
 | `/ws` | GET (upgrade) | The WebSocket channel — see below. |
@@ -268,7 +268,7 @@ a `type` field.
 | `set_verbose` | `enabled: bool` | Sync verbose logging (from the `v` key or another device). |
 | `set_vm_debugger` | `enabled: bool` | Toggle the VM debugger hook. |
 | `agent_state` | `working: bool`, `task?`, `startedAt?`, `completed?` | An agent task started/finished. The app shows the agent banner and, on completion, a short "reloaded" notice. Replayed on connect. |
-| `notify` | `id`, `title`, `body`, `level?`, `icon?` | A pushed notification from `POST /agent/notify`. The app delivers it with `DartNativeNotifications.show` (native local notification), so it is visible in the foreground and the background. |
+| `notify` | `id`, `title`, `body`, `level?`, `icon?`, `imageUrl?`, `imageBase64?` | A pushed notification from `POST /agent/notify`. The app delivers it as a native local notification (with a rich image attachment when `imageUrl` or `imageBase64` is present, falling back to `DartNativeNotifications.show`), so it is visible in the foreground and the background. |
 | `screenshot_request` | `requestId` | Requests a PNG screenshot of the app window (triggered by `POST /agent/screenshot`). |
 | `ui_probe_request`, `ui_tap`, `ui_hover`, `ui_focus`, `ui_blur`, `ui_submit`, `ui_type`, `ui_scroll` | automation args | UI automation commands relayed from a test script to the device. |
 

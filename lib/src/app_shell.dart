@@ -37,6 +37,7 @@ import 'runner/keep_alive_controller.dart';
 import 'runner/live_connection.dart';
 import 'runner/logger.dart';
 import 'runner/native_bottomsheet_manager.dart';
+import 'runner/rich_notification.dart';
 import 'runner/runtime_mode.dart';
 import 'runner/screenshot_capturer.dart';
 import 'runner/ui_probe.dart';
@@ -534,6 +535,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
     }
     _notificationDeniedWarned = false;
     try {
+      if (notification.hasImage) {
+        final shown = await RichNotification.show(
+          id: notification.id,
+          title: notification.title,
+          body: notification.body,
+          imageUrl: notification.imageUrl,
+          imageBase64: notification.imageBase64,
+          serverUrl: _liveConnection?.serverUrl,
+        );
+        if (shown) return;
+      }
       DartNativeNotifications.show(
         id: notification.id,
         title: notification.title,
