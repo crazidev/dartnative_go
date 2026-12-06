@@ -43,6 +43,12 @@ class ShellHostBinding implements DartGoHostBinding {
     required this.readKeepAliveMode,
     required this.readKeepAliveModes,
     required this.writeKeepAliveMode,
+    required this.readAgenticRemoteControl,
+    required this.writeAgenticRemoteControl,
+    required this.readAllowScreenshot,
+    required this.writeAllowScreenshot,
+    required this.readReadRuntimeLogs,
+    required this.writeReadRuntimeLogs,
     required this.readDevtoolVisible,
     required this.writeDevtoolVisible,
   });
@@ -81,6 +87,12 @@ class ShellHostBinding implements DartGoHostBinding {
   final String Function() readKeepAliveMode;
   final List<String> Function() readKeepAliveModes;
   final Future<void> Function(String mode) writeKeepAliveMode;
+  final bool Function() readAgenticRemoteControl;
+  final Future<void> Function(bool enabled) writeAgenticRemoteControl;
+  final bool Function() readAllowScreenshot;
+  final Future<void> Function(bool enabled) writeAllowScreenshot;
+  final bool Function() readReadRuntimeLogs;
+  final Future<void> Function(bool enabled) writeReadRuntimeLogs;
   final bool Function(String projectUrl) readDevtoolVisible;
   final Future<void> Function(String projectUrl, bool visible)
   writeDevtoolVisible;
@@ -260,6 +272,33 @@ class ShellHostBinding implements DartGoHostBinding {
   @override
   Future<void> setKeepAliveMode(String mode) async {
     await writeKeepAliveMode(mode);
+    notify();
+  }
+
+  @override
+  bool get agenticRemoteControlEnabled => readAgenticRemoteControl();
+
+  @override
+  Future<void> setAgenticRemoteControlEnabled(bool enabled) async {
+    await writeAgenticRemoteControl(enabled);
+    notify();
+  }
+
+  @override
+  bool get allowScreenshotEnabled => readAllowScreenshot();
+
+  @override
+  Future<void> setAllowScreenshotEnabled(bool enabled) async {
+    await writeAllowScreenshot(enabled);
+    notify();
+  }
+
+  @override
+  bool get readRuntimeLogsEnabled => readReadRuntimeLogs();
+
+  @override
+  Future<void> setReadRuntimeLogsEnabled(bool enabled) async {
+    await writeReadRuntimeLogs(enabled);
     notify();
   }
 

@@ -197,6 +197,33 @@ abstract class DartGoHostBinding {
   /// Selects a keep-alive mode by name.
   Future<void> setKeepAliveMode(String mode);
 
+  /// Whether agentic remote control is enabled (master toggle).
+  ///
+  /// When turned on, background keep-alive defaults to `Silent audio` if
+  /// currently off. When turned off, background keep-alive is stopped and
+  /// remote screenshot capture is denied.
+  bool get agenticRemoteControlEnabled;
+
+  /// Turns agentic remote control on or off.
+  Future<void> setAgenticRemoteControlEnabled(bool enabled);
+
+  /// Whether remote agents may capture a screenshot of the current app window.
+  ///
+  /// Off by default. Screenshot capture also requires
+  /// [agenticRemoteControlEnabled] to be true.
+  bool get allowScreenshotEnabled;
+
+  /// Turns remote screenshot capture on or off.
+  Future<void> setAllowScreenshotEnabled(bool enabled);
+
+  /// Whether runtime/console logs are forwarded to the dev server over WS.
+  ///
+  /// On by default.
+  bool get readRuntimeLogsEnabled;
+
+  /// Turns runtime/console log forwarding on or off.
+  Future<void> setReadRuntimeLogsEnabled(bool enabled);
+
   /// Whether the floating DevTools pill is shown for the project at
   /// [projectUrl]. True by default.
   bool devtoolVisibleFor(String projectUrl);
@@ -348,6 +375,22 @@ class DartGoHost {
 
   static Future<void> setKeepAliveMode(String mode) =>
       _api.setKeepAliveMode(mode);
+
+  static bool get agenticRemoteControlEnabled =>
+      _api.agenticRemoteControlEnabled;
+
+  static Future<void> setAgenticRemoteControlEnabled(bool enabled) =>
+      _api.setAgenticRemoteControlEnabled(enabled);
+
+  static bool get allowScreenshotEnabled => _api.allowScreenshotEnabled;
+
+  static Future<void> setAllowScreenshotEnabled(bool enabled) =>
+      _api.setAllowScreenshotEnabled(enabled);
+
+  static bool get readRuntimeLogsEnabled => _api.readRuntimeLogsEnabled;
+
+  static Future<void> setReadRuntimeLogsEnabled(bool enabled) =>
+      _api.setReadRuntimeLogsEnabled(enabled);
 
   static bool devtoolVisibleFor(String projectUrl) =>
       _api.devtoolVisibleFor(projectUrl);

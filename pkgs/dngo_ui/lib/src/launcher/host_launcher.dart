@@ -10,6 +10,7 @@ import '../theme/host_ui_theme.dart';
 import 'launcher_app_bar.dart';
 import 'project_card.dart';
 import 'recent_projects_list.dart';
+import 'settings_tab.dart';
 import 'package:lucide_kit/lucide_kit.dart';
 
 /// Launcher the shell embeds, and the root widget `dart_go start` previews.
@@ -67,13 +68,11 @@ class _HostLauncherState extends State<HostLauncher> {
   String _cacheLabel = '0 B (0 packages)';
   bool _agentBanner = true;
   bool _remoteNotifications = false;
+  bool _agenticRemoteControl = false;
+  bool _allowScreenshot = false;
+  bool _readRuntimeLogs = true;
   String _keepAliveMode = 'Off';
   bool _devtoolVisible = true;
-  List<String> _keepAliveModes = const [
-    'Off',
-    'Silent audio',
-    'Background location',
-  ];
   int currentTab = 0;
 
   /// True when this copy runs as an interpreted guest previewed by the shell.
@@ -137,8 +136,10 @@ class _HostLauncherState extends State<HostLauncher> {
     _cacheLabel = DartGoHost.dependencyCacheLabel;
     _agentBanner = DartGoHost.agentBannerEnabled;
     _remoteNotifications = DartGoHost.remoteNotificationsEnabled;
+    _agenticRemoteControl = DartGoHost.agenticRemoteControlEnabled;
+    _allowScreenshot = DartGoHost.allowScreenshotEnabled;
+    _readRuntimeLogs = DartGoHost.readRuntimeLogsEnabled;
     _keepAliveMode = DartGoHost.keepAliveMode;
-    _keepAliveModes = DartGoHost.keepAliveModes;
     _devtoolVisible = _devtoolVisibleFor(_serverUrl);
   }
 
@@ -165,14 +166,41 @@ class _HostLauncherState extends State<HostLauncher> {
     _run(() => DartGoHost.setTheme(nextTheme));
   }
 
-  void _selectKeepAlive(int index) {
-    if (index < 0 || index >= _keepAliveModes.length) return;
-    final next = _keepAliveModes[index];
-    if (_keepAliveMode == next) return;
+  void _toggleAgenticRemoteControl(bool enabled) {
     setState(() {
-      _keepAliveMode = next;
+      _agenticRemoteControl = enabled;
+      if (enabled && _keepAliveMode.trim().toLowerCase() == 'off') {
+        _keepAliveMode = 'Silent audio';
+      } else if (!enabled) {
+        _keepAliveMode = 'Off';
+      }
     });
-    _run(() => DartGoHost.setKeepAliveMode(next));
+    _run(() => DartGoHost.setAgenticRemoteControlEnabled(enabled));
+  }
+
+  void _selectKeepAliveMode(String mode) {
+    if (_keepAliveMode == mode && _agenticRemoteControl) return;
+    setState(() {
+      _keepAliveMode = mode;
+      if (mode.trim().toLowerCase() != 'off') {
+        _agenticRemoteControl = true;
+      }
+    });
+    _run(() => DartGoHost.setKeepAliveMode(mode));
+  }
+
+  void _toggleAllowScreenshot(bool enabled) {
+    setState(() {
+      _allowScreenshot = enabled;
+    });
+    _run(() => DartGoHost.setAllowScreenshotEnabled(enabled));
+  }
+
+  void _toggleReadRuntimeLogs(bool enabled) {
+    setState(() {
+      _readRuntimeLogs = enabled;
+    });
+    _run(() => DartGoHost.setReadRuntimeLogsEnabled(enabled));
   }
 
   Future<void> _bootstrap() async {
@@ -449,395 +477,33 @@ class _HostLauncherState extends State<HostLauncher> {
                     ),
                   ),
                 ),
-                SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 0,
+                HostSettingsTab(
+                  themeIndex: _themeIndex,
+                  themeLabels: _themeLabels,
+                  themeIcons: _themeIcons,
+                  onSelectTheme: _selectTheme,
+                  agenticRemoteControl: _agenticRemoteControl,
+                  onToggleAgenticRemoteControl: _toggleAgenticRemoteControl,
+                  keepAliveMode: _keepAliveMode,
+                  onSelectKeepAliveMode: _selectKeepAliveMode,
+                  allowScreenshot: _allowScreenshot,
+                  onToggleAllowScreenshot: _toggleAllowScreenshot,
+                  readRuntimeLogs: _readRuntimeLogs,
+                  onToggleReadRuntimeLogs: _toggleReadRuntimeLogs,
+                  agentBanner: _agentBanner,
+                  onToggleAgentBanner: (v) => _run(
+                    () => DartGoHost.setAgentBannerEnabled(v == true),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 10),
-                      Text(
-                        'THEME'.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: ListView.separated(
-                          itemCount: _themeLabels.length,
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          physics: const NeverScrollableScrollPhysics(),
-                          separatorBuilder: (context, index) => Divider(
-                            color: theme.background,
-                            height: 2,
-                            thickness: 2,
-                          ),
-                          itemBuilder: (context, index) {
-                            final position = ProjectPosition.at(
-                              index,
-                              _themeLabels.length,
-                            );
-                            final isSelected = _themeIndex == index;
-                            return GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => _selectTheme(index),
-                              child: ClipRRect(
-                                borderRadius:
-                                    position == ProjectPosition.firstAndLast
-                                    ? BorderRadius.circular(15)
-                                    : BorderRadius.vertical(
-                                        top: position == ProjectPosition.first
-                                            ? const Radius.circular(20)
-                                            : const Radius.circular(0),
-                                        bottom: position == ProjectPosition.last
-                                            ? const Radius.circular(20)
-                                            : const Radius.circular(0),
-                                      ),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 120),
-                                  curve: Curves.easeOut,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 12,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.secondary,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 34,
-                                        height: 34,
-                                        // decoration: BoxDecoration(
-                                        //   color: isSelected
-                                        //       ? theme.primary.withOpacity(0.18)
-                                        //       : theme.muted,
-                                        //   borderRadius: BorderRadius.circular(
-                                        //     10,
-                                        //   ),
-                                        // ),
-                                        child: Center(
-                                          child: Icon(
-                                            _themeIcons[index],
-                                            size: 25,
-                                            // color: isSelected
-                                            //     ? theme.primary
-                                            //     : theme.mutedForeground,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Text(
-                                          _themeLabels[index],
-                                          style: TextStyle(
-                                            // fontWeight: isSelected
-                                            //     ? FontWeight.w600
-                                            //     : FontWeight.w500,
-                                            fontSize: 16,
-                                            color: theme.cardForeground,
-                                            // letterSpacing: -0.1,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 4,
-                                        ),
-                                        child: Icon(
-                                          isSelected
-                                              ? CupertinoIcons
-                                                    .checkmark_circle_fill
-                                              : CupertinoIcons.circle,
-                                          size: 22,
-                                          // color: isSelected
-                                          //     ? theme.primary
-                                          //     : theme.mutedForeground
-                                          //           .withOpacity(0.45),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'BACKGROUND'.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: ListView.separated(
-                          itemCount: _keepAliveModes.length,
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          physics: const NeverScrollableScrollPhysics(),
-                          separatorBuilder: (context, index) => Divider(
-                            color: theme.background,
-                            height: 2,
-                            thickness: 2,
-                          ),
-                          itemBuilder: (context, index) {
-                            final position = ProjectPosition.at(
-                              index,
-                              _keepAliveModes.length,
-                            );
-                            final label = _keepAliveModes[index];
-                            final isSelected = _keepAliveMode == label;
-                            return ClipRRect(
-                              borderRadius:
-                                  position == ProjectPosition.firstAndLast
-                                  ? BorderRadius.circular(15)
-                                  : BorderRadius.vertical(
-                                      top: position == ProjectPosition.first
-                                          ? const Radius.circular(20)
-                                          : const Radius.circular(0),
-                                      bottom: position == ProjectPosition.last
-                                          ? const Radius.circular(20)
-                                          : const Radius.circular(0),
-                                    ),
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => _selectKeepAlive(index),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 14,
-                                  ),
-                                  color: theme.secondary,
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              label,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                color: theme.cardForeground,
-                                              ),
-                                            ),
-                                            if (label == 'Silent audio') ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'Loops silence; other audio '
-                                                'keeps playing',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: theme.mutedForeground,
-                                                ),
-                                              ),
-                                            ] else if (label ==
-                                                'Background location') ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                'iOS only; asks for location '
-                                                'permission',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: theme.mutedForeground,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Icon(
-                                        isSelected
-                                            ? CupertinoIcons
-                                                  .checkmark_circle_fill
-                                            : CupertinoIcons.circle,
-                                        size: 22,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'NOTICES'.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.secondary,
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Agent banner',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      color: theme.cardForeground,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 25,
-                                  child: Switch(
-                                    value: _agentBanner,
-                                    android: AndroidSwitchStyle(
-                                      checkIcon: true,
-                                    ),
-                                    onChanged: (v) => _run(
-                                      () => DartGoHost.setAgentBannerEnabled(v),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Divider(
-                              color: theme.background,
-                              height: 2,
-                              thickness: 2,
-                            ),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Remote notifications',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      color: theme.cardForeground,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 25,
-                                  child: Switch(
-                                    value: _remoteNotifications,
-                                    android: AndroidSwitchStyle(
-                                      checkIcon: true,
-                                    ),
-                                    onChanged: (v) => _run(
-                                      () =>
-                                          DartGoHost.setRemoteNotificationsEnabled(
-                                            v,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'ABOUT'.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: ListView.separated(
-                          itemCount: _statLabels.length,
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          physics: const NeverScrollableScrollPhysics(),
-                          separatorBuilder: (context, index) => Divider(
-                            color: theme.background,
-                            height: 2,
-                            thickness: 2,
-                          ),
-                          itemBuilder: (context, index) {
-                            final position = ProjectPosition.at(
-                              index,
-                              _statLabels.length,
-                            );
-                            final statValues = [
-                              DartGoHost.dartNativeVersion,
-                              DartGoHost.dngoVersion,
-                              DartGoHost.runtimeVersion,
-                            ];
-                            return ClipRRect(
-                              borderRadius:
-                                  position == ProjectPosition.firstAndLast
-                                  ? BorderRadius.circular(15)
-                                  : BorderRadius.vertical(
-                                      top: position == ProjectPosition.first
-                                          ? const Radius.circular(20)
-                                          : const Radius.circular(0),
-                                      bottom: position == ProjectPosition.last
-                                          ? const Radius.circular(20)
-                                          : const Radius.circular(0),
-                                    ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 14,
-                                ),
-                                color: theme.secondary,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _statLabels[index],
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          color: theme.cardForeground,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      statValues[index],
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontFamily: 'Courier',
-                                        color: theme.mutedForeground,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                  remoteNotifications: _remoteNotifications,
+                  onToggleRemoteNotifications: (v) => _run(
+                    () => DartGoHost.setRemoteNotificationsEnabled(v == true),
                   ),
+                  statLabels: _statLabels,
+                  statValues: [
+                    DartGoHost.dartNativeVersion,
+                    DartGoHost.dngoVersion,
+                    DartGoHost.runtimeVersion,
+                  ],
                 ),
               ],
             ),

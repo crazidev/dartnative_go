@@ -64,6 +64,15 @@ class LiveConnection {
   /// A remote notification pushed by the dev server (`POST /agent/notify`).
   final void Function(RemoteNotification notification)? onNotification;
 
+  /// Fired when the dev server requests a screenshot of the current app window
+  /// (`POST /agent/screenshot`). The handler replies with
+  /// [sendScreenshotResponse].
+  final void Function(String requestId)? onScreenshotRequest;
+
+  /// Optional gate for [sendDeviceLog]. When provided and returning `false`,
+  /// runtime/console logs are not forwarded to the dev server.
+  final bool Function()? canSendLogs;
+
   /// UI automation (see `lib/src/runner/ui_probe.dart` for the protocol).
   /// `onUiProbeRequest` fires when a test script asks for the widget tree;
   /// the handler should reply with [sendUiTree]. `onUiTap` fires with the
@@ -135,6 +144,8 @@ class LiveConnection {
     this.onRestart,
     this.onAgentState,
     this.onNotification,
+    this.onScreenshotRequest,
+    this.canSendLogs,
     this.onUiProbeRequest,
     this.onUiTap,
     this.onUiHover,
@@ -250,6 +261,8 @@ class LiveConnection {
                   ),
                 );
               }
+            } else if (type == 'screenshot_request') {
+              onScreenshotRequest?.call(data['requestId']?.toString() ?? '');
             } else if (type == 'breakpoints') {
               final bpList = (data['breakpoints'] as List)
                   .cast<Map<String, dynamic>>();
@@ -386,6 +399,8 @@ class LiveConnection {
   /// Sends device logs back to the dev server terminal.
   void sendDeviceLog(String message, {String level = 'INFO'}) {
     if (!isConnected) return;
+    final allowed = canSendLogs;
+    if (allowed != null && !allowed()) return;
     try {
       _socket?.add(
         jsonEncode({
@@ -513,6 +528,34 @@ class LiveConnection {
           'ok': ok,
           'error': ?error,
           'viewId': ?viewId,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  /// Sends the outcome of a `screenshot_request` back to the dev server.
+  void sendScreenshotResponse(
+    String requestId, {
+    required bool ok,
+    String? pngBase64,
+    int? width,
+    int? height,
+    String? error,
+    String? message,
+  }) {
+    if (!isConnected) return;
+    try {
+      _socket?.add(
+        jsonEncode({
+          'type': 'screenshot_response',
+          'requestId': requestId,
+          'ok': ok,
+          'pngBase64': ?pngBase64,
+          'width': ?width,
+          'height': ?height,
+          'error': ?error,
+          'message': ?message,
           'timestamp': DateTime.now().millisecondsSinceEpoch,
         }),
       );

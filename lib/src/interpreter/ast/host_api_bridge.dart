@@ -79,6 +79,21 @@ ast.BridgedClass _hostClass() {
           _stringArg(positional, named, 'mode'),
         );
       },
+      'setAgenticRemoteControlEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setAgenticRemoteControlEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
+      'setAllowScreenshotEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setAllowScreenshotEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
+      'setReadRuntimeLogsEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setReadRuntimeLogsEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
       'devtoolVisibleFor': (visitor, positional, named, typeArgs) {
         return DartGoHost.devtoolVisibleFor(
           _stringArg(positional, named, 'projectUrl'),
@@ -139,6 +154,10 @@ ast.BridgedClass _hostClass() {
           DartGoHost.remoteNotificationsEnabled,
       'keepAliveMode': (visitor) => DartGoHost.keepAliveMode,
       'keepAliveModes': (visitor) => DartGoHost.keepAliveModes,
+      'agenticRemoteControlEnabled': (visitor) =>
+          DartGoHost.agenticRemoteControlEnabled,
+      'allowScreenshotEnabled': (visitor) => DartGoHost.allowScreenshotEnabled,
+      'readRuntimeLogsEnabled': (visitor) => DartGoHost.readRuntimeLogsEnabled,
     },
     staticMethodSignatures: {
       'discover': 'Future<List<DartGoProject>> discover()',
@@ -162,6 +181,12 @@ ast.BridgedClass _hostClass() {
       'setRemoteNotificationsEnabled':
           'Future<void> setRemoteNotificationsEnabled(bool enabled)',
       'setKeepAliveMode': 'Future<void> setKeepAliveMode(String mode)',
+      'setAgenticRemoteControlEnabled':
+          'Future<void> setAgenticRemoteControlEnabled(bool enabled)',
+      'setAllowScreenshotEnabled':
+          'Future<void> setAllowScreenshotEnabled(bool enabled)',
+      'setReadRuntimeLogsEnabled':
+          'Future<void> setReadRuntimeLogsEnabled(bool enabled)',
       'devtoolVisibleFor': 'bool devtoolVisibleFor(String projectUrl)',
       'setDevtoolVisibleFor':
           'Future<void> setDevtoolVisibleFor(String projectUrl, bool visible)',
@@ -190,6 +215,9 @@ ast.BridgedClass _hostClass() {
       'remoteNotificationsEnabled': 'bool get remoteNotificationsEnabled',
       'keepAliveMode': 'String get keepAliveMode',
       'keepAliveModes': 'List<String> get keepAliveModes',
+      'agenticRemoteControlEnabled': 'bool get agenticRemoteControlEnabled',
+      'allowScreenshotEnabled': 'bool get allowScreenshotEnabled',
+      'readRuntimeLogsEnabled': 'bool get readRuntimeLogsEnabled',
     },
   );
 }

@@ -96,8 +96,14 @@ class DartGoServer {
   /// Host-side screenshot capture (overridable in tests).
   final ScreenshotService screenshots;
 
-  DartGoServer(this.options, {ScreenshotService? screenshots})
-    : screenshots = screenshots ?? ScreenshotService(options.projectDir) {
+  /// Timeout when requesting a client-side screenshot over WebSocket.
+  final Duration clientScreenshotTimeout;
+
+  DartGoServer(
+    this.options, {
+    ScreenshotService? screenshots,
+    this.clientScreenshotTimeout = const Duration(seconds: 15),
+  }) : screenshots = screenshots ?? ScreenshotService(options.projectDir) {
     DartGoLogger.verbose = options.verbose;
     DartGoLogger.devLogs = options.devLogs;
   }
@@ -464,6 +470,7 @@ class DartGoServer {
         route != '/reload' &&
         route != '/restart' &&
         route != '/screenshot' &&
+        route != '/logs' &&
         route != '/notify' &&
         route != '/screenshots.json') {
       return false;
@@ -545,6 +552,7 @@ class DartGoServer {
           'ok': true,
           ..._agentStatusJson(),
           'clients': _socketHub.clientCount,
+          'bufferedLogs': _socketHub.bufferedLogCount,
           'serverUrl': serverUrl,
           'screenshotDirectory': ScreenshotService.relativeDirectory,
           'capabilities': const [
@@ -554,6 +562,7 @@ class DartGoServer {
             'reload',
             'restart',
             'screenshot',
+            'logs',
             'notify',
           ],
           'endpoints': const {
@@ -565,6 +574,7 @@ class DartGoServer {
             'restart': 'POST /agent/restart  ?force=1',
             'screenshot':
                 'POST /agent/screenshot  {"name": "...", "device": "..."}',
+            'logs': 'GET /agent/logs  ?limit=100&clear=1',
             'notify':
                 'POST /agent/notify  {"title": "...", "body": "...", '
                 '"level": "info"}',
@@ -729,6 +739,29 @@ class DartGoServer {
         });
         return true;
 
+      case '/logs':
+        if (request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final rawLimit = param('limit');
+        final limit = rawLimit != null ? int.tryParse(rawLimit) : null;
+        final clear = flag('clear');
+        final logs = _socketHub.getLogs(limit: limit, clear: clear);
+        sendJson(request, {
+          'ok': true,
+          'count': logs.length,
+          'total': _socketHub.bufferedLogCount,
+          'cleared': clear,
+          'clients': _socketHub.clientCount,
+          'logs': logs,
+        });
+        return true;
+
       case '/screenshot':
         if (request.method != 'POST' && request.method != 'GET') {
           sendJson(
@@ -738,11 +771,67 @@ class DartGoServer {
           );
           return true;
         }
+        final device = param('device');
+        final name = param('name');
         try {
-          final shot = await screenshots.capture(
-            device: param('device'),
-            name: param('name'),
-          );
+          if (device == null && _socketHub.hasClients) {
+            final response = await _socketHub.requestScreenshot(
+              timeout: clientScreenshotTimeout,
+            );
+            if (!response.ok) {
+              if (response.error == 'screenshot_disabled') {
+                sendJson(
+                  request,
+                  {
+                    'ok': false,
+                    'error': 'screenshot_disabled',
+                    'message':
+                        response.message ??
+                        'Screenshots are disabled in the app\'s Agentic Remote '
+                            'Control settings. Enable "Allow screenshot" in '
+                            'Settings to permit remote capture.',
+                  },
+                  status: HttpStatus.forbidden,
+                );
+                return true;
+              }
+              final statusCode = response.error == 'screenshot_timeout'
+                  ? HttpStatus.gatewayTimeout
+                  : HttpStatus.serviceUnavailable;
+              sendJson(
+                request,
+                {
+                  'ok': false,
+                  'error': response.error ?? 'client_screenshot_failed',
+                  'message':
+                      response.message ??
+                      'Connected client failed to capture screenshot.',
+                },
+                status: statusCode,
+              );
+              return true;
+            }
+            final shot = await screenshots.saveBase64Png(
+              response.pngBase64 ?? '',
+              name: name,
+              source: 'client',
+              width: response.width,
+              height: response.height,
+            );
+            final url = '$serverUrl/${shot.relativePath}';
+            print(
+              '[DevServer] [AGENT] Client screenshot saved: ${shot.relativePath}',
+            );
+            sendJson(request, {
+              'ok': true,
+              ...shot.toJson(url: url),
+              if (response.deviceName != null)
+                'deviceName': response.deviceName,
+            });
+            return true;
+          }
+
+          final shot = await screenshots.capture(device: device, name: name);
           final url = '$serverUrl/${shot.relativePath}';
           print('[DevServer] [AGENT] Screenshot saved: ${shot.relativePath}');
           sendJson(request, {'ok': true, ...shot.toJson(url: url)});

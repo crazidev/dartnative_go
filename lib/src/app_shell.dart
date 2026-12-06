@@ -11,6 +11,7 @@ import 'package:riverpod_kit/riverpod_kit.dart';
 import 'client/deep_link.dart';
 import 'launch/launch_image.dart';
 import 'client/agent_banner_storage.dart';
+import 'client/agent_control_storage.dart';
 import 'client/devtool_visibility_storage.dart';
 import 'client/error_display_storage.dart';
 import 'client/keep_alive_storage.dart';
@@ -37,6 +38,7 @@ import 'runner/live_connection.dart';
 import 'runner/logger.dart';
 import 'runner/native_bottomsheet_manager.dart';
 import 'runner/runtime_mode.dart';
+import 'runner/screenshot_capturer.dart';
 import 'runner/ui_probe.dart';
 import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
@@ -160,6 +162,24 @@ class _DartNativeGoState extends State<DartNativeGo> {
   final KeepAliveController _keepAlive = KeepAliveController();
   KeepAliveMode _keepAliveMode = KeepAliveStorage.currentMode;
 
+  /// Master toggle for agentic remote control (background keep-alive +
+  /// remote screenshot permission).
+  bool _agenticRemoteControlEnabled =
+      AgenticRemoteControlStorage.currentEnabled;
+
+  /// Whether remote agents may capture screenshots of the current app window.
+  bool _allowScreenshotEnabled = AllowScreenshotStorage.currentEnabled;
+
+  /// Whether runtime/console logs are forwarded over WS to the dev server.
+  bool _readRuntimeLogsEnabled = ReadRuntimeLogsStorage.currentEnabled;
+
+  /// Root repaint boundary key used as a cross-platform screenshot fallback
+  /// when the native window-capture symbol is unavailable.
+  final GlobalKey _screenshotBoundaryKey = GlobalKey();
+  late final ScreenshotCapturer _screenshotCapturer = ScreenshotCapturer(
+    repaintBoundaryKey: _screenshotBoundaryKey,
+  );
+
   /// Normalized URL of the project currently previewed. Null on the launcher.
   String? _devtoolProjectUrl;
 
@@ -271,6 +291,12 @@ class _DartNativeGoState extends State<DartNativeGo> {
         for (final mode in kSelectableKeepAliveModes) keepAliveModeLabel(mode),
       ],
       writeKeepAliveMode: _setKeepAliveMode,
+      readAgenticRemoteControl: () => _agenticRemoteControlEnabled,
+      writeAgenticRemoteControl: _setAgenticRemoteControl,
+      readAllowScreenshot: () => _allowScreenshotEnabled,
+      writeAllowScreenshot: _setAllowScreenshot,
+      readReadRuntimeLogs: () => _readRuntimeLogsEnabled,
+      writeReadRuntimeLogs: _setReadRuntimeLogs,
       readDevtoolVisible: DevtoolVisibilityStorage.isVisible,
       writeDevtoolVisible: _setDevtoolVisibleForProject,
     );
@@ -292,7 +318,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _restoreSavedRuntimeMode();
     _restoreAgentBannerSetting();
     _restoreRemoteNotificationSetting();
-    _restoreKeepAliveSetting();
+    _restoreAgentControlSettings();
     _restoreDevtoolVisibility();
     _initScanner();
     _listenForDeepLinks();
@@ -525,10 +551,22 @@ class _DartNativeGoState extends State<DartNativeGo> {
     }
   }
 
-  Future<void> _restoreKeepAliveSetting() async {
-    final mode = await KeepAliveStorage.loadMode();
+  Future<void> _restoreAgentControlSettings() async {
+    final savedMode = await KeepAliveStorage.loadMode();
+    final remoteControl = await AgenticRemoteControlStorage.loadEnabled(
+      fallbackKeepAliveMode: savedMode,
+    );
+    final allowScreenshot = await AllowScreenshotStorage.loadEnabled();
+    final readRuntimeLogs = await ReadRuntimeLogsStorage.loadEnabled();
     if (!mounted) return;
-    await _applyKeepAlive(mode);
+    _agenticRemoteControlEnabled = remoteControl;
+    _allowScreenshotEnabled = allowScreenshot;
+    _readRuntimeLogsEnabled = readRuntimeLogs;
+    if (remoteControl && savedMode != KeepAliveMode.off) {
+      await _applyKeepAlive(savedMode);
+    } else {
+      await _applyKeepAlive(KeepAliveMode.off);
+    }
   }
 
   /// Applies a keep-alive mode, persisting the choice when it starts. A mode
@@ -557,11 +595,89 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   Future<void> _setKeepAliveMode(String label) async {
-    final mode = kSelectableKeepAliveModes.firstWhere(
-      (m) => keepAliveModeLabel(m).toLowerCase() == label.trim().toLowerCase(),
-      orElse: () => KeepAliveMode.off,
-    );
+    final mode = keepAliveModeFromInput(label) ?? KeepAliveMode.off;
+    if (mode != KeepAliveMode.off && !_agenticRemoteControlEnabled) {
+      _agenticRemoteControlEnabled = true;
+      await AgenticRemoteControlStorage.saveEnabled(true);
+    }
     await _applyKeepAlive(mode);
+  }
+
+  Future<void> _setAgenticRemoteControl(bool enabled) async {
+    _agenticRemoteControlEnabled = enabled;
+    await AgenticRemoteControlStorage.saveEnabled(enabled);
+    if (enabled) {
+      if (_keepAliveMode == KeepAliveMode.off) {
+        await _applyKeepAlive(KeepAliveMode.silentAudio);
+      }
+    } else {
+      await _applyKeepAlive(KeepAliveMode.off);
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setAllowScreenshot(bool enabled) async {
+    _allowScreenshotEnabled = enabled;
+    await AllowScreenshotStorage.saveEnabled(enabled);
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setReadRuntimeLogs(bool enabled) async {
+    _readRuntimeLogsEnabled = enabled;
+    await ReadRuntimeLogsStorage.saveEnabled(enabled);
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  /// Handles an incoming `screenshot_request` from the dev server over WS.
+  void _handleScreenshotRequest(String requestId) {
+    unawaited(_respondToScreenshotRequest(requestId));
+  }
+
+  Future<void> _respondToScreenshotRequest(String requestId) async {
+    final conn = _liveConnection;
+    if (conn == null || !conn.isConnected) return;
+    if (!_agenticRemoteControlEnabled || !_allowScreenshotEnabled) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: 'screenshot_disabled',
+        message:
+            'Screenshots are disabled in DartNative Go. Enable Agentic '
+            'remote control and Allow screenshot in Settings to capture '
+            'the app screen.',
+      );
+      return;
+    }
+    try {
+      final captured = await _screenshotCapturer.capture();
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: true,
+        pngBase64: captured.pngBase64,
+        width: captured.width,
+        height: captured.height,
+      );
+    } on ScreenshotCaptureException catch (e) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: e.code,
+        message: e.message,
+      );
+    } catch (e) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: 'capture_failed',
+        message: '$e',
+      );
+    }
   }
 
   /// Loads the per-project hidden set, then refreshes the pill for the active
@@ -1465,6 +1581,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
           _publishPreview();
         },
         onNotification: _handleRemoteNotification,
+        onScreenshotRequest: _handleScreenshotRequest,
+        canSendLogs: () => _readRuntimeLogsEnabled,
         onBreakpoints: (bps) {
           _interpreterRunner.setBreakpoints(bps);
           _reloadApp();
@@ -2142,8 +2260,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// hidden behind that screen, leaving the user on a blank page.
   Widget _buildDevToolsOverlay(BuildContext context, Widget? child) {
     final content = child ?? const SizedBox.shrink();
-    return ValueListenableBuilder<PreviewState>(
-      valueListenable: _previewState,
+    return RepaintBoundary(
+      key: _screenshotBoundaryKey,
+      child: ValueListenableBuilder<PreviewState>(
+        valueListenable: _previewState,
       builder: (context, s, _) {
         final errorSurface = _buildGuestErrorSurface(s);
         final agentSurface =
@@ -2226,6 +2346,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
           ),
         );
       },
+      ),
     );
   }
 

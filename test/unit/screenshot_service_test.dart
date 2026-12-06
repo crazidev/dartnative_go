@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartnative_go/src/cli/server/screenshot_service.dart';
@@ -36,9 +37,50 @@ void main() {
 
       expect(shot.relativePath, 'screenshots/Agent-Shot-1.png');
       expect(shot.bytes, 4);
+      expect(shot.source, 'host');
       expect(
         File(p.join(projectDir.path, shot.relativePath)).existsSync(),
         isTrue,
+      );
+    });
+
+    test('saves base64 PNG from client with sanitized name and metadata', () async {
+      final service = ScreenshotService(projectDir);
+      final pngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+      final shot = await service.saveBase64Png(
+        base64Encode(pngBytes),
+        name: '../Client Shot!',
+        width: 1170,
+        height: 2532,
+      );
+
+      expect(shot.relativePath, 'screenshots/Client-Shot-.png');
+      expect(shot.source, 'client');
+      expect(shot.bytes, pngBytes.length);
+      expect(shot.width, 1170);
+      expect(shot.height, 2532);
+      expect(
+        File(p.join(projectDir.path, shot.relativePath)).readAsBytesSync(),
+        pngBytes,
+      );
+      final json = shot.toJson(url: 'http://host:8088/${shot.relativePath}');
+      expect(json['source'], 'client');
+      expect(json['width'], 1170);
+      expect(json['height'], 2532);
+      expect(json['url'], 'http://host:8088/screenshots/Client-Shot-.png');
+    });
+
+    test('rejects empty or invalid base64 payloads', () async {
+      final service = ScreenshotService(projectDir);
+
+      await expectLater(
+        service.saveBase64Png('   '),
+        throwsA(isA<ScreenshotException>()),
+      );
+      await expectLater(
+        service.saveBase64Png('not-valid-base64!!!'),
+        throwsA(isA<ScreenshotException>()),
       );
     });
 

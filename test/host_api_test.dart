@@ -87,6 +87,9 @@ void main() {
     await DartGoHost.setAgentBannerEnabled(false);
     await DartGoHost.setRemoteNotificationsEnabled(true);
     await DartGoHost.setKeepAliveMode('Silent audio');
+    await DartGoHost.setAgenticRemoteControlEnabled(true);
+    await DartGoHost.setAllowScreenshotEnabled(true);
+    await DartGoHost.setReadRuntimeLogsEnabled(false);
 
     expect(DartGoHost.agentBannerEnabled, isFalse);
     expect(DartGoHost.remoteNotificationsEnabled, isTrue);
@@ -95,6 +98,9 @@ void main() {
       DartGoHost.keepAliveModes,
       ['Off', 'Silent audio', 'Background location'],
     );
+    expect(DartGoHost.agenticRemoteControlEnabled, isTrue);
+    expect(DartGoHost.allowScreenshotEnabled, isTrue);
+    expect(DartGoHost.readRuntimeLogsEnabled, isFalse);
   });
 }
 
@@ -117,6 +123,9 @@ class _FakeHost implements DartGoHostBinding {
   bool agentBanner = true;
   bool remoteNotifications = false;
   String keepAlive = 'Off';
+  bool agenticRemoteControl = false;
+  bool allowScreenshot = false;
+  bool readRuntimeLogs = true;
   final Map<String, bool> devtoolVisible = {};
   final List<void Function()> listeners = [];
 
@@ -252,6 +261,30 @@ class _FakeHost implements DartGoHostBinding {
   @override
   Future<void> setKeepAliveMode(String mode) async {
     keepAlive = mode;
+  }
+
+  @override
+  bool get agenticRemoteControlEnabled => agenticRemoteControl;
+
+  @override
+  Future<void> setAgenticRemoteControlEnabled(bool enabled) async {
+    agenticRemoteControl = enabled;
+  }
+
+  @override
+  bool get allowScreenshotEnabled => allowScreenshot;
+
+  @override
+  Future<void> setAllowScreenshotEnabled(bool enabled) async {
+    allowScreenshot = enabled;
+  }
+
+  @override
+  bool get readRuntimeLogsEnabled => readRuntimeLogs;
+
+  @override
+  Future<void> setReadRuntimeLogsEnabled(bool enabled) async {
+    readRuntimeLogs = enabled;
   }
 
   @override
