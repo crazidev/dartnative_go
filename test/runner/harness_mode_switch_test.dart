@@ -13,10 +13,7 @@ import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
 import 'package:dartnative_go/src/runner/runtime_mode.dart';
 import 'package:test/test.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
-import 'package:tom_d4rt/tom_d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart' as ast;
-
-import '../test_lab/harness.dart';
 
 const _logic = '''
 int add(int a, int b) => a + b;
@@ -60,22 +57,10 @@ void main() {
       );
       expect(supportedRuntimeMode(RuntimeMode.ast), equals(RuntimeMode.ast));
     });
-
-    test('harness starts in source mode and can switch', () {
-      final harness = DnHarness(onLog: (_) {});
-      expect(harness.mode, equals(DnMode.source));
-      harness.switchMode(DnMode.ast);
-      expect(harness.mode, equals(DnMode.ast));
-      harness.dispose();
-    });
   });
 
-  group('source vs AST logic parity', () {
-    test('same guest logic returns 42 on both engines', () async {
-      final sourceRunner = D4rt();
-      final sourceResult = await sourceRunner.execute(source: _logic);
-      expect(sourceResult, equals(42));
-
+  group('AST logic & bundle execution', () {
+    test('AST guest logic returns 42', () async {
       final bundler = AstBundler();
       final bundle = await bundler.createFromSource(
         _logic,

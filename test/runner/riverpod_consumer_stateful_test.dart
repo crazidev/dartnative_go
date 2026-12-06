@@ -41,10 +41,6 @@ import 'package:dartnative_go/src/interpreter/ast/ast_widget_proxies.dart'
     as ast_proxies;
 import 'package:dartnative_go/src/interpreter/ast/riverpod_kit_bridges.b.dart'
     as ast_bridges;
-import 'package:dartnative_go/src/interpreter/riverpod_kit_bridges.b.dart'
-    as src_bridges;
-import 'package:dartnative_go/src/interpreter/widget_proxies.dart'
-    as src_proxies;
 
 import '../test_lab/fixtures/riverpod_fixture.dart';
 import '../test_lab/harness.dart';
@@ -252,9 +248,9 @@ void _expectStatefulScreenRoot(Widget root, String engine) {
 void main() {
   group('ConsumerStatefulWidget bridge surface', () {
     test(
-      'source bridges expose ConsumerStatefulWidget + ConsumerState.ref',
+      'AST bridges expose ConsumerStatefulWidget + ConsumerState.ref',
       () {
-        final classes = src_bridges.RiverpodKitBridge.bridgeClasses();
+        final classes = ast_bridges.RiverpodKitBridge.bridgeClasses();
         final names = classes.map((c) => c.name).toSet();
         expect(names, contains('ConsumerStatefulWidget'));
         expect(names, contains('ConsumerState'));
@@ -266,28 +262,9 @@ void main() {
         );
       },
     );
-
-    test('AST bridges mirror the source consumer-stateful surface', () {
-      final src = src_bridges.RiverpodKitBridge.bridgeClasses();
-      final ast = ast_bridges.RiverpodKitBridge.bridgeClasses();
-      for (final name in ['ConsumerStatefulWidget', 'ConsumerState']) {
-        final s = src.firstWhere((c) => c.name == name);
-        final a = ast.firstWhere((c) => c.name == name);
-        expect(
-          a.methodSignatures.keys.toSet(),
-          equals(s.methodSignatures.keys.toSet()),
-          reason: 'AST $name methods must match source',
-        );
-        expect(
-          a.getterSignatures.keys.toSet(),
-          equals(s.getterSignatures.keys.toSet()),
-          reason: 'AST $name getters must match source',
-        );
-      }
-    });
   });
 
-  group('ConsumerStatefulWidget headless (source mode)', () {
+  group('ConsumerStatefulWidget headless (AST mode)', () {
     late DnHarness harness;
 
     setUp(() {
@@ -308,7 +285,7 @@ void main() {
       final child = (root as ProviderScope).child;
       final instance = (child as dynamic).instance;
       expect(
-        src_proxies.wrapInterpretedWidget(instance),
+        ast_proxies.wrapAstInterpretedWidget(instance),
         same(child),
         reason: 'wrapInterpretedWidget must return the existing native proxy',
       );
@@ -425,12 +402,12 @@ void main() {
 
       final oldScreen =
           (oldRoot as ProviderScope).child
-              as src_proxies.InterpretedConsumerStatefulWidget;
+              as ast_proxies.InterpretedConsumerStatefulWidget;
       final newScreen =
           (newRoot as ProviderScope).child
-              as src_proxies.InterpretedConsumerStatefulWidget;
+              as ast_proxies.InterpretedConsumerStatefulWidget;
       final proxy =
-          oldScreen.createState() as src_proxies.InterpretedConsumerStateProxy;
+          oldScreen.createState() as ast_proxies.InterpretedConsumerStateProxy;
       final oldState = proxy.stateInstance;
 
       // Simulate user edits via setState before the reload.
@@ -443,7 +420,7 @@ void main() {
 
       // This is exactly what didUpdateWidget runs after the framework hands
       // the state its new widget (minus mount-dependent super/setState).
-      src_proxies.rebindConsumerStateForReload(proxy, newScreen);
+      ast_proxies.rebindConsumerStateForReload(proxy, newScreen);
 
       expect(
         identical(proxy.visitor, newScreen.visitor),
@@ -500,15 +477,15 @@ void main() {
 
       final oldScreen =
           (oldRoot as ProviderScope).child
-              as src_proxies.InterpretedConsumerStatefulWidget;
+              as ast_proxies.InterpretedConsumerStatefulWidget;
       final brokenScreen =
           (brokenRoot as ProviderScope).child
-              as src_proxies.InterpretedConsumerStatefulWidget;
+              as ast_proxies.InterpretedConsumerStatefulWidget;
       final proxy =
-          oldScreen.createState() as src_proxies.InterpretedConsumerStateProxy;
+          oldScreen.createState() as ast_proxies.InterpretedConsumerStateProxy;
 
       expect(
-        () => src_proxies.rebindConsumerStateForReload(proxy, brokenScreen),
+        () => ast_proxies.rebindConsumerStateForReload(proxy, brokenScreen),
         // The interpreter wraps the guest `throw` (InternalInterpreter-
         // D4rtException carrying `Bad state: boom`); what matters is the
         // cause propagates instead of leaving stale UI bound silently.
@@ -621,9 +598,9 @@ void main() {
           final root = await harness.evaluate({'main.dart': _reloadGuestV1});
           final screen =
               (root as ProviderScope).child
-                  as src_proxies.InterpretedConsumerStatefulWidget;
+                  as ast_proxies.InterpretedConsumerStatefulWidget;
           final proxy =
-              screen.createState() as src_proxies.InterpretedConsumerStateProxy;
+              screen.createState() as ast_proxies.InterpretedConsumerStateProxy;
           final state = proxy.stateInstance;
           for (final member in [
             'setState',

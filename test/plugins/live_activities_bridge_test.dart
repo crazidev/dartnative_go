@@ -4,8 +4,6 @@
 /// execution (start, update, end lifecycle), and UI button tap handlers.
 library;
 
-import 'package:dartnative_go/src/interpreter/dartnative_live_activities_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/interpreter/ast/dartnative_live_activities_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
@@ -126,8 +124,8 @@ void main() {
 
 void main() {
   group('LiveActivities bridge surface', () {
-    test('source bridges register LiveActivities + LiveActivity', () {
-      final names = src_bridges.DartnativeLiveActivitiesBridge.bridgeClasses()
+    test('AST bridges register LiveActivities + LiveActivity', () {
+      final names = ast_bridges.DartnativeLiveActivitiesBridge.bridgeClasses()
           .map((c) => c.name)
           .toSet();
       expect(names, contains('LiveActivities'));
@@ -136,9 +134,9 @@ void main() {
       expect(names, contains('LiveTheme'));
     });
 
-    test('source LiveActivities exposes the full static API', () {
+    test('AST LiveActivities exposes the full static API', () {
       final classes =
-          src_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
+          ast_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
       final activities = classes.firstWhere((c) => c.name == 'LiveActivities');
       expect(
         activities.staticMethodSignatures.keys,
@@ -157,9 +155,9 @@ void main() {
       );
     });
 
-    test('source LiveActivity exposes the per-activity API', () {
+    test('AST LiveActivity exposes the per-activity API', () {
       final classes =
-          src_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
+          ast_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
       final activity = classes.firstWhere((c) => c.name == 'LiveActivity');
       expect(
         activity.methodSignatures.keys,
@@ -170,28 +168,9 @@ void main() {
         containsAll(['id', 'customId', 'pushTokens', 'states']),
       );
     });
-
-    test('AST bridges mirror the source bridge surface (parity)', () {
-      final src = src_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
-      final ast = ast_bridges.DartnativeLiveActivitiesBridge.bridgeClasses();
-      for (final name in ['LiveActivities', 'LiveActivity']) {
-        final srcClass = src.firstWhere((c) => c.name == name);
-        final astClass = ast.firstWhere((c) => c.name == name);
-        expect(
-          astClass.methodSignatures.keys.toSet(),
-          equals(srcClass.methodSignatures.keys.toSet()),
-          reason: 'AST $name methods must match source bridge methods',
-        );
-        expect(
-          astClass.staticMethodSignatures.keys.toSet(),
-          equals(srcClass.staticMethodSignatures.keys.toSet()),
-          reason: 'AST $name statics must match source bridge statics',
-        );
-      }
-    });
   });
 
-  group('LiveActivities headless behavior (source mode, host fake)', () {
+  group('LiveActivities headless behavior (AST mode, host fake)', () {
     late DnHarness harness;
     late FakeLiveActivitiesHost fakeHost;
 
@@ -201,8 +180,8 @@ void main() {
       fakeHost = FakeLiveActivitiesHost();
       harness = DnHarness(
         onLog: (_) {},
-        bridgeOverrides: [
-          (interpreter) => installFakeLiveActivities(interpreter, fakeHost),
+        astBridgeOverrides: [
+          (runner) => installFakeLiveActivities(runner, fakeHost),
         ],
       );
     });
