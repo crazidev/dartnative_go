@@ -130,15 +130,20 @@ class DevSocketHub {
       'title': title,
       'body': body,
       'level': level,
-      if (icon != null) 'icon': icon,
+      'icon': ?icon,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }
 
   /// Pushes the current agent task state to every app. [completed] is set on
   /// the terminal message so the app can show a short "finished" notice.
-  void broadcastAgentState({bool? completed}) {
-    broadcast(agentControl.snapshot.toJson(completed: completed));
+  void broadcastAgentState({bool? completed, String? completedTask}) {
+    broadcast(
+      agentControl.snapshot.toJson(
+        completed: completed,
+        completedTask: completedTask,
+      ),
+    );
   }
 
   void closeAll() {

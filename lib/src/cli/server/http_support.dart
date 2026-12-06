@@ -80,6 +80,30 @@ void sendBytes(
     ..close();
 }
 
+/// Base URL clients should use for this request.
+///
+/// The server binds a local interface, but devices may reach it through a LAN
+/// IP, a port forward, or a Cloudflare tunnel. Absolute URLs in JSON responses
+/// must match the address the client actually used, so prefer the request's
+/// `Host` (and `X-Forwarded-Host` / `X-Forwarded-Proto` when a proxy such as
+/// `cloudflared` terminates TLS). Falls back to [fallback] when the request
+/// carries no host.
+String publicBaseUrl(HttpRequest request, String fallback) {
+  String? firstHeader(String name) {
+    final raw = request.headers.value(name);
+    if (raw == null) return null;
+    final first = raw.split(',').first.trim();
+    return first.isEmpty ? null : first;
+  }
+
+  final host =
+      firstHeader('x-forwarded-host') ?? firstHeader(HttpHeaders.hostHeader);
+  if (host == null) return fallback;
+  final proto = firstHeader('x-forwarded-proto') ?? request.requestedUri.scheme;
+  final scheme = proto.isEmpty ? 'http' : proto;
+  return '$scheme://$host';
+}
+
 /// True when the request's `If-None-Match` matches [tag] (strong or weak).
 bool etagMatches(HttpRequest request, String tag) {
   final client = request.headers.value(HttpHeaders.ifNoneMatchHeader)?.trim();

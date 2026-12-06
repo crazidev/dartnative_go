@@ -19,10 +19,13 @@ class AgentSnapshot {
     this.startedAt,
   });
 
-  Map<String, dynamic> toJson({bool? completed}) => {
+  /// [completedTask] names the task on the terminal message: the control is
+  /// already cleared by then, so the app needs it to say "Agent finished:
+  /// `<task>`".
+  Map<String, dynamic> toJson({bool? completed, String? completedTask}) => {
     'type': 'agent_state',
     'working': working,
-    'task': task,
+    'task': working ? task : completedTask,
     'startedAt': startedAt?.toUtc().toIso8601String(),
     'completed': ?completed,
   };
