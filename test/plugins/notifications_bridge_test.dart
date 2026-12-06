@@ -29,8 +29,6 @@
 library;
 
 import 'package:dartnative_notifications/dartnative_notifications.dart';
-import 'package:dartnative_go/src/interpreter/dartnative_notifications_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/interpreter/ast/dartnative_notifications_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
@@ -117,15 +115,15 @@ void main() {
 
 void main() {
   group('Notifications bridge surface', () {
-    test('source bridges register API + FFI bindings', () {
-      final classes = src_bridges.DartnativeNotificationsBridge.bridgeClasses();
+    test('AST bridges register API + FFI bindings', () {
+      final classes = ast_bridges.DartnativeNotificationsBridge.bridgeClasses();
       final names = classes.map((c) => c.name).toSet();
       expect(names, contains('DartNativeNotifications'));
       expect(names, contains('NotificationsFFIBindings'));
     });
 
-    test('source bridge exposes the full notifications API', () {
-      final classes = src_bridges.DartnativeNotificationsBridge.bridgeClasses();
+    test('AST bridge exposes the full notifications API', () {
+      final classes = ast_bridges.DartnativeNotificationsBridge.bridgeClasses();
       final api = classes.firstWhere(
         (c) => c.name == 'DartNativeNotifications',
       );
@@ -143,30 +141,9 @@ void main() {
       );
       expect(api.staticGetterSignatures.keys, contains('onTap'));
     });
-
-    test('AST bridges mirror the source bridge surface (parity)', () {
-      final src = src_bridges.DartnativeNotificationsBridge.bridgeClasses();
-      final ast = ast_bridges.DartnativeNotificationsBridge.bridgeClasses();
-      final srcByName = {for (final c in src) c.name: c};
-      final astByName = {for (final c in ast) c.name: c};
-      for (final entry in srcByName.entries) {
-        final astClass = astByName[entry.key];
-        expect(astClass, isNotNull, reason: 'AST bridge missing ${entry.key}');
-        expect(
-          astClass!.methodSignatures.keys.toSet(),
-          equals(entry.value.methodSignatures.keys.toSet()),
-          reason: '${entry.key} methods must match',
-        );
-        expect(
-          astClass.staticMethodSignatures.keys.toSet(),
-          equals(entry.value.staticMethodSignatures.keys.toSet()),
-          reason: '${entry.key} static methods must match',
-        );
-      }
-    });
   });
 
-  group('Notifications headless behavior (source mode)', () {
+  group('Notifications headless behavior (AST mode)', () {
     late DnHarness harness;
     late FakeNotificationsHost fakeHost;
 
@@ -178,8 +155,8 @@ void main() {
         ..initialTapPayload = null;
       harness = DnHarness(
         onLog: (_) {},
-        bridgeOverrides: [
-          (interpreter) => installFakeNotifications(interpreter, fakeHost),
+        astBridgeOverrides: [
+          (runner) => installFakeNotifications(runner, fakeHost),
         ],
       );
     });

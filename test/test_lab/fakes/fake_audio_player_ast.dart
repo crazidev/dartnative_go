@@ -17,7 +17,6 @@
 library;
 
 import 'package:dartnative_audio/dartnative_audio.dart';
-import 'package:tom_d4rt/d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 /// Library URIs the generated `AudioPlayer` bridge is reachable from.
@@ -168,85 +167,4 @@ void Function(ast.D4rtRunner runner) installFakeAudioPlayerAst() {
       runner.registerBridgedClass(fake, uri);
     }
   };
-}
-
-/// Source-engine counterpart, for `DnHarness(bridgeOverrides: [...])`.
-void installFakeAudioPlayerSource(src.D4rt interpreter) {
-  AudioPlayer target(Object? value) => value as AudioPlayer;
-
-  final bridge = src.BridgedClass(
-    nativeType: AudioPlayer,
-    name: 'AudioPlayer',
-    isAssignable: (v) => v is AudioPlayer,
-    constructors: {
-      '': (visitor, positional, named) => FakeAudioPlayer(),
-    },
-    getters: {
-      'positionUpdateInterval': (visitor, value) =>
-          target(value).positionUpdateInterval,
-      'durationMs': (visitor, value) => target(value).durationMs,
-      'duration': (visitor, value) => target(value).duration,
-      'positionMs': (visitor, value) => target(value).positionMs,
-      'position': (visitor, value) => target(value).position,
-      'isPlaying': (visitor, value) => target(value).isPlaying,
-      'positionStream': (visitor, value) => target(value).positionStream,
-      'events': (visitor, value) => target(value).events,
-    },
-    setters: {
-      'positionUpdateInterval': (visitor, value, interval) =>
-          target(value).positionUpdateInterval = src.D4.extractBridgedArg<
-            Duration
-          >(interval, 'positionUpdateInterval'),
-    },
-    methods: {
-      'setAsset': (visitor, value, positional, named, typeArgs) =>
-          target(value).setAsset(positional[0] as String),
-      'setPath': (visitor, value, positional, named, typeArgs) =>
-          target(value).setPath(positional[0] as String),
-      'play': (visitor, value, positional, named, typeArgs) =>
-          target(value).play(),
-      'pause': (visitor, value, positional, named, typeArgs) =>
-          target(value).pause(),
-      'stop': (visitor, value, positional, named, typeArgs) =>
-          target(value).stop(),
-      'seek': (visitor, value, positional, named, typeArgs) =>
-          target(value).seek(positional[0] as Duration),
-      'setVolume': (visitor, value, positional, named, typeArgs) =>
-          target(value).setVolume(positional[0] as double),
-      'setLooping': (visitor, value, positional, named, typeArgs) =>
-          target(value).setLooping(positional[0] as bool),
-      'dispose': (visitor, value, positional, named, typeArgs) =>
-          target(value).dispose(),
-    },
-    constructorSignatures: const {
-      '': 'AudioPlayer()',
-    },
-    getterSignatures: const {
-      'positionUpdateInterval': 'Duration positionUpdateInterval',
-      'durationMs': 'int get durationMs',
-      'duration': 'Duration get duration',
-      'positionMs': 'int get positionMs',
-      'position': 'Duration get position',
-      'isPlaying': 'bool get isPlaying',
-      'positionStream': 'Stream<Duration> get positionStream',
-      'events': 'Stream<AudioPlayerEventData> get events',
-    },
-    setterSignatures: const {
-      'positionUpdateInterval': 'void positionUpdateInterval=(Duration value)',
-    },
-    methodSignatures: const {
-      'setAsset': 'void setAsset(String assetKey)',
-      'setPath': 'void setPath(String path)',
-      'play': 'void play()',
-      'pause': 'void pause()',
-      'stop': 'void stop()',
-      'seek': 'void seek(Duration position)',
-      'setVolume': 'void setVolume(double v)',
-      'setLooping': 'void setLooping(bool loop)',
-      'dispose': 'void dispose()',
-    },
-  );
-  for (final uri in kAudioPlayerAstBridgeUris) {
-    interpreter.registerBridgedClass(bridge, uri);
-  }
 }

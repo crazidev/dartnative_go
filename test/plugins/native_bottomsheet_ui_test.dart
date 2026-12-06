@@ -30,11 +30,9 @@ import 'package:dartnative/dartnative.dart';
 import 'package:dartnative/plugin.dart';
 import 'package:native_bottomsheet/src/sheet_native_bindings.dart';
 import 'package:test/test.dart';
-import 'package:tom_d4rt/d4rt.dart';
+import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 import 'package:dartnative_go/src/interpreter/ast/native_bottomsheet_bridges.b.dart'
     as ast_bridges;
-import 'package:dartnative_go/src/interpreter/native_bottomsheet_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 
@@ -82,33 +80,10 @@ String _flat(String source) =>
 
 void main() {
   group('native_bottomsheet bridge surface', () {
-    test('showBottomSheet registered in source bridges', () {
-      expect(
-        src_bridges.NativeBottomsheetBridge.globalFunctions(),
-        contains('showBottomSheet'),
-      );
-    });
-
     test('showBottomSheet registered in AST bridges', () {
       expect(
         ast_bridges.NativeBottomsheetBridge.globalFunctions(),
         contains('showBottomSheet'),
-      );
-    });
-
-    test('source builder coerces callback result to Widget', () {
-      final path = 'lib/src/interpreter/native_bottomsheet_bridges.b.dart';
-      expect(
-        File(path).existsSync(),
-        isTrue,
-        reason: 'bridge file must exist at $path',
-      );
-      expect(
-        _flat(File(path).readAsStringSync()),
-        contains(_flat(_patchedBuilderExpr)),
-        reason:
-            'builder wrapper must coerce via extractBridgedArg<Widget> '
-            '(regen must keep _patchNativeBottomsheetBridges)',
       );
     });
 
@@ -129,7 +104,7 @@ void main() {
     });
   });
 
-  group('showBottomSheet builder coercion (source, headless)', () {
+  group('showBottomSheet builder coercion (AST, headless)', () {
     late DnHarness harness;
 
     setUp(() {
@@ -142,7 +117,7 @@ void main() {
 
     test('interpreted builder result coerces to a native Widget', () async {
       await harness.evaluate({'main.dart': _sheetGuest});
-      final visitor = harness.sourceRunner.interpreter.visitor;
+      final visitor = harness.astRunner?.visitor;
       expect(
         visitor,
         isNotNull,
@@ -150,7 +125,7 @@ void main() {
       );
 
       final builderFn = await harness.callFunction('getBuilder');
-      final raw = D4.callInterpreterCallback(
+      final raw = ast.D4.callInterpreterCallback(
         visitor!,
         builderFn,
         [FakeBuildContext(), null],
@@ -167,18 +142,18 @@ void main() {
             'without coercion (pins the repro premise)',
       );
 
-      final coerced = D4.extractBridgedArg<Widget>(raw, 'builder', visitor);
+      final coerced = ast.D4.extractBridgedArg<Widget>(raw, 'builder', visitor);
       expect(coerced, isA<Widget>());
       expect(coerced, isA<StatelessWidget>());
     });
 
     test('bridge adapter accepts the interpreted builder', () async {
       await harness.evaluate({'main.dart': _sheetGuest});
-      final visitor = harness.sourceRunner.interpreter.visitor;
+      final visitor = harness.astRunner?.visitor;
       expect(visitor, isNotNull);
 
       final builderFn = await harness.callFunction('getBuilder');
-      final adapter = src_bridges
+      final adapter = ast_bridges
           .NativeBottomsheetBridge.globalFunctions()['showBottomSheet'];
       expect(adapter, isNotNull);
 
@@ -230,15 +205,6 @@ void main() {
 
   group('NativeBottomSheetScope and NativeBottomSheetManager', () {
     test('NativeBottomSheetScope wraps builder result in bridge', () {
-      final srcPath = 'lib/src/interpreter/native_bottomsheet_bridges.b.dart';
-      expect(
-        _flat(File(srcPath).readAsStringSync()),
-        contains(
-          _flat(
-            r'$bottomsheet_mgr.NativeBottomSheetScope(controller: p1, child:',
-          ),
-        ),
-      );
       final astPath =
           'lib/src/interpreter/ast/native_bottomsheet_bridges.b.dart';
       expect(
@@ -282,7 +248,7 @@ void main() {
       final harness = DnHarness(onLog: (_) {});
       try {
         await harness.evaluate({'main.dart': _sheetGuest});
-        final visitor = harness.sourceRunner.interpreter.visitor;
+        final visitor = harness.astRunner?.visitor;
         expect(visitor, isNotNull);
 
         final controller = DNSheetController.create(
@@ -292,12 +258,16 @@ void main() {
         );
 
         final builderFn = await harness.callFunction('getBuilder');
-        final raw = D4.callInterpreterCallback(
+        final raw = ast.D4.callInterpreterCallback(
           visitor!,
           builderFn,
           [FakeBuildContext(), controller],
         );
-        final coerced = D4.extractBridgedArg<Widget>(raw, 'builder', visitor);
+        final coerced = ast.D4.extractBridgedArg<Widget>(
+          raw,
+          'builder',
+          visitor,
+        );
 
         final scope = NativeBottomSheetScope(
           controller: controller,
@@ -308,7 +278,7 @@ void main() {
 
         // Hot reload simulation: evaluate an updated guest
         await harness.hotReload({'main.dart': _sheetGuest});
-        final newVisitor = harness.sourceRunner.interpreter.visitor;
+        final newVisitor = harness.astRunner?.visitor;
         expect(newVisitor, isNotNull);
 
         // Notify hot reload via NativeBottomSheetManager

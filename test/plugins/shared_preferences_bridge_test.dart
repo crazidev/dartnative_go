@@ -26,13 +26,11 @@
 library;
 
 import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart';
-import 'package:dartnative_go/src/interpreter/dartnative_shared_preferences_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/interpreter/ast/dartnative_shared_preferences_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 
-import '../test_lab/fakes/fake_shared_preferences.dart';
+import '../test_lab/fakes/fake_shared_preferences_ast.dart';
 import '../test_lab/harness.dart';
 import '../test_lab/widget_probe.dart';
 
@@ -120,17 +118,17 @@ void main() {
 
 void main() {
   group('SharedPreferences bridge surface', () {
-    test('source bridges register SharedPreferences + PrefsBindings', () {
+    test('AST bridges register SharedPreferences + PrefsBindings', () {
       final classes =
-          src_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
+          ast_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
       final names = classes.map((c) => c.name).toSet();
       expect(names, contains('SharedPreferences'));
       expect(names, contains('PrefsBindings'));
     });
 
-    test('source SharedPreferences exposes the full prefs API', () {
+    test('AST SharedPreferences exposes the full prefs API', () {
       final classes =
-          src_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
+          ast_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
       final prefs = classes.firstWhere((c) => c.name == 'SharedPreferences');
       expect(
         prefs.methodSignatures.keys,
@@ -153,36 +151,20 @@ void main() {
       );
       expect(prefs.staticMethodSignatures.keys, contains('getInstance'));
     });
-
-    test('AST bridges mirror the source bridge surface (parity)', () {
-      final src = src_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
-      final ast = ast_bridges.DartnativeSharedPreferencesBridge.bridgeClasses();
-      final srcPrefs = src.firstWhere((c) => c.name == 'SharedPreferences');
-      final astPrefs = ast.firstWhere((c) => c.name == 'SharedPreferences');
-      expect(
-        astPrefs.methodSignatures.keys.toSet(),
-        equals(srcPrefs.methodSignatures.keys.toSet()),
-        reason: 'AST bridge methods must match source bridge methods',
-      );
-      expect(
-        astPrefs.staticMethodSignatures.keys.toSet(),
-        equals(srcPrefs.staticMethodSignatures.keys.toSet()),
-      );
-    });
   });
 
-  group('SharedPreferences headless behavior (source mode)', () {
+  group('SharedPreferences headless behavior (AST mode)', () {
     late DnHarness harness;
-    late FakeSharedPreferencesHost fakeHost;
+    late FakeSharedPreferencesAstHost fakeHost;
 
     setUp(() {
       // Host fake: real FFI is unavailable on macOS, so guest code runs
       // against this in-memory store via the harness bridge-override seam.
-      fakeHost = FakeSharedPreferencesHost();
+      fakeHost = FakeSharedPreferencesAstHost();
       harness = DnHarness(
         onLog: (_) {},
-        bridgeOverrides: [
-          (interpreter) => installFakeSharedPreferences(interpreter, fakeHost),
+        astBridgeOverrides: [
+          installFakeSharedPreferencesAst(fakeHost),
         ],
       );
     });
