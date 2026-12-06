@@ -1,8 +1,9 @@
 name: Android
 
-# Builds a universal release APK (`armeabi-v7a`, `arm64-v8a`, `x86_64`) on
-# Linux, with an optional `workflow_dispatch` toggle (`build_aab`) to also
-# produce a Google Play App Bundle (`.aab`).
+# Builds a universal 64-bit release APK (`arm64-v8a` + `x86_64`, matching the
+# Android ABIs shipped by DartNative) on Linux, with an optional
+# `workflow_dispatch` toggle (`build_aab`) to also produce a Google Play App
+# Bundle (`.aab`).
 #
 # Release signing uses four repository secrets (`ANDROID_KEYSTORE_BASE64`,
 # `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)
@@ -325,9 +326,10 @@ jobs:
       - name: Precache Android engine artifacts
         run: dn precache --android
 
-      # Builds a single universal APK containing armeabi-v7a, arm64-v8a, and
-      # x86_64 (no --split-per-abi). Icon tree-shaking is disabled because
-      # interpreted guest code constructs IconData at runtime.
+      # Builds a single universal APK containing DartNative's supported 64-bit
+      # Android ABIs (`arm64-v8a` for phones/ARM emulators and `x86_64` for
+      # x86_64 emulators, no --split-per-abi). Icon tree-shaking is disabled
+      # because interpreted guest code constructs IconData at runtime.
       - name: Build universal release APK
         run: |
           set -euo pipefail
@@ -360,10 +362,11 @@ jobs:
           dest="$dist_dir/$filename"
           cp "$src" "$dest"
 
-          # Verify the APK is universal (contains all three target ABIs).
+          # Verify the APK is universal across DartNative's 64-bit Android ABIs
+          # (DartNative ships arm64-v8a + x86_64, not 32-bit armeabi-v7a).
           abis="$(unzip -Z1 "$dest" 'lib/*/lib*.so' | cut -d/ -f2 | sort -u | tr '\n' ' ' | sed 's/ $//')"
           echo "Bundled ABIs: $abis"
-          for required_abi in arm64-v8a armeabi-v7a x86_64; do
+          for required_abi in arm64-v8a x86_64; do
             case " $abis " in
               *" $required_abi "*) ;;
               *)
