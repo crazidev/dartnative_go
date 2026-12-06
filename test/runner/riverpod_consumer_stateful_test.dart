@@ -420,7 +420,7 @@ void main() {
 
       // This is exactly what didUpdateWidget runs after the framework hands
       // the state its new widget (minus mount-dependent super/setState).
-      ast_proxies.rebindConsumerStateForReload(proxy, newScreen);
+      ast_proxies.rebindAstConsumerStateForReload(proxy, newScreen);
 
       expect(
         identical(proxy.visitor, newScreen.visitor),
@@ -485,7 +485,7 @@ void main() {
           oldScreen.createState() as ast_proxies.InterpretedConsumerStateProxy;
 
       expect(
-        () => ast_proxies.rebindConsumerStateForReload(proxy, brokenScreen),
+        () => ast_proxies.rebindAstConsumerStateForReload(proxy, brokenScreen),
         // The interpreter wraps the guest `throw` (InternalInterpreter-
         // D4rtException carrying `Bad state: boom`); what matters is the
         // cause propagates instead of leaving stale UI bound silently.
