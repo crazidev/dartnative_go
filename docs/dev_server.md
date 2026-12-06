@@ -116,7 +116,7 @@ All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 | `/agent/reload`, `/reload` | POST | Broadcasts a reload. Returns `409 agent_working` while a task runs unless `?force=1`. |
 | `/agent/restart`, `/restart` | POST | Broadcasts a hot restart. Returns `409 agent_working` while a task runs unless `?force=1`. |
 | `/agent/screenshot`, `/screenshot` | POST/GET | Captures the connected simulator/emulator with `dn screenshot`, saves it under `<project>/screenshots/`, and returns `{path, file, bytes, url}`. Optional `name` and `device` parameters. |
-| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info"}`. Apps show an in-app banner, and optionally a native OS notification when the user enables it in DevTools → Remote notifications. |
+| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info"}`. Apps deliver it as a native local notification (DartNativeNotifications), so it also reaches the user while the app is backgrounded. |
 | `/agent/screenshots.json`, `/screenshots.json` | GET | Lists saved screenshots, newest first. |
 | `/screenshots/<name>.png` | GET | Serves a saved screenshot (traversal-safe). |
 | `/ws` | GET (upgrade) | The WebSocket channel — see below. |
@@ -143,7 +143,7 @@ curl -X POST "$SERVER/agent/screenshot" \
 # 4. Finish: one rebuild + reload for everything the agent changed
 curl -X POST "$SERVER/agent/done"
 
-# 5. Push a notification (in-app banner; native when enabled in DevTools)
+# 5. Push a native local notification
 curl -X POST "$SERVER/agent/notify" \
   -H 'content-type: application/json' \
   -d '{"title":"Agent finished","body":"Checkout screen reloaded","level":"info"}'
@@ -177,9 +177,11 @@ denied, symbol missing), the shell falls back to **Off** and explains why in
 the in-app notice banner.
 
 DevTools also has **Agent banner** and **Remote notifications** switches.
-Native notifications are off by default; turning them on asks for notification
-permission and lets `/agent/notify` reach the user while the app is in the
-background.
+Remote notifications are on by default and deliver `/agent/notify` pushes as
+native local notifications (`DartNativeNotifications.show`); permission is
+requested the first time a push arrives, or when the switch is turned back on.
+The in-app agent banner remains a separate overlay notice and is never used
+for pushes.
 
 ### `/manifest.json` fields
 
@@ -247,7 +249,7 @@ a `type` field.
 | `set_verbose` | `enabled: bool` | Sync verbose logging (from the `v` key or another device). |
 | `set_vm_debugger` | `enabled: bool` | Toggle the VM debugger hook. |
 | `agent_state` | `working: bool`, `task?`, `startedAt?`, `completed?` | An agent task started/finished. The app shows the agent banner and, on completion, a short "reloaded" notice. Replayed on connect. |
-| `notify` | `id`, `title`, `body`, `level?`, `icon?` | A pushed notification from `POST /agent/notify`. The app shows an in-app banner; with Remote notifications enabled it also raises a native OS notification. |
+| `notify` | `id`, `title`, `body`, `level?`, `icon?` | A pushed notification from `POST /agent/notify`. The app delivers it with `DartNativeNotifications.show` (native local notification), so it is visible in the foreground and the background. |
 | `ui_probe_request`, `ui_tap`, `ui_hover`, `ui_focus`, `ui_blur`, `ui_submit`, `ui_type`, `ui_scroll` | automation args | UI automation commands relayed from a test script to the device. |
 
 On connect the server immediately sends the current `set_verbose` state and,

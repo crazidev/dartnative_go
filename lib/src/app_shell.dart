@@ -38,8 +38,8 @@ import 'runner/runtime_mode.dart';
 import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
 import 'widgets/agent_working_banner.dart';
+import 'widgets/host_notice_banner.dart';
 import 'widgets/interpreter_error_view.dart';
-import 'widgets/remote_notification_banner.dart';
 
 /// Host shell: launcher, preview route, guest mounting and DevTools overlay.
 ///
@@ -139,10 +139,19 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// Whether the "Agent is working" banner is shown (DevTools toggle).
   bool _agentBannerEnabled = AgentBannerStorage.currentEnabled;
 
-  /// Whether dev-server pushes also raise a native OS notification.
+  /// Whether dev-server pushes raise a native OS notification.
   bool _remoteNotificationsEnabled = RemoteNotificationStorage.currentEnabled;
-  RemoteNotification? _remoteNotice;
-  Timer? _remoteNoticeTimer;
+
+  /// Cached notification permission so a push only asks the user once.
+  bool? _notificationPermissionGranted;
+
+  /// True after the "allow notifications" warning was shown once per session.
+  bool _notificationDeniedWarned = false;
+
+  /// In-app warning (keep-alive unavailable, notifications denied). Remote
+  /// pushes never use this; they go to `DartNativeNotifications`.
+  ({String title, String body, String? level})? _localNotice;
+  Timer? _localNoticeTimer;
 
   /// Keeps the app alive in the background while an agent drives it.
   final KeepAliveController _keepAlive = KeepAliveController();
@@ -389,50 +398,96 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _publishPreview();
   }
 
-  /// Enables/disables native OS notifications for dev-server pushes and asks
-  /// for permission the first time it is turned on.
+  /// Enables/disables native notifications for dev-server pushes and asks for
+  /// permission the first time it is turned on.
   Future<void> _setRemoteNotifications(bool enabled) async {
     _remoteNotificationsEnabled = enabled;
     await RemoteNotificationStorage.saveEnabled(enabled);
     if (enabled) {
-      try {
-        final granted = await DartNativeNotifications.requestPermission();
-        if (!granted && mounted) {
-          _showRemoteNotice(
-            const RemoteNotification(
-              id: 'dngo-notifications-denied',
-              title: 'Notifications are off',
-              body:
-                  'Allow notifications in Settings to get dev-server pushes '
-                  'while the app is in the background.',
-              level: 'warning',
-            ),
-          );
-        }
-      } catch (_) {}
+      final granted = await _ensureNotificationPermission(request: true);
+      if (!granted && mounted) {
+        _showLocalNotice(
+          title: 'Notifications are off',
+          body:
+              'Allow notifications in Settings to get dev-server pushes '
+              'while the app is in the background.',
+          level: 'warning',
+        );
+      }
     }
     if (!mounted) return;
     _publishPreview();
     _hostBinding.notify();
   }
 
-  void _showRemoteNotice(RemoteNotification notification) {
+  /// Returns whether notifications may be shown, asking the user only when the
+  /// system still reports `notDetermined`. The result is cached for the
+  /// session; turning the DevTools toggle back on re-asks with [request].
+  Future<bool> _ensureNotificationPermission({bool request = false}) async {
+    final cached = _notificationPermissionGranted;
+    if (cached != null && !request) return cached;
+    var granted = false;
+    try {
+      final status = await DartNativeNotifications.permissionStatus();
+      granted =
+          status == NotificationPermission.granted ||
+          status == NotificationPermission.provisional;
+      if (!granted &&
+          status == NotificationPermission.notDetermined &&
+          request) {
+        granted = await DartNativeNotifications.requestPermission();
+      }
+    } catch (_) {
+      granted = false;
+    }
+    _notificationPermissionGranted = granted;
+    return granted;
+  }
+
+  void _showLocalNotice({
+    required String title,
+    required String body,
+    String? level,
+  }) {
     if (!mounted) return;
-    _remoteNoticeTimer?.cancel();
-    _remoteNotice = notification;
-    _remoteNoticeTimer = Timer(const Duration(seconds: 6), () {
+    _localNoticeTimer?.cancel();
+    _localNotice = (title: title, body: body, level: level);
+    _localNoticeTimer = Timer(const Duration(seconds: 6), () {
       if (!mounted) return;
-      _remoteNotice = null;
+      _localNotice = null;
       _publishPreview();
     });
     _publishPreview();
   }
 
-  /// Handles a `notify` push from the dev server: an in-app banner always, plus
-  /// a native OS notification when the user enabled it.
+  /// Handles a `notify` push from the dev server. Pushes are delivered as
+  /// native local notifications (`DartNativeNotifications`), never as an
+  /// in-app snackbar, so they also reach the user while the app is
+  /// backgrounded. The notice is cancelled when the user turns notifications
+  /// off in DevTools.
   void _handleRemoteNotification(RemoteNotification notification) {
-    _showRemoteNotice(notification);
     if (!_remoteNotificationsEnabled) return;
+    unawaited(_deliverRemoteNotification(notification));
+  }
+
+  Future<void> _deliverRemoteNotification(
+    RemoteNotification notification,
+  ) async {
+    final granted = await _ensureNotificationPermission(request: true);
+    if (!granted) {
+      if (mounted && !_notificationDeniedWarned) {
+        _notificationDeniedWarned = true;
+        _showLocalNotice(
+          title: 'Notification not shown',
+          body:
+              'Allow notifications in Settings to receive dev-server pushes, '
+              'or enable Remote notifications in DevTools.',
+          level: 'warning',
+        );
+      }
+      return;
+    }
+    _notificationDeniedWarned = false;
     try {
       DartNativeNotifications.show(
         id: notification.id,
@@ -440,7 +495,15 @@ class _DartNativeGoState extends State<DartNativeGo> {
         body: notification.body,
         payload: 'dev-server',
       );
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        _showLocalNotice(
+          title: 'Notification failed',
+          body: '$e',
+          level: 'error',
+        );
+      }
+    }
   }
 
   Future<void> _restoreKeepAliveSetting() async {
@@ -462,13 +525,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
       _keepAliveMode = KeepAliveMode.off;
       await KeepAliveStorage.saveMode(KeepAliveMode.off);
       if (mode != KeepAliveMode.off) {
-        _showRemoteNotice(
-          RemoteNotification(
-            id: 'dngo-keepalive-${mode.name}',
-            title: 'Background keep-alive unavailable',
-            body: '$e',
-            level: 'warning',
-          ),
+        _showLocalNotice(
+          title: 'Background keep-alive unavailable',
+          body: '$e',
+          level: 'warning',
         );
       }
     }
@@ -875,7 +935,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _scanner.dispose();
     _urlController.dispose();
     _agentNoticeTimer?.cancel();
-    _remoteNoticeTimer?.cancel();
+    _localNoticeTimer?.cancel();
     _keepAlive.stop();
     _liveConnection?.disconnect();
     _bundleLoader.close();
@@ -1842,8 +1902,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _agentTask = null;
     _agentCompleted = false;
     _agentNoticeTimer?.cancel();
-    _remoteNotice = null;
-    _remoteNoticeTimer?.cancel();
+    _localNotice = null;
+    _localNoticeTimer?.cancel();
     _keepAlive.stop();
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
@@ -1877,10 +1937,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
                 completed: s.agentCompleted,
               )
             : null;
-        final notice = _remoteNotice;
-        final notificationSurface = notice == null
+        final notice = _localNotice;
+        final noticeSurface = notice == null
             ? null
-            : RemoteNotificationBanner(
+            : HostNoticeBanner(
                 title: notice.title,
                 body: notice.body,
                 level: notice.level,
@@ -1936,8 +1996,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
             errorSurface: errorSurface,
             // Agent activity notice (snackbar) above the routes.
             agentSurface: agentSurface,
-            // Dev-server push notice above the routes.
-            notificationSurface: notificationSurface,
+            // Host warning notice (keep-alive/notification failures).
+            noticeSurface: noticeSurface,
             // The routes (and the app overlay) show through underneath.
             child: content,
           ),

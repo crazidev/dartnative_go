@@ -2,12 +2,14 @@ import 'package:dartnative/dartnative.dart';
 
 import 'package:dngo_ui/dngo_ui.dart';
 
-/// Snackbar-style notice for a push sent by the dev server.
+/// In-app notice for a host-side warning (keep-alive unavailable, notification
+/// permission denied).
 ///
-/// Shown above every route; the host auto-dismisses it after a few seconds.
-/// Native OS notifications (when enabled) are separate and cover the
-/// backgrounded case.
-class RemoteNotificationBanner extends StatelessWidget {
+/// Remote pushes from the dev server do **not** use this banner: they are
+/// delivered as native local notifications through
+/// `DartNativeNotifications`. Shown above every route and auto-dismissed by
+/// the host after a few seconds.
+class HostNoticeBanner extends StatelessWidget {
   final String title;
   final String body;
   final String? level;
@@ -16,7 +18,7 @@ class RemoteNotificationBanner extends StatelessWidget {
   /// visible.
   final double bottomInset;
 
-  const RemoteNotificationBanner({
+  const HostNoticeBanner({
     super.key,
     required this.title,
     required this.body,
