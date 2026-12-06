@@ -87,6 +87,16 @@ save never disturbs a working app.
 All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 `Cache-Control: no-cache`; immutable package zips use a year-long cache.
 
+Absolute URLs in JSON (manifest, icon fonts, screenshots, agent status) are
+built from the request's `Host`, honouring `X-Forwarded-Host` and
+`X-Forwarded-Proto`. A device reaching the server through a LAN IP, a public
+IP, a port forward, or a Cloudflare tunnel therefore gets URLs on the address
+it actually used, not the interface the server bound.
+
+`--host` may name an address that is not assigned locally (a public/NAT IP on a
+cloud VM). The server then binds every interface (`0.0.0.0`) and still
+advertises that host in the banner, QR code, and deep link.
+
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
 | `/health`, `/dart_go/discover` | GET | Liveness + identity: `status`, `protocol: dart_go`, `appName`, version, connected client count. |
@@ -109,7 +119,88 @@ All responses set `Access-Control-Allow-Origin: *`. Mutable routes use
 | `/fonts/<family>[.ttf]` | GET | One icon-font's bytes, served only on request (ETag/`304` supported). 404 for built-ins without a resolvable `.ttf` and unknown families. |
 | `/breakpoints` | GET/POST | List / add active breakpoints. Adding also broadcasts the new set and a reload. |
 | `/resume` | POST | Broadcasts `resume` to continue after a breakpoint hit. |
+| `/agent/status`, `/agent` | GET | Agent task state: `working`, `task`, `startedAt`, deferred change counts, connected clients, capability list. |
+| `/agent/working`, `/agent/start` | POST | Marks an agent task as working (`{"task": "..."}`) and shows the in-app notice. File-change reloads are deferred until `/agent/done`. |
+| `/agent/done`, `/agent/finish` | POST | Clears the task, rebuilds deferred edits once, and broadcasts one reload. `{"noReload": true}` skips the reload. |
+| `/agent/cancel` | POST | Clears the task without reloading. |
+| `/agent/reload`, `/reload` | POST | Broadcasts a reload. Returns `409 agent_working` while a task runs unless `?force=1`. |
+| `/agent/restart`, `/restart` | POST | Broadcasts a hot restart. Returns `409 agent_working` while a task runs unless `?force=1`. |
+| `/agent/screenshot`, `/screenshot` | POST/GET | Captures the current screen and saves it under `<project>/screenshots/`, returning `{source, path, file, bytes, url}`. When a live WebSocket client is connected and no `device` id is passed, requests capture directly from the app (`source: "client"`, returning `403 screenshot_disabled` if disabled in settings); otherwise falls back to host `dn screenshot` (`source: "host"`). Optional `name` and `device` parameters. |
+| `/agent/logs`, `/logs` | GET | Returns recent runtime logs buffered from connected clients (`?limit=N` for the last N entries, `?clear=1` to flush the buffer). |
+| `/agent/notify`, `/notify` | POST | Pushes a notification to every connected app over the live socket: `{"title": "...", "body": "...", "level": "info", "imageUrl": "...", "imageBase64": "..."}`. Relative `imageUrl` paths (e.g. `/screenshots/foo.png`) resolve against the request's public base URL. Apps deliver it as a native local notification (with a rich image attachment when `imageUrl` or `imageBase64` is provided), so it also reaches the user while the app is backgrounded. |
+| `/agent/screenshots.json`, `/screenshots.json` | GET | Lists saved screenshots, newest first. |
+| `/screenshots/<name>.png` | GET | Serves a saved screenshot (traversal-safe). |
 | `/ws` | GET (upgrade) | The WebSocket channel — see below. |
+
+### Remote agent workflow
+
+The control routes are plain HTTP/JSON so they work the same over a LAN IP,
+`localhost`, or a Cloudflare quick tunnel (HTTPS + WebSocket are both already
+supported). A remote agent can keep reloads from landing mid-edit:
+
+```sh
+# 1. Tell the app an agent is working (the app shows a snackbar)
+curl -X POST "$SERVER/agent/working" \
+  -H 'content-type: application/json' \
+  -d '{"task":"Fix the checkout screen"}'
+
+# 2. Edit files as usual. Saves are queued, not reloaded.
+
+# 3. Capture the result (saved under <project>/screenshots/)
+curl -X POST "$SERVER/agent/screenshot" \
+  -H 'content-type: application/json' \
+  -d '{"name":"checkout-fixed"}'
+
+# 4. Read recent runtime logs from connected clients
+curl "$SERVER/agent/logs?limit=50"
+
+# 5. Finish: one rebuild + reload for everything the agent changed
+curl -X POST "$SERVER/agent/done"
+
+# 6. Push a native local notification
+curl -X POST "$SERVER/agent/notify" \
+  -H 'content-type: application/json' \
+  -d '{"title":"Agent finished","body":"Checkout screen reloaded","level":"info"}'
+```
+
+While a task is working, `POST /reload` and `POST /restart` answer
+`409 {"error":"agent_working"}`. Pass `?force=1` to override (for example to
+recover from a broken intermediate edit). `GET /agent/status` returns the
+current task, start time, deferred-change counts, and endpoint list.
+
+`POST /agent/screenshot` prefers capturing directly from the connected shell app
+over WebSocket (`screenshot_request` → `screenshot_response`, `source: "client"`)
+whenever at least one live client is connected and no explicit `device` id is
+given. If screenshots are turned off in the app's **Agentic Remote Control**
+settings, the server returns `403 {"error":"screenshot_disabled"}`. When no
+WebSocket client is connected — or when `{"device":"<id>"}` is explicitly
+passed — it falls back to the host's `dn screenshot` command (`source: "host"`).
+A missing `dn` binary or an unreachable device returns `503` with the command
+output.
+
+### Keeping the app reachable in the background
+
+iOS can suspend or terminate a backgrounded shell, which drops the WebSocket
+the agent uses. The launcher's **Settings → Background** section offers:
+
+- **Off** — normal lifecycle.
+- **Silent audio** — loops a silent one-second track in an `ambient` audio
+  session. The session mixes with other apps, so music and calls keep playing;
+  the `audio` background mode keeps the process alive.
+- **Background location** — requests always-location permission and starts
+  background location updates through the iOS Runner. Android reports it as
+  unavailable (the OS keeps apps alive much longer); use silent audio there.
+
+The choice persists across launches. If a mode cannot start (permission
+denied, symbol missing), the shell falls back to **Off** and explains why in
+the in-app notice banner.
+
+DevTools also has **Agent banner** and **Remote notifications** switches.
+Remote notifications are on by default and deliver `/agent/notify` pushes as
+native local notifications (`DartNativeNotifications.show`); permission is
+requested the first time a push arrives, or when the switch is turned back on.
+The in-app agent banner remains a separate overlay notice and is never used
+for pushes.
 
 ### `/manifest.json` fields
 
@@ -176,16 +267,21 @@ a `type` field.
 | `resume` | — | Continue execution after a breakpoint. |
 | `set_verbose` | `enabled: bool` | Sync verbose logging (from the `v` key or another device). |
 | `set_vm_debugger` | `enabled: bool` | Toggle the VM debugger hook. |
+| `agent_state` | `working: bool`, `task?`, `startedAt?`, `completed?` | An agent task started/finished. The app shows the agent banner and, on completion, a short "reloaded" notice. Replayed on connect. |
+| `notify` | `id`, `title`, `body`, `level?`, `icon?`, `imageUrl?`, `imageBase64?` | A pushed notification from `POST /agent/notify`. The app delivers it as a native local notification (with a rich image attachment when `imageUrl` or `imageBase64` is present, falling back to `DartNativeNotifications.show`), so it is visible in the foreground and the background. |
+| `screenshot_request` | `requestId` | Requests a PNG screenshot of the app window (triggered by `POST /agent/screenshot`). |
 | `ui_probe_request`, `ui_tap`, `ui_hover`, `ui_focus`, `ui_blur`, `ui_submit`, `ui_type`, `ui_scroll` | automation args | UI automation commands relayed from a test script to the device. |
 
 On connect the server immediately sends the current `set_verbose` state and,
-if any, the active breakpoints, so a newly attached device is in sync.
+if any, the active breakpoints and the current `agent_state`, so a newly
+attached device is in sync.
 
 ### Device → server
 
 | `type` | Payload | Meaning |
 | :--- | :--- | :--- |
-| `log` | `level`, `message`, `timestamp` | Device stdout/errors. `ERROR` prints red `[Device Error]`, everything else cyan `[Device Log]`. |
+| `log` | `level`, `message`, `timestamp` | Device stdout/errors. `ERROR` prints red `[Device Error]`, everything else cyan `[Device Log]`. Also buffered in memory for `GET /agent/logs`. |
+| `screenshot_response` | `requestId`, `ok`, `pngBase64?`, `width?`, `height?`, `error?`, `message?` | Answer to `screenshot_request`. On `ok: true`, the server saves `pngBase64` under `<project>/screenshots/`; on `error: "screenshot_disabled"`, returns `403`. |
 | `set_verbose` | `enabled: bool` | The in-app DevTool toggled verbose; the server flips its own flag and re-broadcasts so all clients agree. |
 | `breakpoint_hit` | `file`, `line`, `message?`, `variables?` | A breakpoint fired; the CLI prints it and waits for `c` / `/resume`. |
 | `reload` / `restart` | `origin: "test"`, `changedFile?` | A test script (with no filesystem access) asks for a reload/restart. Only `origin: test` is relayed, which prevents loops. |

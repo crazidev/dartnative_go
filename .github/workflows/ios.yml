@@ -584,12 +584,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${ARTIFACT_BUILD:-}" ]; then
-            name="dngo-ipa-$ARTIFACT_BUILD"
             id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
-              --jq ".artifacts[]|select(.name==\"$name\")|.id" | head -1)"
+              --jq ".artifacts[]|select(.expired==false and (.name==\"dngo-ipa-$ARTIFACT_BUILD\" or .name==\"dngo-unsigned-ipa-$ARTIFACT_BUILD\"))|.id" | head -1)"
           else
             id="$(gh api "repos/$REPO/actions/artifacts?per_page=100" \
-              --jq '.artifacts[]|select(.expired==false and (.name|startswith("dngo-ipa-")))|.id' | head -1)"
+              --jq '.artifacts[]|select(.expired==false and ((.name|startswith("dngo-ipa-")) or (.name|startswith("dngo-unsigned-ipa-"))))|.id' | head -1)"
           fi
           if [ -z "${id:-}" ]; then
             echo "::error::No IPA artifact found. Run the build first, or pass artifact_build."

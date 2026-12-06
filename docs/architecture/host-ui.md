@@ -50,6 +50,12 @@ The shell app around the interpreted guest.
 - DevTools button/shake are enabled **only when `PreviewState.isAppMounted`**.
   The overlay stays mounted (Navigator must not reparent); the pill is hidden
   while the full-screen error view is up.
+- **The floating pill is per project.** `DevtoolVisibilityStorage` keeps a set
+  of hidden project URLs, and `DevToolOverlay.showFloatingButton` (plus the
+  launcher's own `_devtoolVisible`) hides only that project's pill. Shake and
+  `DevToolsHost.open()` still reach the sheet, whose **FLOATING DEVTOOL**
+  switch toggles it back on; the project's long-press sheet in the launcher
+  exposes the same switch, so a hidden pill can always be restored.
 - Host-owned preview app bars (e.g. `InterpreterErrorView`) set
   `automaticallyImplyLeading: false`; guest app bars keep their own leading.
 - **Splash settles before evaluation.** `_launchProject` awaits

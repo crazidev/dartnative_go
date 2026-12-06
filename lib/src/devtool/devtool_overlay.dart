@@ -51,6 +51,20 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   final bool verboseLogs;
   final Function? onToggleVerbose;
 
+  /// Whether the in-app "Agent is working" banner is shown.
+  final bool agentBannerEnabled;
+  final Function? onToggleAgentBanner;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  final bool remoteNotificationsEnabled;
+  final Function? onToggleRemoteNotifications;
+
+  /// Whether the floating DevTools pill is drawn. Hiding it keeps shake-to-open
+  /// and the host API working; the choice is per project and re-enabled from
+  /// the project's long-press sheet.
+  final bool showFloatingButton;
+  final Function? onToggleFloatingButton;
+
   /// Shell-only section (the AST bundle explorer) rendered after the runtime
   /// selector. Null for non-profile sessions.
   final Widget? extraSection;
@@ -62,6 +76,13 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// below the floating button, so DevTools stays reachable while an error is
   /// on screen. Positioned children are fine: this is a `Stack`.
   final Widget? errorSurface;
+
+  /// Agent activity snackbar, drawn above the routes while a remote agent is
+  /// editing this project. Also a positioned child.
+  final Widget? agentSurface;
+
+  /// Host warning notice, drawn above the routes. Also positioned.
+  final Widget? noticeSurface;
 
   const DevToolOverlay({
     super.key,
@@ -80,8 +101,16 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.onSelectRuntimeMode,
     this.verboseLogs = false,
     this.onToggleVerbose,
+    this.agentBannerEnabled = true,
+    this.onToggleAgentBanner,
+    this.remoteNotificationsEnabled = false,
+    this.onToggleRemoteNotifications,
+    this.showFloatingButton = true,
+    this.onToggleFloatingButton,
     this.extraSection,
     this.errorSurface,
+    this.agentSurface,
+    this.noticeSurface,
   });
 
   @override
@@ -172,6 +201,12 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
             .setPreference(ThemePreference.values[index]),
         verbose: widget.verboseLogs,
         onToggleVerbose: widget.onToggleVerbose,
+        agentBanner: widget.agentBannerEnabled,
+        onToggleAgentBanner: widget.onToggleAgentBanner,
+        remoteNotifications: widget.remoteNotificationsEnabled,
+        onToggleRemoteNotifications: widget.onToggleRemoteNotifications,
+        devtoolButtonVisible: widget.showFloatingButton,
+        onToggleDevtoolButton: widget.onToggleFloatingButton,
         cacheLabel: widget.cacheLabel,
         onClearCache: widget.onClearCache,
         onGoHome: widget.onGoHome,
@@ -202,8 +237,16 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         //    the guest pushed is visible), below the button.
         ?widget.errorSurface,
 
-        // 3. Floating, draggable DevTools button (only once a guest is up)
-        if (widget.isEnabled)
+        // 2b. Agent activity snackbar.
+        ?widget.agentSurface,
+
+        // 2c. Host warning notice.
+        ?widget.noticeSurface,
+
+        // 3. Floating, draggable DevTools button (only once a guest is up).
+        //    `showFloatingButton` hides it for projects that opted out; shake
+        //    and `DevToolsHost.open()` still reach the sheet.
+        if (widget.isEnabled && widget.showFloatingButton)
           HostDevToolButton(
             theme: theme,
             isConnected: widget.isConnected,

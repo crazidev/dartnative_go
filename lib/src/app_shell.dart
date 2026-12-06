@@ -3,16 +3,22 @@ import 'dart:io';
 
 import 'package:app_links_kit/app_links_kit.dart';
 import 'package:dartnative/dartnative.dart';
+import 'package:dartnative_notifications/dartnative_notifications.dart';
 import 'package:dngo_api/host_api.dart' hide DartGoProject;
 import 'package:dngo_ui/dngo_ui.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'client/deep_link.dart';
 import 'launch/launch_image.dart';
+import 'client/agent_banner_storage.dart';
+import 'client/agent_control_storage.dart';
+import 'client/devtool_visibility_storage.dart';
 import 'client/error_display_storage.dart';
+import 'client/keep_alive_storage.dart';
 import 'client/network_scanner.dart';
 import 'client/project_model.dart';
 import 'client/project_storage.dart';
+import 'client/remote_notification_storage.dart';
 import 'client/runtime_mode_storage.dart';
 import 'devtool/ast_profile_panel.dart';
 import 'devtool/devtool_overlay.dart';
@@ -27,13 +33,18 @@ import 'runner/bundle_loader.dart';
 import 'runner/guest_error_format.dart';
 import 'runner/guest_runner.dart';
 import 'runner/icon_font_manager.dart';
+import 'runner/keep_alive_controller.dart';
 import 'runner/live_connection.dart';
 import 'runner/logger.dart';
 import 'runner/native_bottomsheet_manager.dart';
+import 'runner/rich_notification.dart';
 import 'runner/runtime_mode.dart';
+import 'runner/screenshot_capturer.dart';
 import 'runner/ui_probe.dart';
 import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
+import 'widgets/agent_working_banner.dart';
+import 'widgets/host_notice_banner.dart';
 import 'widgets/interpreter_error_view.dart';
 
 /// Host shell: launcher, preview route, guest mounting and DevTools overlay.
@@ -123,6 +134,59 @@ class _DartNativeGoState extends State<DartNativeGo> {
   bool _useAst = kUseAst;
   bool _verboseLogs = DartGoLogger.verbose;
   ErrorDisplayMode _errorDisplayMode = ErrorDisplayMode.overlay;
+
+  /// Agent task state pushed by the dev server. While [_agentWorking] is true
+  /// the server defers file-change reloads and the host shows a banner.
+  bool _agentWorking = false;
+  String? _agentTask;
+  bool _agentCompleted = false;
+  Timer? _agentNoticeTimer;
+
+  /// Whether the "Agent is working" banner is shown (DevTools toggle).
+  bool _agentBannerEnabled = AgentBannerStorage.currentEnabled;
+
+  /// Whether dev-server pushes raise a native OS notification.
+  bool _remoteNotificationsEnabled = RemoteNotificationStorage.currentEnabled;
+
+  /// Cached notification permission so a push only asks the user once.
+  bool? _notificationPermissionGranted;
+
+  /// True after the "allow notifications" warning was shown once per session.
+  bool _notificationDeniedWarned = false;
+
+  /// In-app warning (keep-alive unavailable, notifications denied). Remote
+  /// pushes never use this; they go to `DartNativeNotifications`.
+  ({String title, String body, String? level})? _localNotice;
+  Timer? _localNoticeTimer;
+
+  /// Keeps the app alive in the background while an agent drives it.
+  final KeepAliveController _keepAlive = KeepAliveController();
+  KeepAliveMode _keepAliveMode = KeepAliveStorage.currentMode;
+
+  /// Master toggle for agentic remote control (background keep-alive +
+  /// remote screenshot permission).
+  bool _agenticRemoteControlEnabled =
+      AgenticRemoteControlStorage.currentEnabled;
+
+  /// Whether remote agents may capture screenshots of the current app window.
+  bool _allowScreenshotEnabled = AllowScreenshotStorage.currentEnabled;
+
+  /// Whether runtime/console logs are forwarded over WS to the dev server.
+  bool _readRuntimeLogsEnabled = ReadRuntimeLogsStorage.currentEnabled;
+
+  /// Root repaint boundary key used as a cross-platform screenshot fallback
+  /// when the native window-capture symbol is unavailable.
+  final GlobalKey _screenshotBoundaryKey = GlobalKey();
+  late final ScreenshotCapturer _screenshotCapturer = ScreenshotCapturer(
+    repaintBoundaryKey: _screenshotBoundaryKey,
+  );
+
+  /// Normalized URL of the project currently previewed. Null on the launcher.
+  String? _devtoolProjectUrl;
+
+  /// Whether the floating DevTools pill is shown for [_devtoolProjectUrl].
+  /// Per-project: hiding it for one project leaves the others untouched.
+  bool _devtoolButtonVisible = true;
 
   /// Monotonic tokens to ensure only the newest lifecycle operation commits.
   int _reloadSeq = 0;
@@ -219,6 +283,23 @@ class _DartNativeGoState extends State<DartNativeGo> {
       readConnected: () => _liveConnection?.isConnected ?? false,
       readCacheLabel: _dependencyCacheLabel,
       clearCache: _clearDependencyCache,
+      readAgentBanner: () => _agentBannerEnabled,
+      writeAgentBanner: _setAgentBanner,
+      readRemoteNotifications: () => _remoteNotificationsEnabled,
+      writeRemoteNotifications: _setRemoteNotifications,
+      readKeepAliveMode: () => keepAliveModeLabel(_keepAliveMode),
+      readKeepAliveModes: () => [
+        for (final mode in kSelectableKeepAliveModes) keepAliveModeLabel(mode),
+      ],
+      writeKeepAliveMode: _setKeepAliveMode,
+      readAgenticRemoteControl: () => _agenticRemoteControlEnabled,
+      writeAgenticRemoteControl: _setAgenticRemoteControl,
+      readAllowScreenshot: () => _allowScreenshotEnabled,
+      writeAllowScreenshot: _setAllowScreenshot,
+      readReadRuntimeLogs: () => _readRuntimeLogsEnabled,
+      writeReadRuntimeLogs: _setReadRuntimeLogs,
+      readDevtoolVisible: DevtoolVisibilityStorage.isVisible,
+      writeDevtoolVisible: _setDevtoolVisibleForProject,
     );
     DartGoHost.bind(_hostBinding);
     DartGoLogger.logSink = (msg, {level = 'INFO'}) {
@@ -236,6 +317,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
         _interpreterRunner.breakpointInstrumenter;
     _initAppCache();
     _restoreSavedRuntimeMode();
+    _restoreAgentBannerSetting();
+    _restoreRemoteNotificationSetting();
+    _restoreAgentControlSettings();
+    _restoreDevtoolVisibility();
     _initScanner();
     _listenForDeepLinks();
   }
@@ -335,9 +420,320 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _publishPreview();
   }
 
-  /// Propagates live-socket open/close to the DevTools overlay and host API.
-  void _onLiveConnectionChanged(bool _) {
+  /// Loads the persisted agent-banner setting and repaints when it is known.
+  Future<void> _restoreAgentBannerSetting() async {
+    final enabled = await AgentBannerStorage.loadEnabled();
     if (!mounted) return;
+    _agentBannerEnabled = enabled;
+    _publishPreview();
+  }
+
+  /// Shows or hides the agent banner and persists the choice. The dev server
+  /// still defers reloads while an agent works; only the notice is hidden.
+  void _setAgentBanner(bool enabled) {
+    _agentBannerEnabled = enabled;
+    AgentBannerStorage.saveEnabled(enabled);
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _restoreRemoteNotificationSetting() async {
+    final enabled = await RemoteNotificationStorage.loadEnabled();
+    if (!mounted) return;
+    _remoteNotificationsEnabled = enabled;
+    _publishPreview();
+  }
+
+  /// Enables/disables native notifications for dev-server pushes and asks for
+  /// permission the first time it is turned on.
+  Future<void> _setRemoteNotifications(bool enabled) async {
+    _remoteNotificationsEnabled = enabled;
+    await RemoteNotificationStorage.saveEnabled(enabled);
+    if (enabled) {
+      final granted = await _ensureNotificationPermission(request: true);
+      if (!granted && mounted) {
+        _showLocalNotice(
+          title: 'Notifications are off',
+          body:
+              'Allow notifications in Settings to get dev-server pushes '
+              'while the app is in the background.',
+          level: 'warning',
+        );
+      }
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  /// Returns whether notifications may be shown, asking the user only when the
+  /// system still reports `notDetermined`. The result is cached for the
+  /// session; turning the DevTools toggle back on re-asks with [request].
+  Future<bool> _ensureNotificationPermission({bool request = false}) async {
+    final cached = _notificationPermissionGranted;
+    if (cached != null && !request) return cached;
+    var granted = false;
+    try {
+      final status = await DartNativeNotifications.permissionStatus();
+      granted =
+          status == NotificationPermission.granted ||
+          status == NotificationPermission.provisional;
+      if (!granted &&
+          status == NotificationPermission.notDetermined &&
+          request) {
+        granted = await DartNativeNotifications.requestPermission();
+      }
+    } catch (_) {
+      granted = false;
+    }
+    _notificationPermissionGranted = granted;
+    return granted;
+  }
+
+  void _showLocalNotice({
+    required String title,
+    required String body,
+    String? level,
+  }) {
+    if (!mounted) return;
+    _localNoticeTimer?.cancel();
+    _localNotice = (title: title, body: body, level: level);
+    _localNoticeTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      _localNotice = null;
+      _publishPreview();
+    });
+    _publishPreview();
+  }
+
+  /// Handles a `notify` push from the dev server. Pushes are delivered as
+  /// native local notifications (`DartNativeNotifications`), never as an
+  /// in-app snackbar, so they also reach the user while the app is
+  /// backgrounded. The notice is cancelled when the user turns notifications
+  /// off in DevTools.
+  void _handleRemoteNotification(RemoteNotification notification) {
+    if (!_remoteNotificationsEnabled) return;
+    unawaited(_deliverRemoteNotification(notification));
+  }
+
+  Future<void> _deliverRemoteNotification(
+    RemoteNotification notification,
+  ) async {
+    final granted = await _ensureNotificationPermission(request: true);
+    if (!granted) {
+      if (mounted && !_notificationDeniedWarned) {
+        _notificationDeniedWarned = true;
+        _showLocalNotice(
+          title: 'Notification not shown',
+          body:
+              'Allow notifications in Settings to receive dev-server pushes, '
+              'or enable Remote notifications in DevTools.',
+          level: 'warning',
+        );
+      }
+      return;
+    }
+    _notificationDeniedWarned = false;
+    try {
+      if (notification.hasImage) {
+        final shown = await RichNotification.show(
+          id: notification.id,
+          title: notification.title,
+          body: notification.body,
+          imageUrl: notification.imageUrl,
+          imageBase64: notification.imageBase64,
+          serverUrl: _liveConnection?.serverUrl,
+        );
+        if (shown) return;
+      }
+      DartNativeNotifications.show(
+        id: notification.id,
+        title: notification.title,
+        body: notification.body,
+        payload: 'dev-server',
+      );
+    } catch (e) {
+      if (mounted) {
+        _showLocalNotice(
+          title: 'Notification failed',
+          body: '$e',
+          level: 'error',
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreAgentControlSettings() async {
+    final savedMode = await KeepAliveStorage.loadMode();
+    final remoteControl = await AgenticRemoteControlStorage.loadEnabled(
+      fallbackKeepAliveMode: savedMode,
+    );
+    final allowScreenshot = await AllowScreenshotStorage.loadEnabled();
+    final readRuntimeLogs = await ReadRuntimeLogsStorage.loadEnabled();
+    if (!mounted) return;
+    _agenticRemoteControlEnabled = remoteControl;
+    _allowScreenshotEnabled = allowScreenshot;
+    _readRuntimeLogsEnabled = readRuntimeLogs;
+    if (remoteControl && savedMode != KeepAliveMode.off) {
+      await _applyKeepAlive(savedMode);
+    } else {
+      await _applyKeepAlive(KeepAliveMode.off);
+    }
+  }
+
+  /// Applies a keep-alive mode, persisting the choice when it starts. A mode
+  /// that cannot start (no location plugin on this build, permission denied)
+  /// falls back to `off` and surfaces the reason in the notice banner.
+  Future<void> _applyKeepAlive(KeepAliveMode mode) async {
+    try {
+      await _keepAlive.apply(mode);
+      _keepAliveMode = mode;
+      await KeepAliveStorage.saveMode(mode);
+    } catch (e) {
+      await _keepAlive.stop();
+      _keepAliveMode = KeepAliveMode.off;
+      await KeepAliveStorage.saveMode(KeepAliveMode.off);
+      if (mode != KeepAliveMode.off) {
+        _showLocalNotice(
+          title: 'Background keep-alive unavailable',
+          body: '$e',
+          level: 'warning',
+        );
+      }
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setKeepAliveMode(String label) async {
+    final mode = keepAliveModeFromInput(label) ?? KeepAliveMode.off;
+    if (mode != KeepAliveMode.off && !_agenticRemoteControlEnabled) {
+      _agenticRemoteControlEnabled = true;
+      await AgenticRemoteControlStorage.saveEnabled(true);
+    }
+    await _applyKeepAlive(mode);
+  }
+
+  Future<void> _setAgenticRemoteControl(bool enabled) async {
+    _agenticRemoteControlEnabled = enabled;
+    await AgenticRemoteControlStorage.saveEnabled(enabled);
+    if (enabled) {
+      if (_keepAliveMode == KeepAliveMode.off) {
+        await _applyKeepAlive(KeepAliveMode.silentAudio);
+      }
+    } else {
+      await _applyKeepAlive(KeepAliveMode.off);
+    }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setAllowScreenshot(bool enabled) async {
+    _allowScreenshotEnabled = enabled;
+    await AllowScreenshotStorage.saveEnabled(enabled);
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setReadRuntimeLogs(bool enabled) async {
+    _readRuntimeLogsEnabled = enabled;
+    await ReadRuntimeLogsStorage.saveEnabled(enabled);
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  /// Handles an incoming `screenshot_request` from the dev server over WS.
+  void _handleScreenshotRequest(String requestId) {
+    unawaited(_respondToScreenshotRequest(requestId));
+  }
+
+  Future<void> _respondToScreenshotRequest(String requestId) async {
+    final conn = _liveConnection;
+    if (conn == null || !conn.isConnected) return;
+    if (!_agenticRemoteControlEnabled || !_allowScreenshotEnabled) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: 'screenshot_disabled',
+        message:
+            'Screenshots are disabled in DartNative Go. Enable Agentic '
+            'remote control and Allow screenshot in Settings to capture '
+            'the app screen.',
+      );
+      return;
+    }
+    try {
+      final captured = await _screenshotCapturer.capture();
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: true,
+        pngBase64: captured.pngBase64,
+        width: captured.width,
+        height: captured.height,
+      );
+    } on ScreenshotCaptureException catch (e) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: e.code,
+        message: e.message,
+      );
+    } catch (e) {
+      conn.sendScreenshotResponse(
+        requestId,
+        ok: false,
+        error: 'capture_failed',
+        message: '$e',
+      );
+    }
+  }
+
+  /// Loads the per-project hidden set, then refreshes the pill for the active
+  /// preview (if one is already starting).
+  Future<void> _restoreDevtoolVisibility() async {
+    await DevtoolVisibilityStorage.loadHidden();
+    if (!mounted) return;
+    _refreshDevtoolButtonVisibility();
+    _publishPreview();
+  }
+
+  void _refreshDevtoolButtonVisibility() {
+    final url = _devtoolProjectUrl;
+    _devtoolButtonVisible =
+        url == null || url.isEmpty || DevtoolVisibilityStorage.isVisible(url);
+  }
+
+  /// Shows or hides the floating pill for [projectUrl] and persists the
+  /// choice. When it targets the active preview the pill updates immediately.
+  Future<void> _setDevtoolVisibleForProject(
+    String projectUrl,
+    bool visible,
+  ) async {
+    await DevtoolVisibilityStorage.setHidden(projectUrl, !visible);
+    if (!mounted) return;
+    final active = _devtoolProjectUrl;
+    if (active != null &&
+        DevtoolVisibilityStorage.keyFor(projectUrl) == active) {
+      _devtoolButtonVisible = visible;
+      _publishPreview();
+    }
+    _hostBinding.notify();
+  }
+
+  /// Propagates live-socket open/close to the DevTools overlay and host API.
+  void _onLiveConnectionChanged(bool connected) {
+    if (!mounted) return;
+    if (!connected && _agentWorking) {
+      // The server that owned the task is gone; do not leave a stale banner.
+      _agentWorking = false;
+      _agentTask = null;
+      _agentCompleted = false;
+      _agentNoticeTimer?.cancel();
+    }
     _publishPreview();
     _hostBinding.notify();
   }
@@ -371,6 +767,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
       guestEpoch: _guestEpoch,
       failedToStart: _guestLoadFailed,
       guestBlankBuild: _guestBlankBuild,
+      agentWorking: _agentWorking,
+      agentTask: _agentTask,
+      agentCompleted: _agentCompleted,
     );
   }
 
@@ -720,6 +1119,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _scannerSub?.cancel();
     _scanner.dispose();
     _urlController.dispose();
+    _agentNoticeTimer?.cancel();
+    _localNoticeTimer?.cancel();
+    _keepAlive.stop();
     _liveConnection?.disconnect();
     _bundleLoader.close();
     _interpreterRunner.unmount();
@@ -733,6 +1135,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// a root swap.
   void _startProject(String rawUrl, {String? fallbackAppName}) {
     _astProfileEnabled = false;
+    // The floating pill is a per-project choice; resolve it before the preview
+    // route builds so a hidden project never flashes the pill.
+    _devtoolProjectUrl = DevtoolVisibilityStorage.keyFor(rawUrl);
+    _refreshDevtoolButtonVisibility();
+    // Re-arm the selected background strategy if it was stopped when the
+    // previous preview left the stack.
+    unawaited(_applyKeepAlive(_keepAliveMode));
     // Persist as a recent only when a project is actually opened — discovery
     // alone must not inflate the Recents list.
     unawaited(
@@ -1164,6 +1573,28 @@ class _DartNativeGoState extends State<DartNativeGo> {
         onReloadBatch: (changedList, {bool isAssetChange = false}) =>
             _reloadApp(changedFiles: changedList, isAssetChange: isAssetChange),
         onRestart: () => _restartApp(),
+        onAgentState: (working, task, {bool completed = false}) {
+          if (!mounted) return;
+          _agentWorking = working;
+          _agentTask = task;
+          _agentNoticeTimer?.cancel();
+          if (working) {
+            _agentCompleted = false;
+          } else if (completed) {
+            _agentCompleted = true;
+            _agentNoticeTimer = Timer(const Duration(seconds: 5), () {
+              if (!mounted) return;
+              _agentCompleted = false;
+              _publishPreview();
+            });
+          } else {
+            _agentCompleted = false;
+          }
+          _publishPreview();
+        },
+        onNotification: _handleRemoteNotification,
+        onScreenshotRequest: _handleScreenshotRequest,
+        canSendLogs: () => _readRuntimeLogsEnabled,
         onBreakpoints: (bps) {
           _interpreterRunner.setBreakpoints(bps);
           _reloadApp();
@@ -1811,6 +2242,16 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _launchIconBytes = null;
     _iconFontManager = null;
     _statusMessage = fetchingProjectMetadataLabel;
+    _agentWorking = false;
+    _agentTask = null;
+    _agentCompleted = false;
+    _agentNoticeTimer?.cancel();
+    _localNotice = null;
+    _localNoticeTimer?.cancel();
+    _keepAlive.stop();
+    // The next project resolves its own pill visibility in [_startProject].
+    _devtoolProjectUrl = null;
+    _devtoolButtonVisible = true;
     // A previewed UI that crashed before its dispose still must not leave the
     // shell DevTools hidden for the next project.
     _guestOwnsDevTools = false;
@@ -1831,10 +2272,29 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// hidden behind that screen, leaving the user on a blank page.
   Widget _buildDevToolsOverlay(BuildContext context, Widget? child) {
     final content = child ?? const SizedBox.shrink();
-    return ValueListenableBuilder<PreviewState>(
-      valueListenable: _previewState,
+    return RepaintBoundary(
+      key: _screenshotBoundaryKey,
+      child: ValueListenableBuilder<PreviewState>(
+        valueListenable: _previewState,
       builder: (context, s, _) {
         final errorSurface = _buildGuestErrorSurface(s);
+        final agentSurface =
+            _agentBannerEnabled && (s.agentWorking || s.agentCompleted)
+            ? AgentWorkingBanner(
+                working: s.agentWorking,
+                task: s.agentTask,
+                completed: s.agentCompleted,
+              )
+            : null;
+        final notice = _localNotice;
+        final noticeSurface = notice == null
+            ? null
+            : HostNoticeBanner(
+                title: notice.title,
+                body: notice.body,
+                level: notice.level,
+                bottomInset: agentSurface != null ? 76 : 12,
+              );
         // The floating pill defaults to the bottom-right, where it would sit on
         // top of the full-screen error view's actions and steal their taps. The
         // error view owns Home/Reload, so hide the pill while it is up. A
@@ -1874,16 +2334,31 @@ class _DartNativeGoState extends State<DartNativeGo> {
                 _setMode(selectableRuntimeModes[index]),
             verboseLogs: _verboseLogs,
             onToggleVerbose: _setVerbose,
+            agentBannerEnabled: _agentBannerEnabled,
+            onToggleAgentBanner: _setAgentBanner,
+            remoteNotificationsEnabled: _remoteNotificationsEnabled,
+            onToggleRemoteNotifications: _setRemoteNotifications,
+            showFloatingButton: _devtoolButtonVisible,
+            onToggleFloatingButton: (visible) {
+              final url = _devtoolProjectUrl;
+              if (url == null || url.isEmpty) return;
+              unawaited(_setDevtoolVisibleForProject(url, visible == true));
+            },
             extraSection: _useAst && _astProfileEnabled
                 ? _buildAstProfileSection()
                 : null,
             // A guest failure is drawn above the routes, below the button.
             errorSurface: errorSurface,
+            // Agent activity notice (snackbar) above the routes.
+            agentSurface: agentSurface,
+            // Host warning notice (keep-alive/notification failures).
+            noticeSurface: noticeSurface,
             // The routes (and the app overlay) show through underneath.
             child: content,
           ),
         );
       },
+      ),
     );
   }
 

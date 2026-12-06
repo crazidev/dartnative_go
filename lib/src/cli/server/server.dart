@@ -10,10 +10,12 @@ import '../../client/deep_link.dart';
 import '../diagnostics/asset_detector.dart';
 import '../diagnostics/icon_font_detector.dart';
 import '../packaging/ast_builder.dart';
+import 'agent_control.dart';
 import 'broadcaster.dart';
 import 'dev_socket_hub.dart';
 import 'http_support.dart';
 import 'loading_page.dart';
+import 'screenshot_service.dart';
 import 'terminal_ui.dart';
 import '../diagnostics/version_info.dart';
 import '../diagnostics/pubspec_validator.dart';
@@ -76,14 +78,32 @@ class DartGoServer {
   late final DevSocketHub _socketHub = DevSocketHub(
     options.projectDir,
     console: _console,
+    agentControl: _agent,
   );
+  final AgentControl _agent = AgentControl();
   List<Map<String, dynamic>> get _activeBreakpoints => _socketHub.breakpoints;
   bool _astRebuildInFlight = false;
   bool _astRebuildQueued = false;
   final Set<String> _pendingDartChanges = {};
   Timer? _codeDebounceTimer;
 
-  DartGoServer(this.options) {
+  /// Changes that arrived while an agent task was running. They are flushed as
+  /// one rebuild + reload when the task finishes.
+  final Set<String> _deferredDartChanges = {};
+  final Set<String> _deferredAssetChanges = {};
+  Directory? _codeDir;
+
+  /// Host-side screenshot capture (overridable in tests).
+  final ScreenshotService screenshots;
+
+  /// Timeout when requesting a client-side screenshot over WebSocket.
+  final Duration clientScreenshotTimeout;
+
+  DartGoServer(
+    this.options, {
+    ScreenshotService? screenshots,
+    this.clientScreenshotTimeout = const Duration(seconds: 15),
+  }) : screenshots = screenshots ?? ScreenshotService(options.projectDir) {
     DartGoLogger.verbose = options.verbose;
     DartGoLogger.devLogs = options.devLogs;
   }
@@ -127,6 +147,7 @@ class DartGoServer {
       );
       exit(1);
     }
+    _codeDir = codeDir;
 
     // 3. Bind HTTP Server across port range (binding to customHost IP if provided)
     final bindAddress = await _resolveBindAddress(options.customHost);
@@ -220,6 +241,10 @@ class DartGoServer {
         }
         assetsDebounceTimer?.cancel();
         assetsDebounceTimer = Timer(const Duration(milliseconds: 150), () {
+          if (_agent.isWorking) {
+            _deferredAssetChanges.add(event.path);
+            return;
+          }
           final rel = _relativeToProject(event.path, projectDir);
           _console.beginAssetReload(
             assetPath: rel,
@@ -304,6 +329,10 @@ class DartGoServer {
     Directory projectDir,
   ) async {
     if (changedPaths.isEmpty) return;
+    if (_agent.isWorking) {
+      _deferDartChanges(changedPaths);
+      return;
+    }
     final sw = Stopwatch()..start();
     final relFiles =
         changedPaths
@@ -312,6 +341,10 @@ class DartGoServer {
           ..sort();
 
     if (!options.rebuildAst) {
+      if (_agent.isWorking) {
+        _deferDartChanges(changedPaths);
+        return;
+      }
       _console.beginCodeReload(
         changedFiles: relFiles,
         rebuildMs: sw.elapsedMilliseconds,
@@ -356,6 +389,12 @@ class DartGoServer {
     // current generation. The warning above (plus the next successful save)
     // is the whole signal.
     if (!buildOk) return;
+    // An agent may have started while the build was running. Keep its result
+    // and defer the broadcast so the editor can finish its edit batch.
+    if (_agent.isWorking) {
+      _deferDartChanges(changedPaths);
+      return;
+    }
     final patchBytes = patchBytesForProject(projectDir)?.length;
     _console.beginCodeReload(
       changedFiles: relFiles,
@@ -408,6 +447,492 @@ class DartGoServer {
     )..start();
   }
 
+  /// Handles the agent/control surface. Returns true when [request] belongs to
+  /// it and a response has been sent.
+  Future<bool> _handleControlRequest(
+    HttpRequest request, {
+    required Directory projectDir,
+    required String serverUrl,
+  }) async {
+    final path = request.uri.path;
+    final route = path.startsWith('/agent/')
+        ? path.substring('/agent'.length)
+        : (path == '/agent' ? '/status' : path);
+    final isScreenshotFile =
+        route.startsWith('/screenshots/') || route == '/screenshots.json';
+    if (!isScreenshotFile &&
+        route != '/status' &&
+        route != '/working' &&
+        route != '/start' &&
+        route != '/done' &&
+        route != '/finish' &&
+        route != '/cancel' &&
+        route != '/reload' &&
+        route != '/restart' &&
+        route != '/screenshot' &&
+        route != '/logs' &&
+        route != '/notify' &&
+        route != '/screenshots.json') {
+      return false;
+    }
+
+    if (route == '/screenshots.json' && request.method == 'GET') {
+      sendJson(request, {
+        'directory': ScreenshotService.relativeDirectory,
+        'screenshots': screenshots.list(urlPrefix: serverUrl),
+      });
+      return true;
+    }
+
+    if (route.startsWith('/screenshots/')) {
+      if (request.method != 'GET') {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'method_not_allowed'},
+          status: HttpStatus.methodNotAllowed,
+        );
+        return true;
+      }
+      final name = route.substring('/screenshots/'.length);
+      final file = screenshots.resolve(name);
+      if (file == null) {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'not_found', 'name': name},
+          status: HttpStatus.notFound,
+        );
+        return true;
+      }
+      await serveFile(request, file);
+      return true;
+    }
+
+    Map<String, dynamic> body = const {};
+    if (request.method == 'POST') {
+      try {
+        body = await readJsonObject(request);
+      } on FormatException catch (e) {
+        sendJson(
+          request,
+          {'ok': false, 'error': 'invalid_json', 'message': e.message},
+          status: HttpStatus.badRequest,
+        );
+        return true;
+      }
+    }
+
+    String? param(String name) {
+      final fromBody = body[name];
+      if (fromBody is String && fromBody.trim().isNotEmpty) {
+        return fromBody.trim();
+      }
+      final fromQuery = request.uri.queryParameters[name];
+      if (fromQuery != null && fromQuery.trim().isNotEmpty) {
+        return fromQuery.trim();
+      }
+      return null;
+    }
+
+    bool flag(String name) {
+      final value = body[name] ?? request.uri.queryParameters[name];
+      return value == true || value == 'true' || value == '1';
+    }
+
+    switch (route) {
+      case '/status':
+        if (request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'clients': _socketHub.clientCount,
+          'bufferedLogs': _socketHub.bufferedLogCount,
+          'serverUrl': serverUrl,
+          'screenshotDirectory': ScreenshotService.relativeDirectory,
+          'capabilities': const [
+            'status',
+            'working',
+            'done',
+            'reload',
+            'restart',
+            'screenshot',
+            'logs',
+            'notify',
+          ],
+          'endpoints': const {
+            'status': 'GET /agent/status',
+            'working': 'POST /agent/working  {"task": "..."}',
+            'done': 'POST /agent/done  {"reload": true}',
+            'cancel': 'POST /agent/cancel',
+            'reload': 'POST /agent/reload  ?force=1',
+            'restart': 'POST /agent/restart  ?force=1',
+            'screenshot':
+                'POST /agent/screenshot  {"name": "...", "device": "..."}',
+            'logs': 'GET /agent/logs  ?limit=100&clear=1',
+            'notify':
+                'POST /agent/notify  {"title": "...", "body": "...", '
+                '"level": "info", "imageUrl": "...", "imageBase64": "..."}',
+            'screenshots': 'GET /agent/screenshots.json',
+          },
+        });
+        return true;
+
+      case '/working':
+      case '/start':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final snapshot = _agent.start(param('task'));
+        _socketHub.broadcastAgentState();
+        print('[DevServer] [AGENT] Working: ${snapshot.task}');
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'message': 'Agent working; automatic reloads are deferred.',
+        });
+        return true;
+
+      case '/done':
+      case '/finish':
+      case '/cancel':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final reload = route == '/cancel' ? false : !flag('noReload');
+        final finishedTask = _agent.finish();
+        var reloaded = false;
+        if (reload) {
+          await _flushDeferredReload(projectDir);
+          reloaded = true;
+        }
+        // Announce completion after the reload broadcast so the app's
+        // "finished · reloaded" notice matches what actually happened.
+        if (!_agent.isWorking) {
+          _socketHub.broadcastAgentState(
+            completed: true,
+            completedTask: finishedTask,
+          );
+        }
+        print(
+          '[DevServer] [AGENT] Done: ${finishedTask ?? 'task'}'
+          '${reloaded ? ' · reloaded' : ' · reload skipped'}',
+        );
+        sendJson(request, {
+          'ok': true,
+          ..._agentStatusJson(),
+          'task': finishedTask,
+          'completed': true,
+          'reloaded': reloaded,
+        });
+        return true;
+
+      case '/reload':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        if (_agent.isWorking && !flag('force')) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'agent_working',
+              'message':
+                  'Reload deferred while an agent task is running. '
+                  'Call /agent/done, or pass force=1.',
+              ..._agentStatusJson(),
+            },
+            status: HttpStatus.conflict,
+          );
+          return true;
+        }
+        _broadcastReload();
+        print('[DevServer] [AGENT] Reload requested via HTTP /reload');
+        sendJson(request, {'ok': true, 'reloaded': true});
+        return true;
+
+      case '/restart':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        if (_agent.isWorking && !flag('force')) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'agent_working',
+              'message':
+                  'Restart deferred while an agent task is running. '
+                  'Call /agent/done, or pass force=1.',
+              ..._agentStatusJson(),
+            },
+            status: HttpStatus.conflict,
+          );
+          return true;
+        }
+        _socketHub.broadcastRestart(origin: 'agent');
+        print('[DevServer] [AGENT] Restart requested via HTTP /restart');
+        sendJson(request, {'ok': true, 'restarted': true});
+        return true;
+
+      case '/notify':
+        if (request.method != 'POST') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final title = param('title') ?? 'DartNative Go';
+        final body = param('body') ?? param('message');
+        if (body == null) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': 'missing_body',
+              'message': 'Send {"title": "...", "body": "..."}.',
+            },
+            status: HttpStatus.badRequest,
+          );
+          return true;
+        }
+        final imageUrl = _resolveNotifyImageUrl(param('imageUrl'), serverUrl);
+        final imageBase64 = param('imageBase64');
+        final hasImage = imageUrl != null || imageBase64 != null;
+        _socketHub.broadcastNotification(
+          title: title,
+          body: body,
+          id: param('id'),
+          level: param('level'),
+          icon: param('icon'),
+          imageUrl: imageUrl,
+          imageBase64: imageBase64,
+        );
+        print('[DevServer] [NOTIFY] $title: $body');
+        sendJson(request, {
+          'ok': true,
+          'deliveredTo': _socketHub.clientCount,
+          'title': title,
+          'body': body,
+          'imageUrl': ?imageUrl,
+          if (hasImage) 'hasImage': true,
+        });
+        return true;
+
+      case '/logs':
+        if (request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final rawLimit = param('limit');
+        final limit = rawLimit != null ? int.tryParse(rawLimit) : null;
+        final clear = flag('clear');
+        final logs = _socketHub.getLogs(limit: limit, clear: clear);
+        sendJson(request, {
+          'ok': true,
+          'count': logs.length,
+          'total': _socketHub.bufferedLogCount,
+          'cleared': clear,
+          'clients': _socketHub.clientCount,
+          'logs': logs,
+        });
+        return true;
+
+      case '/screenshot':
+        if (request.method != 'POST' && request.method != 'GET') {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'method_not_allowed'},
+            status: HttpStatus.methodNotAllowed,
+          );
+          return true;
+        }
+        final device = param('device');
+        final name = param('name');
+        try {
+          if (device == null && _socketHub.hasClients) {
+            final response = await _socketHub.requestScreenshot(
+              timeout: clientScreenshotTimeout,
+            );
+            if (!response.ok) {
+              if (response.error == 'screenshot_disabled') {
+                sendJson(
+                  request,
+                  {
+                    'ok': false,
+                    'error': 'screenshot_disabled',
+                    'message':
+                        response.message ??
+                        'Screenshots are disabled in the app\'s Agentic Remote '
+                            'Control settings. Enable "Allow screenshot" in '
+                            'Settings to permit remote capture.',
+                  },
+                  status: HttpStatus.forbidden,
+                );
+                return true;
+              }
+              final statusCode = response.error == 'screenshot_timeout'
+                  ? HttpStatus.gatewayTimeout
+                  : HttpStatus.serviceUnavailable;
+              sendJson(
+                request,
+                {
+                  'ok': false,
+                  'error': response.error ?? 'client_screenshot_failed',
+                  'message':
+                      response.message ??
+                      'Connected client failed to capture screenshot.',
+                },
+                status: statusCode,
+              );
+              return true;
+            }
+            final shot = await screenshots.saveBase64Png(
+              response.pngBase64 ?? '',
+              name: name,
+              source: 'client',
+              width: response.width,
+              height: response.height,
+            );
+            final url = '$serverUrl/${shot.relativePath}';
+            print(
+              '[DevServer] [AGENT] Client screenshot saved: ${shot.relativePath}',
+            );
+            sendJson(request, {
+              'ok': true,
+              ...shot.toJson(url: url),
+              if (response.deviceName != null)
+                'deviceName': response.deviceName,
+            });
+            return true;
+          }
+
+          final shot = await screenshots.capture(device: device, name: name);
+          final url = '$serverUrl/${shot.relativePath}';
+          print('[DevServer] [AGENT] Screenshot saved: ${shot.relativePath}');
+          sendJson(request, {'ok': true, ...shot.toJson(url: url)});
+        } on ScreenshotException catch (e) {
+          sendJson(
+            request,
+            {
+              'ok': false,
+              'error': e.message,
+              'exitCode': e.exitCode,
+              'details': e.details,
+            },
+            status: HttpStatus.serviceUnavailable,
+          );
+        } catch (e) {
+          sendJson(
+            request,
+            {'ok': false, 'error': 'screenshot_failed', 'details': '$e'},
+            status: HttpStatus.internalServerError,
+          );
+        }
+        return true;
+    }
+    return false;
+  }
+
+  /// Resolves a notification `imageUrl` against [baseUrl] when it is relative
+  /// (for example `/screenshots/foo.png`), leaving absolute URLs untouched.
+  static String? _resolveNotifyImageUrl(String? rawUrl, String baseUrl) {
+    if (rawUrl == null || rawUrl.isEmpty) return null;
+    final parsed = Uri.tryParse(rawUrl);
+    if (parsed != null && parsed.hasScheme) {
+      return rawUrl;
+    }
+    final base = Uri.tryParse(baseUrl);
+    if (base != null && parsed != null) {
+      return base.resolveUri(parsed).toString();
+    }
+    final trimmedBase = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return rawUrl.startsWith('/')
+        ? '$trimmedBase$rawUrl'
+        : '$trimmedBase/$rawUrl';
+  }
+
+  Map<String, dynamic> _agentStatusJson() => {
+    'working': _agent.isWorking,
+    'task': _agent.task,
+    'startedAt': _agent.startedAt?.toUtc().toIso8601String(),
+    'pendingCodeChanges': _deferredDartChanges.length,
+    'pendingAssetChanges': _deferredAssetChanges.length,
+  };
+
+  /// Adds [paths] (plus anything already waiting for the in-flight build) to
+  /// the deferred batch, so a finishing agent never misses an edit.
+  void _deferDartChanges(Iterable<String> paths) {
+    _deferredDartChanges.addAll(paths);
+    _deferredDartChanges.addAll(_pendingDartChanges);
+    _pendingDartChanges.clear();
+    _astRebuildQueued = false;
+  }
+
+  /// Flushes deferred agent edits: one AST rebuild + reload, or an asset-only
+  /// reload when no Dart file changed.
+  Future<void> _flushDeferredReload(Directory projectDir) async {
+    _deferredDartChanges.addAll(_pendingDartChanges);
+    _pendingDartChanges.clear();
+    _astRebuildQueued = false;
+    final codeChanges = Set<String>.of(_deferredDartChanges);
+    _deferredDartChanges.clear();
+    final assetChanges = Set<String>.of(_deferredAssetChanges);
+    _deferredAssetChanges.clear();
+
+    if (codeChanges.isNotEmpty) {
+      await _onCodeChangedBatch(
+        codeChanges,
+        _codeDir ?? Directory(p.join(projectDir.path, 'lib')),
+        projectDir,
+      );
+      if (assetChanges.isNotEmpty) {
+        _broadcastReload(assetChanges, projectDir.path, true);
+      }
+      return;
+    }
+    if (assetChanges.isNotEmpty) {
+      _broadcastReload(assetChanges, projectDir.path, true);
+      return;
+    }
+    // No watched change arrived (for example the agent only ran a formatter):
+    // still reload so the device matches the files on disk.
+    _broadcastReload();
+  }
+
   Future<void> _handleHttpRequest({
     required HttpRequest request,
     required Directory projectDir,
@@ -418,9 +943,24 @@ class DartGoServer {
   }) async {
     final path = request.uri.path;
 
+    if (request.method == 'OPTIONS') {
+      sendCorsPreflight(request);
+      return;
+    }
+    if (await _handleControlRequest(
+      request,
+      projectDir: projectDir,
+      serverUrl: publicBaseUrl(request, serverUrl),
+    )) {
+      return;
+    }
+
     if (path == '/ws') {
       await _socketHub.accept(request);
     } else if (path == '/manifest.json') {
+      // The manifest's absolute URLs must match the address the client used
+      // (LAN IP, port forward, or Cloudflare tunnel), not the bound interface.
+      final publicUrl = publicBaseUrl(request, serverUrl);
       final astFile = resolveAstBundleFile(projectDir);
       // Icon-font usage is re-detected per manifest fetch (cached by source
       // fingerprint inside IconFontDetector) so newly added
@@ -444,16 +984,16 @@ class DartGoServer {
         'packageName': validation.packageName,
         'appVersion': validation.appVersion,
         ...versions.toJson(),
-        'serverUrl': serverUrl,
+        'serverUrl': publicUrl,
         'hasIcon': assets.hasIcon,
         'iconUrl': assets.hasIcon
-            ? '$serverUrl/assets/icon.png?v=${computeFileVersionToken(assets.iconFile!)}'
+            ? '$publicUrl/assets/icon.png?v=${computeFileVersionToken(assets.iconFile!)}'
             : null,
         if (iconImage != null) 'iconBase64': iconImage.base64,
         if (iconImage != null) 'iconHash': iconImage.hash,
         'hasSplash': assets.hasSplash,
         'splashUrl': assets.hasSplash
-            ? '$serverUrl/assets/splash.png?v=${computeFileVersionToken(assets.splashFile!)}'
+            ? '$publicUrl/assets/splash.png?v=${computeFileVersionToken(assets.splashFile!)}'
             : null,
         if (splashImage != null) 'splashBase64': splashImage.base64,
         if (splashImage != null) 'splashHash': splashImage.hash,
@@ -463,18 +1003,18 @@ class DartGoServer {
         'assetEtags': collectProjectAssetEtags(projectDir),
         // On-demand icon fonts: only the families the guest touches are
         // advertised; devices fetch each `.ttf`/`.otf` via its `url` once.
-        'iconFonts': fontsReport.toManifestJson(serverUrl),
+        'iconFonts': fontsReport.toManifestJson(publicUrl),
         'iconFontsHash': fontsReport.hash,
         'fonts': fontsReport.customFonts
             .map(
               (f) => {
                 ...f.toJson(),
-                'url': '$serverUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
+                'url': '$publicUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
               },
             )
             .toList(),
         'hasAstBundle': astFile != null,
-        'astUrl': astFile != null ? '$serverUrl/guest.ast' : null,
+        'astUrl': astFile != null ? '$publicUrl/guest.ast' : null,
         // Tells AST-mode clients whether a bundle is still being built: the
         // initial build runs in the background, so a client that connects in
         // the first seconds sees hasAstBundle=false while bytes are moments
@@ -489,7 +1029,7 @@ class DartGoServer {
             : const <String, String>{},
         // Server components (Phase 5): advertised when the last AST build
         // emitted server_components/manifest.json.
-        ...serverComponentsManifest(projectDir, serverUrl),
+        ...serverComponentsManifest(projectDir, publicUrl),
         'supportedPlugins': validation.validSupportedPlugins,
         'unsupportedPlugins': validation.unsupportedNativePlugins,
         'versionMismatches': validation.versionMismatches
@@ -519,6 +1059,7 @@ class DartGoServer {
         ..close();
     } else if (path == '/icon-fonts.json' || path == '/fonts.json') {
       // Subset manifest for on-demand font loading: families + used glyphs.
+      final publicUrl = publicBaseUrl(request, serverUrl);
       IconFontReport fontsReport;
       try {
         fontsReport = IconFontDetector(projectDir).detect();
@@ -532,13 +1073,13 @@ class DartGoServer {
         ..write(
           jsonEncode({
             'hash': fontsReport.hash,
-            'iconFonts': fontsReport.toManifestJson(serverUrl),
+            'iconFonts': fontsReport.toManifestJson(publicUrl),
             'fonts': fontsReport.customFonts
                 .map(
                   (f) => {
                     ...f.toJson(),
                     'url':
-                        '$serverUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
+                        '$publicUrl/fonts/${Uri.encodeComponent(f.family)}.ttf',
                   },
                 )
                 .toList(),
@@ -891,7 +1432,7 @@ class DartGoServer {
           ..statusCode = HttpStatus.temporaryRedirect
           ..headers.set(
             HttpHeaders.locationHeader,
-            '$kDngoLoadingPath?url=${Uri.encodeQueryComponent(serverUrl)}',
+            '$kDngoLoadingPath?url=${Uri.encodeQueryComponent(publicBaseUrl(request, serverUrl))}',
           )
           ..headers.add('Access-Control-Allow-Origin', '*')
           ..headers.add('Cache-Control', 'no-cache')
@@ -908,7 +1449,8 @@ class DartGoServer {
               'appName': validation.appName,
               'version': versions.dngoVersion,
               ...versions.toJson(),
-              'loadingUrl': '$serverUrl$kDngoLoadingPath',
+              'loadingUrl':
+                  '${publicBaseUrl(request, serverUrl)}$kDngoLoadingPath',
             }),
           )
           ..close();
@@ -936,19 +1478,45 @@ class DartGoServer {
 
   /// Resolves [customHost] into a bind [InternetAddress], defaulting to
   /// `anyIPv4` when unset.
+  ///
+  /// A host that is not assigned to a local interface (a public/NAT IP on a
+  /// cloud VM, or a DNS name pointing at one) cannot be bound directly. The
+  /// server then listens on `anyIPv4` while still advertising [customHost], so
+  /// devices and agents reach it at the address they were given.
   static Future<InternetAddress> _resolveBindAddress(String? customHost) async {
     final trimmed = customHost?.trim();
     if (trimmed == null || trimmed.isEmpty) return InternetAddress.anyIPv4;
     if (trimmed.toLowerCase() == 'localhost') {
       return InternetAddress.loopbackIPv4;
     }
-    final parsed = InternetAddress.tryParse(trimmed);
-    if (parsed != null) return parsed;
-    try {
-      final results = await InternetAddress.lookup(trimmed);
-      if (results.isNotEmpty) return results.first;
-    } catch (_) {}
+    InternetAddress? parsed = InternetAddress.tryParse(trimmed);
+    if (parsed == null) {
+      try {
+        final results = await InternetAddress.lookup(trimmed);
+        if (results.isNotEmpty) parsed = results.first;
+      } catch (_) {}
+    }
+    if (parsed == null) return InternetAddress.anyIPv4;
+    if (parsed.isLoopback || await _isLocalAddress(parsed)) return parsed;
+    // Public/NAT address: bind every interface and let the advertised host
+    // carry the address clients should use.
     return InternetAddress.anyIPv4;
+  }
+
+  /// Whether [address] is assigned to one of this machine's interfaces.
+  static Future<bool> _isLocalAddress(InternetAddress address) async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: true,
+      );
+      for (final interface in interfaces) {
+        for (final candidate in interface.addresses) {
+          if (candidate.address == address.address) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// Streams the asset file to the HTTP response with CORS, ETag, and 304
