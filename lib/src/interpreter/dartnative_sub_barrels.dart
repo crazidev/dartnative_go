@@ -14,4 +14,7 @@
 /// cost is one map entry per bridged name.
 library;
 
-const kDartNativeSubBarrelUris = <String>{'package:dartnative/canvas.dart'};
+const kDartNativeSubBarrelUris = <String>{
+  'package:dartnative/canvas.dart',
+  'package:dartnative/flutter_compat.dart',
+};

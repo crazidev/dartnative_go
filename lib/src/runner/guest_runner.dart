@@ -1,6 +1,5 @@
 import 'package:dartnative/dartnative.dart';
 
-import '../interpreter/auto_import_parser.dart' show BreakpointInstrumenter;
 import 'ast_interpreter_runner.dart';
 import 'bundle_loader.dart';
 
@@ -55,9 +54,6 @@ abstract class GuestRunner {
   /// Visitor of the active engine (used for hot-reload remounting).
   Object? get activeVisitor;
 
-  /// Instrumenter for source line breakpoints, or null when unavailable.
-  BreakpointInstrumenter? get breakpointInstrumenter;
-
   /// Initializes a fresh interpreter session.
   void initInterpreter();
 
@@ -66,12 +62,6 @@ abstract class GuestRunner {
     ProjectBundle bundle, {
     bool isHotReload = false,
   });
-
-  /// Replaces the active source breakpoints (no-op without a source runtime).
-  void setBreakpoints(List<Map<String, dynamic>> breakpoints);
-
-  /// Resumes paused source execution (no-op without a source runtime).
-  void resumeDebugger();
 
   /// Cleanly unmounts the active guest app.
   void unmount();

@@ -11,7 +11,7 @@ library;
 
 import 'dart:async';
 
-import 'package:tom_d4rt/d4rt.dart';
+import 'package:tom_d4rt_ast/d4rt.dart';
 
 /// In-memory backing store visible to the host test.
 class FakeNotificationsHost {
@@ -177,13 +177,13 @@ BridgedClass _buildNotificationsFfiBridge(FakeNotificationsHost host) {
 /// Installs the fake on [interpreter], shadowing the real FFI bridge on all
 /// reachable URIs. Call after runner construction, before first evaluate.
 void installFakeNotifications(
-  D4rt interpreter,
+  D4rtRunner runner,
   FakeNotificationsHost host,
 ) {
   final api = _buildNotificationsBridge(host);
   final ffi = _buildNotificationsFfiBridge(host);
   for (final uri in kNotificationsBridgeUris) {
-    interpreter.registerBridgedClass(api, uri);
-    interpreter.registerBridgedClass(ffi, uri);
+    runner.registerBridgedClass(api, uri);
+    runner.registerBridgedClass(ffi, uri);
   }
 }

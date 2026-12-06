@@ -16,7 +16,7 @@ void main() {
 
     expect(
       plan.selected.map((module) => module.name),
-      ['dartnative_ui', 'dartnative_flutter_compat'],
+      ['dartnative_ui'],
     );
     expect(plan.partial, isTrue);
     expect(plan.skipped, isNot(contains('dartnative_ui')));

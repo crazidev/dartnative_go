@@ -21,7 +21,6 @@
 library;
 
 import 'package:dartnative/dartnative.dart';
-import 'package:tom_d4rt/tom_d4rt.dart' as src;
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 
 /// Library the extension is declared in. Both engines key bridged extensions
@@ -72,24 +71,6 @@ void registerAstStateSignalExtensions(ast.D4rtRunner runner) {
   for (final onType in const ['Signal', 'Computed']) {
     runner.registerBridgedExtension(
       ast.BridgedExtensionDefinition(
-        name: 'SignalWatch',
-        onTypeName: onType,
-        methods: {
-          'watch': (visitor, target, positional, named, typeArgs) =>
-              _watch(target, positional),
-        },
-      ),
-      _stateLibrary,
-      sourceUri: _stateSourceUri,
-    );
-  }
-}
-
-/// Source-engine counterpart of [registerAstStateSignalExtensions].
-void registerStateSignalExtensions(src.D4rt interpreter) {
-  for (final onType in const ['Signal', 'Computed']) {
-    interpreter.registerBridgedExtension(
-      src.BridgedExtensionDefinition(
         name: 'SignalWatch',
         onTypeName: onType,
         methods: {

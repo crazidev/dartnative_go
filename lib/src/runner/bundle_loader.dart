@@ -2,13 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 
-import '../interpreter/auto_import_parser.dart';
 import '../launch/launch_image.dart';
 import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
-import 'dep_cache.dart';
-import 'dep_entry.dart';
 import 'logger.dart';
 
 /// Encapsulates the loaded project metadata and virtual multi-file source map.
@@ -270,34 +266,10 @@ class ProjectLaunchMetadata {
 /// Service to fetch and parse project manifests and bundles from the dev server.
 class BundleLoader {
   final HttpClient _client;
-  DepCache? _depCache;
-  Map<String, String>? _cachedDepSources;
-  String? _loadedDepsHash;
-
-  /// Optional breakpoint instrumenter supplied by the Source runtime.
-  ///
-  /// The AST-only product graph leaves this null: `package:analyzer` is not
-  /// linked, so breakpoint instrumentation is unavailable (and unused, since
-  /// AST mode never replays source breakpoints).
-  BreakpointInstrumenter? breakpointInstrumenter;
-
-  // NOTE: no `this._depCache` formal here: private named parameters need
-  // language version 3.12, but the device toolchain pins this package to
-  // 3.9 (see .dart_tool/package_config.json as written by `dn pub get`).
-  BundleLoader({HttpClient? client, DepCache? depCache})
+  BundleLoader({HttpClient? client})
     : _client =
           client ??
-          (HttpClient()..connectionTimeout = const Duration(seconds: 10)),
-      _depCache = depCache;
-
-  /// Sets the active on-device dependency cache.
-  set depCache(DepCache? cache) {
-    _depCache = cache;
-    _cachedDepSources = null;
-    _loadedDepsHash = null;
-  }
-
-  DepCache? get depCache => _depCache;
+          (HttpClient()..connectionTimeout = const Duration(seconds: 10));
 
   /// Normalizes base server URL without trailing slash or `/_dngo/loading`.
   static String normalizeUrl(String input) {
@@ -633,73 +605,6 @@ class BundleLoader {
     }
   }
 
-  /// Fetches package metadata from `/deps.json`.
-  Future<List<DepEntry>> fetchDepsList(String serverUrl) async {
-    final baseUrl = normalizeUrl(serverUrl);
-    try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/deps.json'));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final body = await res.transform(utf8.decoder).join();
-        final decoded = jsonDecode(body);
-        if (decoded is Map<String, dynamic> && decoded['deps'] is List) {
-          return (decoded['deps'] as List)
-              .map((e) => DepEntry.fromJson(e as Map<String, dynamic>))
-              .toList();
-        }
-      }
-    } catch (_) {}
-    return const [];
-  }
-
-  /// Downloads and extracts user code from `/user-code.zip`.
-  Future<Map<String, String>> fetchUserCode(String serverUrl) async {
-    final baseUrl = normalizeUrl(serverUrl);
-    final userSources = <String, String>{};
-    try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/user-code.zip'));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final zipBytes = await res.fold<List<int>>(
-          <int>[],
-          (prev, el) => prev..addAll(el),
-        );
-        if (zipBytes.isNotEmpty) {
-          final archive = ZipDecoder().decodeBytes(zipBytes);
-          for (final file in archive) {
-            if (file.isFile) {
-              final content = utf8.decode(file.content as List<int>);
-              userSources[file.name] = content;
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    return userSources;
-  }
-
-  /// Fetches a package ZIP and stores it into the cache.
-  Future<void> _fetchAndCachePackage(
-    String zipUrl,
-    String name,
-    String version,
-    DepCache cache,
-  ) async {
-    try {
-      final req = await _client.getUrl(Uri.parse(zipUrl));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final bytes = await res.fold<List<int>>(
-          <int>[],
-          (prev, el) => prev..addAll(el),
-        );
-        if (bytes.isNotEmpty) {
-          await cache.storePackageZip(name, version, bytes);
-        }
-      }
-    } catch (_) {}
-  }
-
   /// Fetches the complete project bundle.
   ///
   /// Optimized:
@@ -801,296 +706,28 @@ class BundleLoader {
       );
     }
 
-    // 1b. Fast AST Mode Path (zero source downloading)
-    if (onlyAst && (manifest['hasAstBundle'] == true || fetchAst)) {
-      final astSw = Stopwatch()..start();
-      final astBytes = await fetchAstBytesAwaitReady(
-        baseUrl,
-        pending: manifest['astPending'] == true,
-      );
-      final astMs = astSw.elapsedMilliseconds;
-      if (astBytes != null && astBytes.isNotEmpty) {
-        final moduleFingerprints = _moduleFingerprintsFrom(manifest);
-        DartGoLogger.bench(
-          'BundleLoader',
-          'AST fetchBundle',
-          totalSw.elapsedMilliseconds,
-          {
-            'manifest': manifestMs,
-            'download': astMs,
-            'size': '${astBytes.length}B',
-            'is_patch': false,
-            'module_fps': moduleFingerprints.length,
-          },
-        );
-        return ProjectBundle(
-          appName: appName,
-          appVersion: appVersion,
-          splashUrl: splashUrl,
-          iconUrl: iconUrl,
-          splashBackgroundColor: splashBg,
-          splashBackgroundColorDark: splashBgDark,
-          serverUrl: baseUrl,
-          sources: const {},
-          entrypointCode: '',
-          entrypointLibrary: '',
-          breakpoints: const [],
-          assets: rawAssets,
-          assetEtags: rawAssetEtags,
-          assetHashes: rawAssetHashes,
-          astBytes: astBytes,
-          isPatch: false,
-          astEntryPoint: manifest['astEntryPoint']?.toString(),
-          astModuleFingerprints: moduleFingerprints,
-          profileEnabled: manifest['profile'] == true,
-          iconFonts: iconFontsFrom(manifest),
-          iconFontsHash: manifest['iconFontsHash']?.toString() ?? '',
-          customFonts: customFontsFrom(manifest),
-        );
-      }
-    }
-
-    // 2. Smart Dependency Mode Path (Expo Go-style)
-    if (manifest['depMode'] == true) {
-      _depCache ??= await DepCache.create();
-      final cache = _depCache!;
-      final depsHash = manifest['depsHash']?.toString() ?? '';
-      final cachedDepsHash = cache.loadDepsHash();
-
-      List<DepEntry> deps = const [];
-      if (depsHash.isNotEmpty && depsHash != cachedDepsHash) {
-        deps = await fetchDepsList(baseUrl);
-        final needed = deps
-            .where((d) => !cache.hasPackage(d.name, d.version))
-            .toList();
-        int downloaded = 0;
-        final total = needed.length;
-        if (total > 0) {
-          onProgress?.call(0, total);
-          final pool = <Future>[];
-          for (final dep in needed) {
-            pool.add(
-              _fetchAndCachePackage(
-                dep.zipUrl,
-                dep.name,
-                dep.version,
-                cache,
-              ).then((_) {
-                downloaded++;
-                onProgress?.call(downloaded, total);
-              }),
-            );
-          }
-          await Future.wait(pool);
-        }
-        await cache.saveDepsHash(depsHash);
-        await cache.prune(deps);
-      } else {
-        deps = await fetchDepsList(baseUrl);
-      }
-
-      // Fetch user code ZIP only (always fast, < 10 KB)
-      final userSw = Stopwatch()..start();
-      final userSources = await fetchUserCode(baseUrl);
-      final userMs = userSw.elapsedMilliseconds;
-
-      final depLoadSw = Stopwatch()..start();
-      if (_cachedDepSources == null || _loadedDepsHash != depsHash) {
-        _cachedDepSources = cache.loadAllSources(deps);
-        _loadedDepsHash = depsHash;
-      }
-      final depSources = _cachedDepSources!;
-      final depLoadMs = depLoadSw.elapsedMilliseconds;
-
-      final rawFiles = <String, String>{
-        ...depSources,
-        ...userSources,
-      };
-
-      final packageName =
-          manifest['packageName']?.toString() ??
-          manifest['appName']?.toString() ??
-          'guest_app';
-
-      final vmapSw = Stopwatch()..start();
-      final virtualSources = AutoImportParser.buildVirtualSourceMap(
-        rawFiles,
-        packageName: packageName,
-        breakpointsByFile: breakpointsByFile,
-        breakpointInstrumenter: breakpointInstrumenter,
-      );
-      final vmapMs = vmapSw.elapsedMilliseconds;
-
-      String entrypointLibrary = 'package:$packageName/main.dart';
-      String entrypointCode = '';
-
-      if (virtualSources.containsKey('package:$packageName/main.dart')) {
-        entrypointLibrary = 'package:$packageName/main.dart';
-        entrypointCode = virtualSources['package:$packageName/main.dart']!;
-      } else if (virtualSources.containsKey('package:guest_app/main.dart')) {
-        entrypointLibrary = 'package:guest_app/main.dart';
-        entrypointCode = virtualSources['package:guest_app/main.dart']!;
-      } else if (virtualSources.containsKey('main.dart')) {
-        entrypointLibrary = 'main.dart';
-        entrypointCode = virtualSources['main.dart']!;
-      } else if (virtualSources.isNotEmpty) {
-        entrypointLibrary = virtualSources.keys.first;
-        entrypointCode = virtualSources.values.first;
-      }
-
-      DartGoLogger.bench(
-        'BundleLoader',
-        'Source fetchBundle',
-        totalSw.elapsedMilliseconds,
-        {
-          'manifest': manifestMs,
-          'user_zip': userMs,
-          'dep_cache': depLoadMs,
-          'vmap': vmapMs,
-        },
-      );
-
-      return ProjectBundle(
-        appName: appName,
-        appVersion: appVersion,
-        splashUrl: splashUrl,
-        iconUrl: iconUrl,
-        splashBackgroundColor: splashBg,
-        splashBackgroundColorDark: splashBgDark,
-        serverUrl: baseUrl,
-        sources: virtualSources,
-        entrypointCode: entrypointCode,
-        entrypointLibrary: entrypointLibrary,
-        breakpoints: const [],
-        assets: rawAssets,
-        assetEtags: rawAssetEtags,
-        assetHashes: rawAssetHashes,
-        astBytes: fetchAst
-            ? await fetchAstBytesAwaitReady(
-                baseUrl,
-                pending: manifest['astPending'] == true,
-              )
-            : null,
-        astEntryPoint: manifest['astEntryPoint']?.toString(),
-        astModuleFingerprints: _moduleFingerprintsFrom(manifest),
-        profileEnabled: manifest['profile'] == true,
-        iconFonts: iconFontsFrom(manifest),
-        iconFontsHash: manifest['iconFontsHash']?.toString() ?? '',
-        customFonts: customFontsFrom(manifest),
-      );
-    }
-
-    // 3. Fallback to /bundle.json
-    try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/bundle.json'));
-      final res = await req.close();
-
-      if (res.statusCode == HttpStatus.ok) {
-        final body = await res.transform(utf8.decoder).join();
-        final rawMap = jsonDecode(body) as Map<String, dynamic>;
-
-        final rawFiles = <String, String>{};
-        final breakpoints = <Map<String, dynamic>>[];
-
-        if (rawMap.containsKey('assets') && rawMap['assets'] is List) {
-          for (final a in rawMap['assets'] as List) {
-            final str = a.toString();
-            if (!rawAssets.contains(str)) rawAssets.add(str);
-          }
-        }
-
-        if (rawMap.containsKey('files') && rawMap['files'] is Map) {
-          (rawMap['files'] as Map).forEach((k, v) {
-            rawFiles[k.toString()] = v.toString();
-          });
-          if (rawMap['breakpoints'] is List) {
-            breakpoints.addAll(
-              (rawMap['breakpoints'] as List).cast<Map<String, dynamic>>(),
-            );
-          }
-        } else {
-          rawMap.forEach((k, v) {
-            if (k != 'manifest' && k != 'breakpoints' && k != 'assets') {
-              rawFiles[k.toString()] = v.toString();
-            }
-          });
-        }
-
-        final packageName =
-            manifest['packageName']?.toString() ??
-            manifest['appName']?.toString() ??
-            'guest_app';
-
-        final virtualSources = AutoImportParser.buildVirtualSourceMap(
-          rawFiles,
-          packageName: packageName,
-          breakpointsByFile: breakpointsByFile,
-          breakpointInstrumenter: breakpointInstrumenter,
-        );
-
-        String entrypointLibrary = 'package:$packageName/main.dart';
-        String entrypointCode = '';
-
-        if (virtualSources.containsKey('package:$packageName/main.dart')) {
-          entrypointLibrary = 'package:$packageName/main.dart';
-          entrypointCode = virtualSources['package:$packageName/main.dart']!;
-        } else if (virtualSources.containsKey('package:guest_app/main.dart')) {
-          entrypointLibrary = 'package:guest_app/main.dart';
-          entrypointCode = virtualSources['package:guest_app/main.dart']!;
-        } else if (virtualSources.containsKey('main.dart')) {
-          entrypointLibrary = 'main.dart';
-          entrypointCode = virtualSources['main.dart']!;
-        } else if (virtualSources.isNotEmpty) {
-          entrypointLibrary = virtualSources.keys.first;
-          entrypointCode = virtualSources.values.first;
-        }
-
-        return ProjectBundle(
-          appName: appName,
-          appVersion: appVersion,
-          splashUrl: splashUrl,
-          iconUrl: iconUrl,
-          splashBackgroundColor: splashBg,
-          splashBackgroundColorDark: splashBgDark,
-          serverUrl: baseUrl,
-          sources: virtualSources,
-          entrypointCode: entrypointCode,
-          entrypointLibrary: entrypointLibrary,
-          breakpoints: breakpoints,
-          assets: rawAssets,
-          assetEtags: rawAssetEtags,
-          assetHashes: rawAssetHashes,
-          astBytes: fetchAst
-              ? await fetchAstBytesAwaitReady(
-                  baseUrl,
-                  pending: manifest['astPending'] == true,
-                )
-              : null,
-          astEntryPoint: manifest['astEntryPoint']?.toString(),
-          astModuleFingerprints: _moduleFingerprintsFrom(manifest),
-          profileEnabled: manifest['profile'] == true,
-          iconFonts: iconFontsFrom(manifest),
-          iconFontsHash: manifest['iconFontsHash']?.toString() ?? '',
-          customFonts: customFontsFrom(manifest),
-        );
-      }
-    } catch (_) {}
-
-    // 4. Fallback to /app.dart
-    final req = await _client.getUrl(Uri.parse('$baseUrl/app.dart'));
-    final res = await req.close();
-    if (res.statusCode != HttpStatus.ok) {
-      throw HttpException('Server returned HTTP ${res.statusCode}');
-    }
-
-    final code = await res.transform(utf8.decoder).join();
-    final rawFiles = {'main.dart': code};
-    final virtualSources = AutoImportParser.buildVirtualSourceMap(
-      rawFiles,
-      breakpointsByFile: breakpointsByFile,
-      breakpointInstrumenter: breakpointInstrumenter,
+    // Fetch AST Bundle (with optional wait if server is currently rebuilding)
+    final astSw = Stopwatch()..start();
+    final astBytes = fetchAst
+        ? await fetchAstBytesAwaitReady(
+            baseUrl,
+            pending: manifest['astPending'] == true,
+          )
+        : null;
+    final astMs = astSw.elapsedMilliseconds;
+    final moduleFingerprints = _moduleFingerprintsFrom(manifest);
+    DartGoLogger.bench(
+      'BundleLoader',
+      'AST fetchBundle',
+      totalSw.elapsedMilliseconds,
+      {
+        'manifest': manifestMs,
+        'download': astMs,
+        'size': '${astBytes?.length ?? 0}B',
+        'is_patch': false,
+        'module_fps': moduleFingerprints.length,
+      },
     );
-
     return ProjectBundle(
       appName: appName,
       appVersion: appVersion,
@@ -1099,14 +736,21 @@ class BundleLoader {
       splashBackgroundColor: splashBg,
       splashBackgroundColorDark: splashBgDark,
       serverUrl: baseUrl,
-      sources: virtualSources,
-      entrypointCode: virtualSources['main.dart'] ?? code,
-      entrypointLibrary: 'main.dart',
-      astBytes: fetchAst ? await fetchAstBytes(baseUrl) : null,
+      sources: const {},
+      entrypointCode: '',
+      entrypointLibrary: '',
+      breakpoints: const [],
+      assets: rawAssets,
+      assetEtags: rawAssetEtags,
+      assetHashes: rawAssetHashes,
+      astBytes: astBytes,
+      isPatch: false,
+      astEntryPoint: manifest['astEntryPoint']?.toString(),
+      astModuleFingerprints: moduleFingerprints,
+      profileEnabled: manifest['profile'] == true,
       iconFonts: iconFontsFrom(manifest),
       iconFontsHash: manifest['iconFontsHash']?.toString() ?? '',
       customFonts: customFontsFrom(manifest),
-      profileEnabled: manifest['profile'] == true,
     );
   }
 

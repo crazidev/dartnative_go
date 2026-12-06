@@ -12,11 +12,8 @@
 /// the plugin's documented flows (badge set + clear, info display).
 library;
 
-import 'package:dartnative_go/src/interpreter/dartnative_system_bridges.b.dart'
-    as src_bridges;
 import 'package:dartnative_go/src/interpreter/ast/dartnative_system_bridges.b.dart'
     as ast_bridges;
-import 'package:dartnative_go/src/interpreter/dartscript.b.dart' as gen;
 import 'package:test/test.dart';
 
 import '../test_lab/fakes/fake_system.dart';
@@ -65,9 +62,9 @@ Future<void> main() async {
 void main() {
   group('dartnative_system bridge surface', () {
     test(
-      'source bridges register PackageInfo + AppBadgePlus + FFI bindings',
+      'AST bridges register PackageInfo + AppBadgePlus + FFI bindings',
       () {
-        final classes = src_bridges.DartnativeSystemBridge.bridgeClasses();
+        final classes = ast_bridges.DartnativeSystemBridge.bridgeClasses();
         final names = classes.map((c) => c.name).toSet();
         expect(
           names,
@@ -80,8 +77,8 @@ void main() {
       },
     );
 
-    test('source bridge exposes the full dartnative_system API', () {
-      final classes = src_bridges.DartnativeSystemBridge.bridgeClasses();
+    test('AST bridge exposes the full dartnative_system API', () {
+      final classes = ast_bridges.DartnativeSystemBridge.bridgeClasses();
       final byName = {for (final c in classes) c.name: c};
 
       final info = byName['PackageInfo']!;
@@ -109,30 +106,9 @@ void main() {
       );
       expect(ffi.staticMethodSignatures.keys, contains('loadSymbols'));
     });
-
-    test('AST bridges mirror the source bridge surface (parity)', () {
-      final src = src_bridges.DartnativeSystemBridge.bridgeClasses();
-      final ast = ast_bridges.DartnativeSystemBridge.bridgeClasses();
-      final srcByName = {for (final c in src) c.name: c};
-      final astByName = {for (final c in ast) c.name: c};
-      for (final entry in srcByName.entries) {
-        final astClass = astByName[entry.key];
-        expect(astClass, isNotNull, reason: 'AST bridge missing ${entry.key}');
-        expect(
-          astClass!.methodSignatures.keys.toSet(),
-          equals(entry.value.methodSignatures.keys.toSet()),
-          reason: '${entry.key} methods must match',
-        );
-        expect(
-          astClass.staticMethodSignatures.keys.toSet(),
-          equals(entry.value.staticMethodSignatures.keys.toSet()),
-          reason: '${entry.key} static methods must match',
-        );
-      }
-    });
   });
 
-  group('dartnative_system headless behavior (source mode)', () {
+  group('dartnative_system headless behavior (AST mode)', () {
     late DnHarness harness;
     late FakeSystemHost fakeHost;
 
@@ -140,11 +116,8 @@ void main() {
       fakeHost = FakeSystemHost();
       harness = DnHarness(
         onLog: (_) {},
-        bridgeOverrides: [
-          // The generator's combined registration MUST have run first so the
-          // fake's fixed nativeTypes can shadow the real ones deterministically.
-          gen.DartnativeGoBridges.register,
-          (interpreter) => installFakeSystem(interpreter, fakeHost),
+        astBridgeOverrides: [
+          (runner) => installFakeSystem(runner, fakeHost),
         ],
       );
     });
