@@ -7,7 +7,6 @@ import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
 import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dartnative_go/src/cli/server/server.dart';
-import 'package:dartnative_go/src/dap/dap_server.dart';
 import 'package:dartnative_go/src/prebuild/config.dart';
 import 'package:dartnative_go/src/prebuild/config_init.dart';
 import 'package:dartnative_go/src/prebuild/native_generator.dart';
@@ -25,9 +24,6 @@ Future<void> main(List<String> args) async {
       return;
     case DartGoCommand.doctor:
       _runDoctor(cli.projectDir);
-      return;
-    case DartGoCommand.dap:
-      await runDartNativeDap(cli.commandArgs);
       return;
     case DartGoCommand.prebuild:
       await _runPrebuild(
@@ -216,8 +212,6 @@ USAGE:
 AVAILABLE COMMANDS:
   start          Start live dev server with QR code, asset serving & hot reload (default)
   open           Open a project in the app through a dartnativego:// deep link
-  dap            Start DAP (Debug Adapter Protocol) server for VS Code debugging
-  debug_adapter  Alias for 'dap'
   doctor         Inspect project dependencies and assets for compatibility
   prebuild       Sync Android and iOS projects from dngo.config.dart (use --clean to recreate)
   prebuild:init  Create dngo.config.dart from an existing project

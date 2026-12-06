@@ -31,7 +31,18 @@ import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 // ignore: avoid_relative_lib_imports
 import '../../../benchmarks/interpreter/lib/suite.dart';
 
+/// Benchmarks are slow; they only run with `--dart-define=DN_BENCHMARK_TEST=true`.
+const _runBenchmarks = bool.fromEnvironment('DN_BENCHMARK_TEST');
+
 void main() {
+  if (!_runBenchmarks) {
+    test(
+      'benchmarks',
+      () {},
+      skip: 'skipped by default; run with --dart-define=DN_BENCHMARK_TEST=true',
+    );
+    return;
+  }
   final benchDir = Directory('benchmarks/interpreter');
   late ast.AstBundle bundle;
   late ast.D4rtRunner runner;

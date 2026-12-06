@@ -128,7 +128,18 @@ List<Widget> _childrenOf(Widget w) {
   return const [];
 }
 
+/// Benchmarks are slow; they only run with `--dart-define=DN_BENCHMARK_TEST=true`.
+const _runBenchmarks = bool.fromEnvironment('DN_BENCHMARK_TEST');
+
 void main() {
+  if (!_runBenchmarks) {
+    test(
+      'benchmarks',
+      () {},
+      skip: 'skipped by default; run with --dart-define=DN_BENCHMARK_TEST=true',
+    );
+    return;
+  }
   final app = Directory('benchmarks/silly_benchmark');
   late AstInterpreterRunner runner;
   late Widget root;
