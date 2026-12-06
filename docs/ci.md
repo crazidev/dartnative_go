@@ -1,12 +1,13 @@
-# iOS CI (tests, unsigned IPA + Simulator)
+# CI (tests, iOS, Android)
 
-Three workflows:
+Four workflows:
 
 | Workflow | Runs | Publishes | Use it when |
 | :--- | :--- | :--- | :--- |
-| [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates the iOS build on `main` |
-| [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want a build to upload to AppDrop yourself |
-| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | when the build runs | you want both artifacts, or CI publishing |
+| [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates iOS and Android builds on `main` |
+| [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want an iOS build to upload to AppDrop yourself |
+| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | AppDrop (when the build runs) | you want both iOS artifacts, or CI publishing |
+| [`android.yml`](../.github/workflows/android.yml) | universal release `.apk` (optional `.aab`) on Linux | GitHub Releases on `v*` tags | you want an installable universal Android APK (or Play Store AAB) |
 
 ## `test.yml` — analyzer + host tests
 
@@ -24,11 +25,11 @@ pre-existing warnings and info lints, so `dn analyze`'s non-zero exit for those
 is reported as a warning instead of failing the run. Device-gated test groups
 skip themselves on the host.
 
-On `main`, `ios.yml` is triggered by this workflow's successful completion
-(`workflow_run`), not by the push itself. A red test run therefore never builds
-or publishes an IPA. A pull request builds the IPA only when its head branch is
-on the `ios.yml` allowlist; every other pull request runs these tests and skips
-the macOS build.
+On `main`, both `ios.yml` and `android.yml` are triggered by this workflow's
+successful completion (`workflow_run`), not by the push itself. A red test run
+therefore never builds or publishes a release. A pull request builds the iOS
+IPA only when its head branch is on the `ios.yml` allowlist; Android builds
+run on Linux and verify pull requests touching Android or app sources directly.
 
 ## `ios-unsigned.yml` — unsigned iPhone IPA
 
@@ -367,3 +368,135 @@ gh secret set APPDROP_UPDATE_LINK   # https://appdrop.app/d/<id>/manage#<key>
 The fragment carries the key, so a link/key mismatch cannot happen. Run
 `npx appdrop links` **on the machine that created the link** to read it —
 AppDrop keeps the key there and nowhere else.
+
+---
+
+## `android.yml` — universal APK + release signing
+
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) builds a
+**universal release APK** (`arm64-v8a` and `x86_64` — DartNative's 64-bit
+Android ABIs for physical devices and emulators, without `--split-per-abi`) on
+`ubuntu-latest`, using the same pinned DartNative release (`DN_RELEASE:
+"1.10.1"`) and sibling `native_bottomsheet` checkout as `ios.yml`.
+
+### Artifacts and triggers
+
+| Trigger | What it does |
+| :--- | :--- |
+| **`workflow_dispatch`** | Builds the universal APK on any branch. Optional inputs: `build_number` (Android `versionCode`, defaults to `github.run_number`), `build_name` (Android `versionName`, defaults to `pubspec.yaml`), and `build_aab` (`true` to also build a Google Play `.aab`). |
+| **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the universal APK + `.sha256` as a GitHub Actions artifact. |
+| **Push a `v*` tag** | Builds the universal APK, uploads the Actions artifact, and attaches `dngo-universal-<tag>.apk` + `.sha256` to the GitHub Release for that tag (creating the release with generated notes if it does not exist yet). |
+| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages both `arm64-v8a` and `x86_64` ABIs. |
+
+```sh
+# Universal APK from a branch
+gh workflow run android.yml --ref <branch>
+
+# Universal APK + Play Store App Bundle (.aab)
+gh workflow run android.yml --ref <branch> -f build_aab=true
+
+# Override Android versionCode and versionName
+gh workflow run android.yml --ref <branch> -f build_number=42 -f build_name=0.2.0
+```
+
+> **Why `github.run_number` instead of `github.run_id`?** Android `versionCode`
+> must be a 32-bit signed integer (`1`–`2100000000` on Google Play).
+> `github.run_id` exceeds `Int32.MAX_VALUE`, so `android.yml` defaults to
+> `github.run_number`, which stays small and increments monotonically per run.
+
+### Android release signing setup in GitHub
+
+[`android/app/build.gradle.kts`](../android/app/build.gradle.kts) reads release
+signing credentials from `android/key.properties` when that file exists and
+falls back to the debug keystore when it is absent (so local `dn run --release`
+and fork PRs continue to work). Both `android/key.properties` and
+`*.jks`/`*.keystore` are git-ignored.
+
+To enable release signing in GitHub Actions, add four repository secrets under
+**Settings → Secrets and variables → Actions**:
+
+| Secret | What it is |
+| :--- | :--- |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded release keystore (`.jks` or `.keystore`), single-line (no line wraps needed; whitespace is stripped during decode). |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password (`storePassword`). |
+| `ANDROID_KEY_ALIAS` | Alias of the signing key inside the keystore (`keyAlias`). |
+| `ANDROID_KEY_PASSWORD` | Password for that key alias (`keyPassword`). |
+
+If **all four** secrets are set, the workflow decodes the keystore into
+`$RUNNER_TEMP` (outside the repository), validates the alias and store password
+with `keytool -list` before Gradle starts, writes a `0600`
+`android/key.properties` for the build, verifies the final APK signature with
+`apksigner verify --print-certs`, and deletes both files in an `always()`
+cleanup step before caches are saved.
+
+If **none** of the four secrets are set, the workflow logs a warning, builds
+with the debug keystore, and names the output `*-debug-signed.apk` so it cannot
+be mistaken for a release-signed build. If only **some** (1–3) of the secrets
+are set, the workflow fails immediately so a misconfiguration never produces a
+silently debug-signed artifact.
+
+#### 1. Generate a release keystore (one-time)
+
+If you do not already have a release keystore for `com.beatcodestudio.dngo`:
+
+```sh
+keytool -genkeypair -v \
+  -keystore dngo-release.jks \
+  -storetype PKCS12 \
+  -keyalg RSA \
+  -keysize 2048 \
+  -validity 10000 \
+  -alias dngo-release
+```
+
+> **Back up `dngo-release.jks` and its passwords securely (e.g. a password
+> manager).** Android rejects in-place upgrades signed with a different key, and
+> Google Play permanently ties the app to its upload/signing key. Never commit
+> the keystore to git.
+
+#### 2. Upload the secrets to GitHub
+
+```sh
+# Base64-encode without line wraps:
+# macOS:
+base64 -i dngo-release.jks | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64
+# Linux:
+base64 -w 0 dngo-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+
+# Set the remaining secrets (prompts securely without echoing to shell history):
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+#### 3. Local release signing (optional)
+
+To sign release builds locally with the same keystore, create
+`android/key.properties` (git-ignored):
+
+```properties
+storeFile=/absolute/path/to/dngo-release.jks
+storePassword=your-keystore-password
+keyAlias=dngo-release
+keyPassword=your-key-password
+```
+
+Then run:
+
+```sh
+dn build apk --release --no-tree-shake-icons
+# Output: build/app/outputs/dn-apk/app-release.apk
+```
+
+### Android CI caching
+
+| Cache | Paths | Key |
+| :--- | :--- | :--- |
+| DartNative SDK + Android engine | `~/zero` | `dn-sdk-android-<os>-<release>-<tarball sha256>` (falls back to `test.yml`'s `dn-sdk-` cache) |
+| Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` |
+| Gradle wrapper & deps | `~/.gradle/caches`, `~/.gradle/wrapper` | `dn-gradle-<os>-<native_bottomsheet sha>-<Gradle & lockfile hashes>` |
+
+Signing files (`android/key.properties`, `$RUNNER_TEMP/upload-keystore.jks`)
+and Gradle cache lockfiles are removed in the `always()` cleanup step before
+caches are saved.
+
