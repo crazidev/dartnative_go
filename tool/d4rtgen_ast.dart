@@ -291,13 +291,6 @@ void _applyAstBridgePostFixes({Set<String>? only}) {
       File('lib/src/interpreter/ast/native_bottomsheet_bridges.b.dart'),
     );
   }
-  if (want(
-    'lib/src/interpreter/ast/dartnative_flutter_compat_bridges.b.dart',
-  )) {
-    _patchDartNativeCompatBridges(
-      File('lib/src/interpreter/ast/dartnative_flutter_compat_bridges.b.dart'),
-    );
-  }
   if (want('lib/src/interpreter/ast/dio_bridges.b.dart')) {
     _patchDioBridges(File('lib/src/interpreter/ast/dio_bridges.b.dart'));
   }

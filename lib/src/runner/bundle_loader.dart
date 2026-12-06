@@ -2,12 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 
 import '../launch/launch_image.dart';
 import 'ast_bundle_codec.dart' show describeUnusableBundleBytes;
-import 'dep_cache.dart';
-import 'dep_entry.dart';
 import 'logger.dart';
 
 /// Encapsulates the loaded project metadata and virtual multi-file source map.
@@ -269,27 +266,10 @@ class ProjectLaunchMetadata {
 /// Service to fetch and parse project manifests and bundles from the dev server.
 class BundleLoader {
   final HttpClient _client;
-  DepCache? _depCache;
-  Map<String, String>? _cachedDepSources;
-  String? _loadedDepsHash;
-
-  // NOTE: no `this._depCache` formal here: private named parameters need
-  // language version 3.12, but the device toolchain pins this package to
-  // 3.9 (see .dart_tool/package_config.json as written by `dn pub get`).
-  BundleLoader({HttpClient? client, DepCache? depCache})
+  BundleLoader({HttpClient? client})
     : _client =
           client ??
-          (HttpClient()..connectionTimeout = const Duration(seconds: 10)),
-      _depCache = depCache;
-
-  /// Sets the active on-device dependency cache.
-  set depCache(DepCache? cache) {
-    _depCache = cache;
-    _cachedDepSources = null;
-    _loadedDepsHash = null;
-  }
-
-  DepCache? get depCache => _depCache;
+          (HttpClient()..connectionTimeout = const Duration(seconds: 10));
 
   /// Normalizes base server URL without trailing slash or `/_dngo/loading`.
   static String normalizeUrl(String input) {
@@ -623,73 +603,6 @@ class BundleLoader {
     } catch (_) {
       return const {};
     }
-  }
-
-  /// Fetches package metadata from `/deps.json`.
-  Future<List<DepEntry>> fetchDepsList(String serverUrl) async {
-    final baseUrl = normalizeUrl(serverUrl);
-    try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/deps.json'));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final body = await res.transform(utf8.decoder).join();
-        final decoded = jsonDecode(body);
-        if (decoded is Map<String, dynamic> && decoded['deps'] is List) {
-          return (decoded['deps'] as List)
-              .map((e) => DepEntry.fromJson(e as Map<String, dynamic>))
-              .toList();
-        }
-      }
-    } catch (_) {}
-    return const [];
-  }
-
-  /// Downloads and extracts user code from `/user-code.zip`.
-  Future<Map<String, String>> fetchUserCode(String serverUrl) async {
-    final baseUrl = normalizeUrl(serverUrl);
-    final userSources = <String, String>{};
-    try {
-      final req = await _client.getUrl(Uri.parse('$baseUrl/user-code.zip'));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final zipBytes = await res.fold<List<int>>(
-          <int>[],
-          (prev, el) => prev..addAll(el),
-        );
-        if (zipBytes.isNotEmpty) {
-          final archive = ZipDecoder().decodeBytes(zipBytes);
-          for (final file in archive) {
-            if (file.isFile) {
-              final content = utf8.decode(file.content as List<int>);
-              userSources[file.name] = content;
-            }
-          }
-        }
-      }
-    } catch (_) {}
-    return userSources;
-  }
-
-  /// Fetches a package ZIP and stores it into the cache.
-  Future<void> _fetchAndCachePackage(
-    String zipUrl,
-    String name,
-    String version,
-    DepCache cache,
-  ) async {
-    try {
-      final req = await _client.getUrl(Uri.parse(zipUrl));
-      final res = await req.close();
-      if (res.statusCode == HttpStatus.ok) {
-        final bytes = await res.fold<List<int>>(
-          <int>[],
-          (prev, el) => prev..addAll(el),
-        );
-        if (bytes.isNotEmpty) {
-          await cache.storePackageZip(name, version, bytes);
-        }
-      }
-    } catch (_) {}
   }
 
   /// Fetches the complete project bundle.

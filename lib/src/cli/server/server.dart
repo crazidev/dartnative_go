@@ -77,7 +77,6 @@ class DartGoServer {
     options.projectDir,
     console: _console,
   );
-  List<Map<String, dynamic>> get _activeBreakpoints => _socketHub.breakpoints;
   bool _astRebuildInFlight = false;
   bool _astRebuildQueued = false;
   final Set<String> _pendingDartChanges = {};
@@ -390,7 +389,6 @@ class DartGoServer {
 
   void _broadcast(Map<String, dynamic> data) => _socketHub.broadcast(data);
 
-  void _broadcastBreakpoints() => _socketHub.broadcastBreakpoints();
 
   void _broadcastReload([
     Object? changedFilesInput,
@@ -818,51 +816,6 @@ class DartGoServer {
           ..write('Server component not found: $id')
           ..close();
       }
-    } else if (path == '/breakpoints') {
-      if (request.method == 'GET') {
-        request.response
-          ..headers.contentType = ContentType.json
-          ..headers.add('Access-Control-Allow-Origin', '*')
-          ..write(jsonEncode(_activeBreakpoints))
-          ..close();
-      } else if (request.method == 'POST') {
-        final body = await utf8.decodeStream(request);
-        try {
-          final data = jsonDecode(body);
-          if (data is Map && data['file'] != null && data['line'] != null) {
-            _activeBreakpoints.add({
-              'file': data['file'].toString(),
-              'line': data['line'] is int
-                  ? data['line']
-                  : int.parse(data['line'].toString()),
-            });
-            _broadcastBreakpoints();
-            _broadcastReload();
-            request.response
-              ..headers.contentType = ContentType.json
-              ..write(jsonEncode({'status': 'ok'}))
-              ..close();
-          } else {
-            request.response
-              ..statusCode = HttpStatus.badRequest
-              ..write('Invalid payload')
-              ..close();
-          }
-        } catch (e) {
-          request.response
-            ..statusCode = HttpStatus.badRequest
-            ..write('Error parsing JSON: $e')
-            ..close();
-        }
-      }
-    } else if (path == '/resume' && request.method == 'POST') {
-      _broadcast({'type': 'resume'});
-      print('[DevServer] [RESUME] Resumed execution via HTTP /resume');
-      request.response
-        ..headers.contentType = ContentType.json
-        ..headers.add('Access-Control-Allow-Origin', '*')
-        ..write(jsonEncode({'status': 'resumed'}))
-        ..close();
     } else if (path == '/health' || path == '/dart_go/discover') {
       final versions = options.versions;
       request.response

@@ -97,25 +97,6 @@ void main() {
       conn.disconnect();
     });
 
-    test('receives breakpoints and resume', () async {
-      final receivedBreakpoints = <List<Map<String, dynamic>>>[];
-      var resumed = false;
-      final conn = LiveConnection(
-        serverUrl: server.baseUrl,
-        onBreakpoints: receivedBreakpoints.add,
-        onResume: () => resumed = true,
-      );
-      await conn.connect();
-
-      server.emitBreakpoints([
-        {'file': 'main.dart', 'line': 15},
-      ]);
-      server.emitResume();
-      await _waitUntil(() => receivedBreakpoints.length == 1 && resumed);
-      expect(receivedBreakpoints.single.single['line'], equals(15));
-      conn.disconnect();
-    });
-
     test('device logs arrive at the server terminal side', () async {
       final conn = LiveConnection(serverUrl: server.baseUrl);
       await conn.connect();
@@ -145,20 +126,6 @@ void main() {
         ),
         isTrue,
       );
-      conn.disconnect();
-    });
-
-    test('breakpoint hits arrive at the server', () async {
-      final conn = LiveConnection(serverUrl: server.baseUrl);
-      await conn.connect();
-
-      conn.sendBreakpointHit({
-        'file': 'main.dart',
-        'line': 15,
-        'message': 'tapped',
-      });
-      await _waitUntil(() => server.receivedBreakpointHits.length == 1);
-      expect(server.receivedBreakpointHits.single['line'], equals(15));
       conn.disconnect();
     });
 

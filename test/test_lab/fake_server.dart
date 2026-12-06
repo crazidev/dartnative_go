@@ -42,7 +42,6 @@ class FakeDevServer {
   HttpServer? _server;
   final List<WebSocket> _sockets = [];
   final List<Map<String, dynamic>> receivedLogs = [];
-  final List<Map<String, dynamic>> receivedBreakpointHits = [];
   final List<Map<String, dynamic>> receivedVerboseToggles = [];
 
   FakeDevServer({
@@ -92,31 +91,8 @@ class FakeDevServer {
             switch (data['type']) {
               case 'log':
                 receivedLogs.add(data);
-              case 'breakpoint_hit':
-                receivedBreakpointHits.add(data);
               case 'set_verbose':
                 receivedVerboseToggles.add(data);
-              // UI automation relay: like the real `DartGoServer`, forward
-              // probe/tap/hover/focus/blur/submit/type requests and
-              // tree/action answers to every client so a test script and
-              // its (simulated) device can talk through us.
-              // `reload`/`restart` (test origin) pass through the same way.
-              case 'ui_probe_request':
-              case 'ui_tap':
-              case 'ui_hover':
-              case 'ui_focus':
-              case 'ui_blur':
-              case 'ui_submit':
-              case 'ui_type':
-              case 'ui_scroll':
-              case 'ui_tree':
-              case 'ui_tap_result':
-              case 'ui_hover_result':
-              case 'ui_focus_result':
-              case 'ui_blur_result':
-              case 'ui_submit_result':
-              case 'ui_type_result':
-              case 'ui_scroll_result':
               case 'reload':
               case 'restart':
                 _broadcast(data);
@@ -258,15 +234,6 @@ class FakeDevServer {
     'type': 'set_verbose',
     'enabled': enabled,
   });
-
-  /// Emits a `breakpoints` event.
-  void emitBreakpoints(List<Map<String, dynamic>> breakpoints) => _broadcast({
-    'type': 'breakpoints',
-    'breakpoints': breakpoints,
-  });
-
-  /// Emits a `resume` event.
-  void emitResume() => _broadcast({'type': 'resume'});
 
   /// Emits a `restart` event like a test-originated restart relay.
   void emitRestart() => _broadcast({
