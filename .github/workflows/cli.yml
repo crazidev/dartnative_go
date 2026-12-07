@@ -41,21 +41,7 @@ on:
         type: string
   push:
     tags: ["v*"]
-    branches: ["**"]
-    paths:
-      - "bin/**"
-      - "lib/src/cli/**"
-      - "lib/src/prebuild/**"
-      - "pkgs/dngo_api/**"
-      - "pkgs/dngo_config/**"
-      - "third_party/tom_d4rt_ast/**"
-      - "tool/build_cli.dart"
-      - "tool/sync_versions.dart"
-      - "install.sh"
-      - "pubspec.yaml"
-      - "pubspec.lock"
-      - "dn_plugins.lock"
-      - ".github/workflows/cli.yml"
+    branches: ["feat/cli-arm64-workflow"]
   pull_request:
     paths:
       - "bin/**"
