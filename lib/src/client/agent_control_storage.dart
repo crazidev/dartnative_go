@@ -88,7 +88,7 @@ class AllowScreenshotStorage {
 /// Persists whether runtime/console logs are forwarded to the dev server over
 /// the live WebSocket.
 ///
-/// On by default so agents and developers can inspect runtime output.
+/// Off by default; requires Agentic remote control to be enabled in Settings.
 class ReadRuntimeLogsStorage {
   static const String kStorageKey = 'dartnative_go_read_runtime_logs';
 
@@ -100,15 +100,15 @@ class ReadRuntimeLogsStorage {
     if (cached != null) return cached;
     try {
       final prefs = _prefs ??= await SharedPreferences.getInstance();
-      final enabled = prefs.getBool(kStorageKey) ?? true;
+      final enabled = prefs.getBool(kStorageKey) ?? false;
       _memoryEnabled = enabled;
       return enabled;
     } catch (_) {
-      return _memoryEnabled ?? true;
+      return _memoryEnabled ?? false;
     }
   }
 
-  static bool get currentEnabled => _memoryEnabled ?? true;
+  static bool get currentEnabled => _memoryEnabled ?? false;
 
   static Future<void> saveEnabled(bool enabled) async {
     _memoryEnabled = enabled;

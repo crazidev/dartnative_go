@@ -51,6 +51,25 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   final bool verboseLogs;
   final Function? onToggleVerbose;
 
+  /// True when the active project is served by a live dev server (`dngo start`),
+  /// false for static previews (`dngo build preview`).
+  final bool isDevServer;
+
+  /// Whether Agentic remote control is enabled globally in Settings.
+  final bool globalAgenticControlEnabled;
+
+  /// Whether Agentic control is enabled for this dev-server session.
+  final bool agenticControlEnabled;
+  final Function? onToggleAgenticControl;
+
+  /// Whether remote agents may capture screenshots of the running app.
+  final bool allowScreenshot;
+  final Function? onToggleAllowScreenshot;
+
+  /// Whether runtime/console logs are shared with the dev server.
+  final bool shareLogs;
+  final Function? onToggleShareLogs;
+
   /// Whether the in-app "Agent is working" banner is shown.
   final bool agentBannerEnabled;
   final Function? onToggleAgentBanner;
@@ -91,6 +110,14 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.appVersion,
     required this.serverUrl,
     required this.isConnected,
+    this.isDevServer = true,
+    this.globalAgenticControlEnabled = false,
+    this.agenticControlEnabled = false,
+    this.onToggleAgenticControl,
+    this.allowScreenshot = false,
+    this.onToggleAllowScreenshot,
+    this.shareLogs = false,
+    this.onToggleShareLogs,
     required this.onGoHome,
     required this.onReload,
     this.isEnabled = true,
@@ -173,7 +200,7 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
 
     _sheet = showBottomSheet(
       context,
-      detents: const [DNSheetDetent.medium],
+      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       // No `Consumer` here: `showBottomSheet` attaches this builder's widget as
@@ -189,6 +216,14 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         appVersion: widget.appVersion,
         serverUrl: widget.serverUrl,
         isConnected: widget.isConnected,
+        isDevServer: widget.isDevServer,
+        globalAgenticControlEnabled: widget.globalAgenticControlEnabled,
+        agenticControlEnabled: widget.agenticControlEnabled,
+        onToggleAgenticControl: widget.onToggleAgenticControl,
+        allowScreenshot: widget.allowScreenshot,
+        onToggleAllowScreenshot: widget.onToggleAllowScreenshot,
+        shareLogs: widget.shareLogs,
+        onToggleShareLogs: widget.onToggleShareLogs,
         runtimeModes: widget.runtimeModes,
         selectedRuntimeModeIndex: widget.selectedRuntimeModeIndex,
         onSelectRuntimeMode: widget.onSelectRuntimeMode,

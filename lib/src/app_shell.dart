@@ -166,6 +166,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
   bool _agenticRemoteControlEnabled =
       AgenticRemoteControlStorage.currentEnabled;
 
+  /// Per-app toggle in the DevTools sheet. Can only be active when the global
+  /// [_agenticRemoteControlEnabled] setting is enabled.
+  bool _sessionAgenticControlEnabled =
+      AgenticRemoteControlStorage.currentEnabled;
+
+  bool get _effectiveAgenticControlEnabled =>
+      _agenticRemoteControlEnabled && _sessionAgenticControlEnabled;
+
   /// Whether remote agents may capture screenshots of the current app window.
   bool _allowScreenshotEnabled = AllowScreenshotStorage.currentEnabled;
 
@@ -504,7 +512,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// backgrounded. The notice is cancelled when the user turns notifications
   /// off in DevTools.
   void _handleRemoteNotification(RemoteNotification notification) {
-    if (!_remoteNotificationsEnabled) return;
+    if (!_effectiveAgenticControlEnabled || !_remoteNotificationsEnabled) {
+      return;
+    }
     unawaited(_deliverRemoteNotification(notification));
   }
 
@@ -564,6 +574,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
     final readRuntimeLogs = await ReadRuntimeLogsStorage.loadEnabled();
     if (!mounted) return;
     _agenticRemoteControlEnabled = remoteControl;
+    _sessionAgenticControlEnabled = remoteControl;
     _allowScreenshotEnabled = allowScreenshot;
     _readRuntimeLogsEnabled = readRuntimeLogs;
     if (remoteControl && savedMode != KeepAliveMode.off) {
@@ -609,6 +620,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
 
   Future<void> _setAgenticRemoteControl(bool enabled) async {
     _agenticRemoteControlEnabled = enabled;
+    _sessionAgenticControlEnabled = enabled;
     await AgenticRemoteControlStorage.saveEnabled(enabled);
     if (enabled) {
       if (_keepAliveMode == KeepAliveMode.off) {
@@ -617,6 +629,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
     } else {
       await _applyKeepAlive(KeepAliveMode.off);
     }
+    if (!mounted) return;
+    _publishPreview();
+    _hostBinding.notify();
+  }
+
+  void _setSessionAgenticControl(bool enabled) {
+    if (enabled && !_agenticRemoteControlEnabled) return;
+    _sessionAgenticControlEnabled = enabled;
     if (!mounted) return;
     _publishPreview();
     _hostBinding.notify();
@@ -646,7 +666,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   Future<void> _respondToScreenshotRequest(String requestId) async {
     final conn = _liveConnection;
     if (conn == null || !conn.isConnected) return;
-    if (!_agenticRemoteControlEnabled || !_allowScreenshotEnabled) {
+    if (!_effectiveAgenticControlEnabled || !_allowScreenshotEnabled) {
       conn.sendScreenshotResponse(
         requestId,
         ok: false,
@@ -738,6 +758,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
       appVersion: _activeBundle?.appVersion,
       serverUrl: _activeBundle?.serverUrl ?? '',
       isConnected: _liveConnection?.isConnected ?? false,
+      isDevServer: !(_activeBundle?.isStaticPreview ?? false),
       isLoadingBundle: _isLoadingBundle,
       isAppMounted: _isAppMounted,
       statusMessage: _statusMessage,
@@ -1580,7 +1601,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
         },
         onNotification: _handleRemoteNotification,
         onScreenshotRequest: _handleScreenshotRequest,
-        canSendLogs: () => _readRuntimeLogsEnabled,
+        canSendLogs: () =>
+            _effectiveAgenticControlEnabled && _readRuntimeLogsEnabled,
         onSetVerbose: (enabled) {
           if (mounted) {
             _verboseLogs = enabled;
@@ -2150,6 +2172,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
             appVersion: s.appVersion,
             serverUrl: s.serverUrl,
             isConnected: s.isConnected,
+            isDevServer: s.isDevServer,
+            globalAgenticControlEnabled: _agenticRemoteControlEnabled,
+            agenticControlEnabled: _effectiveAgenticControlEnabled,
+            onToggleAgenticControl: (enabled) =>
+                _setSessionAgenticControl(enabled == true),
+            allowScreenshot: _allowScreenshotEnabled,
+            onToggleAllowScreenshot: (enabled) =>
+                unawaited(_setAllowScreenshot(enabled == true)),
+            shareLogs: _readRuntimeLogsEnabled,
+            onToggleShareLogs: (enabled) =>
+                unawaited(_setReadRuntimeLogs(enabled == true)),
             onGoHome: _unmountApp,
             onReload: () {
               if (_isLoadingBundle) return;

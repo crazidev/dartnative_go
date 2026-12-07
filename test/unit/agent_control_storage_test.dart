@@ -59,16 +59,16 @@ void main() {
   group('ReadRuntimeLogsStorage', () {
     setUp(() => ReadRuntimeLogsStorage.resetForTesting());
 
-    test('defaults to true and persists toggles', () async {
-      expect(ReadRuntimeLogsStorage.currentEnabled, isTrue);
-      expect(await ReadRuntimeLogsStorage.loadEnabled(), isTrue);
-
-      await ReadRuntimeLogsStorage.saveEnabled(false);
+    test('defaults to false and persists toggles', () async {
       expect(ReadRuntimeLogsStorage.currentEnabled, isFalse);
       expect(await ReadRuntimeLogsStorage.loadEnabled(), isFalse);
 
       await ReadRuntimeLogsStorage.saveEnabled(true);
       expect(ReadRuntimeLogsStorage.currentEnabled, isTrue);
+      expect(await ReadRuntimeLogsStorage.loadEnabled(), isTrue);
+
+      await ReadRuntimeLogsStorage.saveEnabled(false);
+      expect(ReadRuntimeLogsStorage.currentEnabled, isFalse);
     });
   });
 

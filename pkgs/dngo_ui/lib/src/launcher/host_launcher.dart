@@ -35,7 +35,8 @@ class HostLauncher extends StatefulWidget {
   State<HostLauncher> createState() => _HostLauncherState();
 }
 
-class _HostLauncherState extends State<HostLauncher> {
+class _HostLauncherState extends State<HostLauncher>
+    with WidgetsBindingObserver {
   static const List<String> _themeNames = ['system', 'light', 'dark'];
   static const List<String> _themeLabels = [
     'System (Automatic)',
@@ -49,8 +50,8 @@ class _HostLauncherState extends State<HostLauncher> {
   ];
   static const List<String> _statLabels = [
     'DartNative Version',
-    'SDK Version',
-    'Runtime Version',
+    'Go SDK',
+    'App Version',
   ];
 
   final TextEditingController _urlController = TextEditingController();
@@ -70,7 +71,7 @@ class _HostLauncherState extends State<HostLauncher> {
   bool _remoteNotifications = false;
   bool _agenticRemoteControl = false;
   bool _allowScreenshot = false;
-  bool _readRuntimeLogs = true;
+  bool _readRuntimeLogs = false;
   String _keepAliveMode = 'Off';
   bool _devtoolVisible = true;
   int currentTab = 0;
@@ -84,6 +85,9 @@ class _HostLauncherState extends State<HostLauncher> {
   @override
   void initState() {
     super.initState();
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {}
     _isPreviewed = DartGoHost.isPreviewed;
     if (_isPreviewed) {
       // Hide the shell's floating DevTools; this package renders its own.
@@ -94,7 +98,18 @@ class _HostLauncherState extends State<HostLauncher> {
   }
 
   @override
+  void didChangePlatformBrightness() {
+    if (!mounted) return;
+    if (_theme == 'system') {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    try {
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
     if (_isPreviewed) {
       unawaited(_releaseDevTools());
     }
@@ -253,7 +268,7 @@ class _HostLauncherState extends State<HostLauncher> {
     final sheetUrl = forProject ? project.url : _serverUrl;
     _sheet = showBottomSheet(
       context,
-      detents: const [DNSheetDetent.medium],
+      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,
@@ -265,12 +280,24 @@ class _HostLauncherState extends State<HostLauncher> {
             : _appVersion,
         serverUrl: forProject ? project.url : _serverUrl,
         isConnected: forProject ? project.isActive : _isConnected,
+        isDevServer: true,
+        globalAgenticControlEnabled: _agenticRemoteControl,
+        agenticControlEnabled: _agenticRemoteControl,
+        onToggleAgenticControl: (value) => _run(
+          () => DartGoHost.setAgenticRemoteControlEnabled(value == true),
+        ),
+        allowScreenshot: _allowScreenshot,
+        onToggleAllowScreenshot: (value) =>
+            _run(() => DartGoHost.setAllowScreenshotEnabled(value == true)),
+        shareLogs: _readRuntimeLogs,
+        onToggleShareLogs: (value) =>
+            _run(() => DartGoHost.setReadRuntimeLogsEnabled(value == true)),
         runtimeModes: _runtimeModes,
         selectedRuntimeModeIndex: _runtimeModeIndex,
         onSelectRuntimeMode: (index) => _run(() async {
           await DartGoHost.setRuntimeMode(_runtimeModes[index]);
         }),
-        themeModes: _themeLabels,
+        themeModes: const ['System', 'Light', 'Dark'],
         selectedThemeIndex: _themeIndex,
         onSelectTheme: (index) => _run(() async {
           await DartGoHost.setTheme(_themeNames[index]);

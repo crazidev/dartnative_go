@@ -59,11 +59,16 @@ class PreviewState {
   /// True for a short window after the task finished and reloaded.
   final bool agentCompleted;
 
+  /// True when the loaded project comes from a live dev server (`dngo start`)
+  /// rather than a static `dngo build preview` bundle.
+  final bool isDevServer;
+
   const PreviewState({
     this.appName = 'DartNative App',
     this.appVersion,
     this.serverUrl = '',
     this.isConnected = false,
+    this.isDevServer = true,
     this.isLoadingBundle = false,
     this.isAppMounted = false,
     this.statusMessage = 'Connecting to project...',

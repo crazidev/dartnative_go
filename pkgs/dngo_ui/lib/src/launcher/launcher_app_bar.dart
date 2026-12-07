@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dartnative/dartnative.dart';
 
 import '../theme/host_ui_theme.dart';
@@ -20,6 +18,7 @@ AppBar buildLauncherAppBar(
   return AppBar(
     brightness: context.theme.brightness,
     backgroundColor: context.theme.background,
+    automaticallyImplyLeading: false,
     // toolbarHeight: 50,
     centerTitle: false,
     // leading: Padding(
