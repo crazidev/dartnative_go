@@ -1,8 +1,12 @@
 name: CLI Binaries (ARM64)
 
-# Compiles a standalone native `dngo` executable for Linux ARM64 using only
-# the Dart SDK (no `dn` SDK or license key needed), then smoke-tests it on a
-# native ARM64 runner and uploads the packaged binary as a workflow artifact.
+# Compiles a standalone native `dngo` bundle for Linux ARM64 using only the
+# Dart SDK (no `dn` SDK or license key needed).
+#
+# Bundles glibc (`ld-linux-aarch64.so.1`, `libc.so.6`, `libm.so.6`,
+# `libresolv.so.2`) alongside `dngo.bin` with a POSIX `dngo` launcher so the
+# binary runs cleanly on both glibc distros (Debian/Ubuntu) and musl distros
+# (Alpine / iSH) without `gcompat` or missing-symbol errors like `fcntl64`.
 
 on:
   workflow_dispatch:
@@ -55,21 +59,34 @@ jobs:
       - name: Compile dngo (linux-arm64)
         run: |
           set -euo pipefail
-          dart tool/build_cli.dart -o dist/dngo
+          dart tool/build_cli.dart -o dist/dngo/dngo.bin
 
-      - name: Inspect binary
+      - name: Bundle self-contained glibc runtime
         run: |
           set -euo pipefail
-          chmod +x dist/dngo
+          chmod +x dist/dngo/dngo.bin
+          mkdir -p dist/dngo/lib
+
+          cp -L /lib/ld-linux-aarch64.so.1 dist/dngo/lib/ld-linux-aarch64.so.1
+          cp -L /lib/aarch64-linux-gnu/libc.so.6 dist/dngo/lib/libc.so.6
+          cp -L /lib/aarch64-linux-gnu/libm.so.6 dist/dngo/lib/libm.so.6
+          if [ -e /lib/aarch64-linux-gnu/libresolv.so.2 ]; then
+            cp -L /lib/aarch64-linux-gnu/libresolv.so.2 dist/dngo/lib/libresolv.so.2
+          fi
+          chmod +x dist/dngo/lib/ld-linux-aarch64.so.1
+
+          cat > dist/dngo/dngo <<'EOF'
+          #!/bin/sh
+          set -e
+          SELF="$(readlink -f "$0")"
+          DIR="$(dirname "$SELF")"
+          exec "$DIR/lib/ld-linux-aarch64.so.1" --library-path "$DIR/lib" "$DIR/dngo.bin" "$@"
+          EOF
+          chmod +x dist/dngo/dngo
+
           uname -m
-          file dist/dngo
-          ls -lh dist/dngo
-
-      - name: Smoke test binary on ARM64
-        run: |
-          set -euo pipefail
-          ./dist/dngo version
-          ./dist/dngo help > /dev/null
+          file dist/dngo/dngo.bin
+          ls -lh dist/dngo dist/dngo/lib
 
       - name: Package archive (tar.gz)
         run: |
@@ -78,6 +95,16 @@ jobs:
           tar -czf release/dngo-linux-arm64.tar.gz -C dist dngo
           (cd release && sha256sum dngo-linux-arm64.tar.gz > dngo-linux-arm64.tar.gz.sha256)
           cat release/dngo-linux-arm64.tar.gz.sha256
+
+      - name: Smoke test on bare Alpine Linux (musl, no gcompat)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/release:/work:ro" alpine:latest sh -eu -c '
+            tar -xzf /work/dngo-linux-arm64.tar.gz -C /usr/local/lib
+            ln -sf /usr/local/lib/dngo/dngo /usr/local/bin/dngo
+            dngo version
+            dngo help > /dev/null
+          '
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
