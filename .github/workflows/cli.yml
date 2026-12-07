@@ -29,9 +29,6 @@ concurrency:
   group: cli-arm64-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  PUB_CACHE: ${{ runner.temp }}/pub-cache
-
 jobs:
   build-linux-arm64:
     name: Build & test dngo (linux-arm64)
@@ -50,7 +47,7 @@ jobs:
       - name: Cache pub packages
         uses: actions/cache@v4
         with:
-          path: ${{ env.PUB_CACHE }}
+          path: ~/.pub-cache
           key: dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
           restore-keys: |
             dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
