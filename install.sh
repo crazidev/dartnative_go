@@ -1,33 +1,31 @@
 #!/bin/sh
-# DartNative Go (`dngo`) installer for Linux and macOS.
+# DartNative Go — CLI (`dngo`) installer for Linux and macOS.
 #
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
 #   curl -fsSL https://github.com/crazidev/dartnative_go/releases/latest/download/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
 #
-# Optional environment variables:
+# Detects your OS and CPU architecture, downloads the matching `dngo` archive
+# from GitHub Releases, unpacks it to ~/.dngo, and adds ~/.dngo/bin to your PATH.
+# Re-run any time to update.
+#
+# Keep POSIX sh — it is piped straight to `sh`.
+#
+# Env overrides:
+#   DNGO_INSTALL_DIR  Install root (default: ~/.dngo)
 #   DNGO_VERSION      Release tag to install (default: latest, e.g. v0.1.0)
 #   DNGO_REPO         GitHub owner/repo (default: crazidev/dartnative_go)
-#   DNGO_BIN_DIR      Directory for the `dngo` symlink (default: /usr/local/bin if root, else ~/.local/bin)
-#   DNGO_INSTALL_DIR  Directory for the installed bundle (default: /usr/local/lib/dngo if root, else ~/.local/share/dngo)
-
 set -eu
 
 REPO="${DNGO_REPO:-crazidev/dartnative_go}"
 VERSION="${DNGO_VERSION:-latest}"
+DEST="${DNGO_INSTALL_DIR:-$HOME/.dngo}"
 
-say() {
-  printf '%s\n' "$*"
-}
+say() { printf '%s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-err() {
-  printf 'error: %s\n' "$*" >&2
-  exit 1
-}
-
-need_cmd() {
-  command -v "$1" >/dev/null 2>&1 || err "required command not found: $1"
-}
+for tool in curl tar; do
+  command -v "$tool" >/dev/null 2>&1 || die "$tool is required but not installed"
+done
 
 detect_os() {
   raw_os="$(uname -s)"
@@ -35,7 +33,7 @@ detect_os() {
     Linux)  printf 'linux' ;;
     Darwin) printf 'macos' ;;
     *)
-      err "unsupported operating system: $raw_os (use the Windows zip from https://github.com/$REPO/releases)"
+      die "unsupported operating system: $raw_os (use the Windows zip from https://github.com/$REPO/releases)"
       ;;
   esac
 }
@@ -48,111 +46,104 @@ detect_arch() {
     armv7l|armv7*)  printf 'arm' ;;
     riscv64)        printf 'riscv64' ;;
     i386|i686)
-      err "32-bit x86 ($raw_arch) is not supported by Dart AOT binaries. On iOS, use an ARM64 Linux environment (such as UTM or iSH+)."
+      die "32-bit x86 ($raw_arch) is not supported by Dart AOT binaries (on iOS, use an ARM64 Linux environment such as UTM or iSH+)"
       ;;
     *)
-      err "unsupported CPU architecture: $raw_arch"
+      die "unsupported CPU architecture: $raw_arch"
       ;;
   esac
 }
 
-verify_checksum() {
-  archive_path="$1"
-  checksum_path="$2"
+OS="$(detect_os)"
+ARCH="$(detect_arch)"
+TARGET="${OS}-${ARCH}"
 
-  expected="$(awk '{print $1; exit}' "$checksum_path")"
-  if [ -z "$expected" ]; then
-    err "empty checksum file"
+if [ "$OS" = "macos" ] && [ "$ARCH" != "arm64" ] && [ "$ARCH" != "x64" ]; then
+  die "unsupported macOS architecture: $ARCH"
+fi
+
+ARCHIVE="dngo-${TARGET}.tar.gz"
+if [ "$VERSION" = "latest" ]; then
+  BASE_URL="https://github.com/${REPO}/releases/latest/download"
+else
+  BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+fi
+URL="${BASE_URL}/${ARCHIVE}"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+say "▸ downloading dngo ($TARGET, $VERSION)"
+curl -fsSL --retry 3 "$URL" -o "$TMP/$ARCHIVE" || die "download failed: $URL"
+
+# Verify the checksum when one is published next to the tarball.
+if curl -fsSL --retry 3 "$URL.sha256" -o "$TMP/sum" 2>/dev/null; then
+  want="$(cut -d' ' -f1 < "$TMP/sum")"
+  got="$( { shasum -a 256 "$TMP/$ARCHIVE" 2>/dev/null || sha256sum "$TMP/$ARCHIVE"; } | cut -d' ' -f1 )"
+  [ "$want" = "$got" ] || die "checksum mismatch — expected $want, got $got"
+  say "  checksum verified"
+fi
+
+say "▸ unpacking to $DEST"
+mkdir -p "$TMP/x"
+tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x"
+[ -d "$TMP/x/dngo" ] || die "unexpected archive layout (no dngo/ at the root)"
+chmod +x "$TMP/x/dngo/dngo"
+
+mkdir -p "$(dirname "$DEST")"
+STAGE="${DEST}.tmp.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/bin"
+mv "$TMP/x/dngo" "$STAGE/runtime"
+ln -sf "$DEST/runtime/dngo" "$STAGE/bin/dngo"
+
+rm -rf "$DEST"
+mv "$STAGE" "$DEST"
+
+if [ "$OS" = "macos" ] && command -v xattr >/dev/null 2>&1; then
+  xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+fi
+
+BIN="$DEST/bin"
+case ":${PATH-}:" in
+  *":$BIN:"*) ON_PATH=1 ;;
+  *)          ON_PATH=0 ;;
+esac
+
+# Add to the profile of the user's login shell. A piped `| sh` runs in a
+# subshell and cannot export into the caller's session, so this is the only way
+# `dngo` survives the install.
+SHELL_NAME="${SHELL:-}"
+SHELL_NAME="${SHELL_NAME##*/}"
+case "$SHELL_NAME" in
+  zsh)  PROFILE="$HOME/.zshrc" ;;
+  bash) if [ -f "$HOME/.bash_profile" ]; then PROFILE="$HOME/.bash_profile"; else PROFILE="$HOME/.bashrc"; fi ;;
+  *)    PROFILE="$HOME/.profile" ;;
+esac
+
+LINE="export PATH=\"$BIN:\$PATH\""
+if ! grep -qs -- "$BIN" "$PROFILE" 2>/dev/null; then
+  printf '\n# DartNative Go (dngo)\n%s\n' "$LINE" >> "$PROFILE"
+  say "▸ added $BIN to PATH in $PROFILE"
+else
+  say "▸ PATH already configured in $PROFILE"
+fi
+
+if [ "$OS" = "linux" ] && [ -e /etc/alpine-release ]; then
+  if [ ! -e /lib/ld-linux-aarch64.so.1 ] && [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
+    say "▸ Alpine Linux detected: install gcompat once before running dngo:"
+    say "    apk add gcompat"
   fi
+fi
 
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$archive_path" | awk '{print $1}')"
-  elif command -v shasum >/dev/null 2>&1; then
-    actual="$(shasum -a 256 "$archive_path" | awk '{print $1}')"
-  else
-    say "warning: neither sha256sum nor shasum found; skipping checksum verification"
-    return 0
-  fi
-
-  if [ "$expected" != "$actual" ]; then
-    err "checksum mismatch for $archive_path (expected $expected, got $actual)"
-  fi
-}
-
-main() {
-  need_cmd curl
-  need_cmd tar
-
-  os="$(detect_os)"
-  arch="$(detect_arch)"
-  target="${os}-${arch}"
-
-  if [ "$os" = "macos" ] && [ "$arch" != "arm64" ] && [ "$arch" != "x64" ]; then
-    err "unsupported macOS architecture: $arch"
-  fi
-
-  if [ "$(id -u)" -eq 0 ]; then
-    bin_dir="${DNGO_BIN_DIR:-/usr/local/bin}"
-    install_dir="${DNGO_INSTALL_DIR:-/usr/local/lib/dngo}"
-  else
-    bin_dir="${DNGO_BIN_DIR:-$HOME/.local/bin}"
-    install_dir="${DNGO_INSTALL_DIR:-$HOME/.local/share/dngo}"
-  fi
-
-  archive="dngo-${target}.tar.gz"
-  if [ "$VERSION" = "latest" ]; then
-    base_url="https://github.com/${REPO}/releases/latest/download"
-  else
-    base_url="https://github.com/${REPO}/releases/download/${VERSION}"
-  fi
-
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "$tmp_dir"' EXIT INT TERM
-
-  say "Downloading dngo (${target}, ${VERSION}) from ${REPO}..."
-  curl -fsSL --retry 3 "${base_url}/${archive}" -o "${tmp_dir}/${archive}"
-  curl -fsSL --retry 3 "${base_url}/${archive}.sha256" -o "${tmp_dir}/${archive}.sha256"
-
-  verify_checksum "${tmp_dir}/${archive}" "${tmp_dir}/${archive}.sha256"
-
-  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}"
-  if [ ! -x "${tmp_dir}/dngo/dngo" ]; then
-    chmod +x "${tmp_dir}/dngo/dngo"
-  fi
-
-  mkdir -p "$(dirname "$install_dir")" "$bin_dir"
-  stage_dir="${install_dir}.tmp.$$"
-  rm -rf "$stage_dir"
-  mv "${tmp_dir}/dngo" "$stage_dir"
-  rm -rf "$install_dir"
-  mv "$stage_dir" "$install_dir"
-
-  if [ "$os" = "macos" ] && command -v xattr >/dev/null 2>&1; then
-    xattr -dr com.apple.quarantine "$install_dir" 2>/dev/null || true
-  fi
-
-  ln -sf "${install_dir}/dngo" "${bin_dir}/dngo"
-
-  say ""
-  say "Installed dngo (${target}) to ${bin_dir}/dngo"
-
-  if [ "$os" = "linux" ] && [ -e /etc/alpine-release ]; then
-    if [ ! -e /lib/ld-linux-aarch64.so.1 ] && [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
-      say "Note (Alpine Linux): install gcompat once before running dngo:"
-      say "  apk add gcompat"
-    fi
-  fi
-
-  case ":${PATH}:" in
-    *":${bin_dir}:"*)
-      "${bin_dir}/dngo" version || true
-      ;;
-    *)
-      say ""
-      say "Add ${bin_dir} to your PATH to run 'dngo' from anywhere:"
-      say "  export PATH=\"${bin_dir}:\$PATH\""
-      ;;
-  esac
-}
-
-main "$@"
+say ""
+say "✓ dngo ($TARGET) installed to $DEST"
+say ""
+if [ "$ON_PATH" -eq 0 ]; then
+  say "  Open a new terminal (or run: $LINE), then:"
+else
+  say "▸ a terminal opened before this install keeps its old PATH: open a new one, or run $BIN/dngo by path"
+  say "  Next:"
+fi
+say "    dngo version"
+say "    dngo start"
