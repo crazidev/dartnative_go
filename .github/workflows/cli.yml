@@ -1,12 +1,12 @@
 name: CLI Binaries (ARM64)
 
-# Compiles a standalone native `dngo` bundle for Linux ARM64 using only the
+# Compiles a standalone native `dngo` executable for Linux ARM64 using only the
 # Dart SDK (no `dn` SDK or license key needed).
 #
-# Bundles glibc (`ld-linux-aarch64.so.1`, `libc.so.6`, `libm.so.6`,
-# `libresolv.so.2`) alongside `dngo.bin` with a POSIX `dngo` launcher so the
-# binary runs cleanly on both glibc distros (Debian/Ubuntu) and musl distros
-# (Alpine / iSH) without `gcompat` or missing-symbol errors like `fcntl64`.
+# Also builds a tiny musl `libfcntl64_shim.so` inside Alpine ARM64 and wraps
+# `dngo.bin` in a POSIX launcher that preloads the shim on musl/Alpine (such as
+# iSH with `gcompat`, where `gcompat` omits glibc's `fcntl64` symbol). On glibc
+# distros (Debian/Ubuntu), `dngo.bin` runs directly.
 
 on:
   workflow_dispatch:
@@ -56,40 +56,45 @@ jobs:
           restore-keys: |
             dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Compile dngo AOT snapshot (linux-arm64)
+      - name: Compile dngo (linux-arm64)
         run: |
           set -euo pipefail
-          dart tool/build_cli.dart --aot-snapshot -o dist/dngo/dngo.aot
+          dart tool/build_cli.dart -o dist/dngo/dngo.bin
+          chmod +x dist/dngo/dngo.bin
 
-      - name: Bundle dartaotruntime and self-contained glibc
+      - name: Build Alpine musl fcntl64 shim and launcher
         run: |
           set -euo pipefail
-          mkdir -p dist/dngo/lib
-
-          dart_bin_dir="$(dirname "$(readlink -f "$(command -v dart)")")"
-          cp -L "$dart_bin_dir/dartaotruntime" dist/dngo/dartaotruntime
-          chmod +x dist/dngo/dartaotruntime
-
-          cp -L /lib/ld-linux-aarch64.so.1 dist/dngo/lib/ld-linux-aarch64.so.1
-          cp -L /lib/aarch64-linux-gnu/libc.so.6 dist/dngo/lib/libc.so.6
-          cp -L /lib/aarch64-linux-gnu/libm.so.6 dist/dngo/lib/libm.so.6
-          if [ -e /lib/aarch64-linux-gnu/libresolv.so.2 ]; then
-            cp -L /lib/aarch64-linux-gnu/libresolv.so.2 dist/dngo/lib/libresolv.so.2
-          fi
-          chmod +x dist/dngo/lib/ld-linux-aarch64.so.1
+          docker run --rm -v "$PWD/dist/dngo:/out" alpine:latest sh -eu -c '
+            apk add --no-cache gcc musl-dev
+            printf "%s\n" \
+              "#include <fcntl.h>" \
+              "#include <stdarg.h>" \
+              "int fcntl64(int fd, int cmd, ...) {" \
+              "  va_list ap;" \
+              "  va_start(ap, cmd);" \
+              "  unsigned long arg = va_arg(ap, unsigned long);" \
+              "  va_end(ap);" \
+              "  return fcntl(fd, cmd, arg);" \
+              "}" > /tmp/fcntl64_shim.c
+            gcc -shared -fPIC -O2 -o /out/libfcntl64_shim.so /tmp/fcntl64_shim.c
+          '
 
           cat > dist/dngo/dngo <<'EOF'
           #!/bin/sh
           set -e
           SELF="$(readlink -f "$0")"
           DIR="$(dirname "$SELF")"
-          exec "$DIR/lib/ld-linux-aarch64.so.1" --library-path "$DIR/lib" "$DIR/dartaotruntime" "$DIR/dngo.aot" "$@"
+          if [ -e /etc/alpine-release ] || [ -e /lib/ld-musl-aarch64.so.1 ]; then
+            export LD_PRELOAD="$DIR/libfcntl64_shim.so${LD_PRELOAD:+:$LD_PRELOAD}"
+          fi
+          exec "$DIR/dngo.bin" "$@"
           EOF
           chmod +x dist/dngo/dngo
 
           uname -m
-          file dist/dngo/dartaotruntime dist/dngo/dngo.aot
-          ls -lh dist/dngo dist/dngo/lib
+          file dist/dngo/dngo.bin dist/dngo/libfcntl64_shim.so
+          ls -lh dist/dngo
 
       - name: Package archive (tar.gz)
         run: |
@@ -99,10 +104,17 @@ jobs:
           (cd release && sha256sum dngo-linux-arm64.tar.gz > dngo-linux-arm64.tar.gz.sha256)
           cat release/dngo-linux-arm64.tar.gz.sha256
 
-      - name: Smoke test on bare Alpine Linux (musl, no gcompat)
+      - name: Smoke test on Ubuntu ARM64 (glibc)
+        run: |
+          set -euo pipefail
+          ./dist/dngo/dngo version
+          ./dist/dngo/dngo help > /dev/null
+
+      - name: Smoke test on Alpine Linux ARM64 (musl + gcompat)
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD/release:/work:ro" alpine:latest sh -eu -c '
+            apk add --no-cache gcompat
             tar -xzf /work/dngo-linux-arm64.tar.gz -C /usr/local/lib
             ln -sf /usr/local/lib/dngo/dngo /usr/local/bin/dngo
             dngo version
