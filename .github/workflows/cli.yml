@@ -1,16 +1,46 @@
-name: CLI Binaries (ARM64)
+name: CLI Binaries
 
-# Compiles a standalone native `dngo` executable for Linux ARM64 using only the
-# Dart SDK (no `dn` SDK or license key needed).
+# Compiles standalone native `dngo` executables across Linux, macOS, and
+# Windows CPU architectures using only the Dart SDK (no `dn` SDK or license
+# key needed).
 #
-# Also builds a tiny musl `libfcntl64_shim.so` inside Alpine ARM64 and wraps
-# `dngo.bin` in a POSIX launcher that preloads the shim on musl/Alpine (such as
-# iSH with `gcompat`, where `gcompat` omits glibc's `fcntl64` symbol). On glibc
-# distros (Debian/Ubuntu), `dngo.bin` runs directly.
+# - Linux ARM64 & x64 bundles include a tiny Alpine musl `libfcntl64_shim.so`
+#   and a POSIX launcher so `dngo` works on both glibc (Debian/Ubuntu) and
+#   Alpine (`musl` + `gcompat`).
+# - All tarballs unpack to `dngo/dngo`, matching `install.sh`.
+# - On `v*` tag pushes (or manual `workflow_dispatch` with `publish_release`),
+#   publishes every archive, `.sha256` checksum, `SHA256SUMS.txt`, and
+#   `install.sh` to GitHub Releases.
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform to build
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - linux-arm64
+          - linux-x64
+          - linux-arm
+          - linux-riscv64
+          - macos-arm64
+          - macos-x64
+          - windows-x64
+      publish_release:
+        description: Publish built binaries + install.sh to a GitHub Release
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: Tag for GitHub Release (used when publish_release=true, e.g. v0.1.0)
+        required: false
+        default: ""
+        type: string
   push:
+    tags: ["v*"]
     branches: ["**"]
     paths:
       - "bin/**"
@@ -21,6 +51,22 @@ on:
       - "third_party/tom_d4rt_ast/**"
       - "tool/build_cli.dart"
       - "tool/sync_versions.dart"
+      - "install.sh"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - ".github/workflows/cli.yml"
+  pull_request:
+    paths:
+      - "bin/**"
+      - "lib/src/cli/**"
+      - "lib/src/prebuild/**"
+      - "pkgs/dngo_api/**"
+      - "pkgs/dngo_config/**"
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/build_cli.dart"
+      - "tool/sync_versions.dart"
+      - "install.sh"
       - "pubspec.yaml"
       - "pubspec.lock"
       - "dn_plugins.lock"
@@ -30,14 +76,87 @@ permissions:
   contents: read
 
 concurrency:
-  group: cli-arm64-${{ github.ref }}
-  cancel-in-progress: true
+  group: cli-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-linux-arm64:
-    name: Build & test dngo (linux-arm64)
-    runs-on: ubuntu-24.04-arm
+  build:
+    name: Build dngo (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target_os: ""
+            target_arch: ""
+            ext: ""
+            archive: tar.gz
+            alpine_shim: true
+            smoke_test: true
+            pr_check: true
+          - name: linux-x64
+            os: ubuntu-latest
+            target_os: ""
+            target_arch: ""
+            ext: ""
+            archive: tar.gz
+            alpine_shim: true
+            smoke_test: true
+            pr_check: true
+          - name: linux-arm
+            os: ubuntu-latest
+            target_os: linux
+            target_arch: arm
+            ext: ""
+            archive: tar.gz
+            alpine_shim: false
+            smoke_test: false
+            pr_check: false
+          - name: linux-riscv64
+            os: ubuntu-latest
+            target_os: linux
+            target_arch: riscv64
+            ext: ""
+            archive: tar.gz
+            alpine_shim: false
+            smoke_test: false
+            pr_check: false
+          - name: macos-arm64
+            os: macos-latest
+            target_os: ""
+            target_arch: ""
+            ext: ""
+            archive: tar.gz
+            alpine_shim: false
+            smoke_test: true
+            pr_check: false
+          - name: macos-x64
+            os: macos-15-intel
+            target_os: ""
+            target_arch: ""
+            ext: ""
+            archive: tar.gz
+            alpine_shim: false
+            smoke_test: true
+            pr_check: false
+          - name: windows-x64
+            os: windows-latest
+            target_os: ""
+            target_arch: ""
+            ext: ".exe"
+            archive: zip
+            alpine_shim: false
+            smoke_test: true
+            pr_check: false
+
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+        (inputs.target == 'all' || inputs.target == matrix.name)) ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && matrix.pr_check)
 
     steps:
       - name: Check out repository
@@ -48,7 +167,8 @@ jobs:
         with:
           sdk: stable
 
-      - name: Cache pub packages
+      - name: Cache pub packages (Unix)
+        if: runner.os != 'Windows'
         uses: actions/cache@v4
         with:
           path: ~/.pub-cache
@@ -56,13 +176,39 @@ jobs:
           restore-keys: |
             dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Compile dngo (linux-arm64)
+      - name: Cache pub packages (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Pub\Cache
+          key: dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Compile dngo (${{ matrix.name }})
+        shell: bash
         run: |
           set -euo pipefail
-          dart tool/build_cli.dart -o dist/dngo/dngo.bin
-          chmod +x dist/dngo/dngo.bin
+          if [ "${{ matrix.alpine_shim }}" = "true" ]; then
+            out="dist/dngo/dngo.bin"
+          else
+            out="dist/dngo/dngo${{ matrix.ext }}"
+          fi
+          args=(-o "$out")
+          if [ -n "${{ matrix.target_os }}" ]; then
+            args+=("--target-os=${{ matrix.target_os }}")
+          fi
+          if [ -n "${{ matrix.target_arch }}" ]; then
+            args+=("--target-arch=${{ matrix.target_arch }}")
+          fi
+          dart tool/build_cli.dart "${args[@]}"
+          if [ "${{ runner.os }}" != "Windows" ]; then
+            chmod +x "$out"
+          fi
 
       - name: Build Alpine musl fcntl64 shim and launcher
+        if: matrix.alpine_shim
+        shell: bash
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD/dist/dngo:/out" alpine:latest sh -eu -c '
@@ -85,37 +231,63 @@ jobs:
           set -e
           SELF="$(readlink -f "$0")"
           DIR="$(dirname "$SELF")"
-          if [ -e /etc/alpine-release ] || [ -e /lib/ld-musl-aarch64.so.1 ]; then
+          if [ -e /etc/alpine-release ] || [ -e /lib/ld-musl-aarch64.so.1 ] || [ -e /lib/ld-musl-x86_64.so.1 ]; then
             export LD_PRELOAD="$DIR/libfcntl64_shim.so${LD_PRELOAD:+:$LD_PRELOAD}"
           fi
           exec "$DIR/dngo.bin" "$@"
           EOF
           chmod +x dist/dngo/dngo
 
+      - name: Inspect binary
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
           uname -m
-          file dist/dngo/dngo.bin dist/dngo/libfcntl64_shim.so
+          file dist/dngo/*
           ls -lh dist/dngo
 
+      - name: Smoke test binary
+        if: matrix.smoke_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./dist/dngo/dngo${{ matrix.ext }} version
+          ./dist/dngo/dngo${{ matrix.ext }} help > /dev/null
+
       - name: Package archive (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
-          tar -czf release/dngo-linux-arm64.tar.gz -C dist dngo
-          (cd release && sha256sum dngo-linux-arm64.tar.gz > dngo-linux-arm64.tar.gz.sha256)
-          cat release/dngo-linux-arm64.tar.gz.sha256
+          tar -czf "release/dngo-${{ matrix.name }}.tar.gz" -C dist dngo
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd release && sha256sum "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
+          else
+            (cd release && shasum -a 256 "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
+          fi
+          cat "release/dngo-${{ matrix.name }}.tar.gz.sha256"
 
-      - name: Smoke test on Ubuntu ARM64 (glibc)
+      - name: Package archive (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
         run: |
-          set -euo pipefail
-          ./dist/dngo/dngo version
-          ./dist/dngo/dngo help > /dev/null
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $zip = "release/dngo-${{ matrix.name }}.zip"
+          Compress-Archive -Path "dist/dngo/dngo.exe" -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  dngo-${{ matrix.name }}.zip" | Out-File -Encoding ascii -NoNewline "$zip.sha256"
+          Get-Content "$zip.sha256"
 
-      - name: Smoke test on Alpine Linux ARM64 (musl + gcompat)
+      - name: Smoke test on Alpine Linux (musl + gcompat)
+        if: matrix.alpine_shim
+        shell: bash
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD/release:/work:ro" alpine:latest sh -eu -c '
             apk add --no-cache gcompat
-            tar -xzf /work/dngo-linux-arm64.tar.gz -C /usr/local/lib
+            tar -xzf "/work/dngo-${{ matrix.name }}.tar.gz" -C /usr/local/lib
             ln -sf /usr/local/lib/dngo/dngo /usr/local/bin/dngo
             dngo version
             dngo help > /dev/null
@@ -124,9 +296,78 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dngo-linux-arm64
+          name: dngo-${{ matrix.name }}
           path: |
-            release/dngo-linux-arm64.tar.gz
-            release/dngo-linux-arm64.tar.gz.sha256
+            release/dngo-${{ matrix.name }}.*
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Publish CLI to GitHub Releases
+    needs: build
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download all CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dngo-*
+          path: release
+          merge-multiple: true
+
+      - name: Build combined SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            tag="${{ inputs.release_tag }}"
+          else
+            ver="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\"'" | cut -d+ -f1)"
+            tag="v${ver}"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing release tag: $tag"
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp install.sh release/install.sh
+          shopt -s nullglob
+          assets=(
+            release/dngo-*.tar.gz
+            release/dngo-*.zip
+            release/dngo-*.sha256
+            release/SHA256SUMS.txt
+            release/install.sh
+          )
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "DartNative Go CLI $TAG" \
+              --generate-notes \
+              "${assets[@]}"
+          fi
