@@ -91,7 +91,7 @@ Future<void> main(List<String> args) async {
 
     final compileArgs = <String>[
       'compile',
-      'exe',
+      if (options.aotSnapshot) 'aot-snapshot' else 'exe',
       if (options.targetOs != null) '--target-os=${options.targetOs}',
       if (options.targetArch != null) '--target-arch=${options.targetArch}',
       'bin/dngo.dart',
@@ -129,6 +129,7 @@ class _BuildOptions {
     required this.outputPath,
     required this.targetOs,
     required this.targetArch,
+    required this.aotSnapshot,
     required this.keepStage,
     required this.showHelp,
   });
@@ -136,6 +137,7 @@ class _BuildOptions {
   final String outputPath;
   final String? targetOs;
   final String? targetArch;
+  final bool aotSnapshot;
   final bool keepStage;
   final bool showHelp;
 
@@ -143,6 +145,7 @@ class _BuildOptions {
     var outputPath = Platform.isWindows ? 'dist/dngo.exe' : 'dist/dngo';
     String? targetOs;
     String? targetArch;
+    var aotSnapshot = false;
     var keepStage = false;
     var showHelp = false;
 
@@ -150,6 +153,8 @@ class _BuildOptions {
       final arg = args[i];
       if (arg == '-h' || arg == '--help') {
         showHelp = true;
+      } else if (arg == '--aot-snapshot') {
+        aotSnapshot = true;
       } else if (arg == '--keep-stage') {
         keepStage = true;
       } else if ((arg == '-o' || arg == '--output') && i + 1 < args.length) {
@@ -175,6 +180,7 @@ class _BuildOptions {
       outputPath: outputPath,
       targetOs: targetOs,
       targetArch: targetArch,
+      aotSnapshot: aotSnapshot,
       keepStage: keepStage,
       showHelp: showHelp,
     );
@@ -186,7 +192,8 @@ void _printUsage() {
 Usage: dart tool/build_cli.dart [options]
 
 Options:
-  -o, --output=<path>      Output binary path (default: dist/dngo or dist/dngo.exe)
+  -o, --output=<path>      Output binary/snapshot path (default: dist/dngo or dist/dngo.exe)
+      --aot-snapshot       Emit an AOT snapshot (.aot) instead of a self-contained exe
       --target-os=<os>     Cross-compile target OS (linux)
       --target-arch=<arch> Cross-compile target arch (arm, arm64, riscv64, x64)
       --keep-stage         Keep the temporary staging directory after build
