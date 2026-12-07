@@ -1,0 +1,93 @@
+name: CLI Binaries (ARM64)
+
+# Compiles a standalone native `dngo` executable for Linux ARM64 using only
+# the Dart SDK (no `dn` SDK or license key needed), then smoke-tests it on a
+# native ARM64 runner and uploads the packaged binary as a workflow artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths:
+      - "bin/**"
+      - "lib/src/cli/**"
+      - "lib/src/prebuild/**"
+      - "pkgs/dngo_api/**"
+      - "pkgs/dngo_config/**"
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/build_cli.dart"
+      - "tool/sync_versions.dart"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - ".github/workflows/cli.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PUB_CACHE: ${{ runner.temp }}/pub-cache
+
+jobs:
+  build-linux-arm64:
+    name: Build & test dngo (linux-arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Compile dngo (linux-arm64)
+        run: |
+          set -euo pipefail
+          dart tool/build_cli.dart -o dist/dngo
+
+      - name: Inspect binary
+        run: |
+          set -euo pipefail
+          chmod +x dist/dngo
+          uname -m
+          file dist/dngo
+          ls -lh dist/dngo
+
+      - name: Smoke test binary on ARM64
+        run: |
+          set -euo pipefail
+          ./dist/dngo version
+          ./dist/dngo help > /dev/null
+
+      - name: Package archive (tar.gz)
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          tar -czf release/dngo-linux-arm64.tar.gz -C dist dngo
+          (cd release && sha256sum dngo-linux-arm64.tar.gz > dngo-linux-arm64.tar.gz.sha256)
+          cat release/dngo-linux-arm64.tar.gz.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-linux-arm64
+          path: |
+            release/dngo-linux-arm64.tar.gz
+            release/dngo-linux-arm64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
