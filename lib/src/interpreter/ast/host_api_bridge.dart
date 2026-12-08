@@ -94,6 +94,11 @@ ast.BridgedClass _hostClass() {
           _boolArg(positional, named, 'enabled'),
         );
       },
+      'setShakeToShowDevtoolsEnabled': (visitor, positional, named, typeArgs) {
+        return DartGoHost.setShakeToShowDevtoolsEnabled(
+          _boolArg(positional, named, 'enabled'),
+        );
+      },
       'devtoolVisibleFor': (visitor, positional, named, typeArgs) {
         return DartGoHost.devtoolVisibleFor(
           _stringArg(positional, named, 'projectUrl'),
@@ -158,6 +163,8 @@ ast.BridgedClass _hostClass() {
           DartGoHost.agenticRemoteControlEnabled,
       'allowScreenshotEnabled': (visitor) => DartGoHost.allowScreenshotEnabled,
       'readRuntimeLogsEnabled': (visitor) => DartGoHost.readRuntimeLogsEnabled,
+      'shakeToShowDevtoolsEnabled': (visitor) =>
+          DartGoHost.shakeToShowDevtoolsEnabled,
     },
     staticMethodSignatures: {
       'discover': 'Future<List<DartGoProject>> discover()',
@@ -187,6 +194,8 @@ ast.BridgedClass _hostClass() {
           'Future<void> setAllowScreenshotEnabled(bool enabled)',
       'setReadRuntimeLogsEnabled':
           'Future<void> setReadRuntimeLogsEnabled(bool enabled)',
+      'setShakeToShowDevtoolsEnabled':
+          'Future<void> setShakeToShowDevtoolsEnabled(bool enabled)',
       'devtoolVisibleFor': 'bool devtoolVisibleFor(String projectUrl)',
       'setDevtoolVisibleFor':
           'Future<void> setDevtoolVisibleFor(String projectUrl, bool visible)',
@@ -218,6 +227,7 @@ ast.BridgedClass _hostClass() {
       'agenticRemoteControlEnabled': 'bool get agenticRemoteControlEnabled',
       'allowScreenshotEnabled': 'bool get allowScreenshotEnabled',
       'readRuntimeLogsEnabled': 'bool get readRuntimeLogsEnabled',
+      'shakeToShowDevtoolsEnabled': 'bool get shakeToShowDevtoolsEnabled',
     },
   );
 }

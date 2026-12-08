@@ -180,6 +180,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// Whether runtime/console logs are forwarded over WS to the dev server.
   bool _readRuntimeLogsEnabled = ReadRuntimeLogsStorage.currentEnabled;
 
+  /// Whether shaking the device opens the DevTools sheet.
+  bool _shakeToShowDevtoolsEnabled = ShakeToShowDevtoolsStorage.current;
+
   /// Root repaint boundary key used as a cross-platform screenshot fallback
   /// when the native window-capture symbol is unavailable.
   final GlobalKey _screenshotBoundaryKey = GlobalKey();
@@ -306,6 +309,8 @@ class _DartNativeGoState extends State<DartNativeGo> {
       writeReadRuntimeLogs: _setReadRuntimeLogs,
       readDevtoolVisible: DevtoolVisibilityStorage.isVisible,
       writeDevtoolVisible: _setDevtoolVisibleForProject,
+      readShakeToShowDevtools: () => _shakeToShowDevtoolsEnabled,
+      writeShakeToShowDevtools: _setShakeToShowDevtools,
     );
     DartGoHost.bind(_hostBinding);
     DartGoLogger.logSink = (msg, {level = 'INFO'}) {
@@ -572,11 +577,13 @@ class _DartNativeGoState extends State<DartNativeGo> {
     );
     final allowScreenshot = await AllowScreenshotStorage.loadEnabled();
     final readRuntimeLogs = await ReadRuntimeLogsStorage.loadEnabled();
+    final shakeToShowDevtools = await ShakeToShowDevtoolsStorage.loadEnabled();
     if (!mounted) return;
     _agenticRemoteControlEnabled = remoteControl;
     _sessionAgenticControlEnabled = remoteControl;
     _allowScreenshotEnabled = allowScreenshot;
     _readRuntimeLogsEnabled = readRuntimeLogs;
+    _shakeToShowDevtoolsEnabled = shakeToShowDevtools;
     if (remoteControl && savedMode != KeepAliveMode.off) {
       await _applyKeepAlive(savedMode);
     } else {
@@ -655,6 +662,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
     await ReadRuntimeLogsStorage.saveEnabled(enabled);
     if (!mounted) return;
     _publishPreview();
+    _hostBinding.notify();
+  }
+
+  Future<void> _setShakeToShowDevtools(bool enabled) async {
+    _shakeToShowDevtoolsEnabled = enabled;
+    await ShakeToShowDevtoolsStorage.saveEnabled(enabled);
+    if (!mounted) return;
+    setState(() {});
     _hostBinding.notify();
   }
 
@@ -2168,6 +2183,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
         return ShellThemeScope(
           child: DevToolOverlay(
             isEnabled: devToolsEnabled,
+            shakeEnabled: _shakeToShowDevtoolsEnabled,
             appName: s.appName,
             appVersion: s.appVersion,
             serverUrl: s.serverUrl,

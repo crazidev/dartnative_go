@@ -6,6 +6,8 @@ import 'package:dartnative/dartnative.dart';
 
 typedef _ShakeCountNative = Int32 Function();
 typedef _ShakeCountDart = int Function();
+typedef _ShakeLifecycleNative = Int32 Function();
+typedef _ShakeLifecycleDart = int Function();
 
 typedef _MallocNative = Pointer<Void> Function(IntPtr size);
 typedef _MallocDart = Pointer<Void> Function(int size);
@@ -158,26 +160,50 @@ abstract class _ShakeBackend {
   void stop();
 }
 
-/// iOS backend powered by UIKit's `UIEvent.EventSubtype.motionShake` in
-/// `AppDelegate.motionEnded(_:with:)`, read via the `dn_shake_detector_count`
-/// monotonic counter (avoids ObjC swizzling and cross-thread FFI callbacks).
-class _IosShakeBackend implements _ShakeBackend {
+/// iOS backend powered by `CoreMotion` (`CMMotionManager`) + `AppDelegate.motionEnded`
+/// in `AppDelegate.swift`, read via the `dn_shake_detector_count` monotonic counter
+/// (avoids ObjC swizzling and cross-thread FFI callbacks).
+class _IosShakeBackend with WidgetsBindingObserver implements _ShakeBackend {
   Timer? _pollTimer;
+  _ShakeLifecycleDart? _startFn;
+  _ShakeLifecycleDart? _stopFn;
   _ShakeCountDart? _countFn;
+  VoidCallback? _onShake;
+  bool _observingLifecycle = false;
   int _lastCount = 0;
 
   @override
   void start(VoidCallback onShake) {
+    _onShake = onShake;
+    if (!_observingLifecycle) {
+      try {
+        WidgetsBinding.instance.addObserver(this);
+        _observingLifecycle = true;
+      } catch (_) {}
+    }
     if (_pollTimer != null) return;
     try {
       final lib = DynamicLibrary.process();
       if (!lib.providesSymbol('dn_shake_detector_count')) {
         return;
       }
+      if (lib.providesSymbol('dn_shake_detector_start')) {
+        _startFn = lib
+            .lookupFunction<_ShakeLifecycleNative, _ShakeLifecycleDart>(
+              'dn_shake_detector_start',
+            );
+      }
+      if (lib.providesSymbol('dn_shake_detector_stop')) {
+        _stopFn = lib
+            .lookupFunction<_ShakeLifecycleNative, _ShakeLifecycleDart>(
+              'dn_shake_detector_stop',
+            );
+      }
       final countFn = lib.lookupFunction<_ShakeCountNative, _ShakeCountDart>(
         'dn_shake_detector_count',
       );
       _countFn = countFn;
+      _startFn?.call();
       _lastCount = countFn();
       _pollTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
         final fn = _countFn;
@@ -185,7 +211,7 @@ class _IosShakeBackend implements _ShakeBackend {
         final current = fn();
         if (current != _lastCount) {
           _lastCount = current;
-          onShake();
+          _onShake?.call();
         }
       });
     } catch (_) {
@@ -195,9 +221,33 @@ class _IosShakeBackend implements _ShakeBackend {
 
   @override
   void stop() {
+    _onShake = null;
+    if (_observingLifecycle) {
+      try {
+        WidgetsBinding.instance.removeObserver(this);
+      } catch (_) {}
+      _observingLifecycle = false;
+    }
     _pollTimer?.cancel();
     _pollTimer = null;
+    try {
+      _stopFn?.call();
+    } catch (_) {}
+    _startFn = null;
+    _stopFn = null;
     _countFn = null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_onShake == null) return;
+    if (state == AppLifecycleState.resumed) {
+      _startFn?.call();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _stopFn?.call();
+    }
   }
 }
 

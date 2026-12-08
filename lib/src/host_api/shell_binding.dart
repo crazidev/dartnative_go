@@ -51,6 +51,8 @@ class ShellHostBinding implements DartGoHostBinding {
     required this.writeReadRuntimeLogs,
     required this.readDevtoolVisible,
     required this.writeDevtoolVisible,
+    required this.readShakeToShowDevtools,
+    required this.writeShakeToShowDevtools,
   });
 
   final List<host.DartGoProject> Function() readProjects;
@@ -96,6 +98,8 @@ class ShellHostBinding implements DartGoHostBinding {
   final bool Function(String projectUrl) readDevtoolVisible;
   final Future<void> Function(String projectUrl, bool visible)
   writeDevtoolVisible;
+  final bool Function() readShakeToShowDevtools;
+  final Future<void> Function(bool enabled) writeShakeToShowDevtools;
 
   final List<void Function()> _listeners = [];
 
@@ -308,6 +312,15 @@ class ShellHostBinding implements DartGoHostBinding {
   @override
   Future<void> setDevtoolVisibleFor(String projectUrl, bool visible) async {
     await writeDevtoolVisible(projectUrl, visible);
+    notify();
+  }
+
+  @override
+  bool get shakeToShowDevtoolsEnabled => readShakeToShowDevtools();
+
+  @override
+  Future<void> setShakeToShowDevtoolsEnabled(bool enabled) async {
+    await writeShakeToShowDevtools(enabled);
     notify();
   }
 

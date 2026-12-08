@@ -70,3 +70,40 @@ class DevtoolVisibilityStorage {
     _prefs = null;
   }
 }
+
+/// Global preference for shaking the physical device to open DevTools.
+///
+/// Defaults to `true` so shake-to-open works out of the box (including when the
+/// floating DevTools pill is hidden).
+class ShakeToShowDevtoolsStorage {
+  static const String kStorageKey = 'dartnative_go_shake_to_show_devtools';
+
+  static SharedPreferences? _prefs;
+  static bool _enabled = true;
+
+  static bool get current => _enabled;
+
+  static Future<bool> loadEnabled() async {
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      final value = prefs.getBool(kStorageKey);
+      if (value != null) {
+        _enabled = value;
+      }
+    } catch (_) {}
+    return _enabled;
+  }
+
+  static Future<void> saveEnabled(bool enabled) async {
+    _enabled = enabled;
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      await prefs.setBool(kStorageKey, enabled);
+    } catch (_) {}
+  }
+
+  static void resetForTesting([bool initial = true]) {
+    _enabled = initial;
+    _prefs = null;
+  }
+}

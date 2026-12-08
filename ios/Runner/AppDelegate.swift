@@ -1,6 +1,7 @@
 import UIKit
 import AVFoundation
 import CoreLocation
+import CoreMotion
 import UserNotifications
 import dartnative_ios
 
@@ -289,19 +290,89 @@ public func dnShowRichNotification(
   ) ? 1 : 0
 }
 
-/// Physical shake counter fed by `AppDelegate.motionEnded(_:with:)`
-/// (`UIEvent.EventSubtype.motionShake`, matching Expo Go).
+/// Physical shake detector modeled after Expo Go (`1.33g` threshold,
+/// 3 alternating directional spikes, `600ms` cooldown).
 ///
-/// Uses a simple monotonic counter polled by Dart rather than Objective-C
-/// swizzling or cross-language function pointer callbacks so shake detection
-/// cannot recurse or crash in AOT release builds.
+/// Uses `CMMotionManager` (`userAcceleration` with gravity already removed in
+/// 3D, falling back to raw `accelerometerData`) so physical shakes are caught
+/// regardless of which UIKit view is first responder, and also accepts
+/// `AppDelegate.motionEnded(_:with:)` for iOS Simulator `⌘⌃Z`.
+///
+/// Exposes a monotonic `Int32` counter (`dn_shake_detector_count`) polled by
+/// Dart so there is zero Objective-C swizzling and zero `NativeCallable` usage.
 private final class DNShakeDetector {
   static let shared = DNShakeDetector()
 
   private let lock = NSLock()
+  private let motionManager = CMMotionManager()
+  private lazy var motionQueue: OperationQueue = {
+    let q = OperationQueue()
+    q.name = "com.dartnativego.shake"
+    q.maxConcurrentOperationCount = 1
+    return q
+  }()
+
   private var shakeCount: Int32 = 0
   private var lastShakeTime: TimeInterval = 0
+  private var lastSampleTime: TimeInterval = 0
+  private var accelerationX: Double = 0
+  private var accelerationY: Double = 0
+  private var accelerationZ: Double = 0
+  private var numShakes: Int = 0
+  private var isRunning = false
+
+  private let requiredForceG: Double = 1.33
+  private let minRecordedShakes: Int = 3
   private let cooldownSeconds: TimeInterval = 0.6
+  private let windowSeconds: TimeInterval = 1.5
+
+  func start() -> Bool {
+    lock.lock()
+    if isRunning {
+      lock.unlock()
+      return true
+    }
+    isRunning = true
+    resetLocked()
+    lock.unlock()
+
+    if motionManager.isDeviceMotionAvailable {
+      motionManager.deviceMotionUpdateInterval = 0.05
+      motionManager.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
+        guard let acc = data?.userAcceleration else { return }
+        self?.processAcceleration(x: acc.x, y: acc.y, z: acc.z)
+      }
+      return true
+    }
+
+    if motionManager.isAccelerometerAvailable {
+      motionManager.accelerometerUpdateInterval = 0.05
+      motionManager.startAccelerometerUpdates(to: motionQueue) { [weak self] data, _ in
+        guard let acc = data?.acceleration else { return }
+        self?.processAcceleration(x: acc.x, y: acc.y, z: acc.z + 1.0)
+      }
+      return true
+    }
+
+    return true
+  }
+
+  func stop() {
+    lock.lock()
+    let wasRunning = isRunning
+    isRunning = false
+    resetLocked()
+    lock.unlock()
+
+    if wasRunning {
+      if motionManager.isDeviceMotionActive {
+        motionManager.stopDeviceMotionUpdates()
+      }
+      if motionManager.isAccelerometerActive {
+        motionManager.stopAccelerometerUpdates()
+      }
+    }
+  }
 
   func recordShake() {
     let now = ProcessInfo.processInfo.systemUptime
@@ -311,6 +382,7 @@ private final class DNShakeDetector {
       return
     }
     lastShakeTime = now
+    resetLocked()
     shakeCount &+= 1
   }
 
@@ -319,6 +391,59 @@ private final class DNShakeDetector {
     defer { lock.unlock() }
     return shakeCount
   }
+
+  private func processAcceleration(x: Double, y: Double, z: Double) {
+    let now = ProcessInfo.processInfo.systemUptime
+    lock.lock()
+    defer { lock.unlock() }
+
+    if !isRunning { return }
+    if now - lastShakeTime < cooldownSeconds {
+      return
+    }
+    if numShakes > 0 && lastSampleTime > 0 && (now - lastSampleTime) > windowSeconds {
+      resetLocked()
+    }
+
+    if abs(x) > requiredForceG && x * accelerationX <= 0 {
+      numShakes += 1
+      accelerationX = x
+      lastSampleTime = now
+    } else if abs(y) > requiredForceG && y * accelerationY <= 0 {
+      numShakes += 1
+      accelerationY = y
+      lastSampleTime = now
+    } else if abs(z) > requiredForceG && z * accelerationZ <= 0 {
+      numShakes += 1
+      accelerationZ = z
+      lastSampleTime = now
+    }
+
+    if numShakes >= minRecordedShakes {
+      resetLocked()
+      lastShakeTime = now
+      shakeCount &+= 1
+    }
+  }
+
+  private func resetLocked() {
+    numShakes = 0
+    accelerationX = 0
+    accelerationY = 0
+    accelerationZ = 0
+    lastSampleTime = 0
+  }
+}
+
+@_cdecl("dn_shake_detector_start")
+public func dnShakeDetectorStart() -> Int32 {
+  return DNShakeDetector.shared.start() ? 1 : 0
+}
+
+@_cdecl("dn_shake_detector_stop")
+public func dnShakeDetectorStop() -> Int32 {
+  DNShakeDetector.shared.stop()
+  return 1
 }
 
 @_cdecl("dn_shake_detector_count")

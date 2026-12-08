@@ -36,6 +36,9 @@ class HostSettingsTab extends StatelessWidget {
   final bool remoteNotifications;
   final Function onToggleRemoteNotifications;
 
+  final bool shakeToShowDevtools;
+  final Function onToggleShakeToShowDevtools;
+
   final List<String> statLabels;
   final List<String> statValues;
 
@@ -57,6 +60,8 @@ class HostSettingsTab extends StatelessWidget {
     required this.onToggleAgentBanner,
     required this.remoteNotifications,
     required this.onToggleRemoteNotifications,
+    required this.shakeToShowDevtools,
+    required this.onToggleShakeToShowDevtools,
     required this.statLabels,
     required this.statValues,
   });
@@ -216,6 +221,45 @@ class HostSettingsTab extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+
+          const SizedBox(height: 24),
+
+          // ── DEVTOOLS ──────────────────────────────────────────────────────
+          _sectionHeader('DEVTOOLS', theme),
+          const SizedBox(height: 8),
+          DevToolContainers(
+            theme: theme,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'Shake to Show DevTools',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: theme.foreground,
+                    ),
+                  ),
+                  _infoButton(
+                    theme: theme,
+                    size: 16,
+                    onTap: () => _showInfo(
+                      context,
+                      'Shake to Show DevTools',
+                      'Shake your phone while a project is open to open '
+                          'the DevTools sheet — even when the floating '
+                          'DevTools pill is hidden.',
+                    ),
+                  ),
+                  const Spacer(),
+                  Switch(
+                    value: shakeToShowDevtools,
+                    onChanged: (v) => onToggleShakeToShowDevtools(v),
+                  ),
+                ],
+              ),
+            ],
           ),
 
           const SizedBox(height: 24),

@@ -232,6 +232,12 @@ abstract class DartGoHostBinding {
   /// [projectUrl]. The choice is stored per project.
   Future<void> setDevtoolVisibleFor(String projectUrl, bool visible);
 
+  /// Whether shaking the device opens the DevTools sheet. True by default.
+  bool get shakeToShowDevtoolsEnabled;
+
+  /// Enables or disables shake-to-open DevTools.
+  Future<void> setShakeToShowDevtoolsEnabled(bool enabled);
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -399,6 +405,12 @@ class DartGoHost {
     String projectUrl,
     bool visible,
   ) => _api.setDevtoolVisibleFor(projectUrl, visible);
+
+  static bool get shakeToShowDevtoolsEnabled =>
+      _api.shakeToShowDevtoolsEnabled;
+
+  static Future<void> setShakeToShowDevtoolsEnabled(bool enabled) =>
+      _api.setShakeToShowDevtoolsEnabled(enabled);
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

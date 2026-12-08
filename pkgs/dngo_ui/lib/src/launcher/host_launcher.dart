@@ -74,6 +74,7 @@ class _HostLauncherState extends State<HostLauncher>
   bool _readRuntimeLogs = false;
   String _keepAliveMode = 'Off';
   bool _devtoolVisible = true;
+  bool _shakeToShowDevtools = true;
   int currentTab = 0;
 
   /// True when this copy runs as an interpreted guest previewed by the shell.
@@ -156,6 +157,7 @@ class _HostLauncherState extends State<HostLauncher>
     _readRuntimeLogs = DartGoHost.readRuntimeLogsEnabled;
     _keepAliveMode = DartGoHost.keepAliveMode;
     _devtoolVisible = _devtoolVisibleFor(_serverUrl);
+    _shakeToShowDevtools = _readShakeToShowDevtools();
   }
 
   /// Per-project floating pill visibility, tolerating an unbound host.
@@ -165,6 +167,21 @@ class _HostLauncherState extends State<HostLauncher>
     } catch (_) {
       return true;
     }
+  }
+
+  bool _readShakeToShowDevtools() {
+    try {
+      return DartGoHost.shakeToShowDevtoolsEnabled;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  void _toggleShakeToShowDevtools(bool enabled) {
+    setState(() {
+      _shakeToShowDevtools = enabled;
+    });
+    _run(() => DartGoHost.setShakeToShowDevtoolsEnabled(enabled));
   }
 
   int get _themeIndex {
@@ -525,6 +542,8 @@ class _HostLauncherState extends State<HostLauncher>
                   onToggleRemoteNotifications: (v) => _run(
                     () => DartGoHost.setRemoteNotificationsEnabled(v == true),
                   ),
+                  shakeToShowDevtools: _shakeToShowDevtools,
+                  onToggleShakeToShowDevtools: _toggleShakeToShowDevtools,
                   statLabels: _statLabels,
                   statValues: [
                     DartGoHost.dartNativeVersion,

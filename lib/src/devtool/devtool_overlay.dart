@@ -91,6 +91,9 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// Whether the floating controls are active (gated until guest app mounts).
   final bool isEnabled;
 
+  /// Whether shaking the device opens the DevTools sheet.
+  final bool shakeEnabled;
+
   /// Guest failure surface (banner or error view) drawn above the routes but
   /// below the floating button, so DevTools stays reachable while an error is
   /// on screen. Positioned children are fine: this is a `Stack`.
@@ -121,6 +124,7 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     required this.onGoHome,
     required this.onReload,
     this.isEnabled = true,
+    this.shakeEnabled = true,
     this.cacheLabel,
     this.onClearCache,
     this.runtimeModes = const ['AST'],
@@ -159,17 +163,22 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         }
       },
     );
-    if (widget.isEnabled) _shakeDetector.start();
+    if (widget.isEnabled && widget.shakeEnabled) _shakeDetector.start();
   }
 
   @override
   void didUpdateWidget(covariant DevToolOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isEnabled == widget.isEnabled) return;
-    if (widget.isEnabled) {
-      _shakeDetector.start();
-    } else {
-      _shakeDetector.stop();
+    final wasShakeActive = oldWidget.isEnabled && oldWidget.shakeEnabled;
+    final isShakeActive = widget.isEnabled && widget.shakeEnabled;
+    if (wasShakeActive != isShakeActive) {
+      if (isShakeActive) {
+        _shakeDetector.start();
+      } else {
+        _shakeDetector.stop();
+      }
+    }
+    if (oldWidget.isEnabled != widget.isEnabled && !widget.isEnabled) {
       // Leaving the guest (Go Home, teardown, or a previewed UI that owns
       // DevTools): close any open sheet so it cannot outlive the surface it
       // belongs to.
