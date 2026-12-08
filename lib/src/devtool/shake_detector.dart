@@ -4,13 +4,8 @@ import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 
-typedef _ShakeCallbackNative = Void Function();
-typedef _ShakeStartNative =
-    Int32 Function(Pointer<NativeFunction<_ShakeCallbackNative>> callback);
-typedef _ShakeStartDart =
-    int Function(Pointer<NativeFunction<_ShakeCallbackNative>> callback);
-typedef _ShakeStopNative = Int32 Function();
-typedef _ShakeStopDart = int Function();
+typedef _ShakeCountNative = Int32 Function();
+typedef _ShakeCountDart = int Function();
 
 typedef _MallocNative = Pointer<Void> Function(IntPtr size);
 typedef _MallocDart = Pointer<Void> Function(int size);
@@ -163,34 +158,36 @@ abstract class _ShakeBackend {
   void stop();
 }
 
-/// iOS backend powered by UIKit's `UIEvent.EventSubtype.motionShake` via
-/// `dn_shake_detector_start` / `dn_shake_detector_stop` in `AppDelegate.swift`.
+/// iOS backend powered by UIKit's `UIEvent.EventSubtype.motionShake` in
+/// `AppDelegate.motionEnded(_:with:)`, read via the `dn_shake_detector_count`
+/// monotonic counter (avoids ObjC swizzling and cross-thread FFI callbacks).
 class _IosShakeBackend implements _ShakeBackend {
-  NativeCallable<_ShakeCallbackNative>? _callable;
-  _ShakeStopDart? _stopFn;
+  Timer? _pollTimer;
+  _ShakeCountDart? _countFn;
+  int _lastCount = 0;
 
   @override
   void start(VoidCallback onShake) {
-    if (_callable != null) return;
+    if (_pollTimer != null) return;
     try {
       final lib = DynamicLibrary.process();
-      if (!lib.providesSymbol('dn_shake_detector_start') ||
-          !lib.providesSymbol('dn_shake_detector_stop')) {
+      if (!lib.providesSymbol('dn_shake_detector_count')) {
         return;
       }
-      final startFn = lib.lookupFunction<_ShakeStartNative, _ShakeStartDart>(
-        'dn_shake_detector_start',
+      final countFn = lib.lookupFunction<_ShakeCountNative, _ShakeCountDart>(
+        'dn_shake_detector_count',
       );
-      _stopFn = lib.lookupFunction<_ShakeStopNative, _ShakeStopDart>(
-        'dn_shake_detector_stop',
-      );
-      final callable = NativeCallable<_ShakeCallbackNative>.listener(onShake);
-      _callable = callable;
-      final ok = startFn(callable.nativeFunction);
-      if (ok != 1) {
-        callable.close();
-        _callable = null;
-      }
+      _countFn = countFn;
+      _lastCount = countFn();
+      _pollTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+        final fn = _countFn;
+        if (fn == null) return;
+        final current = fn();
+        if (current != _lastCount) {
+          _lastCount = current;
+          onShake();
+        }
+      });
     } catch (_) {
       stop();
     }
@@ -198,16 +195,9 @@ class _IosShakeBackend implements _ShakeBackend {
 
   @override
   void stop() {
-    final stopFn = _stopFn;
-    _stopFn = null;
-    if (stopFn != null) {
-      try {
-        stopFn();
-      } catch (_) {}
-    }
-    final callable = _callable;
-    _callable = null;
-    callable?.close();
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _countFn = null;
   }
 }
 

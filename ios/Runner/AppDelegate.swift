@@ -1,7 +1,6 @@
 import UIKit
 import AVFoundation
 import CoreLocation
-import ObjectiveC
 import UserNotifications
 import dartnative_ios
 
@@ -9,6 +8,13 @@ import dartnative_ios
 @objc class AppDelegate: DartNativeAppDelegate {
   // Your app starts in lib/main.dart. Add native customizations here if
   // needed — see DartNativeAppDelegate for the overridable hooks.
+
+  override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+    super.motionEnded(motion, with: event)
+    if motion == .motionShake {
+      DNShakeDetector.shared.recordShake()
+    }
+  }
 }
 
 /// Background-location keep-alive used by the DartNative Go shell's
@@ -283,114 +289,39 @@ public func dnShowRichNotification(
   ) ? 1 : 0
 }
 
-/// Physical shake detector modeled after Expo Go / React Native
-/// (`UIEvent.EventSubtype.motionShake`).
+/// Physical shake counter fed by `AppDelegate.motionEnded(_:with:)`
+/// (`UIEvent.EventSubtype.motionShake`, matching Expo Go).
 ///
-/// Swizzles `UIWindow.motionEnded(_:with:)` once so shakes are caught anywhere
-/// in the app (including when a text field or modal is first responder, and on
-/// the iOS Simulator via Device → Shake / ⌘⌃Z) without replacing the root
-/// view controller or polling CoreMotion.
+/// Uses a simple monotonic counter polled by Dart rather than Objective-C
+/// swizzling or cross-language function pointer callbacks so shake detection
+/// cannot recurse or crash in AOT release builds.
 private final class DNShakeDetector {
   static let shared = DNShakeDetector()
 
-  typealias ShakeCallback = @convention(c) () -> Void
-
   private let lock = NSLock()
-  private var callback: ShakeCallback?
-  private var isSwizzled = false
+  private var shakeCount: Int32 = 0
   private var lastShakeTime: TimeInterval = 0
   private let cooldownSeconds: TimeInterval = 0.6
 
-  func start(callback: ShakeCallback?) -> Bool {
-    lock.lock()
-    self.callback = callback
-    let needsSwizzle = !isSwizzled
-    isSwizzled = true
-    lock.unlock()
-
-    if needsSwizzle {
-      let install = {
-        UIWindow.dnInstallShakeSwizzle()
-      }
-      if Thread.isMainThread {
-        install()
-      } else {
-        DispatchQueue.main.sync(execute: install)
-      }
-    }
-    return true
-  }
-
-  func stop() {
-    lock.lock()
-    callback = nil
-    lock.unlock()
-  }
-
-  func notifyShake() {
+  func recordShake() {
     let now = ProcessInfo.processInfo.systemUptime
     lock.lock()
-    guard let cb = callback else {
-      lock.unlock()
-      return
-    }
+    defer { lock.unlock() }
     if now - lastShakeTime < cooldownSeconds {
-      lock.unlock()
       return
     }
     lastShakeTime = now
-    lock.unlock()
-    cb()
+    shakeCount &+= 1
+  }
+
+  func count() -> Int32 {
+    lock.lock()
+    defer { lock.unlock() }
+    return shakeCount
   }
 }
 
-private extension UIWindow {
-  static func dnInstallShakeSwizzle() {
-    let originalSelector = #selector(UIResponder.motionEnded(_:with:))
-    let swizzledSelector = #selector(UIWindow.dn_motionEnded(_:with:))
-    guard
-      let originalMethod = class_getInstanceMethod(UIWindow.self, originalSelector),
-      let swizzledMethod = class_getInstanceMethod(UIWindow.self, swizzledSelector)
-    else {
-      return
-    }
-    let didAdd = class_addMethod(
-      UIWindow.self,
-      originalSelector,
-      method_getImplementation(swizzledMethod),
-      method_getTypeEncoding(swizzledMethod)
-    )
-    if didAdd {
-      class_replaceMethod(
-        UIWindow.self,
-        swizzledSelector,
-        method_getImplementation(originalMethod),
-        method_getTypeEncoding(originalMethod)
-      )
-    } else {
-      method_exchangeImplementations(originalMethod, swizzledMethod)
-    }
-  }
-
-  @objc dynamic func dn_motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-    // Dispatches via objc_msgSend to the original UIResponder.motionEnded(_:with:)
-    // implementation installed under this selector during swizzling.
-    dn_motionEnded(motion, with: event)
-    if motion == .motionShake {
-      DNShakeDetector.shared.notifyShake()
-    }
-  }
-}
-
-@_cdecl("dn_shake_detector_start")
-public func dnShakeDetectorStart(
-  _ callback: (@convention(c) () -> Void)?
-) -> Int32 {
-  return DNShakeDetector.shared.start(callback: callback) ? 1 : 0
-}
-
-@_cdecl("dn_shake_detector_stop")
-public func dnShakeDetectorStop() -> Int32 {
-  DNShakeDetector.shared.stop()
-  return 1
+@_cdecl("dn_shake_detector_count")
+public func dnShakeDetectorCount() -> Int32 {
+  return DNShakeDetector.shared.count()
 }
