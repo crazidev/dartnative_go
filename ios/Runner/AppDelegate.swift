@@ -96,34 +96,56 @@ public func dnKeepAliveAudioSessionStart() -> Int32 {
   }
 }
 
-/// Captures the active key window as PNG bytes for agentic remote control.
+/// Captures all visible windows of the active `UIWindowScene` as PNG bytes for
+/// agentic remote control.
 ///
-/// Uses non-deprecated iOS APIs (`UIWindowScene` key window +
-/// `UIGraphicsImageRenderer` + `drawHierarchy(in:afterScreenUpdates:)`, falling
-/// back to `layer.render(in:)` if `drawHierarchy` returns false).
+/// Flushes `CATransaction` and uses `drawHierarchy(in:afterScreenUpdates: true)`
+/// in the foreground so `CARenderServer` composites iOS 26 Liquid Glass
+/// (`UIGlassEffect` / `UIGlassContainerEffect`), `UIVisualEffectView`, floating
+/// `UITabBar`, and presented sheets accurately. Falls back to `layer.render(in:)`
+/// only if `drawHierarchy` returns false.
 private enum DNScreenshotCapturer {
-  static func activeKeyWindow() -> UIWindow? {
+  static func activeScene() -> UIWindowScene? {
     let scenes = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
-    let preferredScene =
-      scenes.first { $0.activationState == .foregroundActive }
+    return scenes.first { $0.activationState == .foregroundActive }
       ?? scenes.first { $0.activationState == .foregroundInactive }
       ?? scenes.first
-    return preferredScene?.windows.first(where: { $0.isKeyWindow })
-      ?? preferredScene?.windows.first
   }
 
-  static func capturePngOnMainThread(afterScreenUpdates: Bool) -> (data: Data, width: Int32, height: Int32)? {
-    guard let window = activeKeyWindow() else { return nil }
-    let bounds = window.bounds
+  static func visibleWindows(in scene: UIWindowScene) -> [UIWindow] {
+    return scene.windows
+      .filter { !$0.isHidden && $0.alpha > 0.01 && $0.bounds.width > 0 && $0.bounds.height > 0 }
+      .sorted { $0.windowLevel.rawValue < $1.windowLevel.rawValue }
+  }
+
+  static func capturePngOnMainThread() -> (data: Data, width: Int32, height: Int32)? {
+    guard let scene = activeScene() else { return nil }
+    let windows = visibleWindows(in: scene)
+    guard let baseWindow = windows.first(where: { $0.isKeyWindow }) ?? windows.first else {
+      return nil
+    }
+    let bounds = baseWindow.bounds
     guard bounds.width > 0, bounds.height > 0 else { return nil }
 
-    let format = UIGraphicsImageRendererFormat.default()
-    format.opaque = false
+    let isBackground = UIApplication.shared.applicationState == .background
+    let afterScreenUpdates = !isBackground
+    if afterScreenUpdates {
+      CATransaction.flush()
+    }
+
+    let format = UIGraphicsImageRendererFormat.preferred()
+    format.opaque = true
     let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
     let image = renderer.image { ctx in
-      if !window.drawHierarchy(in: bounds, afterScreenUpdates: afterScreenUpdates) {
-        window.layer.render(in: ctx.cgContext)
+      for window in windows {
+        let targetRect = window.frame.isEmpty ? bounds : window.frame
+        if !window.drawHierarchy(in: targetRect, afterScreenUpdates: afterScreenUpdates) {
+          ctx.cgContext.saveGState()
+          ctx.cgContext.translateBy(x: targetRect.origin.x, y: targetRect.origin.y)
+          window.layer.render(in: ctx.cgContext)
+          ctx.cgContext.restoreGState()
+        }
       }
     }
     guard let pngData = image.pngData(), !pngData.isEmpty else { return nil }
@@ -134,11 +156,11 @@ private enum DNScreenshotCapturer {
 
   static func capturePng() -> (data: Data, width: Int32, height: Int32)? {
     if Thread.isMainThread {
-      return capturePngOnMainThread(afterScreenUpdates: false)
+      return capturePngOnMainThread()
     }
     var result: (data: Data, width: Int32, height: Int32)?
     DispatchQueue.main.sync {
-      result = capturePngOnMainThread(afterScreenUpdates: true)
+      result = capturePngOnMainThread()
     }
     return result
   }
@@ -350,8 +372,9 @@ private extension UIWindow {
     }
   }
 
-  @objc func dn_motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-    // Calls the original UIWindow.motionEnded(_:with:) implementation.
+  @objc dynamic func dn_motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+    // Dispatches via objc_msgSend to the original UIResponder.motionEnded(_:with:)
+    // implementation installed under this selector during swizzling.
     dn_motionEnded(motion, with: event)
     if motion == .motionShake {
       DNShakeDetector.shared.notifyShake()
