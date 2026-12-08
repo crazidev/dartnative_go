@@ -175,6 +175,69 @@ abstract class DartGoHostBinding {
   /// Empties the on-device dependency cache.
   Future<void> clearDependencyCache();
 
+  /// Whether the in-app "Agent is working" banner is shown.
+  bool get agentBannerEnabled;
+
+  /// Shows or hides the agent banner.
+  Future<void> setAgentBannerEnabled(bool enabled);
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  bool get remoteNotificationsEnabled;
+
+  /// Enables native notifications (asks for permission the first time).
+  Future<void> setRemoteNotificationsEnabled(bool enabled);
+
+  /// How the shell keeps the app alive in the background: `off`,
+  /// `silentAudio`, or `location`.
+  String get keepAliveMode;
+
+  /// Selectable keep-alive modes, in display order.
+  List<String> get keepAliveModes;
+
+  /// Selects a keep-alive mode by name.
+  Future<void> setKeepAliveMode(String mode);
+
+  /// Whether agentic remote control is enabled (master toggle).
+  ///
+  /// When turned on, background keep-alive defaults to `Silent audio` if
+  /// currently off. When turned off, background keep-alive is stopped and
+  /// remote screenshot capture is denied.
+  bool get agenticRemoteControlEnabled;
+
+  /// Turns agentic remote control on or off.
+  Future<void> setAgenticRemoteControlEnabled(bool enabled);
+
+  /// Whether remote agents may capture a screenshot of the current app window.
+  ///
+  /// Off by default. Screenshot capture also requires
+  /// [agenticRemoteControlEnabled] to be true.
+  bool get allowScreenshotEnabled;
+
+  /// Turns remote screenshot capture on or off.
+  Future<void> setAllowScreenshotEnabled(bool enabled);
+
+  /// Whether runtime/console logs are forwarded to the dev server over WS.
+  ///
+  /// On by default.
+  bool get readRuntimeLogsEnabled;
+
+  /// Turns runtime/console log forwarding on or off.
+  Future<void> setReadRuntimeLogsEnabled(bool enabled);
+
+  /// Whether the floating DevTools pill is shown for the project at
+  /// [projectUrl]. True by default.
+  bool devtoolVisibleFor(String projectUrl);
+
+  /// Shows or hides the floating DevTools pill for the project at
+  /// [projectUrl]. The choice is stored per project.
+  Future<void> setDevtoolVisibleFor(String projectUrl, bool visible);
+
+  /// Whether shaking the device opens the DevTools sheet. True by default.
+  bool get shakeToShowDevtoolsEnabled;
+
+  /// Enables or disables shake-to-open DevTools.
+  Future<void> setShakeToShowDevtoolsEnabled(bool enabled);
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -301,6 +364,53 @@ class DartGoHost {
   static String get dependencyCacheLabel => _api.dependencyCacheLabel;
 
   static Future<void> clearDependencyCache() => _api.clearDependencyCache();
+
+  static bool get agentBannerEnabled => _api.agentBannerEnabled;
+
+  static Future<void> setAgentBannerEnabled(bool enabled) =>
+      _api.setAgentBannerEnabled(enabled);
+
+  static bool get remoteNotificationsEnabled => _api.remoteNotificationsEnabled;
+
+  static Future<void> setRemoteNotificationsEnabled(bool enabled) =>
+      _api.setRemoteNotificationsEnabled(enabled);
+
+  static String get keepAliveMode => _api.keepAliveMode;
+
+  static List<String> get keepAliveModes => _api.keepAliveModes;
+
+  static Future<void> setKeepAliveMode(String mode) =>
+      _api.setKeepAliveMode(mode);
+
+  static bool get agenticRemoteControlEnabled =>
+      _api.agenticRemoteControlEnabled;
+
+  static Future<void> setAgenticRemoteControlEnabled(bool enabled) =>
+      _api.setAgenticRemoteControlEnabled(enabled);
+
+  static bool get allowScreenshotEnabled => _api.allowScreenshotEnabled;
+
+  static Future<void> setAllowScreenshotEnabled(bool enabled) =>
+      _api.setAllowScreenshotEnabled(enabled);
+
+  static bool get readRuntimeLogsEnabled => _api.readRuntimeLogsEnabled;
+
+  static Future<void> setReadRuntimeLogsEnabled(bool enabled) =>
+      _api.setReadRuntimeLogsEnabled(enabled);
+
+  static bool devtoolVisibleFor(String projectUrl) =>
+      _api.devtoolVisibleFor(projectUrl);
+
+  static Future<void> setDevtoolVisibleFor(
+    String projectUrl,
+    bool visible,
+  ) => _api.setDevtoolVisibleFor(projectUrl, visible);
+
+  static bool get shakeToShowDevtoolsEnabled =>
+      _api.shakeToShowDevtoolsEnabled;
+
+  static Future<void> setShakeToShowDevtoolsEnabled(bool enabled) =>
+      _api.setShakeToShowDevtoolsEnabled(enabled);
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

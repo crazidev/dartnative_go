@@ -6,6 +6,31 @@ import 'device_name.dart';
 
 export 'device_name.dart' show appleModelDisplayName, resolveDeviceName;
 
+/// A notification pushed by the dev server over the live socket.
+class RemoteNotification {
+  final String id;
+  final String title;
+  final String body;
+  final String? level;
+  final String? icon;
+  final String? imageUrl;
+  final String? imageBase64;
+
+  const RemoteNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.level,
+    this.icon,
+    this.imageUrl,
+    this.imageBase64,
+  });
+
+  bool get hasImage =>
+      (imageBase64 != null && imageBase64!.trim().isNotEmpty) ||
+      (imageUrl != null && imageUrl!.trim().isNotEmpty);
+}
+
 /// Manages the real-time WebSocket connection to the DartNative Go dev server.
 class LiveConnection {
   final String serverUrl;
@@ -35,6 +60,23 @@ class LiveConnection {
   /// should drop interpreter state and evaluate fresh.
   final void Function()? onRestart;
 
+  /// Agent task state from the dev server. [working] is true while an agent is
+  /// editing; [completed] is set on the terminal message so the host can show
+  /// a short "finished" notice.
+  final void Function(bool working, String? task, {bool completed})?
+  onAgentState;
+
+  /// A remote notification pushed by the dev server (`POST /agent/notify`).
+  final void Function(RemoteNotification notification)? onNotification;
+
+  /// Fired when the dev server requests a screenshot of the current app window
+  /// (`POST /agent/screenshot`). The handler replies with
+  /// [sendScreenshotResponse].
+  final void Function(String requestId)? onScreenshotRequest;
+
+  /// Optional gate for [sendDeviceLog]. When provided and returning `false`,
+  /// runtime/console logs are not forwarded to the dev server.
+  final bool Function()? canSendLogs;
   WebSocket? _socket;
   bool _isDisposed = false;
   Completer<bool> _initialVerboseState = Completer<bool>();
@@ -63,6 +105,10 @@ class LiveConnection {
     this.onReconnected,
     this.autoReconnect = true,
     this.onRestart,
+    this.onAgentState,
+    this.onNotification,
+    this.onScreenshotRequest,
+    this.canSendLogs,
   }) : deviceName = (deviceName != null && deviceName.trim().isNotEmpty)
            ? deviceName.trim()
            : resolveDeviceName();
@@ -141,6 +187,39 @@ class LiveConnection {
               }
             } else if (type == 'restart') {
               onRestart?.call();
+            } else if (type == 'agent_state') {
+              onAgentState?.call(
+                data['working'] == true,
+                data['task']?.toString(),
+                completed: data['completed'] == true,
+              );
+            } else if (type == 'notify') {
+              final title = data['title']?.toString() ?? 'DartNative Go';
+              final body = data['body']?.toString() ?? '';
+              if (body.isNotEmpty) {
+                final rawImageUrl = data['imageUrl']?.toString().trim();
+                final rawImageBase64 = data['imageBase64']?.toString().trim();
+                onNotification?.call(
+                  RemoteNotification(
+                    id:
+                        data['id']?.toString() ??
+                        DateTime.now().millisecondsSinceEpoch.toString(),
+                    title: title,
+                    body: body,
+                    level: data['level']?.toString(),
+                    icon: data['icon']?.toString(),
+                    imageUrl: (rawImageUrl != null && rawImageUrl.isNotEmpty)
+                        ? rawImageUrl
+                        : null,
+                    imageBase64:
+                        (rawImageBase64 != null && rawImageBase64.isNotEmpty)
+                        ? rawImageBase64
+                        : null,
+                  ),
+                );
+              }
+            } else if (type == 'screenshot_request') {
+              onScreenshotRequest?.call(data['requestId']?.toString() ?? '');
             } else if (type == 'set_verbose') {
               final enabled = data['enabled'] == true;
               onSetVerbose?.call(enabled);
@@ -227,6 +306,8 @@ class LiveConnection {
   /// Sends device logs back to the dev server terminal.
   void sendDeviceLog(String message, {String level = 'INFO'}) {
     if (!isConnected) return;
+    final allowed = canSendLogs;
+    if (allowed != null && !allowed()) return;
     try {
       _socket?.add(
         jsonEncode({
@@ -298,6 +379,33 @@ class LiveConnection {
     } catch (_) {}
   }
 
+  /// Sends the outcome of a `screenshot_request` back to the dev server.
+  void sendScreenshotResponse(
+    String requestId, {
+    required bool ok,
+    String? pngBase64,
+    int? width,
+    int? height,
+    String? error,
+    String? message,
+  }) {
+    if (!isConnected) return;
+    try {
+      _socket?.add(
+        jsonEncode({
+          'type': 'screenshot_response',
+          'requestId': requestId,
+          'ok': ok,
+          'pngBase64': ?pngBase64,
+          'width': ?width,
+          'height': ?height,
+          'error': ?error,
+          'message': ?message,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+    } catch (_) {}
+  }
   /// Closes the connection and cancels any pending reconnect attempts.
   void disconnect() {
     _isDisposed = true;

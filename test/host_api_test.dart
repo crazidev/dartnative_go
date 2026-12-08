@@ -73,6 +73,35 @@ void main() {
     DartGoHost.unbind(fake);
     expect(DartGoHost.discover, throwsStateError);
   });
+
+  test('floating devtool visibility is per project', () async {
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.8:8088'), isTrue);
+
+    await DartGoHost.setDevtoolVisibleFor('http://10.0.0.8:8088', false);
+
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.8:8088'), isFalse);
+    expect(DartGoHost.devtoolVisibleFor('http://10.0.0.9:8088'), isTrue);
+  });
+
+  test('agent notice and keep-alive settings reach the binding', () async {
+    await DartGoHost.setAgentBannerEnabled(false);
+    await DartGoHost.setRemoteNotificationsEnabled(true);
+    await DartGoHost.setKeepAliveMode('Silent audio');
+    await DartGoHost.setAgenticRemoteControlEnabled(true);
+    await DartGoHost.setAllowScreenshotEnabled(true);
+    await DartGoHost.setReadRuntimeLogsEnabled(false);
+
+    expect(DartGoHost.agentBannerEnabled, isFalse);
+    expect(DartGoHost.remoteNotificationsEnabled, isTrue);
+    expect(DartGoHost.keepAliveMode, 'Silent audio');
+    expect(
+      DartGoHost.keepAliveModes,
+      ['Off', 'Silent audio', 'Background location'],
+    );
+    expect(DartGoHost.agenticRemoteControlEnabled, isTrue);
+    expect(DartGoHost.allowScreenshotEnabled, isTrue);
+    expect(DartGoHost.readRuntimeLogsEnabled, isFalse);
+  });
 }
 
 class _FakeHost implements DartGoHostBinding {
@@ -91,6 +120,13 @@ class _FakeHost implements DartGoHostBinding {
   bool reloaded = false;
   bool wentHome = false;
   bool cycledMode = false;
+  bool agentBanner = true;
+  bool remoteNotifications = false;
+  String keepAlive = 'Off';
+  bool agenticRemoteControl = false;
+  bool allowScreenshot = false;
+  bool readRuntimeLogs = true;
+  final Map<String, bool> devtoolVisible = {};
   final List<void Function()> listeners = [];
 
   @override
@@ -195,6 +231,70 @@ class _FakeHost implements DartGoHostBinding {
 
   @override
   Future<void> clearDependencyCache() async {}
+
+  @override
+  bool get agentBannerEnabled => agentBanner;
+
+  @override
+  Future<void> setAgentBannerEnabled(bool enabled) async {
+    agentBanner = enabled;
+  }
+
+  @override
+  bool get remoteNotificationsEnabled => remoteNotifications;
+
+  @override
+  Future<void> setRemoteNotificationsEnabled(bool enabled) async {
+    remoteNotifications = enabled;
+  }
+
+  @override
+  String get keepAliveMode => keepAlive;
+
+  @override
+  List<String> get keepAliveModes => const [
+    'Off',
+    'Silent audio',
+    'Background location',
+  ];
+
+  @override
+  Future<void> setKeepAliveMode(String mode) async {
+    keepAlive = mode;
+  }
+
+  @override
+  bool get agenticRemoteControlEnabled => agenticRemoteControl;
+
+  @override
+  Future<void> setAgenticRemoteControlEnabled(bool enabled) async {
+    agenticRemoteControl = enabled;
+  }
+
+  @override
+  bool get allowScreenshotEnabled => allowScreenshot;
+
+  @override
+  Future<void> setAllowScreenshotEnabled(bool enabled) async {
+    allowScreenshot = enabled;
+  }
+
+  @override
+  bool get readRuntimeLogsEnabled => readRuntimeLogs;
+
+  @override
+  Future<void> setReadRuntimeLogsEnabled(bool enabled) async {
+    readRuntimeLogs = enabled;
+  }
+
+  @override
+  bool devtoolVisibleFor(String projectUrl) =>
+      devtoolVisible[projectUrl] ?? true;
+
+  @override
+  Future<void> setDevtoolVisibleFor(String projectUrl, bool visible) async {
+    devtoolVisible[projectUrl] = visible;
+  }
 
   @override
   Future<String> setTheme(String mode) async {

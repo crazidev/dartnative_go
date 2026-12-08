@@ -5,6 +5,7 @@ import 'package:dngo_api/dngo_api.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../theme/host_ui_theme.dart';
+import 'agentic_control_section.dart';
 
 /// Major component of an Apple version string such as
 /// `Version 26.4.1 (Build 23E254a)`. Returns `0` when none is present.
@@ -45,6 +46,41 @@ class HostDevToolSheet extends StatefulWidget {
   final bool verbose;
   final Function? onToggleVerbose;
 
+  /// True when the active project is served by a live dev server (`dngo start`).
+  /// False for static previews built with `dngo build preview`, where Agentic
+  /// control is hidden.
+  final bool isDevServer;
+
+  /// Whether Agentic remote control is enabled globally in DartNative Go
+  /// Settings. When false, Agentic control cannot be turned on for any app.
+  final bool globalAgenticControlEnabled;
+
+  /// Whether Agentic control is currently toggled on for this app.
+  final bool agenticControlEnabled;
+  final Function? onToggleAgenticControl;
+
+  /// Whether remote agents may capture screenshots of the running app.
+  final bool allowScreenshot;
+  final Function? onToggleAllowScreenshot;
+
+  /// Whether runtime/console logs are shared with the dev server.
+  final bool shareLogs;
+  final Function? onToggleShareLogs;
+
+  /// Whether the in-app "Agent is working" banner is shown.
+  final bool agentBanner;
+  final Function? onToggleAgentBanner;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  final bool remoteNotifications;
+  final Function? onToggleRemoteNotifications;
+
+  /// Whether the floating DevTools pill is shown for this project. Turning the
+  /// switch off hides the pill until it is re-enabled from the project's
+  /// long-press sheet.
+  final bool devtoolButtonVisible;
+  final Function? onToggleDevtoolButton;
+
   /// Formatted dependency cache summary, or null to hide the section.
   final String? cacheLabel;
   final Function? onClearCache;
@@ -76,6 +112,14 @@ class HostDevToolSheet extends StatefulWidget {
     this.appVersion,
     required this.serverUrl,
     required this.isConnected,
+    this.isDevServer = true,
+    this.globalAgenticControlEnabled = false,
+    this.agenticControlEnabled = false,
+    this.onToggleAgenticControl,
+    this.allowScreenshot = false,
+    this.onToggleAllowScreenshot,
+    this.shareLogs = false,
+    this.onToggleShareLogs,
     this.runtimeModes = const ['AST'],
     this.selectedRuntimeModeIndex = 0,
     this.onSelectRuntimeMode,
@@ -84,6 +128,12 @@ class HostDevToolSheet extends StatefulWidget {
     this.onSelectTheme,
     this.verbose = false,
     this.onToggleVerbose,
+    this.agentBanner = true,
+    this.onToggleAgentBanner,
+    this.remoteNotifications = false,
+    this.onToggleRemoteNotifications,
+    this.devtoolButtonVisible = true,
+    this.onToggleDevtoolButton,
     this.cacheLabel,
     this.onClearCache,
     this.onRescan,
@@ -99,10 +149,18 @@ class HostDevToolSheet extends StatefulWidget {
   State<HostDevToolSheet> createState() => _HostDevToolSheetState();
 }
 
-class _HostDevToolSheetState extends State<HostDevToolSheet> {
+class _HostDevToolSheetState extends State<HostDevToolSheet>
+    with WidgetsBindingObserver {
   // ignore: unused_field, prefer_final_fields
   bool _isCacheCleared = false;
   late bool _verbose;
+  late bool _globalAgenticControlEnabled;
+  late bool _agenticControlEnabled;
+  late bool _allowScreenshot;
+  late bool _shareLogs;
+  late bool _agentBanner;
+  late bool _remoteNotifications;
+  late bool _devtoolButtonVisible;
   late int _selectedModeIndex;
   late int _selectedThemeIndex;
 
@@ -114,14 +172,31 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   @override
   void initState() {
     super.initState();
+    try {
+      WidgetsBinding.instance.addObserver(this);
+    } catch (_) {}
     _verbose = widget.verbose;
+    _globalAgenticControlEnabled = widget.globalAgenticControlEnabled;
+    _agenticControlEnabled =
+        widget.globalAgenticControlEnabled && widget.agenticControlEnabled;
+    _allowScreenshot = widget.allowScreenshot;
+    _shareLogs = widget.shareLogs;
+    _agentBanner = widget.agentBanner;
+    _remoteNotifications = widget.remoteNotifications;
+    _devtoolButtonVisible = widget.devtoolButtonVisible;
     _selectedModeIndex = widget.selectedRuntimeModeIndex;
     _selectedThemeIndex = widget.selectedThemeIndex;
     _isConnected = widget.isConnected;
     try {
-      DartGoHost.addListener(_syncConnectionFromHost);
+      DartGoHost.addListener(_syncFromHost);
       _isConnected = DartGoHost.isConnected;
     } catch (_) {}
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   @override
@@ -132,6 +207,32 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
     }
     if (oldWidget.verbose != widget.verbose) {
       _verbose = widget.verbose;
+    }
+    if (oldWidget.globalAgenticControlEnabled !=
+        widget.globalAgenticControlEnabled) {
+      _globalAgenticControlEnabled = widget.globalAgenticControlEnabled;
+      if (!_globalAgenticControlEnabled) {
+        _agenticControlEnabled = false;
+      }
+    }
+    if (oldWidget.agenticControlEnabled != widget.agenticControlEnabled) {
+      _agenticControlEnabled =
+          _globalAgenticControlEnabled && widget.agenticControlEnabled;
+    }
+    if (oldWidget.allowScreenshot != widget.allowScreenshot) {
+      _allowScreenshot = widget.allowScreenshot;
+    }
+    if (oldWidget.shareLogs != widget.shareLogs) {
+      _shareLogs = widget.shareLogs;
+    }
+    if (oldWidget.agentBanner != widget.agentBanner) {
+      _agentBanner = widget.agentBanner;
+    }
+    if (oldWidget.remoteNotifications != widget.remoteNotifications) {
+      _remoteNotifications = widget.remoteNotifications;
+    }
+    if (oldWidget.devtoolButtonVisible != widget.devtoolButtonVisible) {
+      _devtoolButtonVisible = widget.devtoolButtonVisible;
     }
     if (oldWidget.selectedThemeIndex != widget.selectedThemeIndex) {
       _selectedThemeIndex = widget.selectedThemeIndex;
@@ -144,17 +245,20 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
   @override
   void dispose() {
     try {
-      DartGoHost.removeListener(_syncConnectionFromHost);
+      WidgetsBinding.instance.removeObserver(this);
+    } catch (_) {}
+    try {
+      DartGoHost.removeListener(_syncFromHost);
     } catch (_) {}
     super.dispose();
   }
 
-  void _syncConnectionFromHost() {
+  void _syncFromHost() {
     if (!mounted) return;
     try {
-      final next = DartGoHost.isConnected;
-      if (next == _isConnected) return;
-      setState(() => _isConnected = next);
+      final nextConnected = DartGoHost.isConnected;
+      if (nextConnected == _isConnected) return;
+      setState(() => _isConnected = nextConnected);
     } catch (_) {}
   }
 
@@ -336,25 +440,25 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
               const SizedBox(height: 14),
 
               DevToolContainers(
+                theme: theme,
                 children: [
                   // Server URL details
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'DEV SERVER',
+                        'Dev Server',
                         style: TextStyle(
-                          // color: theme.mutedForeground,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
+                          color: theme.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         widget.serverUrl,
                         style: TextStyle(
-                          color: theme.foreground,
+                          color: theme.mutedForeground,
                           fontSize: 13,
                           fontFamily: 'Courier',
                         ),
@@ -362,31 +466,6 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                     ],
                   ),
 
-                  // Column(
-                  //   crossAxisAlignment: CrossAxisAlignment.start,
-                  //   children: [
-                  //     Text(
-                  //       'SHELL VERSIONS',
-                  //       style: TextStyle(
-                  //         color: theme.mutedForeground,
-                  //         fontSize: 10,
-                  //         fontWeight: FontWeight.bold,
-                  //         letterSpacing: 0.5,
-                  //       ),
-                  //     ),
-                  //     const SizedBox(height: 4),
-                  //     Text(
-                  //       'dngo v${DartGoHost.dngoVersion}  ·  '
-                  //       'DartNative v${DartGoHost.dartNativeVersion}  ·  '
-                  //       'runtime v${DartGoHost.runtimeVersion}',
-                  //       style: TextStyle(
-                  //         color: theme.foreground,
-                  //         fontSize: 12,
-                  //         fontFamily: 'Courier',
-                  //       ),
-                  //     ),
-                  //   ],
-                  // ),
                   if (widget.runtimeModes.length > 1) ...[
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,12 +474,11 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'RUNTIME MODE',
+                              'Runtime Mode',
                               style: TextStyle(
-                                // color: theme.mutedForeground,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
+                                color: theme.foreground,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -408,6 +486,18 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                               child: SegmentedControl(
                                 segments: widget.runtimeModes,
                                 selectedIndex: _selectedModeIndex,
+                                backgroundColor: theme.muted,
+                                indicatorColor: theme.background,
+                                labelFontStyle: TextStyle(
+                                  color: theme.mutedForeground,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                selectedLabelFontStyle: TextStyle(
+                                  color: theme.foreground,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
                                 onValueChanged: (index) {
                                   if (index == _selectedModeIndex) return;
                                   setState(() {
@@ -427,19 +517,30 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'THEME',
+                        'Theme',
                         style: TextStyle(
-                          // color: theme.mutedForeground,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
+                          color: theme.foreground,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(width: 40),
+                      const SizedBox(width: 24),
                       Expanded(
                         child: SegmentedControl(
                           segments: widget.themeModes,
                           selectedIndex: _selectedThemeIndex,
+                          backgroundColor: theme.muted,
+                          indicatorColor: theme.background,
+                          labelFontStyle: TextStyle(
+                            color: theme.mutedForeground,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          selectedLabelFontStyle: TextStyle(
+                            color: theme.foreground,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                           onValueChanged: (index) {
                             if (index == _selectedThemeIndex) return;
                             setState(() {
@@ -506,23 +607,17 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                   Row(
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'VERBOSE LOGS',
-                              style: TextStyle(
-                                // color: theme.mutedForeground,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Verbose Logs',
+                          style: TextStyle(
+                            color: theme.foreground,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                       SizedBox(
-                        height: 25,
+                        height: 26,
                         child: Switch(
                           value: _verbose,
                           android: AndroidSwitchStyle(checkIcon: true),
@@ -536,104 +631,77 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
                       ),
                     ],
                   ),
-                ],
-              ),
-
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  SizedBox(height: 50),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      children: [
-                        // Text(
-                        //   "SDK",
-                        //   style: TextStyle(
-                        //     color: theme.mutedForeground,
-                        //     fontSize: 10,
-                        //     fontWeight: FontWeight.bold,
-                        //     letterSpacing: 0.5,
-                        //   ),
-                        // ),
-                        // Text(DartGoHost.dngoVersion),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Show Floating Devtool',
+                          style: TextStyle(
+                            color: theme.foreground,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        height: 26,
+                        child: Switch(
+                          value: _devtoolButtonVisible,
+                          android: AndroidSwitchStyle(checkIcon: true),
+                          onChanged: (v) {
+                            setState(() {
+                              _devtoolButtonVisible = v;
+                            });
+                            widget.onToggleDevtoolButton?.call(v);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-
-              // SizedBox(height: 16),
-              // DevToolContainers(
-              //   children: [
-              //     Row(
-              //       children: [
-              //         Expanded(
-              //           child: Column(
-              //             crossAxisAlignment: CrossAxisAlignment.start,
-              //             children: [
-              //               Text(
-              //                 'DARTNATIVE',
-              //                 style: TextStyle(
-              //                   color: theme.mutedForeground,
-              //                   fontSize: 10,
-              //                   fontWeight: FontWeight.bold,
-              //                   letterSpacing: 0.5,
-              //                 ),
-              //               ),
-              //             ],
-              //           ),
-              //         ),
-
-              //         Text(
-              //           DartGoHost.dartNativeVersion,
-              //           style: TextStyle(
-              //             color: theme.foreground,
-              //             fontSize: 13,
-              //             fontFamily: 'Courier',
-              //           ),
-              //         ),
-              //       ],
-              //     ),
-
-              //     Row(
-              //       children: [
-              //         Expanded(
-              //           child: Column(
-              //             crossAxisAlignment: CrossAxisAlignment.start,
-              //             children: [
-              //               Text(
-              //                 'GO CLIENT',
-              //                 style: TextStyle(
-              //                   color: theme.mutedForeground,
-              //                   fontSize: 10,
-              //                   fontWeight: FontWeight.bold,
-              //                   letterSpacing: 0.5,
-              //                 ),
-              //               ),
-              //             ],
-              //           ),
-              //         ),
-
-              //         Text(
-              //           'SDK ${DartGoHost.runtimeVersion}',
-              //           style: TextStyle(
-              //             color: theme.foreground,
-              //             fontSize: 13,
-              //             fontFamily: 'Courier',
-              //           ),
-              //         ),
-              //       ],
-              //     ),
-
-              //     // if (widget.extraSection != null) ...[
-              //     //   widget.extraSection!,
-              //     //   const SizedBox(height: 16),
-              //     // ],
-              //   ],
-              // ),
+              if (widget.isDevServer && _globalAgenticControlEnabled) ...[
+                const SizedBox(height: 20),
+                AgenticControlSection(
+                  theme: theme,
+                  enabled: _agenticControlEnabled,
+                  onToggleEnabled: (v) {
+                    setState(() {
+                      _agenticControlEnabled = v == true;
+                    });
+                    widget.onToggleAgenticControl?.call(v == true);
+                  },
+                  allowScreenshot: _allowScreenshot,
+                  onToggleAllowScreenshot: (v) {
+                    setState(() {
+                      _allowScreenshot = v == true;
+                    });
+                    widget.onToggleAllowScreenshot?.call(v == true);
+                  },
+                  allowPushNotification: _remoteNotifications,
+                  onToggleAllowPushNotification: (v) {
+                    setState(() {
+                      _remoteNotifications = v == true;
+                    });
+                    widget.onToggleRemoteNotifications?.call(v == true);
+                  },
+                  shareLogs: _shareLogs,
+                  onToggleShareLogs: (v) {
+                    setState(() {
+                      _shareLogs = v == true;
+                    });
+                    widget.onToggleShareLogs?.call(v == true);
+                  },
+                  agentBanner: _agentBanner,
+                  onToggleAgentBanner: (v) {
+                    setState(() {
+                      _agentBanner = v == true;
+                    });
+                    widget.onToggleAgentBanner?.call(v == true);
+                  },
+                ),
+              ],
+              const SizedBox(height: 12),
             ],
           ),
         ),
@@ -643,27 +711,26 @@ class _HostDevToolSheetState extends State<HostDevToolSheet> {
 }
 
 class DevToolContainers extends StatelessWidget {
-  const DevToolContainers({super.key, required this.children});
+  const DevToolContainers({super.key, required this.children, this.theme});
 
   final List<Widget> children;
+  final HostUiThemeData? theme;
 
-  Widget buildChild(BuildContext context, Widget child) {
-    var isFirst = children.indexOf(child) == 0;
-
+  Widget buildChild(
+    BuildContext context,
+    Widget child, {
+    required bool isFirst,
+    required HostUiThemeData resolvedTheme,
+  }) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (!isFirst) ...[
-          Divider(color: context.theme.border, thickness: 2),
+          Divider(color: resolvedTheme.border, height: 1, thickness: 1),
         ],
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.only(
-            bottom: 7,
-            top: 7,
-            left: 14,
-            right: 14,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: child,
         ),
       ],
@@ -672,14 +739,22 @@ class DevToolContainers extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolvedTheme = theme ?? context.theme;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: context.theme.secondary,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        color: resolvedTheme.secondary,
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
-        children: children.map((child) => buildChild(context, child)).toList(),
+        children: [
+          for (var i = 0; i < children.length; i++)
+            buildChild(
+              context,
+              children[i],
+              isFirst: i == 0,
+              resolvedTheme: resolvedTheme,
+            ),
+        ],
       ),
     );
   }

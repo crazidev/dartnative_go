@@ -51,6 +51,39 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   final bool verboseLogs;
   final Function? onToggleVerbose;
 
+  /// True when the active project is served by a live dev server (`dngo start`),
+  /// false for static previews (`dngo build preview`).
+  final bool isDevServer;
+
+  /// Whether Agentic remote control is enabled globally in Settings.
+  final bool globalAgenticControlEnabled;
+
+  /// Whether Agentic control is enabled for this dev-server session.
+  final bool agenticControlEnabled;
+  final Function? onToggleAgenticControl;
+
+  /// Whether remote agents may capture screenshots of the running app.
+  final bool allowScreenshot;
+  final Function? onToggleAllowScreenshot;
+
+  /// Whether runtime/console logs are shared with the dev server.
+  final bool shareLogs;
+  final Function? onToggleShareLogs;
+
+  /// Whether the in-app "Agent is working" banner is shown.
+  final bool agentBannerEnabled;
+  final Function? onToggleAgentBanner;
+
+  /// Whether dev-server pushes also raise a native OS notification.
+  final bool remoteNotificationsEnabled;
+  final Function? onToggleRemoteNotifications;
+
+  /// Whether the floating DevTools pill is drawn. Hiding it keeps shake-to-open
+  /// and the host API working; the choice is per project and re-enabled from
+  /// the project's long-press sheet.
+  final bool showFloatingButton;
+  final Function? onToggleFloatingButton;
+
   /// Shell-only section (the AST bundle explorer) rendered after the runtime
   /// selector. Null for non-profile sessions.
   final Widget? extraSection;
@@ -58,10 +91,20 @@ class DevToolOverlay extends ConsumerStatefulWidget {
   /// Whether the floating controls are active (gated until guest app mounts).
   final bool isEnabled;
 
+  /// Whether shaking the device opens the DevTools sheet.
+  final bool shakeEnabled;
+
   /// Guest failure surface (banner or error view) drawn above the routes but
   /// below the floating button, so DevTools stays reachable while an error is
   /// on screen. Positioned children are fine: this is a `Stack`.
   final Widget? errorSurface;
+
+  /// Agent activity snackbar, drawn above the routes while a remote agent is
+  /// editing this project. Also a positioned child.
+  final Widget? agentSurface;
+
+  /// Host warning notice, drawn above the routes. Also positioned.
+  final Widget? noticeSurface;
 
   const DevToolOverlay({
     super.key,
@@ -70,9 +113,18 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.appVersion,
     required this.serverUrl,
     required this.isConnected,
+    this.isDevServer = true,
+    this.globalAgenticControlEnabled = false,
+    this.agenticControlEnabled = false,
+    this.onToggleAgenticControl,
+    this.allowScreenshot = false,
+    this.onToggleAllowScreenshot,
+    this.shareLogs = false,
+    this.onToggleShareLogs,
     required this.onGoHome,
     required this.onReload,
     this.isEnabled = true,
+    this.shakeEnabled = true,
     this.cacheLabel,
     this.onClearCache,
     this.runtimeModes = const ['AST'],
@@ -80,8 +132,16 @@ class DevToolOverlay extends ConsumerStatefulWidget {
     this.onSelectRuntimeMode,
     this.verboseLogs = false,
     this.onToggleVerbose,
+    this.agentBannerEnabled = true,
+    this.onToggleAgentBanner,
+    this.remoteNotificationsEnabled = false,
+    this.onToggleRemoteNotifications,
+    this.showFloatingButton = true,
+    this.onToggleFloatingButton,
     this.extraSection,
     this.errorSurface,
+    this.agentSurface,
+    this.noticeSurface,
   });
 
   @override
@@ -103,17 +163,22 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         }
       },
     );
-    if (widget.isEnabled) _shakeDetector.start();
+    if (widget.isEnabled && widget.shakeEnabled) _shakeDetector.start();
   }
 
   @override
   void didUpdateWidget(covariant DevToolOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.isEnabled == widget.isEnabled) return;
-    if (widget.isEnabled) {
-      _shakeDetector.start();
-    } else {
-      _shakeDetector.stop();
+    final wasShakeActive = oldWidget.isEnabled && oldWidget.shakeEnabled;
+    final isShakeActive = widget.isEnabled && widget.shakeEnabled;
+    if (wasShakeActive != isShakeActive) {
+      if (isShakeActive) {
+        _shakeDetector.start();
+      } else {
+        _shakeDetector.stop();
+      }
+    }
+    if (oldWidget.isEnabled != widget.isEnabled && !widget.isEnabled) {
       // Leaving the guest (Go Home, teardown, or a previewed UI that owns
       // DevTools): close any open sheet so it cannot outlive the surface it
       // belongs to.
@@ -144,7 +209,7 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
 
     _sheet = showBottomSheet(
       context,
-      detents: const [DNSheetDetent.medium],
+      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       // No `Consumer` here: `showBottomSheet` attaches this builder's widget as
@@ -160,6 +225,14 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         appVersion: widget.appVersion,
         serverUrl: widget.serverUrl,
         isConnected: widget.isConnected,
+        isDevServer: widget.isDevServer,
+        globalAgenticControlEnabled: widget.globalAgenticControlEnabled,
+        agenticControlEnabled: widget.agenticControlEnabled,
+        onToggleAgenticControl: widget.onToggleAgenticControl,
+        allowScreenshot: widget.allowScreenshot,
+        onToggleAllowScreenshot: widget.onToggleAllowScreenshot,
+        shareLogs: widget.shareLogs,
+        onToggleShareLogs: widget.onToggleShareLogs,
         runtimeModes: widget.runtimeModes,
         selectedRuntimeModeIndex: widget.selectedRuntimeModeIndex,
         onSelectRuntimeMode: widget.onSelectRuntimeMode,
@@ -172,6 +245,12 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
             .setPreference(ThemePreference.values[index]),
         verbose: widget.verboseLogs,
         onToggleVerbose: widget.onToggleVerbose,
+        agentBanner: widget.agentBannerEnabled,
+        onToggleAgentBanner: widget.onToggleAgentBanner,
+        remoteNotifications: widget.remoteNotificationsEnabled,
+        onToggleRemoteNotifications: widget.onToggleRemoteNotifications,
+        devtoolButtonVisible: widget.showFloatingButton,
+        onToggleDevtoolButton: widget.onToggleFloatingButton,
         cacheLabel: widget.cacheLabel,
         onClearCache: widget.onClearCache,
         onGoHome: widget.onGoHome,
@@ -202,8 +281,16 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
         //    the guest pushed is visible), below the button.
         ?widget.errorSurface,
 
-        // 3. Floating, draggable DevTools button (only once a guest is up)
-        if (widget.isEnabled)
+        // 2b. Agent activity snackbar.
+        ?widget.agentSurface,
+
+        // 2c. Host warning notice.
+        ?widget.noticeSurface,
+
+        // 3. Floating, draggable DevTools button (only once a guest is up).
+        //    `showFloatingButton` hides it for projects that opted out; shake
+        //    and `DevToolsHost.open()` still reach the sheet.
+        if (widget.isEnabled && widget.showFloatingButton)
           HostDevToolButton(
             theme: theme,
             isConnected: widget.isConnected,

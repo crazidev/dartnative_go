@@ -19,6 +19,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `harness_pubspec_bundle_test` now seeds FakeDevServer `/guest.ast` payloads that pass `BundleLoader.looksLikeAstBundle` (JSON object prefix), matching the codec rewrite on `main`.
 
 ### Added
+- **Cloudflare tunnel / proxy support for absolute URLs**:
+  - `/manifest.json`, `/icon-fonts.json`, agent status, and screenshot URLs are
+    now built from the request's `Host` (plus `X-Forwarded-Host` /
+    `X-Forwarded-Proto`), so icons, splash, fonts, AST, and screenshots work
+    through a `cloudflared` quick tunnel or any reverse proxy instead of
+    pointing at the bound `127.0.0.1`.
+- **Public/NAT `--host` support**:
+  - `--host` may be a public IP that is not assigned to a local interface (a
+    cloud VM behind NAT). The server binds `0.0.0.0` and advertises the given
+    address instead of failing to bind.
+- **Remote agent control for the dev server**:
+  - New `/agent/working` and `/agent/done` endpoints mark an AI task as in
+    progress. File-change reloads are deferred until the task finishes, then a
+    single AST rebuild + reload flushes the batch. `/agent/cancel` clears the
+    task without reloading.
+  - Connected apps show a snackbar-style **“Agent is working: <task>”** banner
+    (with a brief “finished · reloaded” state) over every route.
+  - New `/reload` and `/restart` POST endpoints, plus `/agent/status`, so a
+    remote agent can drive the app over a LAN IP or Cloudflare tunnel.
+  - New `/agent/screenshot` endpoint (also `/screenshot`) captures the attached
+    simulator/emulator through `dn screenshot`, saves the PNG under
+    `<project>/screenshots/`, and serves it back at `/screenshots/<name>.png`.
+  - New `/agent/notify` endpoint (also `/notify`) pushes a notification to every
+    connected app over the same live socket. Apps deliver it as a native local
+    notification through `dartnative_notifications` (`DartNativeNotifications.show`),
+    including while backgrounded; DevTools → Remote notifications controls it.
+  - DevTools gained a **Floating devtool** switch that hides the pill per
+    project (long-press the project in the launcher to turn it back on), plus
+    **Agent banner** and **Remote notifications** switches, and
+    the launcher's **Settings → Background** section can keep the shell alive
+    with silent audio (mixes with other apps' audio) or background location so a
+    remote agent can still reach it. iOS gains the `audio`/`location` background
+    modes plus Runner keep-alive hooks.
 - **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
   suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the
   Go AST interpreter on JIT and AOT with exact checksum parity, on the headless host, the

@@ -13,7 +13,7 @@ DngoConfig get dngoConfig => DngoConfig(
   app: AppConfig(
     name: 'DartNative Go',
     bundleId: BundleId(
-      ios: 'com.beatcodestudio.dngo',
+      ios: 'com.beatcodestudio.dartnativego',
       android: 'com.beatcodestudio.dngo',
     ),
     version: AppVersion(name: '0.1.0', buildNumber: 1),

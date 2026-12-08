@@ -25,6 +25,7 @@
 | `/assets/*`, `/asset`, `/assets.json`, icon/splash | Project assets. |
 | `/server-components/*`, `/client-module-index.json` | See server-components.md. |
 | `/ws` | Reload, verbose sync, breakpoints, UI-automation relay. |
+| `/agent/*`, `/reload`, `/restart`, `/screenshot` | Remote agent control: task state, deferred reloads, host-side screenshots, pushed notifications. |
 
 ## Flow
 
@@ -42,6 +43,9 @@ file change -> debounce (120 ms) -> batch
   are ignored by the asset watcher (the code change already triggered the
   reload).
 - Only `origin: test` reload/restart messages are relayed from sockets.
+- While an agent task is working (`POST /agent/working`), code/asset watcher
+  events are queued and no reload is broadcast. `POST /agent/done` flushes one
+  rebuild + reload for the accumulated batch.
 - `user-code.zip` is byte-stable for unchanged sources: entries are sorted and
   timestamps pinned, so `userCodeHash` only changes when the code does.
 

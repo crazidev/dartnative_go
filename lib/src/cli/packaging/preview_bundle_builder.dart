@@ -149,6 +149,7 @@ Future<PreviewBundleResult> buildPreviewBundle(
     // policy. `assetEtags` keeps the historical key for older clients.
     'assetEtags': assetHashes,
     'assetHashes': assetHashes,
+    'staticPreview': true,
     'assetCache': const {
       'version': 1,
       'immutable': true,

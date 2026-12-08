@@ -94,6 +94,7 @@ class ProjectBundle {
     this.assets = const [],
     this.assetEtags = const {},
     this.assetHashes = const {},
+    this.staticPreview = false,
     this.astBytes,
     this.astPatchBytes,
     this.isPatch = false,
@@ -104,6 +105,14 @@ class ProjectBundle {
     this.iconFontsHash = '',
     this.customFonts = const [],
   });
+
+  /// True when the bundle was built by `dngo build preview` (static bundle
+  /// without a live dev server WebSocket or `/agent/*` endpoints).
+  final bool staticPreview;
+
+  /// True for static previews (explicit `staticPreview: true` or content-hashed
+  /// preview manifests carrying `assetHashes`).
+  bool get isStaticPreview => staticPreview || assetHashes.isNotEmpty;
 
   /// This bundle's delta plus [previous]'s manifest metadata.
   ///
@@ -128,6 +137,7 @@ class ProjectBundle {
       assets: assets,
       assetEtags: previous.assetEtags,
       assetHashes: previous.assetHashes,
+      staticPreview: previous.staticPreview,
       astBytes: astBytes,
       astPatchBytes: astPatchBytes,
       isPatch: isPatch,
@@ -743,6 +753,7 @@ class BundleLoader {
       assets: rawAssets,
       assetEtags: rawAssetEtags,
       assetHashes: rawAssetHashes,
+      staticPreview: manifest['staticPreview'] == true,
       astBytes: astBytes,
       isPatch: false,
       astEntryPoint: manifest['astEntryPoint']?.toString(),
