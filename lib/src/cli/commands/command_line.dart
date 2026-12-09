@@ -10,6 +10,7 @@ enum DartGoCommand {
   prebuildInit,
   create,
   build,
+  iosInstall,
   help,
   unknown,
 }
@@ -113,6 +114,9 @@ class DartGoCommandLine {
     }
     if (first == 'create') {
       return _simple(DartGoCommand.create, args.skip(1).toList(), baseDir);
+    }
+    if (first == 'install:ios' || first == 'ios:install') {
+      return _simple(DartGoCommand.iosInstall, args.skip(1).toList(), baseDir);
     }
     if (first == 'build') {
       return _build(args.skip(1).toList(), baseDir);

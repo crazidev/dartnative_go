@@ -4,6 +4,7 @@ import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
 import 'package:dartnative_go/src/cli/commands/build_command.dart';
 import 'package:dartnative_go/src/cli/commands/command_line.dart';
 import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
+import 'package:dartnative_go/src/cli/commands/ios_install_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
 import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dartnative_go/src/cli/server/server.dart';
@@ -57,6 +58,9 @@ Future<void> main(List<String> args) async {
       return;
     case DartGoCommand.open:
       await runDeepLinkCommand(cli);
+      return;
+    case DartGoCommand.iosInstall:
+      await runIosInstallCommand(cli.commandArgs);
       return;
     case DartGoCommand.unknown:
       print('Unknown command: ${args.first}\n');
@@ -217,6 +221,8 @@ AVAILABLE COMMANDS:
   prebuild:init  Create dngo.config.dart from an existing project
   create         Run dn create, select supported plugins, and generate config
   build preview  Build a static preview bundle (AST + assets + manifest)
+  install:ios    Download the DartNative Go IPA, re-sign it with a free or paid
+                 Apple ID and install it on a connected iPhone
   version        Display CLI version and bundled native plugin compatibility matrix
   help           Show this help message
 
@@ -225,6 +231,11 @@ OPTIONS FOR 'open':
       --name=<app>            App name shown on the splash while it loads
       --device                Open the link with xcrun simctl / adb
       --qr                    Render the link as a terminal QR code
+
+OPTIONS FOR 'install:ios':  (see `dngo install:ios --help` for all)
+      --apple-id <email>      Free or paid Apple ID used to re-sign
+      --ipa <path|url>        IPA to install (default: latest GitHub release)
+      --udid <udid>           Target device when several are connected
 
 OPTIONS FOR 'prebuild':
       --project=<path>        Path to DartNative project directory (default: current directory)
