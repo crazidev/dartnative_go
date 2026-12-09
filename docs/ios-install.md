@@ -7,8 +7,17 @@ engine behind Expo Orbit's free-Apple-ID re-signing
 ([expo/orbit#372](https://github.com/expo/orbit/pull/372)).
 
 ```bash
-# Free (or paid) Apple ID — works on macOS, Linux and Windows
-dngo install:ios --apple-id you@icloud.com
+# Interactive: asks for your iCloud email, password and 2FA code the first
+# time (or when the session expired), then lets you pick a device
+dngo install:ios
+
+dngo install:ios login      # sign in / switch account
+dngo install:ios logout     # forget the saved session
+dngo install:ios devices    # list USB and Wi-Fi devices
+
+# Pick a device by name or UDID, or restrict to Wi-Fi / USB
+dngo install:ios --device "Ada's iPhone"
+dngo install:ios --network
 
 # A specific IPA (path or URL) and device
 dngo install:ios ./DartNativeGo.ipa --apple-id you@icloud.com --udid 00008110-...
@@ -20,16 +29,22 @@ dngo install:ios --identity "Apple Development: You (TEAMID)" \
 
 ## Flow
 
-1. **Device** — the connected iPhone is found with `xcrun devicectl` (Xcode 15+)
-   or libimobiledevice (`idevice_id`/`ideviceinfo`).
-2. **IPA** — defaults to the `.ipa` asset of the latest GitHub release of
+1. **Sign in** — if no session is saved (or it expired), you are prompted for
+   your iCloud email, password (hidden) and the 6-digit 2FA code. The session
+   is saved and reused; if Apple rejects it mid-run you are prompted again.
+2. **Device** — USB *and* network devices are discovered with `xcrun devicectl`
+   (Xcode 15+) or libimobiledevice (`idevice_id -l` / `-n`). With several
+   devices you choose from a numbered list (or pass `--device`/`--udid`).
+   Network devices work like Xcode's "Connect via network": pair once over
+   USB, enable Wi-Fi connection, and keep the phone on the same network.
+3. **IPA** — defaults to the `.ipa` asset of the latest GitHub release of
    `crazidev/dartnative_go` (override with `--ipa` or `DNGO_IPA_URL`).
-3. **Sign** — with `--apple-id`, a Node helper is installed once into
+4. **Sign** — with `--apple-id`, a Node helper is installed once into
    `~/.dngo/ios-install/resign-helper` and signs in to Apple (password prompt
    or `DNGO_APPLE_PASSWORD`, then the 2FA code). It mints a development
    certificate, registers the device, creates an App ID, downloads a profile
    and re-signs with zsign. The session is saved, so later runs skip login.
-4. **Install** — `xcrun devicectl device install app` or `ideviceinstaller -i`.
+5. **Install** — over USB or Wi-Fi — `xcrun devicectl device install app` or `ideviceinstaller -i`.
 
 ## Free-account limits
 

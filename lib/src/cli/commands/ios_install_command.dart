@@ -40,7 +40,22 @@ class IosInstallOptions {
   final bool keep;
   final bool dryRun;
 
+  /// `login`, `logout` or `devices`; null for the install flow.
+  final String? action;
+
+  /// `--device <name|udid>`: match a device by name (case-insensitive
+  /// substring) or exact UDID.
+  final String? deviceQuery;
+
+  /// Limit discovery to one transport (`--network` / `--usb`).
+  final bool networkOnly;
+  final bool usbOnly;
+
   const IosInstallOptions({
+    this.action,
+    this.deviceQuery,
+    this.networkOnly = false,
+    this.usbOnly = false,
     this.ipa,
     this.appleId,
     this.teamId,
@@ -89,12 +104,21 @@ class IosInstallOptions {
       positional = a;
       break;
     }
+    String? action;
+    if (positional != null && _actions.contains(positional)) {
+      action = positional;
+      positional = null;
+    }
 
     return IosInstallOptions(
       ipa: value('ipa') ?? positional ?? env['DNGO_IPA_URL'],
       appleId: value('apple-id') ?? env['DNGO_APPLE_ID'],
       teamId: value('team-id') ?? env['DNGO_APPLE_TEAM_ID'],
-      udid: value('udid') ?? value('device'),
+      action: action,
+      udid: value('udid'),
+      deviceQuery: value('device'),
+      networkOnly: args.contains('--network'),
+      usbOnly: args.contains('--usb'),
       identity: value('identity'),
       profile: value('profile'),
       output: value('output'),
@@ -102,11 +126,13 @@ class IosInstallOptions {
       stripExtensions: args.contains('--strip-extensions'),
       preferSms: args.contains('--sms'),
       forceLogin: args.contains('--force-login'),
-      signOut: args.contains('--sign-out'),
+      signOut: args.contains('--sign-out') || action == 'logout',
       keep: args.contains('--keep'),
       dryRun: args.contains('--dry-run'),
     );
   }
+
+  static const _actions = {'login', 'logout', 'devices'};
 
   static const _valueFlags = {
     'ipa',
@@ -127,7 +153,8 @@ class IosInstallOptions {
 
   /// Returns a human-readable problem, or null when the flags are usable.
   String? validate() {
-    if (signOut) return appleId == null ? '--sign-out needs --apple-id' : null;
+    if (signOut || action != null) return null;
+    if (networkOnly && usbOnly) return '--network and --usb are exclusive';
     switch (signMode) {
       case IosSignMode.codesign:
         if (identity == null || profile == null) {
@@ -138,10 +165,7 @@ class IosInstallOptions {
               'use --apple-id on this platform';
         }
       case IosSignMode.appleId:
-        if (appleId == null) {
-          return 'Pass --apple-id <email> (free or paid account), '
-              '--identity/--profile, or --no-resign';
-        }
+      // The Apple ID is prompted interactively when not given.
       case IosSignMode.none:
         break;
     }
@@ -152,6 +176,9 @@ class IosInstallOptions {
 const String iosInstallUsage =
     '''
 Usage: dngo install:ios [ipa] [options]
+       dngo install:ios login     Sign in (iCloud email, password, 2FA code)
+       dngo install:ios logout    Forget the saved Apple ID session
+       dngo install:ios devices   List USB and Wi-Fi devices
 
 Downloads the DartNative Go IPA (latest GitHub release of $kDngoReleaseRepo,
 or the given path/URL), re-signs it for your iPhone and installs it.
@@ -160,8 +187,11 @@ Source:
   [ipa], --ipa <path|url>   IPA to install (default: latest release; env DNGO_IPA_URL)
 
 Signing (pick one):
-  --apple-id <email>        Free or paid Apple ID (env DNGO_APPLE_ID). Password is
-                            prompted, or read from DNGO_APPLE_PASSWORD.
+  (default)                 Free or paid Apple ID. You're asked for your iCloud
+                            email, password and 2FA code when not signed in or
+                            when the session expired; the session is reused.
+  --apple-id <email>        Skip the email prompt (env DNGO_APPLE_ID); password
+                            may come from DNGO_APPLE_PASSWORD.
     --team-id <id>          Team to sign with when the Apple ID has several
     --sms                   Receive the 2FA code by SMS
     --force-login           Ignore the saved session and sign in again
@@ -171,12 +201,16 @@ Signing (pick one):
   --no-resign               Install as-is
 
 Device:
-  --udid <udid>             Target device (default: the only connected iPhone)
+  --device <name|udid>      Target device by name or UDID
+  --udid <udid>             Target device by exact UDID
+  --network | --usb         Only consider Wi-Fi (network) or USB devices
+                            Without these you pick from a list when several
+                            devices are found. Network devices must be paired
+                            once over USB (like Xcode's "Connect via network").
 
 Other:
   --output <file.ipa>       Keep the re-signed IPA at this path
   --keep                    Keep the temporary working directory
-  --sign-out                Forget the saved Apple ID session and exit
   --dry-run                 Resolve device and IPA, but don't sign or install
 
 Requirements: a USB/Wi-Fi paired iPhone and either Xcode 15+ (devicectl) or
@@ -206,6 +240,10 @@ Future<void> runIosInstallCommand(List<String> args) async {
   }
 }
 
+/// Loose email check for the interactive Apple ID prompt.
+bool isLikelyEmail(String value) =>
+    RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim());
+
 class _AuthRequired implements Exception {
   const _AuthRequired();
 }
@@ -221,9 +259,61 @@ class IosInstallException implements Exception {
 class IosDevice {
   final String udid;
   final String name;
-  const IosDevice(this.udid, this.name);
+
+  /// Reached over Wi-Fi / local network instead of USB.
+  final bool network;
+  final String? model;
+  final String? osVersion;
+
+  const IosDevice(
+    this.udid,
+    this.name, {
+    this.network = false,
+    this.model,
+    this.osVersion,
+  });
+
+  String get transport => network ? 'Wi-Fi' : 'USB';
+
   @override
-  String toString() => '$name ($udid)';
+  String toString() {
+    final extra = [?model, if (osVersion != null) 'iOS $osVersion', transport];
+    return '$name (${extra.join(', ')}) — $udid';
+  }
+}
+
+/// Picks the device for `--udid` / `--device`; null if nothing matches.
+IosDevice? matchDevice(List<IosDevice> devices, {String? udid, String? query}) {
+  if (udid != null) {
+    for (final d in devices) {
+      if (d.udid.toLowerCase() == udid.toLowerCase()) return d;
+    }
+    return null;
+  }
+  if (query != null) {
+    final q = query.toLowerCase();
+    for (final d in devices) {
+      if (d.udid.toLowerCase() == q) return d;
+    }
+    final hits = devices.where((d) => d.name.toLowerCase().contains(q));
+    if (hits.length == 1) return hits.single;
+    // Prefer USB when the same name shows up on both transports.
+    final usb = hits.where((d) => !d.network);
+    if (usb.length == 1) return usb.single;
+  }
+  return null;
+}
+
+/// Merges devices seen on several transports: one entry per UDID, USB wins.
+List<IosDevice> mergeDevices(Iterable<IosDevice> devices) {
+  final byUdid = <String, IosDevice>{};
+  for (final d in devices) {
+    final existing = byUdid[d.udid];
+    if (existing == null || (existing.network && !d.network)) {
+      byUdid[d.udid] = d;
+    }
+  }
+  return byUdid.values.toList();
 }
 
 class IosInstaller {
@@ -240,15 +330,43 @@ class IosInstaller {
     return Directory('$home/.dngo/ios-install');
   }
 
+  /// Apple ID in use — from `--apple-id`, the saved session, or the prompt.
+  String? _appleId;
+
   Future<void> run() async {
+    if (options.action == 'devices') {
+      final devices = _filter(await listDevices());
+      if (devices.isEmpty) {
+        print('No devices found.');
+      } else {
+        for (final d in devices) {
+          print('  $d');
+        }
+      }
+      return;
+    }
     if (options.signOut) {
-      await _runHelper(['--mode=sign-out', '--apple-id=${options.appleId}']);
-      print('✓ Signed out ${options.appleId}');
+      final appleId = options.appleId ?? await _savedAppleId();
+      if (appleId == null) {
+        print('Not signed in.');
+        return;
+      }
+      await _runHelper(['--mode=sign-out', '--apple-id=$appleId']);
+      print('✓ Signed out $appleId');
+      return;
+    }
+    if (options.action == 'login') {
+      await _login(force: true);
       return;
     }
 
     _work = await Directory.systemTemp.createTemp('dngo_ios_');
     try {
+      // Sign in first so every prompt happens before the long-running work.
+      if (options.signMode == IosSignMode.appleId && !options.dryRun) {
+        await _login(force: options.forceLogin);
+      }
+
       final device = await _resolveDevice();
       _step('Device: $device');
 
@@ -291,27 +409,59 @@ class IosInstaller {
 
   // ---------------------------------------------------------------- device
 
+  List<IosDevice> _filter(List<IosDevice> devices) => devices
+      .where((d) => options.networkOnly ? d.network : true)
+      .where((d) => options.usbOnly ? !d.network : true)
+      .toList();
+
   Future<IosDevice> _resolveDevice() async {
-    final devices = await listDevices();
+    _step('Looking for devices (USB and Wi-Fi)…');
+    final devices = _filter(await listDevices());
+    if (options.udid != null || options.deviceQuery != null) {
+      final match = matchDevice(
+        devices,
+        udid: options.udid,
+        query: options.deviceQuery,
+      );
+      if (match != null) return match;
+      if (options.udid != null && devices.isEmpty) {
+        // Not discoverable (e.g. tooling missing) — trust the given UDID.
+        return IosDevice(options.udid!, 'iPhone');
+      }
+      throw IosInstallException(
+        'No device matches "${options.udid ?? options.deviceQuery}".'
+        '${devices.isEmpty ? '' : ' Found:\n${devices.map((d) => '  $d').join('\n')}'}',
+      );
+    }
     if (devices.isEmpty) {
       throw IosInstallException(
-        'No iPhone found. Connect it over USB, unlock it and tap "Trust", '
-        'then make sure Xcode 15+ (devicectl) or libimobiledevice is installed.',
+        'No iPhone found. Connect it over USB, unlock it and tap "Trust". '
+        'For Wi-Fi, pair it once over USB and enable "Connect via network" '
+        '(Xcode › Devices) or "Show this iPhone when on Wi-Fi" (Finder/iTunes); it must be '
+        'on the same network. Requires Xcode 15+ (devicectl) or libimobiledevice.',
       );
     }
-    if (options.udid != null) {
-      return devices.firstWhere(
-        (d) => d.udid == options.udid,
-        orElse: () => IosDevice(options.udid!, 'iPhone'),
-      );
-    }
-    if (devices.length > 1) {
+    if (devices.length == 1) return devices.single;
+    if (!stdin.hasTerminal) {
       throw IosInstallException(
-        'Several devices connected; pick one with --udid:\n'
+        'Several devices found; pick one with --device or --udid:\n'
         '${devices.map((d) => '  $d').join('\n')}',
       );
     }
-    return devices.single;
+    print('Select a device:');
+    for (var i = 0; i < devices.length; i++) {
+      print('  ${i + 1}) ${devices[i]}');
+    }
+    while (true) {
+      final answer = _prompt('Device [1-${devices.length}]: ');
+      final index = int.tryParse(answer);
+      if (index != null && index >= 1 && index <= devices.length) {
+        return devices[index - 1];
+      }
+      final match = matchDevice(devices, query: answer);
+      if (answer.isNotEmpty && match != null) return match;
+      print('  Enter a number between 1 and ${devices.length}.');
+    }
   }
 
   static Future<List<IosDevice>> listDevices() async {
@@ -333,27 +483,52 @@ class IosInstaller {
       }
     }
     if (await _has('idevice_id')) {
-      final r = await Process.run('idevice_id', ['-l']);
-      if (r.exitCode == 0) {
-        final udids = LineSplitter.split('${r.stdout}')
-            .map((l) => l.trim().split(' ').first)
-            .where((l) => l.isNotEmpty);
-        final devices = <IosDevice>[];
-        for (final udid in udids.toSet()) {
-          final info = await Process.run('ideviceinfo', [
-            '-u',
-            udid,
-            '-k',
-            'DeviceName',
-          ]);
-          final name = '${info.stdout}'.trim();
-          devices.add(IosDevice(udid, name.isEmpty ? 'iPhone' : name));
+      // `-l` = USB, `-n` = network (Wi-Fi sync / usbmuxd network devices).
+      final found = <IosDevice>[];
+      for (final network in [false, true]) {
+        final r = await Process.run('idevice_id', [network ? '-n' : '-l']);
+        if (r.exitCode != 0) continue;
+        for (final udid in parseIdeviceIdOutput('${r.stdout}')) {
+          found.add(await _describeIdevice(udid, network: network));
         }
-        return devices;
       }
+      return mergeDevices(found);
     }
     return const [];
   }
+
+  static Future<IosDevice> _describeIdevice(
+    String udid, {
+    required bool network,
+  }) async {
+    Future<String?> key(String k) async {
+      final r = await Process.run('ideviceinfo', [
+        '-u',
+        udid,
+        if (network) '-n',
+        '-k',
+        k,
+      ]);
+      final v = '${r.stdout}'.trim();
+      return r.exitCode == 0 && v.isNotEmpty ? v : null;
+    }
+
+    return IosDevice(
+      udid,
+      await key('DeviceName') ?? 'iPhone',
+      network: network,
+      model: await key('ProductType'),
+      osVersion: await key('ProductVersion'),
+    );
+  }
+
+  /// Parses `idevice_id -l/-n` output (`<udid>` or `<udid> (USB|Network)`).
+  static List<String> parseIdeviceIdOutput(String out) =>
+      LineSplitter.split(out)
+          .map((l) => l.trim().split(' ').first)
+          .where((l) => l.isNotEmpty)
+          .toSet()
+          .toList();
 
   /// Parses `xcrun devicectl list devices --json-output` (physical, paired,
   /// iOS/iPadOS devices only).
@@ -375,7 +550,22 @@ class IosInstaller {
       if (udid is! String || udid.isEmpty) continue;
       final props = d['deviceProperties'];
       final name = props is Map ? props['name'] : null;
-      out.add(IosDevice(udid, name is String ? name : 'iPhone'));
+      final conn = d['connectionProperties'];
+      final transport = conn is Map ? '${conn['transportType'] ?? ''}' : '';
+      final pairing = conn is Map ? conn['pairingState'] : null;
+      if (pairing != null && pairing != 'paired') continue;
+      // devicectl lists every paired device, even out of reach; skip those.
+      final tunnel = conn is Map ? conn['tunnelState'] : null;
+      if (transport.isEmpty && tunnel == 'unavailable') continue;
+      out.add(
+        IosDevice(
+          udid,
+          name is String ? name : 'iPhone',
+          network: transport == 'localNetwork',
+          model: hw['marketingName'] as String? ?? hw['productType'] as String?,
+          osVersion: props is Map ? props['osVersionNumber'] as String? : null,
+        ),
+      );
     }
     return out;
   }
@@ -480,7 +670,7 @@ class IosInstaller {
     final out = File(options.output ?? '${_work.path}/resigned.ipa');
     final result = await _runHelper([
       '--mode=resign',
-      '--apple-id=${options.appleId}',
+      '--apple-id=$_appleId',
       if (options.teamId != null) '--team-id=${options.teamId}',
       '--ipa=${ipa.absolute.path}',
       '--udid=${device.udid}',
@@ -524,19 +714,75 @@ class IosInstaller {
     try {
       return await _pump(process);
     } on _AuthRequired {
-      if (password != null ||
-          Platform.environment.containsKey('DNGO_APPLE_PASSWORD')) {
+      if (password != null) {
+        throw IosInstallException('Apple did not accept the sign-in.');
+      }
+      if (!stdin.hasTerminal) {
         throw IosInstallException(
-          'Apple did not accept the saved credentials. Re-run with --force-login.',
+          'Not signed in or the Apple session expired. Run '
+          '`dngo install:ios login` or set DNGO_APPLE_PASSWORD.',
         );
       }
-      final entered = _prompt(
-        'Apple ID password for ${options.appleId}: ',
-        secret: true,
-      );
-      if (entered.isEmpty) throw IosInstallException('No password entered.');
-      return _runHelper(helperArgs, password: entered);
+      print('\nYour Apple session for $_appleId has expired or is missing.');
+      return _runHelper([
+        ...helperArgs.where((a) => a != '--force-login'),
+        '--force-login',
+      ], password: _askPassword());
     }
+  }
+
+  String _askPassword() {
+    final entered = _prompt('Password for $_appleId: ', secret: true);
+    if (entered.isEmpty) throw IosInstallException('No password entered.');
+    return entered;
+  }
+
+  Future<String?> _savedAppleId() async {
+    final r = await _runHelper(['--mode=status']);
+    return r['appleId'] as String?;
+  }
+
+  /// Interactive sign-in: iCloud email → password → 2FA code. A saved,
+  /// still-valid session is reused unless [force] is set.
+  Future<void> _login({required bool force}) async {
+    var appleId = options.appleId;
+    final saved = await _savedAppleId();
+    if (appleId == null && saved != null && !force) {
+      _appleId = saved;
+      _step('Signed in as $saved (run `dngo install:ios login` to switch).');
+      return;
+    }
+    if (appleId == null) {
+      if (!stdin.hasTerminal) {
+        throw IosInstallException(
+          'Not signed in. Run `dngo install:ios login` or pass --apple-id.',
+        );
+      }
+      print('Sign in with your Apple ID (free or paid developer account).');
+      while (appleId == null || !isLikelyEmail(appleId)) {
+        if (appleId != null) print('  That does not look like an email.');
+        final hint = saved != null ? ' [$saved]' : '';
+        final entered = _prompt('iCloud email$hint: ');
+        appleId = entered.isEmpty ? saved ?? '' : entered;
+      }
+    }
+    _appleId = appleId;
+
+    if (saved == appleId && !force) {
+      _step('Signed in as $appleId.');
+      return;
+    }
+    // Fresh login: ask for the password now (unless provided by env).
+    final password =
+        Platform.environment['DNGO_APPLE_PASSWORD'] ??
+        (stdin.hasTerminal ? _askPassword() : null);
+    await _runHelper([
+      '--mode=sign-in',
+      '--apple-id=$appleId',
+      '--force-login',
+      if (options.preferSms) '--prefer-sms',
+    ], password: password);
+    _step('✓ Signed in as $appleId');
   }
 
   Future<Map<String, dynamic>> _pump(Process process) async {
@@ -562,11 +808,14 @@ class IosInstaller {
           );
         case 'need-2fa':
           final mode = (jsonDecode(payload) as Map)['authMode'];
-          final code = _prompt(
-            mode == 'sms'
-                ? 'Enter the 6-digit code sent by SMS: '
-                : 'Enter the 6-digit code shown on your trusted Apple device: ',
-          );
+          var code = '';
+          while (!RegExp(r'^\d{6}$').hasMatch(code)) {
+            code = _prompt(
+              mode == 'sms'
+                  ? 'Two-factor code (sent by SMS): '
+                  : 'Two-factor code (shown on your trusted Apple device): ',
+            ).replaceAll(' ', '');
+          }
           process.stdin.writeln(code);
           await process.stdin.flush();
         case 'result':
@@ -754,6 +1003,7 @@ class IosInstaller {
       final r = await Process.run('ideviceinstaller', [
         '-u',
         device.udid,
+        if (device.network) '-n',
         '-i',
         ipa.path,
       ]);

@@ -49,13 +49,14 @@ configureRetryPolicy({
     emit('retry', { attempt, maxAttempts, delayMs, status }),
 });
 
-async function ensureSignedIn(appleId) {
-  const current = await getSignedInAppleIdAsync();
-  if (current === appleId && args['force-login'] !== 'true') return;
+const isAuthError = (e) =>
+  e?.code === 'APPLE_AUTH_REQUIRED' || /session|expired|-22411|unauthori[sz]ed/i.test(e?.message ?? '');
+
+async function signIn(appleId) {
   const password = process.env.DNGO_APPLE_PASSWORD;
   const preferSms = args['prefer-sms'] === 'true';
   if (!password && !(await hasSavedPasswordAsync(appleId))) {
-    throw Object.assign(new Error('No saved password for this Apple ID.'), { code: 'APPLE_AUTH_REQUIRED' });
+    throw Object.assign(new Error('Not signed in, or the Apple session expired.'), { code: 'APPLE_AUTH_REQUIRED' });
   }
   try {
     await signInAsync({ appleId, password: password || undefined, preferSms, rememberPassword: true });
@@ -66,6 +67,12 @@ async function ensureSignedIn(appleId) {
     if (!code) throw new Error('No two-factor code provided.');
     await submitTwoFactorCodeAsync({ appleId, password: password || undefined, code, preferSms, rememberPassword: true });
   }
+}
+
+async function ensureSignedIn(appleId) {
+  const current = await getSignedInAppleIdAsync();
+  if (current === appleId && args['force-login'] !== 'true') return;
+  await signIn(appleId);
 }
 
 async function main() {
@@ -80,17 +87,29 @@ async function main() {
   await ensureSignedIn(appleId);
   if (mode === 'sign-in') return emit('result', { ok: true });
 
-  const result = await resignIpaAsync({
-    ipaPath: args.ipa,
-    deviceUdid: args.udid,
-    deviceName: args['device-name'] ?? 'iPhone',
-    machineName: 'dngo',
-    appleId,
-    teamId: args['team-id'],
-    outputIpaPath: args.output,
-    stripExtensions: args['strip-extensions'] === 'true',
-    onProgress: (step, detail) => emit('progress', detail ? `${step} ${detail}` : step),
-  });
+  const resign = () =>
+    resignIpaAsync({
+      ipaPath: args.ipa,
+      deviceUdid: args.udid,
+      deviceName: args['device-name'] ?? 'iPhone',
+      machineName: 'dngo',
+      appleId,
+      teamId: args['team-id'],
+      outputIpaPath: args.output,
+      stripExtensions: args['strip-extensions'] === 'true',
+      onProgress: (step, detail) => emit('progress', detail ? `${step} ${detail}` : step),
+    });
+
+  let result;
+  try {
+    result = await resign();
+  } catch (e) {
+    // A saved session can be expired server-side: sign in again once and retry.
+    if (!isAuthError(e)) throw e;
+    emit('progress', 'authenticating session expired, signing in again');
+    await signIn(appleId);
+    result = await resign();
+  }
   emit('result', {
     resignedIpaPath: result.resignedIpaPath,
     bundleId: result.bundleId,

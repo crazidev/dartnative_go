@@ -36,7 +36,7 @@ dngo build preview
 
 # Re-sign the DartNative Go IPA with a free Apple ID and install it on your iPhone
 # (see docs/ios-install.md)
-dngo install:ios --apple-id you@icloud.com
+dngo install:ios
 ```
 
 Plugin authors: ship native permissions in a package-root `build_config.dart`.

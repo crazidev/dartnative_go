@@ -233,7 +233,9 @@ OPTIONS FOR 'open':
       --qr                    Render the link as a terminal QR code
 
 OPTIONS FOR 'install:ios':  (see `dngo install:ios --help` for all)
-      --apple-id <email>      Free or paid Apple ID used to re-sign
+      login | logout | devices  Manage the Apple ID session / list devices
+      --device <name|udid>    Install to a specific USB or Wi-Fi device
+      --apple-id <email>      Skip the iCloud email prompt
       --ipa <path|url>        IPA to install (default: latest GitHub release)
       --udid <udid>           Target device when several are connected
 
