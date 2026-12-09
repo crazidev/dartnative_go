@@ -21,11 +21,10 @@ on:
           - all
           - linux-arm64
           - linux-x64
-          - linux-arm
-          - linux-riscv64
           - macos-arm64
           - macos-x64
           - windows-x64
+          - windows-arm64
       publish_release:
         description: Publish built binaries + install.sh to a GitHub Release
         required: false
@@ -77,13 +76,12 @@ jobs:
         run: |
           set -euo pipefail
           all_targets='[
-            {"name":"linux-arm64","os":"ubuntu-24.04-arm","target_os":"","target_arch":"","ext":"","archive":"tar.gz","smoke_test":true,"pr_check":true},
-            {"name":"linux-x64","os":"ubuntu-latest","target_os":"","target_arch":"","ext":"","archive":"tar.gz","smoke_test":true,"pr_check":true},
-            {"name":"linux-arm","os":"ubuntu-latest","target_os":"linux","target_arch":"arm","ext":"","archive":"tar.gz","smoke_test":false,"pr_check":false},
-            {"name":"linux-riscv64","os":"ubuntu-latest","target_os":"linux","target_arch":"riscv64","ext":"","archive":"tar.gz","smoke_test":false,"pr_check":false},
-            {"name":"macos-arm64","os":"macos-latest","target_os":"","target_arch":"","ext":"","archive":"tar.gz","smoke_test":true,"pr_check":false},
-            {"name":"macos-x64","os":"macos-15-intel","target_os":"","target_arch":"","ext":"","archive":"tar.gz","smoke_test":true,"pr_check":false},
-            {"name":"windows-x64","os":"windows-latest","target_os":"","target_arch":"","ext":".exe","archive":"zip","smoke_test":true,"pr_check":false}
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm","ext":"","archive":"tar.gz","pr_check":true},
+            {"name":"linux-x64","os":"ubuntu-latest","ext":"","archive":"tar.gz","pr_check":true},
+            {"name":"macos-arm64","os":"macos-latest","ext":"","archive":"tar.gz","pr_check":false},
+            {"name":"macos-x64","os":"macos-15-intel","ext":"","archive":"tar.gz","pr_check":false},
+            {"name":"windows-x64","os":"windows-latest","ext":".exe","archive":"zip","pr_check":false},
+            {"name":"windows-arm64","os":"windows-11-arm","ext":".exe","archive":"zip","pr_check":false}
           ]'
           if [ "$EVENT_NAME" = "pull_request" ]; then
             selected="$(printf '%s' "$all_targets" | jq -c '[.[] | select(.pr_check == true)]')"
@@ -137,14 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           out="dist/dngo/dngo${{ matrix.ext }}"
-          args=(-o "$out")
-          if [ -n "${{ matrix.target_os }}" ]; then
-            args+=("--target-os=${{ matrix.target_os }}")
-          fi
-          if [ -n "${{ matrix.target_arch }}" ]; then
-            args+=("--target-arch=${{ matrix.target_arch }}")
-          fi
-          dart tool/build_cli.dart "${args[@]}"
+          dart tool/build_cli.dart -o "$out"
           if [ "${{ runner.os }}" != "Windows" ]; then
             chmod +x "$out"
           fi
@@ -159,7 +150,6 @@ jobs:
           ls -lh dist/dngo/dngo
 
       - name: Smoke test binary
-        if: matrix.smoke_test
         shell: bash
         run: |
           set -euo pipefail

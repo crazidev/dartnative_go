@@ -43,8 +43,6 @@ detect_arch() {
   case "$raw_arch" in
     x86_64|amd64)   printf 'x64' ;;
     aarch64|arm64)  printf 'arm64' ;;
-    armv7l|armv7*)  printf 'arm' ;;
-    riscv64)        printf 'riscv64' ;;
     *)
       die "unsupported CPU architecture: $raw_arch"
       ;;
@@ -54,10 +52,6 @@ detect_arch() {
 OS="$(detect_os)"
 ARCH="$(detect_arch)"
 TARGET="${OS}-${ARCH}"
-
-if [ "$OS" = "macos" ] && [ "$ARCH" != "arm64" ] && [ "$ARCH" != "x64" ]; then
-  die "unsupported macOS architecture: $ARCH"
-fi
 
 ARCHIVE="dngo-${TARGET}.tar.gz"
 if [ "$VERSION" = "latest" ]; then
