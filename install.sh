@@ -45,9 +45,6 @@ detect_arch() {
     aarch64|arm64)  printf 'arm64' ;;
     armv7l|armv7*)  printf 'arm' ;;
     riscv64)        printf 'riscv64' ;;
-    i386|i686)
-      die "32-bit x86 ($raw_arch) is not supported by Dart AOT binaries (on iOS, use an ARM64 Linux environment such as UTM or iSH+)"
-      ;;
     *)
       die "unsupported CPU architecture: $raw_arch"
       ;;
@@ -87,15 +84,14 @@ fi
 say "▸ unpacking to $DEST"
 mkdir -p "$TMP/x"
 tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x"
-[ -d "$TMP/x/dngo" ] || die "unexpected archive layout (no dngo/ at the root)"
+[ -f "$TMP/x/dngo/dngo" ] || die "unexpected archive layout (no dngo/dngo at the root)"
 chmod +x "$TMP/x/dngo/dngo"
 
 mkdir -p "$(dirname "$DEST")"
 STAGE="${DEST}.tmp.$$"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin"
-mv "$TMP/x/dngo" "$STAGE/runtime"
-ln -sf "$DEST/runtime/dngo" "$STAGE/bin/dngo"
+mv "$TMP/x/dngo/dngo" "$STAGE/bin/dngo"
 
 rm -rf "$DEST"
 mv "$STAGE" "$DEST"
@@ -127,13 +123,6 @@ if ! grep -qs -- "$BIN" "$PROFILE" 2>/dev/null; then
   say "▸ added $BIN to PATH in $PROFILE"
 else
   say "▸ PATH already configured in $PROFILE"
-fi
-
-if [ "$OS" = "linux" ] && [ -e /etc/alpine-release ]; then
-  if [ ! -e /lib/ld-linux-aarch64.so.1 ] && [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
-    say "▸ Alpine Linux detected: install gcompat once before running dngo:"
-    say "    apk add gcompat"
-  fi
 fi
 
 say ""
