@@ -3,10 +3,10 @@
 /// install it.
 ///
 /// Signing backends:
-///  * `--apple-id` (free *or* paid Apple ID): drives `ipa-resign` — the
-///    library behind Expo Orbit's re-signing (expo/orbit#372) — through a
-///    small Node helper. Mints a development cert, registers the device,
-///    creates an App ID and downloads a profile. Works on macOS/Linux/Windows.
+///  * `--apple-id` (free *or* paid Apple ID): authenticates with Apple
+///    GrandSlam in pure Dart, mints a development cert, registers the device,
+///    creates an App ID, downloads a profile, and re-signs with `codesign`
+///    (macOS) or `zsign` (Linux/Windows).
 ///  * `--identity` + `--profile` (paid account, macOS): signs locally with
 ///    `codesign` using a certificate already in your keychain and a
 ///    `.mobileprovision` that lists the device.
@@ -16,7 +16,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'ios_install/resign_helper_script.dart';
+import 'ios_install/apple_auth.dart';
+import 'ios_install/apple_portal.dart';
 
 /// Repository whose latest GitHub release carries the DartNative Go `.ipa`.
 const String kDngoReleaseRepo = 'crazidev/dartnative_go';
@@ -214,8 +215,8 @@ Other:
   --dry-run                 Resolve device and IPA, but don't sign or install
 
 Requirements: a USB/Wi-Fi paired iPhone and either Xcode 15+ (devicectl) or
-libimobiledevice (idevice_id, ideviceinfo, ideviceinstaller). --apple-id needs
-Node.js 18+ and npm. Free-account signatures expire after 7 days; re-run to renew.
+libimobiledevice (idevice_id, ideviceinfo, ideviceinstaller). Free-account
+signatures expire after 7 days; re-run to renew.
 ''';
 
 Future<void> runIosInstallCommand(List<String> args) async {
@@ -243,10 +244,6 @@ Future<void> runIosInstallCommand(List<String> args) async {
 /// Loose email check for the interactive Apple ID prompt.
 bool isLikelyEmail(String value) =>
     RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim());
-
-class _AuthRequired implements Exception {
-  const _AuthRequired();
-}
 
 class IosInstallException implements Exception {
   final String message;
@@ -351,7 +348,7 @@ class IosInstaller {
         print('Not signed in.');
         return;
       }
-      await _runHelper(['--mode=sign-out', '--apple-id=$appleId']);
+      await AppleAuthClient.clearSession(cacheDir);
       print('✓ Signed out $appleId');
       return;
     }
@@ -664,71 +661,120 @@ class IosInstaller {
     }
   }
 
-  // ------------------------------------------------- Apple ID (ipa-resign)
+  // ------------------------------------------------- Apple ID (pure Dart)
 
   Future<File> _resignWithAppleId(File ipa, IosDevice device) async {
-    final out = File(options.output ?? '${_work.path}/resigned.ipa');
-    final result = await _runHelper([
-      '--mode=resign',
-      '--apple-id=$_appleId',
-      if (options.teamId != null) '--team-id=${options.teamId}',
-      '--ipa=${ipa.absolute.path}',
-      '--udid=${device.udid}',
-      '--device-name=${device.name}',
-      '--output=${out.absolute.path}',
-      if (options.stripExtensions) '--strip-extensions',
-      if (options.preferSms) '--prefer-sms',
-      if (options.forceLogin) '--force-login',
-    ]);
-    final stripped = (result['strippedEntitlements'] as List?) ?? const [];
-    _step(
-      'Signed ${result['bundleId']} — profile expires ${result['profileExpiresAt']}',
-    );
-    if (stripped.isNotEmpty) {
-      _step(
-        'Removed entitlements a free account cannot use: ${stripped.join(', ')}',
-      );
+    var session = await AppleAuthClient.loadSession(cacheDir);
+    if (session == null || session.appleId != _appleId) {
+      session = await _promptAndSignIn(_appleId!);
     }
-    return File('${result['resignedIpaPath'] ?? out.path}');
+
+    final bundleId = await _readBundleId(ipa);
+    ProvisioningMaterial material;
+    try {
+      material = await ApplePortalClient(session: session, workDir: _work)
+          .prepareProvisioning(
+            deviceUdid: device.udid,
+            deviceName: device.name,
+            bundleId: bundleId,
+            teamId: options.teamId,
+          );
+    } on AppleAuthExpiredException {
+      _step('Apple session expired — please sign in again.');
+      session = await _promptAndSignIn(_appleId!);
+      material = await ApplePortalClient(session: session, workDir: _work)
+          .prepareProvisioning(
+            deviceUdid: device.udid,
+            deviceName: device.name,
+            bundleId: bundleId,
+            teamId: options.teamId,
+          );
+    }
+
+    if (Platform.isMacOS) {
+      return _resignWithP12AndProfile(ipa, material);
+    }
+    if (await _has('zsign')) {
+      final out = File(options.output ?? '${_work.path}/resigned.ipa');
+      await _exec('zsign', [
+        '-k',
+        material.p12File.path,
+        '-p',
+        material.p12Password,
+        '-m',
+        material.profileFile.path,
+        '-o',
+        out.path,
+        ipa.path,
+      ]);
+      return out;
+    }
+    throw IosInstallException(
+      'Re-signing on ${Platform.operatingSystem} requires `zsign` on PATH.',
+    );
   }
 
-  /// Installs `ipa-resign` into the cache dir (once) and runs the helper.
-  ///
-  /// The first attempt reuses a saved session (or `DNGO_APPLE_PASSWORD`);
-  /// only if Apple asks for credentials is the password prompted, and it is
-  /// handed to the child via its environment, never argv.
-  Future<Map<String, dynamic>> _runHelper(
-    List<String> helperArgs, {
-    String? password,
-  }) async {
-    final dir = await _ensureHelperInstalled();
-    final process = await Process.start(
-      'node',
-      ['${dir.path}/resign.mjs', ...helperArgs],
-      workingDirectory: dir.path,
-      environment: {
-        ...Platform.environment,
-        if (password != null) 'DNGO_APPLE_PASSWORD': password,
-      },
+  Future<String> _readBundleId(File ipa) async {
+    if (!Platform.isMacOS) return 'com.beatcodestudio.dartgo';
+    final tmp = Directory('${_work.path}/inspect');
+    await _exec('ditto', ['-x', '-k', ipa.path, tmp.path]);
+    final payload = Directory('${tmp.path}/Payload');
+    final app = payload.listSync().whereType<Directory>().firstWhere(
+      (d) => d.path.endsWith('.app'),
+      orElse: () => throw IosInstallException('No .app inside the IPA.'),
     );
-    try {
-      return await _pump(process);
-    } on _AuthRequired {
-      if (password != null) {
-        throw IosInstallException('Apple did not accept the sign-in.');
-      }
-      if (!stdin.hasTerminal) {
-        throw IosInstallException(
-          'Not signed in or the Apple session expired. Run '
-          '`dngo install:ios login` or set DNGO_APPLE_PASSWORD.',
-        );
-      }
-      print('\nYour Apple session for $_appleId has expired or is missing.');
-      return _runHelper([
-        ...helperArgs.where((a) => a != '--force-login'),
-        '--force-login',
-      ], password: _askPassword());
+    final id = (await _exec('/usr/libexec/PlistBuddy', [
+      '-c',
+      'Print :CFBundleIdentifier',
+      '${app.path}/Info.plist',
+    ])).trim();
+    await tmp.delete(recursive: true).catchError((_) => tmp);
+    return id;
+  }
+
+  Future<File> _resignWithP12AndProfile(
+    File ipa,
+    ProvisioningMaterial material,
+  ) async {
+    final keychain = '${_work.path}/dngo.keychain-db';
+    const kcPass = 'dngo';
+    await _exec('security', ['create-keychain', '-p', kcPass, keychain]);
+    await _exec('security', ['unlock-keychain', '-p', kcPass, keychain]);
+    await _exec('security', [
+      'import',
+      material.p12File.path,
+      '-k',
+      keychain,
+      '-P',
+      material.p12Password,
+      '-T',
+      '/usr/bin/codesign',
+    ]);
+    await _exec('security', [
+      'set-key-partition-list',
+      '-S',
+      'apple-tool:,apple:',
+      '-s',
+      '-k',
+      kcPass,
+      keychain,
+    ]);
+    final identityOut = await _exec('security', [
+      'find-identity',
+      '-v',
+      '-p',
+      'codesigning',
+      keychain,
+    ]);
+    final match = RegExp(r'([0-9A-F]{40})').firstMatch(identityOut);
+    if (match == null) {
+      throw IosInstallException('Could not find imported signing identity.');
     }
+    return _resignWithCodesign(
+      ipa,
+      identityOverride: match.group(1)!,
+      profileOverride: material.profileFile.path,
+    );
   }
 
   String _askPassword() {
@@ -737,9 +783,35 @@ class IosInstaller {
     return entered;
   }
 
-  Future<String?> _savedAppleId() async {
-    final r = await _runHelper(['--mode=status']);
-    return r['appleId'] as String?;
+  Future<String?> _savedAppleId() async =>
+      (await AppleAuthClient.loadSession(cacheDir))?.appleId;
+
+  Future<AppleSession> _promptAndSignIn(String appleId) async {
+    final password =
+        Platform.environment['DNGO_APPLE_PASSWORD'] ??
+        (stdin.hasTerminal
+            ? _askPassword()
+            : throw IosInstallException(
+                'Not signed in or session expired. Run `dngo install:ios login` '
+                'or set DNGO_APPLE_PASSWORD.',
+              ));
+    return AppleAuthClient.signIn(
+      cacheDir: cacheDir,
+      appleId: appleId,
+      password: password,
+      preferSms: options.preferSms,
+      prompt2fa: (mode) async {
+        var code = '';
+        while (!RegExp(r'^\d{6}$').hasMatch(code)) {
+          code = _prompt(
+            mode == 'sms'
+                ? 'Two-factor code (sent by SMS): '
+                : 'Two-factor code (shown on your trusted Apple device): ',
+          ).replaceAll(' ', '');
+        }
+        return code;
+      },
+    );
   }
 
   /// Interactive sign-in: iCloud email → password → 2FA code. A saved,
@@ -772,128 +844,19 @@ class IosInstaller {
       _step('Signed in as $appleId.');
       return;
     }
-    // Fresh login: ask for the password now (unless provided by env).
-    final password =
-        Platform.environment['DNGO_APPLE_PASSWORD'] ??
-        (stdin.hasTerminal ? _askPassword() : null);
-    await _runHelper([
-      '--mode=sign-in',
-      '--apple-id=$appleId',
-      '--force-login',
-      if (options.preferSms) '--prefer-sms',
-    ], password: password);
+    await _promptAndSignIn(appleId);
     _step('✓ Signed in as $appleId');
-  }
-
-  Future<Map<String, dynamic>> _pump(Process process) async {
-    Map<String, dynamic>? result;
-    String? error;
-    var authRequired = false;
-    process.stderr.transform(utf8.decoder).listen(stderr.write);
-    await for (final line
-        in process.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-      final sep = line.indexOf(': ');
-      final kind = sep < 0 ? '' : line.substring(0, sep);
-      final payload = sep < 0 ? line : line.substring(sep + 2);
-      switch (kind) {
-        case 'progress':
-          _step('  › $payload');
-        case 'retry':
-          final info = jsonDecode(payload) as Map;
-          _step(
-            '  Apple is busy (HTTP ${info['status'] ?? '?'}), retrying in '
-            '${(info['delayMs'] as num) ~/ 1000}s…',
-          );
-        case 'need-2fa':
-          final mode = (jsonDecode(payload) as Map)['authMode'];
-          var code = '';
-          while (!RegExp(r'^\d{6}$').hasMatch(code)) {
-            code = _prompt(
-              mode == 'sms'
-                  ? 'Two-factor code (sent by SMS): '
-                  : 'Two-factor code (shown on your trusted Apple device): ',
-            ).replaceAll(' ', '');
-          }
-          process.stdin.writeln(code);
-          await process.stdin.flush();
-        case 'result':
-          result = (jsonDecode(payload) as Map).cast<String, dynamic>();
-        case 'error':
-          final e = jsonDecode(payload) as Map;
-          if (e['code'] == 'APPLE_AUTH_REQUIRED') authRequired = true;
-          error = _explainAppleError('${e['code']}', '${e['message']}');
-        default:
-          if (line.isNotEmpty) _step('  $line');
-      }
-    }
-    final code = await process.exitCode;
-    if (code != 0 || result == null) {
-      if (authRequired) throw const _AuthRequired();
-      throw IosInstallException(error ?? 'Re-signing failed (exit $code).');
-    }
-    return result;
-  }
-
-  static String _explainAppleError(String code, String message) {
-    switch (code) {
-      case 'APPLE_AUTH_REQUIRED':
-        return 'Apple ID password required: $message';
-      case 'APPLE_BAD_CREDENTIALS':
-        return 'Apple rejected the Apple ID or password. '
-            'Use your Apple ID password (not an app-specific password).';
-      case 'APPLE_RESIGN_QUOTA_EXCEEDED':
-        return 'Free Apple IDs can register at most 10 App IDs per 7 days '
-            '(and 3 apps installed at once). Wait, or use a paid account. ($message)';
-      case 'APPLE_RESIGN_UNSUPPORTED_IPA':
-        return 'This IPA contains app extensions a free account cannot sign. '
-            'Re-run with --strip-extensions. ($message)';
-      case 'APPLE_DEV_CERT_CONFLICT':
-        return 'Your account already has the maximum number of development '
-            'certificates. Revoke one at developer.apple.com and retry. ($message)';
-      default:
-        return message;
-    }
-  }
-
-  Future<Directory> _ensureHelperInstalled() async {
-    if (!await _has('node') || !await _has('npm')) {
-      throw IosInstallException(
-        'Apple ID signing needs Node.js 18+ and npm on PATH (https://nodejs.org).',
-      );
-    }
-    final dir = Directory('${cacheDir.path}/resign-helper');
-    await dir.create(recursive: true);
-    await File('${dir.path}/resign.mjs').writeAsString(kResignHelperScript);
-    final marker = File('${dir.path}/.installed-$kIpaResignVersion');
-    if (!marker.existsSync()) {
-      await File('${dir.path}/package.json').writeAsString(
-        jsonEncode({
-          'name': 'dngo-resign-helper',
-          'private': true,
-          'type': 'module',
-          'dependencies': {'ipa-resign': kIpaResignVersion},
-        }),
-      );
-      _step('Installing ipa-resign@$kIpaResignVersion (one-time)…');
-      final r = await Process.run(
-        'npm',
-        ['install', '--no-audit', '--no-fund', '--omit=dev'],
-        workingDirectory: dir.path,
-        runInShell: Platform.isWindows,
-      );
-      if (r.exitCode != 0) {
-        throw IosInstallException('npm install failed:\n${r.stderr}');
-      }
-      await marker.create();
-    }
-    return dir;
   }
 
   // ------------------------------------------- local codesign (paid, macOS)
 
-  Future<File> _resignWithCodesign(File ipa) async {
+  Future<File> _resignWithCodesign(
+    File ipa, {
+    String? identityOverride,
+    String? profileOverride,
+  }) async {
+    final identity = identityOverride ?? options.identity!;
+    final profile = profileOverride ?? options.profile!;
     final root = Directory('${_work.path}/unpacked');
     await _exec('ditto', ['-x', '-k', ipa.path, root.path]);
     final payload = Directory('${root.path}/Payload');
@@ -903,14 +866,9 @@ class IosInstaller {
     );
 
     // Embed the profile and derive entitlements from it.
-    await File(options.profile!).copy('${app.path}/embedded.mobileprovision');
+    await File(profile).copy('${app.path}/embedded.mobileprovision');
     final profilePlist = '${_work.path}/profile.plist';
-    final decoded = await _exec('security', [
-      'cms',
-      '-D',
-      '-i',
-      options.profile!,
-    ]);
+    final decoded = await _exec('security', ['cms', '-D', '-i', profile]);
     await File(profilePlist).writeAsString(decoded);
     final entitlements = '${_work.path}/entitlements.plist';
     await _exec('plutil', [
@@ -949,7 +907,7 @@ class IosInstaller {
         await _exec('codesign', [
           '-f',
           '-s',
-          options.identity!,
+          identity,
           '--generate-entitlement-der',
           item.path,
         ]);
@@ -961,14 +919,14 @@ class IosInstaller {
         await plugins.delete(recursive: true);
       } else {
         for (final ext in plugins.listSync().whereType<Directory>()) {
-          await _exec('codesign', ['-f', '-s', options.identity!, ext.path]);
+          await _exec('codesign', ['-f', '-s', identity, ext.path]);
         }
       }
     }
     await _exec('codesign', [
       '-f',
       '-s',
-      options.identity!,
+      identity,
       '--entitlements',
       entitlements,
       '--generate-entitlement-der',

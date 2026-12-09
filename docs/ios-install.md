@@ -2,9 +2,7 @@
 
 `dngo install:ios` downloads the DartNative Go `.ipa`, re-signs it so it runs
 on **your** iPhone, and installs it — no Xcode project or TestFlight needed.
-Re-signing uses [`ipa-resign`](https://www.npmjs.com/package/ipa-resign), the
-engine behind Expo Orbit's free-Apple-ID re-signing
-([expo/orbit#372](https://github.com/expo/orbit/pull/372)).
+Re-signing is implemented in pure Dart — no Node.js or Xcode project required.
 
 ```bash
 # Interactive: asks for your iCloud email, password and 2FA code the first
@@ -39,11 +37,11 @@ dngo install:ios --identity "Apple Development: You (TEAMID)" \
    USB, enable Wi-Fi connection, and keep the phone on the same network.
 3. **IPA** — defaults to the `.ipa` asset of the latest GitHub release of
    `crazidev/dartnative_go` (override with `--ipa` or `DNGO_IPA_URL`).
-4. **Sign** — with `--apple-id`, a Node helper is installed once into
-   `~/.dngo/ios-install/resign-helper` and signs in to Apple (password prompt
-   or `DNGO_APPLE_PASSWORD`, then the 2FA code). It mints a development
-   certificate, registers the device, creates an App ID, downloads a profile
-   and re-signs with zsign. The session is saved, so later runs skip login.
+4. **Sign** — signs in to Apple GrandSlam in pure Dart (password prompt or
+   `DNGO_APPLE_PASSWORD`, then the 2FA code), mints a development certificate,
+   registers the device, creates an App ID, downloads a profile, and re-signs
+   with `codesign` (macOS) or `zsign` (Linux/Windows). The session is saved in
+   `~/.dngo/ios-install/session.json`, so later runs skip login.
 5. **Install** — over USB or Wi-Fi — `xcrun devicectl device install app` or `ideviceinstaller -i`.
 
 ## Free-account limits
@@ -57,7 +55,6 @@ dngo install:ios --identity "Apple Development: You (TEAMID)" \
 
 ## Requirements
 
-* Node.js 18+ and npm (for `--apple-id`).
 * Xcode 15+ on macOS, or `libimobiledevice` + `ideviceinstaller` elsewhere.
 
 `dngo install:ios --sign-out --apple-id you@icloud.com` forgets the saved session.
