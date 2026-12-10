@@ -272,19 +272,58 @@ class BundleLoader {
           (HttpClient()..connectionTimeout = const Duration(seconds: 10));
 
   /// Normalizes base server URL without trailing slash or `/_dngo/loading`.
+  ///
+  /// Public GitHub repository URLs are rewritten to `raw.githubusercontent.com`
+  /// so `dngo build preview` directories hosted on GitHub can be loaded
+  /// directly:
+  /// - `https://github.com/<owner>/<repo>/tree/<ref>/<subpath>` →
+  ///   `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<subpath>`
+  /// - `https://github.com/<owner>/<repo>/tree/<ref>` →
+  ///   `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/preview`
+  /// - `https://github.com/<owner>/<repo>` →
+  ///   `https://raw.githubusercontent.com/<owner>/<repo>/main/preview`
   static String normalizeUrl(String input) {
     var trimmed = input.trim();
     if (trimmed.isEmpty) return trimmed;
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      trimmed = 'http://$trimmed';
+      final isGitHub =
+          trimmed.startsWith('github.com/') ||
+          trimmed.startsWith('www.github.com/') ||
+          trimmed.startsWith('raw.githubusercontent.com/');
+      trimmed = '${isGitHub ? 'https' : 'http'}://$trimmed';
     }
     final parsed = Uri.tryParse(trimmed);
-    if (parsed != null && parsed.path == '/_dngo/loading') {
-      trimmed = Uri(
-        scheme: parsed.scheme,
-        host: parsed.host,
-        port: parsed.hasPort ? parsed.port : null,
-      ).toString();
+    if (parsed != null) {
+      if (parsed.path == '/_dngo/loading') {
+        trimmed = Uri(
+          scheme: parsed.scheme,
+          host: parsed.host,
+          port: parsed.hasPort ? parsed.port : null,
+        ).toString();
+      } else if (parsed.host == 'github.com' ||
+          parsed.host == 'www.github.com') {
+        final segments = parsed.pathSegments
+            .where((s) => s.isNotEmpty)
+            .toList(growable: false);
+        if (segments.length >= 2) {
+          final owner = segments[0];
+          final repo = segments[1].endsWith('.git')
+              ? segments[1].substring(0, segments[1].length - 4)
+              : segments[1];
+          if (segments.length >= 4 &&
+              (segments[2] == 'tree' || segments[2] == 'blob')) {
+            final ref = segments[3];
+            final subpath = segments.length > 4
+                ? segments.sublist(4).join('/')
+                : 'preview';
+            trimmed =
+                'https://raw.githubusercontent.com/$owner/$repo/$ref/$subpath';
+          } else if (segments.length == 2) {
+            trimmed =
+                'https://raw.githubusercontent.com/$owner/$repo/main/preview';
+          }
+        }
+      }
     }
     if (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
