@@ -80,6 +80,17 @@ builds an unsigned `.ipa` plus a Simulator build and publishes the IPA through
 [docs/ci.md](docs/ci.md) for the required secrets and how to reproduce the
 build locally.
 
+Pushing an app tag publishes a GitHub Release with the AppDrop link, the
+unsigned IPA, and the signed APK:
+
+```sh
+git tag v1.0
+git push origin v1.0
+```
+
+The CLI is a different release (`cli-v0.1.0`), so it does not replace the app
+as the latest release. `install.sh` installs that CLI release.
+
 Release apps ship the **full** icon fonts: icon-font tree shaking is disabled
 in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and
 [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig) because the

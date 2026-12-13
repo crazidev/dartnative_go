@@ -1,0 +1,336 @@
+name: CLI
+
+# Compiles standalone native `dngo` executables for Linux, macOS, and Windows.
+# Uses the Dart SDK only (no `dn` SDK and no license key).
+#
+# Unix tarballs unpack to `dngo/dngo`, which is what `install.sh` expects.
+# Pushing a `cli-v*` tag (for example `cli-v0.1.0`) publishes the archives,
+# checksums, and `install.sh` to their own GitHub Release. That release is
+# not marked Latest: `v*` app releases stay Latest so `dngo install:ios` keeps
+# finding the `.ipa`.
+#
+# Targets follow 054ed64: linux x64 and arm64, macOS arm64 and x64, Windows
+# x64 and arm64. linux-arm and linux-riscv64 are not built.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target platform to build
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - linux-arm64
+          - linux-x64
+          - macos-arm64
+          - macos-x64
+          - windows-x64
+          - windows-arm64
+      publish_release:
+        description: Publish the built binaries and install.sh to a CLI GitHub Release
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: CLI release tag (cli-v0.1.0). Used when publish_release is true and this run is not itself a tag.
+        required: false
+        default: ""
+        type: string
+  push:
+    tags: ["cli-v*"]
+  pull_request:
+    paths:
+      - "bin/**"
+      - "lib/src/cli/**"
+      - "lib/src/prebuild/**"
+      - "pkgs/dngo_api/**"
+      - "pkgs/dngo_config/**"
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/build_cli.dart"
+      - "tool/sync_versions.dart"
+      - "install.sh"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - ".github/workflows/cli.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Select build targets
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Build target matrix
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          set -euo pipefail
+          all_targets='[
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm","ext":"","archive":"tar.gz","pr_check":true},
+            {"name":"linux-x64","os":"ubuntu-latest","ext":"","archive":"tar.gz","pr_check":true},
+            {"name":"macos-arm64","os":"macos-latest","ext":"","archive":"tar.gz","pr_check":false},
+            {"name":"macos-x64","os":"macos-15-intel","ext":"","archive":"tar.gz","pr_check":false},
+            {"name":"windows-x64","os":"windows-latest","ext":".exe","archive":"zip","pr_check":false},
+            {"name":"windows-arm64","os":"windows-11-arm","ext":".exe","archive":"zip","pr_check":false}
+          ]'
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            selected="$(printf '%s' "$all_targets" | jq -c '[.[] | select(.pr_check == true)]')"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$TARGET" != "all" ]; then
+            selected="$(printf '%s' "$all_targets" | jq -c --arg t "$TARGET" '[.[] | select(.name == $t)]')"
+            if [ "$selected" = "[]" ]; then
+              echo "::error::Unknown target '$TARGET'."
+              exit 1
+            fi
+          else
+            selected="$(printf '%s' "$all_targets" | jq -c '.')"
+          fi
+          echo "matrix=$selected" >> "$GITHUB_OUTPUT"
+          echo "Selected targets: $(printf '%s' "$selected" | jq -r '.[].name' | tr '\n' ' ')"
+
+  build:
+    name: Build dngo (${{ matrix.name }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Cache pub packages (Unix)
+        if: runner.os != 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache pub packages (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Pub\Cache
+          key: dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Compile dngo (${{ matrix.name }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="dist/dngo/dngo${{ matrix.ext }}"
+          dart tool/build_cli.dart -o "$out"
+          if [ "${{ runner.os }}" != "Windows" ]; then
+            chmod +x "$out"
+          fi
+
+      - name: Inspect binary
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          file dist/dngo/dngo
+          ls -lh dist/dngo/dngo
+
+      - name: Smoke test binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./dist/dngo/dngo${{ matrix.ext }} version
+          ./dist/dngo/dngo${{ matrix.ext }} help > /dev/null
+
+      - name: Package archive (tar.gz)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          tar -czf "release/dngo-${{ matrix.name }}.tar.gz" -C dist dngo
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd release && sha256sum "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
+          else
+            (cd release && shasum -a 256 "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
+          fi
+          cat "release/dngo-${{ matrix.name }}.tar.gz.sha256"
+
+      - name: Package archive (zip)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $zip = "release/dngo-${{ matrix.name }}.zip"
+          Compress-Archive -Path "dist/dngo/dngo.exe" -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  dngo-${{ matrix.name }}.zip" | Out-File -Encoding ascii -NoNewline "$zip.sha256"
+          Get-Content "$zip.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-${{ matrix.name }}
+          path: release/dngo-${{ matrix.name }}.*
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish CLI release
+    needs: build
+    if: >-
+      startsWith(github.ref, 'refs/tags/cli-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download all CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dngo-*
+          path: release
+          merge-multiple: true
+
+      - name: Build combined SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cp "$GITHUB_WORKSPACE/CHANGELOG.md" CHANGELOG.md
+          cp "$GITHUB_WORKSPACE/install.sh" install.sh
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/cli-v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            tag="${{ inputs.release_tag }}"
+          else
+            ver="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -1 | tr -d "\"'" | cut -d+ -f1)"
+            tag="cli-v${ver}"
+          fi
+          if [[ ! "$tag" =~ ^cli-v[0-9] ]]; then
+            echo "::error::CLI releases use tags like cli-v0.1.0 (got '$tag'). App releases use v*."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing CLI release: $tag"
+
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>release/changelog.status)"
+          status=$?
+          set -e
+          note=""
+          if [ "$status" -eq 2 ]; then
+            note="> No version heading for \`$TAG\` yet, so the notes below are the \`[cli-unreleased]\` section."
+          elif [ "$status" -ne 0 ]; then
+            note="> CHANGELOG.md has no CLI section for \`$TAG\`. Notes below are generated from commits."
+            body="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              --jq .body 2>/dev/null || true)"
+          fi
+          {
+            echo "## Install"
+            echo ""
+            echo "This is the **CLI** release. The iPhone and Android app is published from \`v*\` tags and stays the Latest release."
+            echo ""
+            echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sh"
+            echo '```'
+            echo ""
+            echo "Pin this version:"
+            echo ""
+            echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | DNGO_VERSION=${TAG} sh"
+            echo '```'
+            echo ""
+            if [ -n "$note" ]; then
+              echo "$note"
+              echo ""
+            fi
+            echo "## Changelog"
+            echo ""
+            printf '%s\n' "$body"
+          } > release/RELEASE_NOTES.md
+
+      - name: Upload assets to the CLI release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(
+            release/dngo-*.tar.gz
+            release/dngo-*.zip
+            release/dngo-*.sha256
+            release/SHA256SUMS.txt
+            release/install.sh
+            release/CHANGELOG.md
+          )
+          if [ "${#assets[@]}" -lt 4 ]; then
+            echo "::error::Expected CLI archives to upload."
+            ls -la release
+            exit 1
+          fi
+          # --latest=false keeps the app release (v*) as Latest. dngo install:ios
+          # reads /releases/latest for the .ipa.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "DartNative Go CLI $TAG" \
+              --notes-file release/RELEASE_NOTES.md \
+              --latest=false
+          else
+            # A tag push's SHA is the tagged commit. A manual publish must
+            # already have the cli-v* tag; leave its target on that tag.
+            target_args=()
+            if [[ "$GITHUB_REF" == refs/tags/cli-v* ]]; then
+              target_args=(--target "$GITHUB_SHA")
+            fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              "${target_args[@]}" \
+              --verify-tag \
+              --title "DartNative Go CLI $TAG" \
+              --notes-file release/RELEASE_NOTES.md \
+              --latest=false \
+              "${assets[@]}"
+          fi

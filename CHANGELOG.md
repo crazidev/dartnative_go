@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Release
+- **App releases (`v*`).** Pushing a tag such as `v1.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version set to the DartNative SDK pin, builds a release-signed universal APK, and opens a GitHub Release. The notes include the AppDrop link and this changelog. The `.ipa` and `.apk` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
+- **CLI releases (`cli-v*`).** A separate GitHub Release, not marked Latest, ships `dngo` for linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, and windows-arm64, plus `install.sh`. `install.sh` installs from the newest `cli-v*` tag.
+
 ### Toolchain
 - **DartNative 1.10.1** — moved the SDK pin from 1.8.0 and re-resolved the workspace (`dn pub upgrade`). First-party plugins advanced within their constraints: `dartnative_audio` 1.0.3, `dartnative_live_activities` 0.1.2, `dartnative_media_picker` 1.2.0, `dartnative_notifications` 1.1.0, `dartnative_onnxruntime` 1.6.7, `dartnative_permissions` 1.0.2, `dartnative_shared_preferences` 1.1.1, `dartnative_social_sign_in` 1.0.3, `dartnative_splash` 1.0.3, `dartnative_supertonic_tts` 1.0.3, `dartnative_video_player` 1.3.3.
   - `dartnative_onnxruntime` 1.6.7 vendors `onnxruntime.xcframework`, so the CI-only onnxruntime CocoaPods mirror workaround is retired from both `ios.yml` and `ios-unsigned.yml`.
@@ -372,3 +376,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added defensive guard in `InterpreterVisitor.visitClassDeclaration` against overwritten frozen class placeholders.
 - Fixed duplicate client-side reload handler execution caused by dual `_onReload` listeners.
 - Resolved race conditions in `BundleLoader.fetchBundle` when falling back from patch to full bundle.
+
+## [cli-unreleased]
+
+### CLI
+- Standalone `dngo` binaries publish on `cli-v*` tags (linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, windows-arm64). `install.sh` installs the newest of those releases and leaves `v*` app releases as Latest.
