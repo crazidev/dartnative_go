@@ -1,0 +1,18 @@
+name: youtube_cookies
+description: Sign in to YouTube in a DartNative web view and export the cookies that page can read.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.0-192.0.dev
+
+dependencies:
+  dartnative: ^1.0.0
+  dartnative_ios: ^1.0.0
+  dartnative_android: ^1.0.0
+  dartnative_share: ^1.0.0
+  dartnative_webview: ^1.0.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

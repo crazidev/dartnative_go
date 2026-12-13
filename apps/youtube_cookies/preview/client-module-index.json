@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fingerprint": "-61cc2aea7fc8a328",
+  "modules": [
+    "package:youtube_cookies/cookie_export.dart",
+    "package:youtube_cookies/dartnative_plugin_registrant.dart",
+    "package:youtube_cookies/main.dart",
+    "package:youtube_cookies/youtube_session_screen.dart"
+  ]
+}

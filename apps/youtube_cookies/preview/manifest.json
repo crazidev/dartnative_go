@@ -1,0 +1,94 @@
+{
+  "protocol": "dart_go",
+  "appName": "youtube_cookies",
+  "packageName": "youtube_cookies",
+  "appVersion": "0.1.0+1",
+  "dartGoVersion": "0.1.0",
+  "runtimeVersion": "0.1.0",
+  "dartnativeVersion": "1.10.1",
+  "depMode": false,
+  "hasAstBundle": true,
+  "astUrl": "guest.ast",
+  "astPending": false,
+  "astModuleFingerprints": {
+    "package:youtube_cookies/main.dart": "3d008d44d63e7058",
+    "package:youtube_cookies/youtube_session_screen.dart": "-5da959dd637678a",
+    "package:youtube_cookies/cookie_export.dart": "3c26b74efda2ff9d",
+    "package:youtube_cookies/dartnative_plugin_registrant.dart": "6abcfac201ce0b64"
+  },
+  "hasIcon": false,
+  "iconUrl": null,
+  "hasSplash": false,
+  "splashUrl": null,
+  "splashBackgroundColor": null,
+  "splashBackgroundColorDark": null,
+  "assets": [],
+  "assetEtags": {},
+  "assetHashes": {},
+  "assetCache": {
+    "version": 1,
+    "immutable": true,
+    "maxAgeSeconds": 31536000,
+    "versionedUrls": true
+  },
+  "iconFonts": [
+    {
+      "family": "CupertinoIcons",
+      "package": "cupertino_icons",
+      "builtIn": true,
+      "hasFontFile": false,
+      "url": null,
+      "glyphCount": 6,
+      "names": [
+        "chevron_back",
+        "chevron_forward",
+        "person"
+      ],
+      "codePoints": [
+        62415,
+        62417,
+        62589
+      ]
+    },
+    {
+      "family": "Material Symbols Rounded",
+      "package": "flutter",
+      "builtIn": true,
+      "hasFontFile": false,
+      "url": null,
+      "glyphCount": 5,
+      "names": [
+        "account_circle",
+        "arrow_back",
+        "arrow_forward"
+      ],
+      "codePoints": [
+        58820,
+        58824
+      ]
+    }
+  ],
+  "iconFontsHash": "94a4c28ab76cf528",
+  "fonts": [],
+  "profile": false,
+  "supportedPlugins": {
+    "dartnative": "^1.0.0",
+    "dartnative_ios": "^1.0.0",
+    "dartnative_android": "^1.0.0",
+    "dartnative_share": "^1.0.0",
+    "dartnative_webview": "^1.0.1"
+  },
+  "unsupportedPlugins": [],
+  "versionMismatches": [],
+  "hasServerComponents": false,
+  "serverComponentsUrl": null,
+  "serverComponents": {},
+  "build": {
+    "generatedBy": "dngo build preview",
+    "builtAt": "2026-12-13T16:49:27.238831Z",
+    "dngoVersion": "0.1.0",
+    "entryPoint": "package:youtube_cookies/main.dart",
+    "moduleCount": 4,
+    "byteSize": 34820
+  }
+}

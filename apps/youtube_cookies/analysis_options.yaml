@@ -1,0 +1,11 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  errors:
+    depend_on_referenced_packages: ignore
+
+linter:
+  rules: {}
+
+formatter:
+  trailing_commas: preserve
