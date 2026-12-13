@@ -1,0 +1,196 @@
+name: Release
+
+# App release. Push a tag such as `v1.0` or `v1.0.0` and this workflow:
+#   1. builds the unsigned iPhone IPA and publishes it to AppDrop
+#      (`ios.yml`), with the marketing version set to the DartNative SDK pin
+#   2. builds the release-signed universal APK (`android.yml`)
+#   3. opens one GitHub Release whose notes include the AppDrop link and the
+#      changelog, and attaches the IPA and the APK
+#
+# The CLI is a different release. Tag `cli-v*` (see cli.yml). Those releases
+# are not marked Latest, so `dngo install:ios` keeps finding the `.ipa` on
+# the latest app release.
+#
+# The workflow file is taken from the tagged commit, so tag a commit that
+# already contains this file (after it has merged to main).
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Accept app tags only
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Require a v<number> tag
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          # `v*` also matches words like "vanilla". App releases are v1, v1.0,
+          # v1.0.0. CLI releases are cli-v* and must not land here.
+          if [[ ! "$tag" =~ ^v[0-9] ]]; then
+            echo "::error::App releases use tags like v1.0 or v1.0.0. CLI releases use cli-v* (see .github/workflows/cli.yml)."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  ios:
+    name: Unsigned IPA
+    needs: guard
+    uses: ./.github/workflows/ios.yml
+    with:
+      skip_simulator: true
+      label: ${{ needs.guard.outputs.tag }}
+    secrets: inherit
+
+  android:
+    name: Signed APK
+    needs: guard
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+
+  publish:
+    name: GitHub Release
+    needs: [guard, ios, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Download the IPA and the APK
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: false
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
+          SDK: ${{ needs.ios.outputs.sdk_version }}
+          IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
+          IPA_FILENAME: ${{ needs.ios.outputs.ipa_filename }}
+          APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
+          APK_FILENAME: ${{ needs.android.outputs.apk_filename }}
+          SIGNED: ${{ needs.android.outputs.signed }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$APPDROP_URL" ]; then
+            echo "::error::The iOS build did not return an AppDrop link."
+            exit 1
+          fi
+          if [ "$SIGNED" != "true" ]; then
+            echo "::error::The APK is not signed with the release keystore."
+            exit 1
+          fi
+          if [ -z "$SDK" ]; then
+            echo "::error::The iOS build did not report the DartNative SDK version."
+            exit 1
+          fi
+
+          ipa_src="dist/${IPA_ARTIFACT}/${IPA_FILENAME}"
+          apk_src="dist/${APK_ARTIFACT}/${APK_FILENAME}"
+          if [ ! -f "$ipa_src" ]; then
+            echo "::error::IPA not found at $ipa_src"
+            find dist -type f -print
+            exit 1
+          fi
+          if [ ! -f "$apk_src" ]; then
+            echo "::error::APK not found at $apk_src"
+            find dist -type f -print
+            exit 1
+          fi
+
+          ipa="dngo-${TAG}-unsigned.ipa"
+          apk="dngo-${TAG}-universal.apk"
+          mv "$ipa_src" "dist/$ipa"
+          mv "$apk_src" "dist/$apk"
+          # Drop the checksum of the pre-rename APK; the names below are the
+          # ones attached to the release.
+          find dist -name '*.sha256' -delete
+          (cd dist && sha256sum "$ipa" "$apk" | tee SHA256SUMS.txt)
+          (cd dist && sha256sum "$ipa" > "${ipa}.sha256")
+          (cd dist && sha256sum "$apk" > "${apk}.sha256")
+          cp CHANGELOG.md dist/CHANGELOG.md
+
+          set +e
+          notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>dist/changelog.status)"
+          notes_status=$?
+          set -e
+          if [ "$notes_status" -ne 0 ] && [ "$notes_status" -ne 2 ]; then
+            echo "::error::Could not read a changelog section for $TAG."
+            cat dist/changelog.status
+            exit 1
+          fi
+
+          {
+            echo "## Install"
+            echo ""
+            echo "**iPhone** — [Install with AppDrop]($APPDROP_URL). AppDrop re-signs the unsigned IPA with your Apple ID. The version on that link is DartNative SDK **$SDK**."
+            echo ""
+            echo "**Android** — download \`$apk\` below. It is signed with the release keystore and its \`versionName\` is **$SDK**."
+            echo ""
+            echo "**Downloads** — \`$ipa\` and \`$apk\` are attached to this release. \`dngo install:ios\` uses the \`.ipa\` on the latest app release."
+            echo ""
+            if [ "$notes_status" -eq 2 ]; then
+              version="${TAG#v}"
+              echo "> No \`## [$version]\` heading in CHANGELOG.md yet, so the notes below are the \`[Unreleased]\` section. Add a version heading before the next tag to pin them."
+              echo ""
+            fi
+            echo "## Changelog"
+            echo ""
+            printf '%s\n' "$notes_body"
+          } > dist/RELEASE_NOTES.md
+
+          assets=(
+            "dist/$ipa"
+            "dist/${ipa}.sha256"
+            "dist/$apk"
+            "dist/${apk}.sha256"
+            "dist/SHA256SUMS.txt"
+            "dist/CHANGELOG.md"
+          )
+
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" -R "$REPO" --clobber
+            gh release edit "$TAG" -R "$REPO" \
+              --title "DartNative Go $TAG" \
+              --notes-file dist/RELEASE_NOTES.md \
+              --latest
+          else
+            gh release create "$TAG" "${assets[@]}" -R "$REPO" \
+              --target "$GITHUB_SHA" \
+              --verify-tag \
+              --title "DartNative Go $TAG" \
+              --notes-file dist/RELEASE_NOTES.md \
+              --latest
+          fi
+
+          url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
+          {
+            echo "### GitHub Release"
+            echo ""
+            echo "[$TAG]($url)"
+            echo ""
+            echo "- AppDrop: $APPDROP_URL"
+            echo "- DartNative SDK: \`$SDK\`"
+            echo "- \`$ipa\`"
+            echo "- \`$apk\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -14,12 +14,27 @@ name: Android
 #
 # A push to `main` does not build directly: it starts the `Tests` workflow, and
 # this workflow runs only after that succeeds (see `workflow_run` below).
-# Pushing a `v*` tag also attaches the universal APK and its SHA-256 checksum
-# to the corresponding GitHub Release.
+# A `v*` tag does not start this file on its own: `release.yml` calls it.
+# Tagged releases stamp `versionName` with the DartNative SDK pin and require
+# the release keystore. `release.yml` attaches the APK to the GitHub Release.
 #
 # See docs/ci.md for the required secrets and keystore setup instructions.
 
 on:
+  workflow_call:
+    outputs:
+      apk_artifact:
+        description: Actions artifact that holds the universal APK
+        value: ${{ jobs.build.outputs.apk_artifact }}
+      apk_filename:
+        description: APK filename inside that artifact
+        value: ${{ jobs.build.outputs.apk_filename }}
+      signed:
+        description: true when the release keystore signed the APK
+        value: ${{ jobs.build.outputs.signed }}
+      sdk_version:
+        description: DartNative SDK version stamped as versionName on tags
+        value: ${{ jobs.build.outputs.sdk_version }}
   workflow_dispatch:
     inputs:
       build_number:
@@ -41,8 +56,6 @@ on:
     workflows: ["Tests"]
     types: [completed]
     branches: [main]
-  push:
-    tags: ["v*"]
   pull_request:
     paths:
       - ".github/workflows/android.yml"
@@ -96,8 +109,32 @@ jobs:
       apk_filename: ${{ steps.apk.outputs.filename }}
       signed: ${{ steps.signing.outputs.signed }}
       build_number: ${{ env.BUILD_NUMBER }}
+      sdk_version: ${{ steps.sdk.outputs.sdk }}
 
     steps:
+      # Tagged releases show the DartNative SDK as versionName, the same value
+      # AppDrop shows for the IPA. An explicit build_name that disagrees fails
+      # rather than shipping two versions of the same release.
+      - name: Stamp versionName with the DartNative SDK
+        id: sdk
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v[0-9]*) ;;
+            *)
+              echo "sdk=" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          if [ -n "${BUILD_NAME:-}" ] && [ "$BUILD_NAME" != "$DN_RELEASE" ]; then
+            echo "::error::A v* release stamps versionName with the DartNative SDK ($DN_RELEASE), not '$BUILD_NAME'."
+            exit 1
+          fi
+          echo "BUILD_NAME=$DN_RELEASE" >> "$GITHUB_ENV"
+          echo "sdk=$DN_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Tagged release versionName: $DN_RELEASE"
+
       - name: Validate build inputs
         run: |
           set -euo pipefail
@@ -285,6 +322,12 @@ jobs:
           done
 
           if [ "$present" -eq 0 ]; then
+            case "$GITHUB_REF" in
+              refs/tags/v[0-9]*)
+                echo "::error::A v* release must be signed. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD (see docs/ci.md)."
+                exit 1
+                ;;
+            esac
             echo "::warning::Android signing secrets are not set; Gradle will fall back to the debug keystore (see docs/ci.md)."
             echo "signed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -383,6 +426,26 @@ jobs:
           else
             echo "::warning::apksigner not found under $ANDROID_HOME/build-tools; skipping signature inspection."
           fi
+
+          case "$GITHUB_REF" in
+            refs/tags/v[0-9]*)
+              if [ "$SIGNED" != "true" ]; then
+                echo "::error::Tagged releases must be signed with the release keystore."
+                exit 1
+              fi
+              aapt="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name aapt -type f | sort -V | tail -1)"
+              if [ -z "${aapt:-}" ]; then
+                echo "::error::aapt not found; cannot verify versionName."
+                exit 1
+              fi
+              version_name="$("$aapt" dump badging "$dest" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")"
+              echo "versionName=$version_name"
+              if [ "$version_name" != "$DN_RELEASE" ]; then
+                echo "::error::APK versionName is '$version_name', expected DartNative SDK $DN_RELEASE."
+                exit 1
+              fi
+              ;;
+          esac
 
           (cd "$dist_dir" && sha256sum "$filename" > "${filename}.sha256")
           sha256="$(cut -d' ' -f1 "${dest}.sha256")"
@@ -497,57 +560,3 @@ jobs:
           rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks"
           rm -f ~/.gradle/caches/modules-2/modules-2.lock
           rm -rf ~/.gradle/caches/*/plugin-resolution
-
-  # Attaches the universal APK (and its SHA-256 checksum) to the GitHub Release
-  # when a `v*` tag is pushed. Kept in a separate job so `contents: write` is
-  # never granted to pull-request or branch builds.
-  release:
-    name: Attach APK to GitHub Release
-    needs: build
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download universal APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build.outputs.apk_artifact }}
-          path: dist
-
-      - name: Upload APK to GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          SRC_FILENAME: ${{ needs.build.outputs.apk_filename }}
-          SIGNED: ${{ needs.build.outputs.signed }}
-        run: |
-          set -euo pipefail
-          suffix=""
-          if [ "$SIGNED" != "true" ]; then
-            suffix="-debug-signed"
-          fi
-
-          asset="dngo-universal-${TAG}${suffix}.apk"
-          mv "dist/$SRC_FILENAME" "dist/$asset"
-          (cd dist && sha256sum "$asset" > "${asset}.sha256")
-
-          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "dist/$asset" "dist/${asset}.sha256" -R "$REPO" --clobber
-          else
-            gh release create "$TAG" "dist/$asset" "dist/${asset}.sha256" \
-              -R "$REPO" \
-              --title "$TAG" \
-              --generate-notes
-          fi
-
-          url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
-          {
-            echo "### GitHub Release"
-            echo ""
-            echo "Attached \`$asset\` to [$TAG]($url)"
-          } >> "$GITHUB_STEP_SUMMARY"
