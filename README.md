@@ -33,6 +33,10 @@ dngo version
 
 # Build a Vercel/Netlify-ready static preview (AST + assets + manifest)
 dngo build preview
+
+# Re-sign the DartNative Go IPA with a free Apple ID and install it on your iPhone
+# (see docs/ios-install.md)
+dngo install:ios
 ```
 
 Plugin authors: ship native permissions in a package-root `build_config.dart`.
