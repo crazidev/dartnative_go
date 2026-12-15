@@ -8,10 +8,10 @@ Six workflows:
 | [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want an iOS build to upload to AppDrop yourself |
 | [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | AppDrop (when the build runs) | you want both iOS artifacts, or CI publishing |
 | [`android.yml`](../.github/workflows/android.yml) | universal release `.apk` (optional `.aab`) on Linux | nothing by itself | you want an installable universal Android APK (or Play Store AAB) |
-| [`release.yml`](../.github/workflows/release.yml) | the unsigned IPA and the signed APK | AppDrop, then one GitHub Release | you push an app tag such as `v1.0` |
-| [`cli.yml`](../.github/workflows/cli.yml) | `dngo` binaries for Linux, macOS, and Windows | a separate GitHub Release | you push a CLI tag such as `cli-v0.1.0` |
+| [`release.yml`](../.github/workflows/release.yml) | unsigned IPA, signed APK, and CLI archives | AppDrop, then one unified GitHub Release (`DartNative Go (SDK <version>)`) | you push a tag such as `v1.0` |
+| [`cli.yml`](../.github/workflows/cli.yml) | `dngo` binaries for Linux, macOS, and Windows | artifacts consumed by `release.yml` | called by `release.yml`, PRs, or manual dispatch |
 
-App tags and CLI tags are different releases. See [Releasing](#releasing).
+App and CLI ship together in the same `v*` release. See [Releasing](#releasing).
 
 ## `test.yml` — analyzer + host tests
 
@@ -507,96 +507,89 @@ caches are saved.
 
 ## Releasing
 
-Two tag namespaces, two GitHub Releases. They stay apart because the latest
-release is the one `dngo install:ios` reads for its `.ipa`, and `install.sh`
-downloads the CLI from a `cli-v*` release instead.
-
-| Tag | Example | What you get |
-| :--- | :--- | :--- |
-| `v*` | `v1.0`, `v1.0.0` | Unsigned IPA, release-signed universal APK, AppDrop link, changelog. This release is marked **Latest**. |
-| `cli-v*` | `cli-v0.1.0` | `dngo` binaries, checksums, `install.sh`, changelog. This release is **not** marked Latest. |
+App and CLI ship together in **one** unified GitHub Release marked **Latest**,
+triggered by pushing a `v*` tag (for example `v1.0` or `v1.0.1`):
 
 ```sh
-# App (IPA + APK + AppDrop). Tag a commit that already contains release.yml.
+# Tag a commit that already contains release.yml and cli.yml.
 git tag v1.0
 git push origin v1.0
-
-# CLI. Separate tag, separate release.
-git tag cli-v0.1.0
-git push origin cli-v0.1.0
 ```
 
-### App release (`release.yml`)
+### Unified release (`release.yml`)
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) calls
-`ios.yml` (device IPA only, no Simulator) and `android.yml` in parallel, then
-opens one GitHub Release.
+`ios.yml` (device IPA only, no Simulator), `android.yml`, and `cli.yml` in
+parallel, then opens one GitHub Release titled `DartNative Go (SDK <version>)`.
 
 1. **Unsigned IPA.** `dn build ios --release --no-codesign`. The marketing
-   version (`--build-name`) is the tag without `v`: `v10.0` stamps `10.0`.
-   AppDrop reads that from the IPA, so the share link shows SDK `10.0`.
-   This is not the `dn` toolchain pin (`DN_RELEASE`, `1.10.1` today) and not
-   the pubspec version (`1.0.0`). A later publish from `main` still stamps
-   `DN_RELEASE`, so it replaces the link's version until the next tag.
+   version (`--build-name`) is the tag without `v`: `v1.0` stamps `1.0`.
+   AppDrop reads that from the IPA, so the share link shows SDK `1.0`.
 2. **AppDrop.** The IPA is uploaded to `APPDROP_UPDATE_LINK` with the label
-   `SDK 10.0`. The workflow checks that AppDrop's `shortVersion` equals
-   `10.0`, and fails if it does not. The public share link is what the
-   release notes use; the manage key stays in the secret.
+   `SDK 1.0`. The workflow checks that AppDrop's `shortVersion` equals `1.0`,
+   and fails if it does not.
 3. **Signed APK.** Universal `arm64-v8a` + `x86_64`, `versionName` set to the
-   same tag version (`10.0`). The four `ANDROID_KEYSTORE_*` secrets are
+   same tag version (`1.0`). The four `ANDROID_KEYSTORE_*` secrets are
    required. A missing keystore fails the release instead of falling back to
    the debug key.
-4. **GitHub Release.** Notes lead with the AppDrop link, then a link to
-   [`SUPPORTED_PLUGINS.md`](../SUPPORTED_PLUGINS.md) (DartNative plugins and
-   community plugins, each with the version compiled into the shell and
-   Android, iOS, or both), then the matching section of
-   [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`;
-   if neither exists, the `[Unreleased]` section, with a note saying so).
-   Assets:
+4. **CLI binaries (`cli.yml`).** Compiles `dngo` with `dart tool/build_cli.dart`
+   (Dart SDK only, no license key) for `linux-x64`, `linux-arm64`,
+   `macos-arm64`, `macos-x64`, `windows-x64`, and `windows-arm64`.
+5. **GitHub Release.** Notes include the release summary, App install/update
+   table (iOS AppDrop + unsigned IPA, Android APK), CLI install/update steps
+   (macOS/Linux `install.sh`, Windows `install.ps1`, and `dngo use`), a link to
+   [`SUPPORTED_PLUGINS.md`](../SUPPORTED_PLUGINS.md), and the matching section
+   of [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`; if neither
+   exists, `[Unreleased]`).
+
+   Assets attached:
 
    | Asset | What it is |
    | :--- | :--- |
    | `dngo-v1.0-unsigned.ipa` | Unsigned iPhone build. `dngo install:ios` picks any `.ipa` on the latest release. |
    | `dngo-v1.0-universal.apk` | Release-signed universal APK. |
-   | `*.sha256`, `SHA256SUMS.txt` | Checksums. |
+   | `dngo-*.tar.gz`, `dngo-*.zip` | Standalone CLI archives for Linux, macOS, and Windows (fetched automatically by `install.sh`, `install.ps1`, and `dngo use`). |
+   | `*.sha256`, `SHA256SUMS.txt` | Checksums for all app and CLI assets. |
+   | `install.sh` | POSIX installer for macOS and Linux. |
+   | `install.ps1` | PowerShell installer for Windows. |
    | `CHANGELOG.md` | The changelog at the tagged commit. |
    | `SUPPORTED_PLUGINS.md` | DartNative and community plugins in this shell: version and Android / iOS. |
+
+### Installing and switching CLI versions
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
+
+# Pin a specific version on macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0 sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+
+# Pin a specific version on Windows
+$env:DNGO_VERSION='v1.0'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+```
+
+Both installers cache each version under `~/.dngo/versions/<tag>/` and track
+the active version in `~/.dngo/current`. Switch versions (reusing cached
+binaries without re-downloading):
+
+```sh
+dngo use 1.0
+dngo use --list
+dngo use 1.0 --force   # re-download even if cached
+```
 
 Before tagging, move the notes you want into a version heading:
 
 ```markdown
-## [1.0.0] - 2026-12-13
+## [1.0.0] - 2026-12-15
 ```
 
 `v1.0` and `v1.0.0` both match that heading. `v1.0` also matches `## [1.0]`.
-
-### CLI release (`cli.yml`)
-
-[`.github/workflows/cli.yml`](../.github/workflows/cli.yml) compiles `dngo`
-with `dart tool/build_cli.dart` (Dart SDK only, no license key) for:
-
-- linux-x64, linux-arm64
-- macos-arm64, macos-x64
-- windows-x64, windows-arm64
-
-linux-arm and linux-riscv64 are not built. Unix archives unpack to
-`dngo/dngo`. The release is created with `--latest=false`.
-
-Install the newest CLI release:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
-```
-
-Pin one:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=cli-v0.1.0 sh
-```
-
-CLI notes come from `## [cli-0.1.0]` (or `## [cli-unreleased]`) in
-`CHANGELOG.md`. Add that heading before you tag when you want pinned notes.
-The notes also link to `SUPPORTED_PLUGINS.md`, and that file is attached.
 
 ### Secrets a release needs
 

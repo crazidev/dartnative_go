@@ -171,6 +171,7 @@ jobs:
           )
 
           cp install.sh out/install.sh
+          cp install.ps1 out/install.ps1
           cp CHANGELOG.md out/CHANGELOG.md
           cp SUPPORTED_PLUGINS.md out/SUPPORTED_PLUGINS.md
 
@@ -210,15 +211,20 @@ jobs:
             echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh"
             echo '```'
             echo ""
+            echo "**Install (Windows PowerShell):**"
+            echo '```powershell'
+            echo "irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex"
+            echo '```'
+            echo ""
             echo "**Install or switch to a specific version (reuses cached versions):**"
             echo '```sh'
             echo "dngo use ${SDK}"
             echo "dngo use --list"
             echo '```'
             echo ""
-            echo "**Update an existing installation:** re-run the install script above, then verify with \`dngo version\`."
+            echo "**Update an existing installation:** re-run the install command for your platform, then verify with \`dngo version\`."
             echo ""
-            echo "> Platform archives for macOS, Linux, and Windows are attached to this release and fetched automatically by \`install.sh\` and \`dngo use\`. Checksums are in \`SHA256SUMS.txt\`."
+            echo "> Platform archives for macOS, Linux, and Windows are attached to this release and fetched automatically by \`install.sh\`, \`install.ps1\`, and \`dngo use\`. Checksums are in \`SHA256SUMS.txt\`."
             echo ""
             if [ "$IS_MAJOR" = "true" ]; then
               echo "### 3. Supported Plugins"
@@ -250,6 +256,7 @@ jobs:
             out/dngo-*.sha256
             "out/SHA256SUMS.txt"
             "out/install.sh"
+            "out/install.ps1"
             "out/CHANGELOG.md"
             "out/SUPPORTED_PLUGINS.md"
           )
