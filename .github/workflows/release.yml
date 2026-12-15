@@ -144,6 +144,7 @@ jobs:
           (cd dist && sha256sum "$ipa" > "${ipa}.sha256")
           (cd dist && sha256sum "$apk" > "${apk}.sha256")
           cp CHANGELOG.md dist/CHANGELOG.md
+          cp SUPPORTED_PLUGINS.md dist/SUPPORTED_PLUGINS.md
 
           set +e
           notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>dist/changelog.status)"
@@ -164,6 +165,8 @@ jobs:
             echo ""
             echo "**Downloads** — \`$ipa\` and \`$apk\` are attached to this release. \`dngo install:ios\` uses the \`.ipa\` on the latest app release."
             echo ""
+            echo "**Supported plugins** — [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md). The same file is attached. It lists the DartNative plugins and the community plugins in this shell, with the version compiled in and whether each one supports Android, iOS, or both."
+            echo ""
             if [ "$notes_status" -eq 2 ]; then
               version="${TAG#v}"
               echo "> No \`## [$version]\` heading in CHANGELOG.md yet, so the notes below are the \`[Unreleased]\` section. Add a version heading before the next tag to pin them."
@@ -181,6 +184,7 @@ jobs:
             "dist/${apk}.sha256"
             "dist/SHA256SUMS.txt"
             "dist/CHANGELOG.md"
+            "dist/SUPPORTED_PLUGINS.md"
           )
 
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
