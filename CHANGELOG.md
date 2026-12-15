@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Release
-- **App releases (`v*`).** Pushing a tag such as `v10.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version taken from the tag (`v10.0` shows SDK `10.0`, not the `dn` toolchain pin and not the pubspec version), builds a release-signed universal APK with the same `versionName`, and opens a GitHub Release. The notes include the AppDrop link, this changelog, and a link to `SUPPORTED_PLUGINS.md`. The `.ipa`, `.apk`, and `SUPPORTED_PLUGINS.md` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
+- **App version 1.0.0.** The shell, `dngo_api`, `dngo_ui`, `dngo_config`, the example, the playground, and the benchmarks now start at `1.0.0` (`1.0.0+1` where a build number is set). `dngo --version` reports `1.0.0`.
+- **App releases (`v*`).** Pushing a tag such as `v10.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version taken from the tag (`v10.0` shows SDK `10.0`, not the `dn` toolchain pin and not the pubspec version `1.0.0`), builds a release-signed universal APK with the same `versionName`, and opens a GitHub Release. The notes include the AppDrop link, this changelog, and a link to `SUPPORTED_PLUGINS.md`. The `.ipa`, `.apk`, and `SUPPORTED_PLUGINS.md` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
 - **CLI releases (`cli-v*`).** A separate GitHub Release, not marked Latest, ships `dngo` for linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, and windows-arm64, plus `install.sh` and `SUPPORTED_PLUGINS.md`. `install.sh` installs from the newest `cli-v*` tag.
 
 ### Toolchain

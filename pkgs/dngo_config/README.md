@@ -16,7 +16,7 @@ Add `dngo_config` to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  dngo_config: ^0.1.0
+  dngo_config: ^1.0.0
 ```
 
 Or install it via the DartNative CLI:
@@ -195,7 +195,7 @@ In your plugin's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  dngo_config: ^0.1.0
+  dngo_config: ^1.0.0
 ```
 
 ### 2. Create `build_config.dart`

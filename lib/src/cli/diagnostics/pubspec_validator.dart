@@ -160,7 +160,7 @@ class PubspecValidator {
 
     final packageName = yamlMap['name']?.toString() ?? 'Unnamed App';
     var appName = packageName;
-    var appVersion = yamlMap['version']?.toString() ?? '0.1.0';
+    var appVersion = yamlMap['version']?.toString() ?? '1.0.0';
 
     // Prefer display name / version from dngo.config.dart when present.
     final dngoIdentity = _readDngoIdentity();

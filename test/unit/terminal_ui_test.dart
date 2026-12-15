@@ -30,7 +30,7 @@ StartupScreenInfo _sampleStartupInfo({
     validation: PubspecValidationResult(
       appName: 'playground',
       packageName: 'playground',
-      appVersion: '0.1.0+1',
+      appVersion: '1.0.0+1',
       validSupportedPlugins: const {
         'dartnative': '^1.0.0',
         'dartnative_sqlite': '^1.0.0',
@@ -66,9 +66,9 @@ StartupScreenInfo _sampleStartupInfo({
       ],
     ),
     versions: const DngoVersionInfo(
-      dngoVersion: '0.1.0',
+      dngoVersion: '1.0.0',
       dartNativeVersion: '1.8.0',
-      runtimeVersion: '0.1.0',
+      runtimeVersion: '1.0.0',
     ),
     rebuildAst: true,
     enableQrCode: enableQrCode,
@@ -92,8 +92,8 @@ void main() {
       final lines = out.split('\n');
       expect(lines[0], matches(RegExp(r'^=+$')));
       expect(lines[1], equals('Starting project: /Users/dev/playground'));
-      expect(lines[2], contains('playground (0.1.0+1)'));
-      expect(lines[2], contains('dngo v0.1.0'));
+      expect(lines[2], contains('playground (1.0.0+1)'));
+      expect(lines[2], contains('dngo v1.0.0'));
       expect(lines[2], contains('DartNative v1.8.0'));
       expect(lines[3], matches(RegExp(r'^=+$')));
 
@@ -102,7 +102,7 @@ void main() {
         useColor: true,
       );
       expect(colored, contains('\x1B[36m\x1B[1mStarting project:\x1B[0m'));
-      expect(colored, contains('\x1B[32mdngo v0.1.0\x1B[0m'));
+      expect(colored, contains('\x1B[32mdngo v1.0.0\x1B[0m'));
 
       // Single connect URL matches QR code (/_dngo/loading).
       expect(out, contains('http://172.20.10.3:8088/_dngo/loading'));

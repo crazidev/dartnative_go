@@ -63,7 +63,7 @@ class DngoProjectCreator {
     );
     final configDependency = configPath.existsSync()
         ? 'dngo_config:{path: ../pkgs/dngo_config}'
-        : 'dngo_config:^0.1.0';
+        : 'dngo_config:^1.0.0';
     await _run('dn', ['pub', 'add', configDependency], project);
     final supported = {
       for (final plugin in kSupportedNativePlugins) plugin.name: plugin,

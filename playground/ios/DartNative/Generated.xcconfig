@@ -5,7 +5,7 @@ DN_FRAMEWORK_SWIFT_PACKAGE_PATH=/tmp/opencode/dartnative_upstream/playground/ios
 COCOAPODS_PARALLEL_CODE_SIGN=true
 DN_TARGET=lib/main.dart
 DN_BUILD_DIR=build
-DN_BUILD_NAME=0.1.0
+DN_BUILD_NAME=1.0.0
 DN_BUILD_NUMBER=1
 EXCLUDED_ARCHS[sdk=iphonesimulator*]=i386
 EXCLUDED_ARCHS[sdk=iphoneos*]=armv7

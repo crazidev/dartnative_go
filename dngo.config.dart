@@ -16,7 +16,7 @@ DngoConfig get dngoConfig => DngoConfig(
       ios: 'com.beatcodestudio.dngo',
       android: 'com.beatcodestudio.dngo',
     ),
-    version: AppVersion(name: '0.1.0', buildNumber: 1),
+    version: AppVersion(name: '1.0.0', buildNumber: 1),
   ),
   platforms: PlatformsConfig(
     ios: IosConfig(

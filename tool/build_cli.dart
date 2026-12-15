@@ -47,7 +47,7 @@ Future<void> main(List<String> args) async {
     'DartNative ${synced.dartNativeVersion}',
   );
 
-  final pubspecVersion = _readRawPubspecVersion(repoRoot) ?? '0.1.0';
+  final pubspecVersion = _readRawPubspecVersion(repoRoot) ?? '1.0.0';
   final lockedVersions = _readLockedVersions(repoRoot, _cliHostedPackages);
 
   final stageDir = Directory.systemTemp.createTempSync('dngo_cli_stage_');

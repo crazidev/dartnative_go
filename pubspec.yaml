@@ -1,7 +1,7 @@
 name: dartnative_go
 description: "A new DartNative project."
 publish_to: "none"
-version: 0.1.0+1
+version: 1.0.0+1
 
 executables:
   dngo: dngo
