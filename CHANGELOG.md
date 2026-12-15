@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Release
-- **App releases (`v*`).** Pushing a tag such as `v1.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version set to the DartNative SDK pin, builds a release-signed universal APK, and opens a GitHub Release. The notes include the AppDrop link and this changelog. The `.ipa` and `.apk` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
+- **App releases (`v*`).** Pushing a tag such as `v10.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version taken from the tag (`v10.0` shows SDK `10.0`, not the `dn` toolchain pin and not the pubspec version), builds a release-signed universal APK with the same `versionName`, and opens a GitHub Release. The notes include the AppDrop link and this changelog. The `.ipa` and `.apk` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
 - **CLI releases (`cli-v*`).** A separate GitHub Release, not marked Latest, ships `dngo` for linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, and windows-arm64, plus `install.sh`. `install.sh` installs from the newest `cli-v*` tag.
 
 ### Toolchain

@@ -11,7 +11,10 @@ name: iOS
 # including builds from `main`, a manual run, and a pull request whose head
 # branch is listed below, so that build can be installed on a phone. The
 # marketing version (`CFBundleShortVersionString`, which AppDrop shows) is the
-# pinned DartNative SDK (`DN_RELEASE`), not the pubspec version.
+# release tag without `v` when `release.yml` calls this workflow (`v10.0` →
+# SDK 10.0). Other publishes (main, a manual run) still stamp `DN_RELEASE`
+# so the link does not fall back to the pubspec version. `DN_RELEASE` is the
+# `dn` toolchain pin either way; it is not the version AppDrop shows for a tag.
 # Other pull requests do not build. A push to `main` does not build directly:
 # it starts the `Tests` workflow, and this workflow runs only after that
 # succeeds (see `workflow_run` below). A `v*` tag does not start this file on
@@ -25,6 +28,10 @@ on:
     inputs:
       label:
         description: AppDrop label (defaults to the branch or tag name)
+        required: false
+        type: string
+      marketing_version:
+        description: CFBundleShortVersionString AppDrop shows. release.yml passes the tag without v (v10.0 → 10.0).
         required: false
         type: string
       publish_only:
@@ -52,7 +59,7 @@ on:
         description: IPA filename inside that artifact
         value: ${{ jobs.build.outputs.ipa_filename }}
       sdk_version:
-        description: DartNative SDK version stamped as the marketing version
+        description: Version AppDrop shows (tag without v on a release, otherwise the dn toolchain pin)
         value: ${{ jobs.build.outputs.sdk_version }}
   workflow_dispatch:
     inputs:
@@ -122,6 +129,8 @@ env:
   # it, so CI must not build with whatever `latest` happens to be: that
   # silently re-stamps the app with a newer SDK and can change native output.
   DN_RELEASE: "1.10.1"
+  # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
+  MARKETING_VERSION: ${{ inputs.marketing_version }}
 
 jobs:
   build:
@@ -413,21 +422,26 @@ jobs:
         run: dn precache --ios
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
-      # --build-name is the version AppDrop shows. It is the DartNative SDK pin
-      # so the share link's metadata matches the SDK this binary was built with,
-      # including after a later main build republishes the same link.
+      # --build-name is the version AppDrop shows. A release passes the tag
+      # without `v` (v10.0 → 10.0). Other publishes use the dn toolchain pin
+      # so the link does not fall back to the pubspec version.
       - name: Build unsigned device app
-        run: dn build ios --release --no-codesign --build-name "$DN_RELEASE" --build-number "$BUILD_NUMBER"
+        run: |
+          set -euo pipefail
+          build_name="${MARKETING_VERSION:-$DN_RELEASE}"
+          echo "Marketing version: $build_name"
+          dn build ios --release --no-codesign --build-name "$build_name" --build-number "$BUILD_NUMBER"
 
       - name: Check the marketing version
         run: |
           set -euo pipefail
+          expected="${MARKETING_VERSION:-$DN_RELEASE}"
           plist="build/ios/iphoneos/Runner.app/Info.plist"
           test -f "$plist"
           short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
           echo "CFBundleShortVersionString=$short"
-          if [ "$short" != "$DN_RELEASE" ]; then
-            echo "::error::IPA marketing version is '$short', expected DartNative SDK $DN_RELEASE."
+          if [ "$short" != "$expected" ]; then
+            echo "::error::IPA marketing version is '$short', expected SDK $expected."
             exit 1
           fi
 
@@ -446,7 +460,7 @@ jobs:
           echo "path=$ipa" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$ipa")" >> "$GITHUB_OUTPUT"
           echo "artifact=dngo-ipa-$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
-          echo "sdk=$DN_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "sdk=${MARKETING_VERSION:-$DN_RELEASE}" >> "$GITHUB_OUTPUT"
           ls -lh "$ipa"
 
       # Release mode cannot be built for the Simulator, so use debug.
@@ -506,8 +520,8 @@ jobs:
           set -euo pipefail
 
           label="$APPDROP_LABEL"
-          if [[ "$GITHUB_REF" == refs/tags/v[0-9]* ]]; then
-            label="${GITHUB_REF_NAME} (DartNative ${DN_RELEASE})"
+          if [ -n "${MARKETING_VERSION:-}" ]; then
+            label="SDK ${MARKETING_VERSION}"
           fi
           args=(--label "$label" --json --update "$APPDROP_UPDATE_LINK")
           # Re-running the same workflow reuses its run id; AppDrop needs --force
@@ -546,8 +560,9 @@ jobs:
 
           url="$(jq -r '.url // empty' build/ios/appdrop.json)"
           short="$(jq -r '.shortVersion // empty' build/ios/appdrop.json)"
-          if [ "$short" != "$DN_RELEASE" ]; then
-            echo "::error::AppDrop shortVersion is '$short', expected DartNative SDK $DN_RELEASE."
+          expected="${MARKETING_VERSION:-$DN_RELEASE}"
+          if [ "$short" != "$expected" ]; then
+            echo "::error::AppDrop shortVersion is '$short', expected SDK $expected."
             exit 1
           fi
           if [ -z "$url" ]; then
@@ -560,7 +575,11 @@ jobs:
             echo ""
             echo "Install on iPhone: $url"
             echo ""
-            echo "Version: \`$short\` (DartNative SDK)"
+            if [ -n "${MARKETING_VERSION:-}" ]; then
+              echo "Version: SDK \`$short\`"
+            else
+              echo "Version: \`$short\`"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AppDrop metadata

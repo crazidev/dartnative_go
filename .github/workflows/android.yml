@@ -15,13 +15,20 @@ name: Android
 # A push to `main` does not build directly: it starts the `Tests` workflow, and
 # this workflow runs only after that succeeds (see `workflow_run` below).
 # A `v*` tag does not start this file on its own: `release.yml` calls it.
-# Tagged releases stamp `versionName` with the DartNative SDK pin and require
-# the release keystore. `release.yml` attaches the APK to the GitHub Release.
+# Tagged releases stamp `versionName` with the tag minus `v` (`v10.0` →
+# SDK 10.0), the same value AppDrop shows, and require the release keystore.
+# `DN_RELEASE` stays the `dn` toolchain pin. `release.yml` attaches the APK
+# to the GitHub Release.
 #
 # See docs/ci.md for the required secrets and keystore setup instructions.
 
 on:
   workflow_call:
+    inputs:
+      marketing_version:
+        description: versionName for a release. release.yml passes the tag without v (v10.0 → 10.0).
+        required: false
+        type: string
     outputs:
       apk_artifact:
         description: Actions artifact that holds the universal APK
@@ -33,7 +40,7 @@ on:
         description: true when the release keystore signed the APK
         value: ${{ jobs.build.outputs.signed }}
       sdk_version:
-        description: DartNative SDK version stamped as versionName on tags
+        description: versionName stamped on a release (tag without v)
         value: ${{ jobs.build.outputs.sdk_version }}
   workflow_dispatch:
     inputs:
@@ -90,6 +97,8 @@ env:
   # The DartNative release this app is built with (`pubspec.lock` and
   # `dn_plugins.lock` record 1.10.1).
   DN_RELEASE: "1.10.1"
+  # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
+  MARKETING_VERSION: ${{ inputs.marketing_version }}
   # Matches `dartnative.compileSdkVersion` and `dartnative.ndkVersion` in the
   # DartNative 1.10.1 Gradle plugin (`FlutterExtension.kt`).
   ANDROID_COMPILE_SDK: "36"
@@ -112,28 +121,35 @@ jobs:
       sdk_version: ${{ steps.sdk.outputs.sdk }}
 
     steps:
-      # Tagged releases show the DartNative SDK as versionName, the same value
-      # AppDrop shows for the IPA. An explicit build_name that disagrees fails
-      # rather than shipping two versions of the same release.
-      - name: Stamp versionName with the DartNative SDK
+      # Tagged releases show the tag without `v` as versionName, the same
+      # value AppDrop shows for the IPA (`v10.0` → SDK 10.0). An explicit
+      # build_name that disagrees fails rather than shipping two versions.
+      - name: Stamp versionName from the release tag
         id: sdk
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.marketing_version != ''
         run: |
           set -euo pipefail
-          case "$GITHUB_REF" in
-            refs/tags/v[0-9]*) ;;
-            *)
-              echo "sdk=" >> "$GITHUB_OUTPUT"
-              exit 0
-              ;;
-          esac
-          if [ -n "${BUILD_NAME:-}" ] && [ "$BUILD_NAME" != "$DN_RELEASE" ]; then
-            echo "::error::A v* release stamps versionName with the DartNative SDK ($DN_RELEASE), not '$BUILD_NAME'."
+          version="${MARKETING_VERSION:-}"
+          if [ -z "$version" ]; then
+            case "$GITHUB_REF" in
+              refs/tags/v[0-9]*) version="${GITHUB_REF_NAME#v}" ;;
+              *)
+                echo "sdk=" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          fi
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::Release version '$version' must look like 10, 10.0, or 10.0.1."
             exit 1
           fi
-          echo "BUILD_NAME=$DN_RELEASE" >> "$GITHUB_ENV"
-          echo "sdk=$DN_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "Tagged release versionName: $DN_RELEASE"
+          if [ -n "${BUILD_NAME:-}" ] && [ "$BUILD_NAME" != "$version" ]; then
+            echo "::error::A v* release stamps versionName with SDK $version, not '$BUILD_NAME'."
+            exit 1
+          fi
+          echo "BUILD_NAME=$version" >> "$GITHUB_ENV"
+          echo "sdk=$version" >> "$GITHUB_OUTPUT"
+          echo "Tagged release versionName: SDK $version"
 
       - name: Validate build inputs
         run: |
@@ -440,8 +456,8 @@ jobs:
               fi
               version_name="$("$aapt" dump badging "$dest" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")"
               echo "versionName=$version_name"
-              if [ "$version_name" != "$DN_RELEASE" ]; then
-                echo "::error::APK versionName is '$version_name', expected DartNative SDK $DN_RELEASE."
+              if [ "$version_name" != "$BUILD_NAME" ]; then
+                echo "::error::APK versionName is '$version_name', expected SDK $BUILD_NAME."
                 exit 1
               fi
               ;;
@@ -542,7 +558,10 @@ jobs:
               echo "- Signing: **debug keystore (fallback)** — configure \`ANDROID_KEYSTORE_*\` secrets for release signing (see \`docs/ci.md\`)"
             fi
             echo "- \`versionCode\`: \`$BUILD_NUMBER\`"
-            echo "- DartNative: \`$DN_RELEASE\`"
+            if [ -n "${BUILD_NAME:-}" ]; then
+              echo "- \`versionName\`: SDK \`$BUILD_NAME\`"
+            fi
+            echo "- DartNative toolchain: \`$DN_RELEASE\`"
             echo "- ABIs: \`$APK_ABIS\`"
             echo "- APK: \`$APK_FILENAME\` ($APK_SIZE)"
             echo "- SHA-256: \`$APK_SHA256\`"
