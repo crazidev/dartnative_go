@@ -2,9 +2,9 @@
   "protocol": "dart_go",
   "appName": "dngo UI",
   "packageName": "dngo_ui",
-  "appVersion": "0.1.0+1",
-  "dartGoVersion": "0.1.0",
-  "runtimeVersion": "0.1.0",
+  "appVersion": "1.0.0+1",
+  "dartGoVersion": "1.0.0",
+  "runtimeVersion": "1.0.0",
   "dartnativeVersion": "1.8.0",
   "depMode": false,
   "hasAstBundle": true,
@@ -1820,7 +1820,7 @@
   "build": {
     "generatedBy": "dngo build preview",
     "builtAt": "2026-12-04T03:42:33.897753Z",
-    "dngoVersion": "0.1.0",
+    "dngoVersion": "1.0.0",
     "entryPoint": "package:dngo_ui/main.dart",
     "moduleCount": 11,
     "byteSize": 470642

@@ -15,7 +15,7 @@ Add `dngo_api` to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  dngo_api: ^0.1.0
+  dngo_api: ^1.0.0
 ```
 
 Or install it with the DartNative CLI:

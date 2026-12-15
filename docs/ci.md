@@ -536,7 +536,7 @@ opens one GitHub Release.
    version (`--build-name`) is the tag without `v`: `v10.0` stamps `10.0`.
    AppDrop reads that from the IPA, so the share link shows SDK `10.0`.
    This is not the `dn` toolchain pin (`DN_RELEASE`, `1.10.1` today) and not
-   the pubspec version (`0.1.0`). A later publish from `main` still stamps
+   the pubspec version (`1.0.0`). A later publish from `main` still stamps
    `DN_RELEASE`, so it replaces the link's version until the next tag.
 2. **AppDrop.** The IPA is uploaded to `APPDROP_UPDATE_LINK` with the label
    `SDK 10.0`. The workflow checks that AppDrop's `shortVersion` equals

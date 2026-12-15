@@ -25,7 +25,7 @@ class SupportedPlugin {
   });
 }
 
-/// The registry of native plugins compiled into DartNative Go v0.1.0.
+/// The registry of native plugins compiled into DartNative Go v1.0.0.
 const List<SupportedPlugin> kSupportedNativePlugins = [
   SupportedPlugin(
     name: 'dartnative',

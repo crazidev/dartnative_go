@@ -2,9 +2,9 @@
   "protocol": "dart_go",
   "appName": "DnGo Example",
   "packageName": "example",
-  "appVersion": "0.1.0+1",
-  "dartGoVersion": "0.1.0",
-  "runtimeVersion": "0.1.0",
+  "appVersion": "1.0.0+1",
+  "dartGoVersion": "1.0.0",
+  "runtimeVersion": "1.0.0",
   "dartnativeVersion": "1.8.0",
   "depMode": false,
   "hasAstBundle": true,
@@ -1978,7 +1978,7 @@
   "build": {
     "generatedBy": "dngo build preview",
     "builtAt": "2026-12-03T23:37:58.240886Z",
-    "dngoVersion": "0.1.0",
+    "dngoVersion": "1.0.0",
     "entryPoint": "package:example/main.dart",
     "moduleCount": 136,
     "byteSize": 1396792
