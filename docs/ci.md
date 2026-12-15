@@ -389,7 +389,7 @@ Android ABIs for physical devices and emulators, without `--split-per-abi`) on
 | :--- | :--- |
 | **`workflow_dispatch`** | Builds the universal APK on any branch. Optional inputs: `build_number` (Android `versionCode`, defaults to `github.run_number`), `build_name` (Android `versionName`, defaults to `pubspec.yaml`), and `build_aab` (`true` to also build a Google Play `.aab`). |
 | **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the universal APK + `.sha256` as a GitHub Actions artifact. |
-| **Called by `release.yml`** | A `v*` tag runs [`release.yml`](../.github/workflows/release.yml), which calls this workflow. The APK's `versionName` is the DartNative SDK pin, the release keystore is required, and `release.yml` attaches `dngo-<tag>-universal.apk` to the GitHub Release. |
+| **Called by `release.yml`** | A `v*` tag runs [`release.yml`](../.github/workflows/release.yml), which calls this workflow. The APK's `versionName` is the tag without `v` (`v10.0` → `10.0`), the release keystore is required, and `release.yml` attaches `dngo-<tag>-universal.apk` to the GitHub Release. |
 | **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages both `arm64-v8a` and `x86_64` ABIs. |
 
 ```sh
@@ -533,18 +533,19 @@ git push origin cli-v0.1.0
 opens one GitHub Release.
 
 1. **Unsigned IPA.** `dn build ios --release --no-codesign`. The marketing
-   version (`--build-name`) is `DN_RELEASE`, the DartNative SDK pin in the
-   workflow (`1.10.1` today). AppDrop reads that from the IPA, so the share
-   link's version matches the SDK. The same stamp is applied on `main`
-   publishes, so a later green build does not roll the link back to the
-   pubspec version (`0.1.0`).
+   version (`--build-name`) is the tag without `v`: `v10.0` stamps `10.0`.
+   AppDrop reads that from the IPA, so the share link shows SDK `10.0`.
+   This is not the `dn` toolchain pin (`DN_RELEASE`, `1.10.1` today) and not
+   the pubspec version (`0.1.0`). A later publish from `main` still stamps
+   `DN_RELEASE`, so it replaces the link's version until the next tag.
 2. **AppDrop.** The IPA is uploaded to `APPDROP_UPDATE_LINK` with the label
-   `v1.0 (DartNative 1.10.1)`. The workflow checks that AppDrop's
-   `shortVersion` equals the SDK pin, and fails if it does not. The public
-   share link is what the release notes use; the manage key stays in the secret.
+   `SDK 10.0`. The workflow checks that AppDrop's `shortVersion` equals
+   `10.0`, and fails if it does not. The public share link is what the
+   release notes use; the manage key stays in the secret.
 3. **Signed APK.** Universal `arm64-v8a` + `x86_64`, `versionName` set to the
-   same SDK pin. The four `ANDROID_KEYSTORE_*` secrets are required. A missing
-   keystore fails the release instead of falling back to the debug key.
+   same tag version (`10.0`). The four `ANDROID_KEYSTORE_*` secrets are
+   required. A missing keystore fails the release instead of falling back to
+   the debug key.
 4. **GitHub Release.** Notes lead with the AppDrop link, then the matching
    section of [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`;
    if neither exists, the `[Unreleased]` section, with a note saying so).

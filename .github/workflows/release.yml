@@ -1,9 +1,11 @@
 name: Release
 
-# App release. Push a tag such as `v1.0` or `v1.0.0` and this workflow:
+# App release. Push a tag such as `v10.0` or `v10.0.1` and this workflow:
 #   1. builds the unsigned iPhone IPA and publishes it to AppDrop
-#      (`ios.yml`), with the marketing version set to the DartNative SDK pin
-#   2. builds the release-signed universal APK (`android.yml`)
+#      (`ios.yml`). AppDrop's version is the tag without `v` (`v10.0` →
+#      SDK 10.0), not the `dn` toolchain pin and not the pubspec version
+#   2. builds the release-signed universal APK (`android.yml`) with the same
+#      versionName
 #   3. opens one GitHub Release whose notes include the AppDrop link and the
 #      changelog, and attaches the IPA and the APK
 #
@@ -33,19 +35,29 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      sdk_version: ${{ steps.tag.outputs.sdk_version }}
     steps:
       - name: Require a v<number> tag
         id: tag
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          # `v*` also matches words like "vanilla". App releases are v1, v1.0,
-          # v1.0.0. CLI releases are cli-v* and must not land here.
+          # `v*` also matches words like "vanilla". App releases are v10,
+          # v10.0, v10.0.1. CLI releases are cli-v* and must not land here.
           if [[ ! "$tag" =~ ^v[0-9] ]]; then
-            echo "::error::App releases use tags like v1.0 or v1.0.0. CLI releases use cli-v* (see .github/workflows/cli.yml)."
+            echo "::error::App releases use tags like v10.0 or v10.0.1. CLI releases use cli-v* (see .github/workflows/cli.yml)."
+            exit 1
+          fi
+          # AppDrop and the APK show this number. v10.0 → 10.0. The `dn`
+          # toolchain pin (DN_RELEASE) stays the compiler version only.
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::Tag '$tag' must look like v10, v10.0, or v10.0.1 so AppDrop can show SDK $version."
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release SDK version: $version"
 
   ios:
     name: Unsigned IPA
@@ -53,13 +65,16 @@ jobs:
     uses: ./.github/workflows/ios.yml
     with:
       skip_simulator: true
-      label: ${{ needs.guard.outputs.tag }}
+      label: SDK ${{ needs.guard.outputs.sdk_version }}
+      marketing_version: ${{ needs.guard.outputs.sdk_version }}
     secrets: inherit
 
   android:
     name: Signed APK
     needs: guard
     uses: ./.github/workflows/android.yml
+    with:
+      marketing_version: ${{ needs.guard.outputs.sdk_version }}
     secrets: inherit
 
   publish:
@@ -101,7 +116,7 @@ jobs:
             exit 1
           fi
           if [ -z "$SDK" ]; then
-            echo "::error::The iOS build did not report the DartNative SDK version."
+            echo "::error::The iOS build did not report the SDK version from the tag."
             exit 1
           fi
 
@@ -143,9 +158,9 @@ jobs:
           {
             echo "## Install"
             echo ""
-            echo "**iPhone** — [Install with AppDrop]($APPDROP_URL). AppDrop re-signs the unsigned IPA with your Apple ID. The version on that link is DartNative SDK **$SDK**."
+            echo "**iPhone** — [Install with AppDrop]($APPDROP_URL). AppDrop re-signs the unsigned IPA with your Apple ID. The version on that link is SDK **$SDK**."
             echo ""
-            echo "**Android** — download \`$apk\` below. It is signed with the release keystore and its \`versionName\` is **$SDK**."
+            echo "**Android** — download \`$apk\` below. It is signed with the release keystore and its \`versionName\` is SDK **$SDK**."
             echo ""
             echo "**Downloads** — \`$ipa\` and \`$apk\` are attached to this release. \`dngo install:ios\` uses the \`.ipa\` on the latest app release."
             echo ""
@@ -190,7 +205,7 @@ jobs:
             echo "[$TAG]($url)"
             echo ""
             echo "- AppDrop: $APPDROP_URL"
-            echo "- DartNative SDK: \`$SDK\`"
+            echo "- SDK: \`$SDK\`"
             echo "- \`$ipa\`"
             echo "- \`$apk\`"
           } >> "$GITHUB_STEP_SUMMARY"
