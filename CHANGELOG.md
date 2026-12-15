@@ -9,10 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Release
-- **App version 1.0.0.** The shell, `dngo_api`, `dngo_ui`, `dngo_config`, the example, the playground, and the benchmarks now start at `1.0.0` (`1.0.0+1` where a build number is set). `dngo --version` reports `1.0.0`.
-- **App releases (`v*`).** Pushing a tag such as `v10.0` builds an unsigned IPA, publishes it to AppDrop with the marketing version taken from the tag (`v10.0` shows SDK `10.0`, not the `dn` toolchain pin and not the pubspec version `1.0.0`), builds a release-signed universal APK with the same `versionName`, and opens a GitHub Release. The notes include the AppDrop link, this changelog, and a link to `SUPPORTED_PLUGINS.md`. The `.ipa`, `.apk`, and `SUPPORTED_PLUGINS.md` are attached (`dngo-<tag>-unsigned.ipa`, `dngo-<tag>-universal.apk`). `dngo install:ios` takes the `.ipa` from the latest app release.
-- **CLI releases (`cli-v*`).** A separate GitHub Release, not marked Latest, ships `dngo` for linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64, and windows-arm64, plus `install.sh` and `SUPPORTED_PLUGINS.md`. `install.sh` installs from the newest `cli-v*` tag.
+---
+
+## [1.0.0] - 2026-12-15
+
+### Added
+- **App & CLI version `1.0.0`** — shell, `dngo_api`, `dngo_ui`, `dngo_config`, example, and playground start at `1.0.0`. `dngo --version` prints `1.0.0`.
+- **Unified GitHub Release (`v*`)** — publishes the unsigned iOS IPA (with AppDrop link), release-signed universal Android APK, CLI archives, `install.sh`, `SHA256SUMS.txt`, `CHANGELOG.md`, and `SUPPORTED_PLUGINS.md` in one release titled `DartNative Go (SDK <version>)`.
+- **`dngo use <version>`** — switches the active CLI SDK version (e.g. `dngo use 1.0`, `dngo use --list`, `--force`) and reuses cached binaries under `~/.dngo/versions/<tag>/`. `install.sh` now caches into the same layout.
 
 ### Toolchain
 - **DartNative 1.10.1** — moved the SDK pin from 1.8.0 and re-resolved the workspace (`dn pub upgrade`). First-party plugins advanced within their constraints: `dartnative_audio` 1.0.3, `dartnative_live_activities` 0.1.2, `dartnative_media_picker` 1.2.0, `dartnative_notifications` 1.1.0, `dartnative_onnxruntime` 1.6.7, `dartnative_permissions` 1.0.2, `dartnative_shared_preferences` 1.1.1, `dartnative_social_sign_in` 1.0.3, `dartnative_splash` 1.0.3, `dartnative_supertonic_tts` 1.0.3, `dartnative_video_player` 1.3.3.
@@ -22,14 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tests on GitHub Actions** — new Linux `test.yml` runs `dn analyze` and `dn test test/` on pushes and pull requests. On `main`, `ios.yml` now runs via `workflow_run` only after the tests succeed, so a red run cannot publish an IPA to AppDrop. Pull-request iOS builds stay allowlisted (`#13`).
 - Fixed two tests that had only ever run locally: the `NativeElement` test double now implements the 1.10 abstract members, and the prebuild bundle-id fixture includes the app target's `INFOPLIST_FILE` (required since extension ids are preserved).
 - `harness_pubspec_bundle_test` now seeds FakeDevServer `/guest.ast` payloads that pass `BundleLoader.looksLikeAstBundle` (JSON object prefix), matching the codec rewrite on `main`.
-
-### Added
-- **Benchmarks consolidated under `benchmarks/`.** `benchmarks/interpreter` is a 22-workload
-  suite (loops, sorting, small calls, JSON) that compares native JIT, native AOT and the
-  Go AST interpreter on JIT and AOT with exact checksum parity, on the headless host, the
-  iOS Simulator and physical devices (`tool/benchmark_interpreter.dart`,
-  `tool/benchmark_device_app.dart`). The vendored `benchmarks/silly_benchmark` app is its
-  sibling. See `docs/architecture/benchmarks.md`.
+- **iOS permission descriptions** — updated all 9 `NS*UsageDescription` strings in `ios/Runner/Info.plist` and synced `dngo.config.dart` for DartNative Go (removing the legacy `Expo Dev Launcher` text and using `and` instead of `&`).
 
 ### Changed
 - **`tom_d4rt_ast` performance.** Closure compiler for hot loops and whole functions,

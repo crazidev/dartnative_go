@@ -1,17 +1,15 @@
 name: Release
 
-# App release. Push a tag such as `v10.0` or `v10.0.1` and this workflow:
-#   1. builds the unsigned iPhone IPA and publishes it to AppDrop
-#      (`ios.yml`). AppDrop's version is the tag without `v` (`v10.0` →
-#      SDK 10.0), not the `dn` toolchain pin and not the pubspec version
+# Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1` and this workflow:
+#   1. builds the unsigned iPhone IPA and publishes it to AppDrop (`ios.yml`).
+#      AppDrop's version is the tag without `v` (`v1.0` → SDK 1.0).
 #   2. builds the release-signed universal APK (`android.yml`) with the same
-#      versionName
-#   3. opens one GitHub Release whose notes include the AppDrop link and the
-#      changelog, and attaches the IPA and the APK
-#
-# The CLI is a different release. Tag `cli-v*` (see cli.yml). Those releases
-# are not marked Latest, so `dngo install:ios` keeps finding the `.ipa` on
-# the latest app release.
+#      versionName.
+#   3. builds all 6 standalone CLI archives (`cli.yml`).
+#   4. opens one GitHub Release titled `DartNative Go (SDK <version>)` with
+#      the AppDrop link, install/update steps, optional major-release plugins
+#      table, changelog, app packages, CLI archives, checksums, `install.sh`,
+#      `CHANGELOG.md`, and `SUPPORTED_PLUGINS.md`.
 #
 # The workflow file is taken from the tagged commit, so tag a commit that
 # already contains this file (after it has merged to main).
@@ -26,38 +24,40 @@ permissions:
   contents: write
 
 concurrency:
-  group: app-release-${{ github.ref }}
+  group: dngo-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   guard:
-    name: Accept app tags only
+    name: Validate release tag
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sdk_version: ${{ steps.tag.outputs.sdk_version }}
+      is_major: ${{ steps.tag.outputs.is_major }}
     steps:
       - name: Require a v<number> tag
         id: tag
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          # `v*` also matches words like "vanilla". App releases are v10,
-          # v10.0, v10.0.1. CLI releases are cli-v* and must not land here.
           if [[ ! "$tag" =~ ^v[0-9] ]]; then
-            echo "::error::App releases use tags like v10.0 or v10.0.1. CLI releases use cli-v* (see .github/workflows/cli.yml)."
+            echo "::error::Releases use tags like v1.0 or v1.0.1."
             exit 1
           fi
-          # AppDrop and the APK show this number. v10.0 → 10.0. The `dn`
-          # toolchain pin (DN_RELEASE) stays the compiler version only.
           version="${tag#v}"
           if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
-            echo "::error::Tag '$tag' must look like v10, v10.0, or v10.0.1 so AppDrop can show SDK $version."
+            echo "::error::Tag '$tag' must look like v1, v1.0, or v1.0.1 so AppDrop can show SDK $version."
             exit 1
+          fi
+          is_major="false"
+          if [[ "$version" =~ ^[0-9]+(\.0){0,2}$ ]]; then
+            is_major="true"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sdk_version=$version" >> "$GITHUB_OUTPUT"
-          echo "Release SDK version: $version"
+          echo "is_major=$is_major" >> "$GITHUB_OUTPUT"
+          echo "Release SDK version: $version (major: $is_major)"
 
   ios:
     name: Unsigned IPA
@@ -77,26 +77,32 @@ jobs:
       marketing_version: ${{ needs.guard.outputs.sdk_version }}
     secrets: inherit
 
+  cli:
+    name: CLI binaries
+    needs: guard
+    uses: ./.github/workflows/cli.yml
+
   publish:
     name: GitHub Release
-    needs: [guard, ios, android]
+    needs: [guard, ios, android, cli]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Check out the tagged commit
         uses: actions/checkout@v4
 
-      - name: Download the IPA and the APK
+      - name: Download app and CLI artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: false
 
-      - name: Publish the release
+      - name: Publish unified release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.tag }}
+          IS_MAJOR: ${{ needs.guard.outputs.is_major }}
           APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
           SDK: ${{ needs.ios.outputs.sdk_version }}
           IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
@@ -133,72 +139,134 @@ jobs:
             exit 1
           fi
 
+          mkdir -p out
           ipa="dngo-${TAG}-unsigned.ipa"
           apk="dngo-${TAG}-universal.apk"
-          mv "$ipa_src" "dist/$ipa"
-          mv "$apk_src" "dist/$apk"
-          # Drop the checksum of the pre-rename APK; the names below are the
-          # ones attached to the release.
-          find dist -name '*.sha256' -delete
-          (cd dist && sha256sum "$ipa" "$apk" | tee SHA256SUMS.txt)
-          (cd dist && sha256sum "$ipa" > "${ipa}.sha256")
-          (cd dist && sha256sum "$apk" > "${apk}.sha256")
-          cp CHANGELOG.md dist/CHANGELOG.md
-          cp SUPPORTED_PLUGINS.md dist/SUPPORTED_PLUGINS.md
+          mv "$ipa_src" "out/$ipa"
+          mv "$apk_src" "out/$apk"
+
+          # Collect all built CLI archives.
+          shopt -s nullglob
+          cli_archives=(
+            dist/dngo-*/dngo-*.tar.gz
+            dist/dngo-*/dngo-*.zip
+          )
+          if [ "${#cli_archives[@]}" -lt 1 ]; then
+            echo "::error::No CLI archives found under dist/dngo-*/"
+            find dist -type f -print
+            exit 1
+          fi
+          for f in "${cli_archives[@]}"; do
+            mv "$f" "out/$(basename "$f")"
+          done
+
+          # Generate per-file checksums and one combined SHA256SUMS.txt.
+          (
+            cd out
+            for file in "$ipa" "$apk" dngo-*.tar.gz dngo-*.zip; do
+              [ -f "$file" ] || continue
+              sha256sum "$file" > "${file}.sha256"
+            done
+            cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          )
+
+          cp install.sh out/install.sh
+          cp CHANGELOG.md out/CHANGELOG.md
+          cp SUPPORTED_PLUGINS.md out/SUPPORTED_PLUGINS.md
 
           set +e
-          notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>dist/changelog.status)"
+          notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>out/changelog.status)"
           notes_status=$?
           set -e
           if [ "$notes_status" -ne 0 ] && [ "$notes_status" -ne 2 ]; then
             echo "::error::Could not read a changelog section for $TAG."
-            cat dist/changelog.status
+            cat out/changelog.status
             exit 1
           fi
 
+          base_dl="https://github.com/${REPO}/releases/download/${TAG}"
           {
-            echo "## Install"
+            echo "## Release Summary"
             echo ""
-            echo "**iPhone** — [Install with AppDrop]($APPDROP_URL). AppDrop re-signs the unsigned IPA with your Apple ID. The version on that link is SDK **$SDK**."
+            echo "Release of **DartNative Go (SDK ${SDK})** — unified mobile app (iOS & Android) and CLI release."
             echo ""
-            echo "**Android** — download \`$apk\` below. It is signed with the release keystore and its \`versionName\` is SDK **$SDK**."
+            echo "---"
             echo ""
-            echo "**Downloads** — \`$ipa\` and \`$apk\` are attached to this release. \`dngo install:ios\` uses the \`.ipa\` on the latest app release."
+            echo "## Installation & Updates"
             echo ""
-            echo "**Supported plugins** — [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md). The same file is attached. It lists the DartNative plugins and the community plugins in this shell, with the version compiled in and whether each one supports Android, iOS, or both."
+            echo "### 1. DartNative Go (App)"
             echo ""
-            if [ "$notes_status" -eq 2 ]; then
-              version="${TAG#v}"
-              echo "> No \`## [$version]\` heading in CHANGELOG.md yet, so the notes below are the \`[Unreleased]\` section. Add a version heading before the next tag to pin them."
+            echo "| Platform | Install / Update | Download |"
+            echo "| :--- | :--- | :--- |"
+            echo "| **iOS** | [Install with AppDrop](${APPDROP_URL}) *(re-signs with your Apple ID — SDK **${SDK}**)*, or via CLI: \`dngo install:ios\` | [\`${ipa}\`](${base_dl}/${ipa}) |"
+            echo "| **Android** | Download and install the release-signed universal APK (\`arm64-v8a\`, \`x86_64\` — SDK **${SDK}**) | [\`${apk}\`](${base_dl}/${apk}) |"
+            echo ""
+            echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android) — signed with the same release key for in-place updates."
+            echo ""
+            echo "### 2. DartNative Go (CLI)"
+            echo ""
+            echo "**Install (macOS / Linux):**"
+            echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh"
+            echo '```'
+            echo ""
+            echo "**Install or switch to a specific version (reuses cached versions):**"
+            echo '```sh'
+            echo "dngo use ${SDK}"
+            echo "dngo use --list"
+            echo '```'
+            echo ""
+            echo "**Update an existing installation:** re-run the install script above, then verify with \`dngo version\`."
+            echo ""
+            echo "> Platform archives for macOS, Linux, and Windows are attached to this release and fetched automatically by \`install.sh\` and \`dngo use\`. Checksums are in \`SHA256SUMS.txt\`."
+            echo ""
+            if [ "$IS_MAJOR" = "true" ]; then
+              echo "### 3. Supported Plugins"
+              echo ""
+              echo "See the full compatibility table in [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md) *(also attached to this release)*."
+              echo ""
+            else
+              echo "### 3. Supported Plugins"
+              echo ""
+              echo "Full compatibility list: [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md) *(also attached to this release)*."
               echo ""
             fi
-            echo "## Changelog"
+            if [ "$notes_status" -eq 2 ]; then
+              echo "> No \`## [${SDK}]\` heading in \`CHANGELOG.md\` yet, so the notes below are the \`[Unreleased]\` section."
+              echo ""
+            fi
+            echo "### 4. Changelog"
             echo ""
             printf '%s\n' "$notes_body"
-          } > dist/RELEASE_NOTES.md
+          } > out/RELEASE_NOTES.md
 
           assets=(
-            "dist/$ipa"
-            "dist/${ipa}.sha256"
-            "dist/$apk"
-            "dist/${apk}.sha256"
-            "dist/SHA256SUMS.txt"
-            "dist/CHANGELOG.md"
-            "dist/SUPPORTED_PLUGINS.md"
+            "out/$ipa"
+            "out/${ipa}.sha256"
+            "out/$apk"
+            "out/${apk}.sha256"
+            out/dngo-*.tar.gz
+            out/dngo-*.zip
+            out/dngo-*.sha256
+            "out/SHA256SUMS.txt"
+            "out/install.sh"
+            "out/CHANGELOG.md"
+            "out/SUPPORTED_PLUGINS.md"
           )
 
+          title="DartNative Go (SDK ${SDK})"
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" -R "$REPO" --clobber
             gh release edit "$TAG" -R "$REPO" \
-              --title "DartNative Go $TAG" \
-              --notes-file dist/RELEASE_NOTES.md \
+              --title "$title" \
+              --notes-file out/RELEASE_NOTES.md \
               --latest
           else
             gh release create "$TAG" "${assets[@]}" -R "$REPO" \
               --target "$GITHUB_SHA" \
               --verify-tag \
-              --title "DartNative Go $TAG" \
-              --notes-file dist/RELEASE_NOTES.md \
+              --title "$title" \
+              --notes-file out/RELEASE_NOTES.md \
               --latest
           fi
 
@@ -206,10 +274,11 @@ jobs:
           {
             echo "### GitHub Release"
             echo ""
-            echo "[$TAG]($url)"
+            echo "[$title]($url)"
             echo ""
             echo "- AppDrop: $APPDROP_URL"
             echo "- SDK: \`$SDK\`"
             echo "- \`$ipa\`"
             echo "- \`$apk\`"
+            echo "- CLI archives: ${#cli_archives[@]}"
           } >> "$GITHUB_STEP_SUMMARY"

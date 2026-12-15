@@ -59,15 +59,15 @@
 			<true/>
 		</dict>
 		<key>NSLocalNetworkUsageDescription</key>
-		<string>Expo Dev Launcher uses the local network to discover and connect to development servers running on your computer.</string>
+		<string>Let DartNative Go discover and connect to local development servers on your network to preview projects and examples.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>
-		<string>Save photos and videos you create in an app.</string>
+		<string>Let DartNative Go previewed projects and examples save photos and videos to your photo library.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>Pick photos and videos to use in an app.</string>
+		<string>Let DartNative Go previewed projects and examples access your photo library to pick photos and videos.</string>
 		<key>NSSupportsLiveActivities</key>
 		<true/>
 		<key>NSFaceIDUsageDescription</key>
-		<string>Unlock saved passwords and confirm it is you.</string>
+		<string>Let DartNative Go previewed projects and examples use Face ID for authentication and unlocking protected data.</string>
 		<key>UIApplicationSceneManifest</key>
 		<dict>
 			<key>UIApplicationSupportsMultipleScenes</key>
@@ -107,14 +107,14 @@
 			<string>dngo</string>
 		</array>
 		<key>NSCameraUsageDescription</key>
-		<string>Scan a QR code or take a photo to use in an app.</string>
+		<string>Let DartNative Go scan QR codes and allow previewed projects and examples to use the camera.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Record audio, including video sound, in apps that use the microphone.</string>
+		<string>Let DartNative Go previewed projects and examples use the microphone to record audio and video sound.</string>
 		<key>NSContactsUsageDescription</key>
-		<string>Let apps you open read your contacts.</string>
+		<string>Let DartNative Go previewed projects and examples access your contacts.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Let apps you open use your location while you are using them.</string>
+		<string>Let DartNative Go previewed projects and examples use your location while the app is open.</string>
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-		<string>Let apps you open use your location, including in the background.</string>
+		<string>Let DartNative Go previewed projects and examples use your location, including in the background.</string>
 	</dict>
 </plist>

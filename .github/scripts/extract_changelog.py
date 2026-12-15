@@ -33,7 +33,10 @@ def sections(text: str) -> list[tuple[str, str]]:
                 found.append((current, "\n".join(buf).strip()))
             current = match.group(1).strip()
             suffix = match.group(2).strip()
-            buf = [suffix] if suffix else []
+            if suffix and not re.match(r"^[-–—]\s*\d{4}-\d{2}-\d{2}$", suffix):
+                buf = [suffix]
+            else:
+                buf = []
         elif current is not None:
             buf.append(line)
     if current is not None:
