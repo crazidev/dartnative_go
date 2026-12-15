@@ -4,6 +4,7 @@ import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
 import 'package:dartnative_go/src/cli/commands/build_command.dart';
 import 'package:dartnative_go/src/cli/commands/command_line.dart';
 import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
+import 'package:dartnative_go/src/cli/commands/use_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
 import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dartnative_go/src/cli/server/server.dart';
@@ -57,6 +58,9 @@ Future<void> main(List<String> args) async {
       return;
     case DartGoCommand.open:
       await runDeepLinkCommand(cli);
+      return;
+    case DartGoCommand.use:
+      await runUseCommand(cli);
       return;
     case DartGoCommand.unknown:
       print('Unknown command: ${args.first}\n');
@@ -217,8 +221,13 @@ AVAILABLE COMMANDS:
   prebuild:init  Create dngo.config.dart from an existing project
   create         Run dn create, select supported plugins, and generate config
   build preview  Build a static preview bundle (AST + assets + manifest)
+  use            Switch CLI SDK version (reuses cached versions under ~/.dngo/versions)
   version        Display CLI version and bundled native plugin compatibility matrix
   help           Show this help message
+
+OPTIONS FOR 'use':
+  -l, --list                  List cached CLI versions and show the active one
+      --force                 Re-download even when the version is already cached
 
 OPTIONS FOR 'open':
       --url=<host:port>       Dev server address to open (or pass a whole link)

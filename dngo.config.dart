@@ -34,20 +34,21 @@ DngoConfig get dngoConfig => DngoConfig(
       // shell ship no `build_config.dart`, and these strings cover them all.
       permissions: {
         'NSCameraUsageDescription':
-            'Scan a QR code or take a photo to use in an app.',
+            'Let DartNative Go scan QR codes and allow previewed projects and examples to use the camera.',
         'NSMicrophoneUsageDescription':
-            'Record audio, including video sound, in apps that use the microphone.',
+            'Let DartNative Go previewed projects and examples use the microphone to record audio and video sound.',
         'NSPhotoLibraryUsageDescription':
-            'Pick photos and videos to use in an app.',
+            'Let DartNative Go previewed projects and examples access your photo library to pick photos and videos.',
         'NSPhotoLibraryAddUsageDescription':
-            'Save photos and videos you create in an app.',
+            'Let DartNative Go previewed projects and examples save photos and videos to your photo library.',
         'NSFaceIDUsageDescription':
-            'Unlock saved passwords and confirm it is you.',
-        'NSContactsUsageDescription': 'Let apps you open read your contacts.',
+            'Let DartNative Go previewed projects and examples use Face ID for authentication and unlocking protected data.',
+        'NSContactsUsageDescription':
+            'Let DartNative Go previewed projects and examples access your contacts.',
         'NSLocationWhenInUseUsageDescription':
-            'Let apps you open use your location while you are using them.',
+            'Let DartNative Go previewed projects and examples use your location while the app is open.',
         'NSLocationAlwaysAndWhenInUseUsageDescription':
-            'Let apps you open use your location, including in the background.',
+            'Let DartNative Go previewed projects and examples use your location, including in the background.',
       },
     ),
     android: AndroidConfig(

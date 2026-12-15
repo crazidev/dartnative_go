@@ -10,6 +10,7 @@ enum DartGoCommand {
   prebuildInit,
   create,
   build,
+  use,
   help,
   unknown,
 }
@@ -119,6 +120,9 @@ class DartGoCommandLine {
     }
     if (first == 'open') {
       return _open(args.skip(1).toList(), baseDir);
+    }
+    if (first == 'use') {
+      return _simple(DartGoCommand.use, args.skip(1).toList(), baseDir);
     }
 
     final startArgs = first == 'start' ? args.skip(1).toList() : args;
