@@ -546,8 +546,11 @@ opens one GitHub Release.
    same tag version (`10.0`). The four `ANDROID_KEYSTORE_*` secrets are
    required. A missing keystore fails the release instead of falling back to
    the debug key.
-4. **GitHub Release.** Notes lead with the AppDrop link, then the matching
-   section of [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`;
+4. **GitHub Release.** Notes lead with the AppDrop link, then a link to
+   [`SUPPORTED_PLUGINS.md`](../SUPPORTED_PLUGINS.md) (DartNative plugins and
+   community plugins, each with the version compiled into the shell and
+   Android, iOS, or both), then the matching section of
+   [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`;
    if neither exists, the `[Unreleased]` section, with a note saying so).
    Assets:
 
@@ -557,6 +560,7 @@ opens one GitHub Release.
    | `dngo-v1.0-universal.apk` | Release-signed universal APK. |
    | `*.sha256`, `SHA256SUMS.txt` | Checksums. |
    | `CHANGELOG.md` | The changelog at the tagged commit. |
+   | `SUPPORTED_PLUGINS.md` | DartNative and community plugins in this shell: version and Android / iOS. |
 
 Before tagging, move the notes you want into a version heading:
 
@@ -592,6 +596,7 @@ curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install
 
 CLI notes come from `## [cli-0.1.0]` (or `## [cli-unreleased]`) in
 `CHANGELOG.md`. Add that heading before you tag when you want pinned notes.
+The notes also link to `SUPPORTED_PLUGINS.md`, and that file is attached.
 
 ### Secrets a release needs
 

@@ -224,6 +224,7 @@ jobs:
           cat SHA256SUMS.txt
           cp "$GITHUB_WORKSPACE/CHANGELOG.md" CHANGELOG.md
           cp "$GITHUB_WORKSPACE/install.sh" install.sh
+          cp "$GITHUB_WORKSPACE/SUPPORTED_PLUGINS.md" SUPPORTED_PLUGINS.md
 
       - name: Resolve release tag
         id: tag
@@ -271,6 +272,8 @@ jobs:
             echo ""
             echo "This is the **CLI** release. The iPhone and Android app is published from \`v*\` tags and stays the Latest release."
             echo ""
+            echo "**Supported plugins** — [SUPPORTED_PLUGINS.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/SUPPORTED_PLUGINS.md). The same file is attached. It lists the DartNative plugins and the community plugins in this commit, with the version compiled in and whether each one supports Android, iOS, or both."
+            echo ""
             echo '```sh'
             echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | sh"
             echo '```'
@@ -305,6 +308,7 @@ jobs:
             release/SHA256SUMS.txt
             release/install.sh
             release/CHANGELOG.md
+            release/SUPPORTED_PLUGINS.md
           )
           if [ "${#assets[@]}" -lt 4 ]; then
             echo "::error::Expected CLI archives to upload."

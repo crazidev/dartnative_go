@@ -81,7 +81,9 @@ builds an unsigned `.ipa` plus a Simulator build and publishes the IPA through
 build locally.
 
 Pushing an app tag publishes a GitHub Release with the AppDrop link, the
-unsigned IPA, and the signed APK:
+unsigned IPA, the signed APK, and
+[`SUPPORTED_PLUGINS.md`](SUPPORTED_PLUGINS.md) (DartNative and community
+plugins, with the version and Android / iOS support for each):
 
 ```sh
 git tag v10.0
