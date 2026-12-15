@@ -1,14 +1,12 @@
 # Supported plugins
 
-Plugins compiled into this DartNative Go shell. The version is the one in
-this build (`dn_plugins.lock` for DartNative plugins, `pubspec.lock` for
-community plugins), resolved against DartNative 1.10.1. `dartnative_skia`
-is the version in `ios/Podfile.lock`. A guest constraint must allow that
-version.
+Plugins built into this release of DartNative Go.
 
-`dartnative_social_sign_in` signs in with Google on Android and iOS. Sign in
-with Apple is iOS only. `dartnative_skia` is the iOS Skia plugin in this
-shell. The Android APK does not ship `libdartnative_skia.so`.
+**Version** is the version shipped in the app. Your project must allow it.
+**Platforms** is where that plugin runs.
+
+Google sign-in works on Android and iOS. Sign in with Apple is iOS only.
+`dartnative_skia` is iOS only.
 
 ## DartNative
 
@@ -47,8 +45,7 @@ shell. The Android APK does not ship `libdartnative_skia.so`.
 
 ## Community
 
-Community plugins, plus the pub.dev packages bridged into the shell (`crypto`,
-`dio`, `riverpod`).
+Plugins from other authors, including `crypto`, `dio`, and `riverpod`.
 
 | Plugin | Version | Platforms |
 | :--- | :--- | :--- |
