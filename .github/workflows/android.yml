@@ -469,7 +469,14 @@ jobs:
               fi
               version_name="$("$aapt" dump badging "$dest" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")"
               echo "versionName=$version_name"
-              if [ "$version_name" != "$BUILD_NAME" ]; then
+              norm() {
+                local v="$1"
+                while [ "$(printf '%s' "$v" | tr -cd '.' | wc -c)" -lt 2 ]; do
+                  v="${v}.0"
+                done
+                printf '%s' "$v"
+              }
+              if [ "$(norm "$version_name")" != "$(norm "$BUILD_NAME")" ]; then
                 echo "::error::APK versionName is '$version_name', expected SDK $BUILD_NAME."
                 exit 1
               fi

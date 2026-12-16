@@ -440,7 +440,14 @@ jobs:
           test -f "$plist"
           short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
           echo "CFBundleShortVersionString=$short"
-          if [ "$short" != "$expected" ]; then
+          norm() {
+            local v="$1"
+            while [ "$(printf '%s' "$v" | tr -cd '.' | wc -c)" -lt 2 ]; do
+              v="${v}.0"
+            done
+            printf '%s' "$v"
+          }
+          if [ "$(norm "$short")" != "$(norm "$expected")" ]; then
             echo "::error::IPA marketing version is '$short', expected SDK $expected."
             exit 1
           fi
@@ -533,7 +540,14 @@ jobs:
           url="$(jq -r '.url // empty' build/ios/appdrop.json)"
           short="$(jq -r '.shortVersion // empty' build/ios/appdrop.json)"
           expected="${MARKETING_VERSION:-$DN_RELEASE}"
-          if [ "$short" != "$expected" ]; then
+          norm() {
+            local v="$1"
+            while [ "$(printf '%s' "$v" | tr -cd '.' | wc -c)" -lt 2 ]; do
+              v="${v}.0"
+            done
+            printf '%s' "$v"
+          }
+          if [ "$(norm "$short")" != "$(norm "$expected")" ]; then
             echo "::error::AppDrop shortVersion is '$short', expected SDK $expected."
             exit 1
           fi
