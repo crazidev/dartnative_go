@@ -258,13 +258,9 @@ jobs:
 
           assets=(
             "out/$ipa"
-            "out/${ipa}.sha256"
             "out/$apk"
-            "out/${apk}.sha256"
             out/dngo-*.tar.gz
             out/dngo-*.zip
-            out/dngo-*.tar.gz.sha256
-            out/dngo-*.zip.sha256
             "out/SHA256SUMS.txt"
             "out/install.sh"
             "out/install.ps1"
