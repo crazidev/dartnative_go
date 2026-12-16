@@ -463,25 +463,6 @@ jobs:
           echo "sdk=${MARKETING_VERSION:-$DN_RELEASE}" >> "$GITHUB_OUTPUT"
           ls -lh "$ipa"
 
-      # Release mode cannot be built for the Simulator, so use debug.
-      # Skipped on dispatch with `skip_simulator` (the IPA is the deliverable).
-      - name: Build Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
-
-      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
-      # is already stored as a zip by upload-artifact, and keeping the bundle
-      # intact means it can be dragged straight into an iOS Simulator.
-      - name: Collect Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        id: simulator
-        run: |
-          set -euo pipefail
-          app="build/ios/iphonesimulator/Runner.app"
-          test -d "$app"
-          echo "path=$app" >> "$GITHUB_OUTPUT"
-          du -sh "$app"
-
       # Two separate artifacts, one per deliverable: the unsigned IPA that
       # AppDrop re-signs, and the Simulator bundle for local testing. They are
       # downloaded independently instead of sharing one archive.
@@ -490,15 +471,6 @@ jobs:
         with:
           name: dngo-ipa-${{ env.BUILD_NUMBER }}
           path: ${{ steps.ipa.outputs.path }}
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dngo-simulator-${{ env.BUILD_NUMBER }}
-          path: ${{ steps.simulator.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -588,6 +560,34 @@ jobs:
         with:
           name: dngo-appdrop-${{ env.BUILD_NUMBER }}
           path: build/ios/appdrop.json
+          retention-days: 14
+
+      # Release mode cannot be built for the Simulator, so use debug.
+      # Skipped on dispatch with `skip_simulator` (the IPA is the deliverable).
+      - name: Build Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
+
+      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
+      # is already stored as a zip by upload-artifact, and keeping the bundle
+      # intact means it can be dragged straight into an iOS Simulator.
+      - name: Collect Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        id: simulator
+        run: |
+          set -euo pipefail
+          app="build/ios/iphonesimulator/Runner.app"
+          test -d "$app"
+          echo "path=$app" >> "$GITHUB_OUTPUT"
+          du -sh "$app"
+
+      - name: Upload Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-simulator-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.simulator.outputs.path }}
+          if-no-files-found: error
           retention-days: 14
 
       # Runs after every upload and before the cache is saved. Keeps the whole

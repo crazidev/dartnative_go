@@ -70,18 +70,18 @@ jobs:
           echo "Release SDK version: $sdk_version (display: $raw_version, major: $is_major, prerelease: $is_prerelease)"
 
   ios:
-    name: Unsigned IPA
+    name: Unsigned IPA & Simulator
     needs: guard
     uses: ./.github/workflows/ios.yml
     with:
-      skip_simulator: true
+      skip_simulator: false
       label: SDK ${{ needs.guard.outputs.sdk_version }}
       marketing_version: ${{ needs.guard.outputs.sdk_version }}
     secrets: inherit
 
   android:
     name: Signed APK
-    needs: guard
+    needs: [guard, ios]
     uses: ./.github/workflows/android.yml
     with:
       marketing_version: ${{ needs.guard.outputs.sdk_version }}
@@ -89,7 +89,7 @@ jobs:
 
   cli:
     name: CLI binaries
-    needs: guard
+    needs: [guard, ios]
     uses: ./.github/workflows/cli.yml
 
   publish:
