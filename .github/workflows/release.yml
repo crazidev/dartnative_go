@@ -201,7 +201,7 @@ jobs:
           {
             echo "## Release Summary"
             echo ""
-            echo "Release of **DartNative Go (SDK ${DISPLAY_VERSION})** — unified mobile app (iOS & Android) and CLI release."
+            echo "Release of **DartNative Go (SDK ${DISPLAY_VERSION})**."
             echo ""
             echo "---"
             echo ""
@@ -211,12 +211,12 @@ jobs:
             echo ""
             echo "| Platform | Install / Update | Download |"
             echo "| :--- | :--- | :--- |"
-            echo "| **iOS** | [Install with AppDrop](${APPDROP_URL}) or via CLI: \`dngo install:ios\` | [\`${ipa}\`](${base_dl}/${ipa}) |"
+            echo "| **iOS** | [Install with AppDrop](${APPDROP_URL}) | [\`${ipa}\`](${base_dl}/${ipa}) |"
             echo "| **Android** | Download and install the universal APK | [\`${apk}\`](${base_dl}/${apk}) |"
             echo ""
-            echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android) — signed with the same release key for in-place updates."
+            echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android)."
             echo ""
-            echo "### 2. DartNative Go (CLI)"
+            echo "### 2. DartNative Go (Server)"
             echo ""
             echo "**Install (macOS / Linux):**"
             echo '```sh'
@@ -235,8 +235,6 @@ jobs:
             echo '```'
             echo ""
             echo "**Update an existing installation:** re-run the install command for your platform, then verify with \`dngo version\`."
-            echo ""
-            echo "> Platform archives for macOS, Linux, and Windows are attached to this release and fetched automatically by \`install.sh\`, \`install.ps1\`, and \`dngo use\`. Checksums are in \`SHA256SUMS.txt\`."
             echo ""
             if [ "$IS_MAJOR" = "true" ]; then
               echo "### 3. Supported Plugins"
