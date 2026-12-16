@@ -29,6 +29,19 @@ on:
         description: versionName for a release. release.yml passes the tag without v (v10.0 → 10.0).
         required: false
         type: string
+      build_number:
+        description: Android versionCode (defaults to github.run_number)
+        required: false
+        type: string
+      build_name:
+        description: Android versionName (defaults to pubspec.yaml version)
+        required: false
+        type: string
+      build_aab:
+        description: Also build a Google Play App Bundle (.aab)
+        required: false
+        default: false
+        type: boolean
     outputs:
       apk_artifact:
         description: Actions artifact that holds the universal APK
