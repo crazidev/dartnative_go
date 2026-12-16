@@ -231,8 +231,7 @@ jobs:
               exit 1
             fi
             mv "$ipa_src" "out/$ipa"
-            (cd out && sha256sum "$ipa" > "${ipa}.sha256")
-            assets+=("out/$ipa" "out/${ipa}.sha256")
+            assets+=("out/$ipa")
           elif [ -z "$APPDROP_URL" ]; then
             existing_body="$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)"
             APPDROP_URL="$(printf '%s' "$existing_body" | grep -oE 'https://appdrop\.app/d/[A-Za-z0-9_-]+' | head -n1 || true)"
@@ -250,11 +249,10 @@ jobs:
               exit 1
             fi
             mv "$apk_src" "out/$apk"
-            (cd out && sha256sum "$apk" > "${apk}.sha256")
-            assets+=("out/$apk" "out/${apk}.sha256")
+            assets+=("out/$apk")
           fi
 
-          # Collect all newly built CLI archives and generate per-file .sha256.
+          # Collect all newly built CLI archives.
           shopt -s nullglob
           cli_archives=(
             dist/dngo-*/dngo-*.tar.gz
@@ -264,22 +262,20 @@ jobs:
             name="$(basename "$f")"
             dest="out/$name"
             mv "$f" "$dest"
-            (cd out && sha256sum "$name" > "${name}.sha256")
-            assets+=("$dest" "${dest}.sha256")
+            assets+=("$dest")
           done
 
-          # Generate combined SHA256SUMS.txt when checksums were generated in this run.
+          # Record checksums for all binaries/archives built in this run (committed to main below).
           (
             cd out
-            shopt -s nullglob
-            sum_files=(*.sha256)
-            if [ "${#sum_files[@]}" -gt 0 ]; then
-              cat "${sum_files[@]}" | sort -k2 > SHA256SUMS.txt
+            sum_inputs=()
+            for file in "$ipa" "$apk" dngo-*.tar.gz dngo-*.zip; do
+              [ -f "$file" ] && sum_inputs+=("$file")
+            done
+            if [ "${#sum_inputs[@]}" -gt 0 ]; then
+              sha256sum "${sum_inputs[@]}" | sort -k2 > new_sums.txt
             fi
           )
-          if [ -s out/SHA256SUMS.txt ]; then
-            assets+=("out/SHA256SUMS.txt")
-          fi
 
           cp install.sh out/install.sh
           cp install.ps1 out/install.ps1
@@ -400,6 +396,52 @@ jobs:
               exit 1
             fi
           done
+
+          # Commit combined checksums (SHA256SUMS.txt) and release version metadata
+          # (version.json) to main instead of attaching .sha256 files as release assets.
+          dn_version="$(sed -n 's/^# Built with DartNative \([0-9A-Za-z._-]*\)\..*/\1/p' dn_plugins.lock | head -n1)"
+          dn_version="${dn_version:-unknown}"
+          git fetch origin main
+          git checkout -B main origin/main
+          if [ -s out/new_sums.txt ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          sums_path = Path("SHA256SUMS.txt")
+          entries = {}
+          if sums_path.exists():
+              for line in sums_path.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split(None, 1)
+                  if len(parts) == 2:
+                      entries[parts[1]] = parts[0]
+          for line in Path("out/new_sums.txt").read_text(encoding="utf-8").splitlines():
+              parts = line.strip().split(None, 1)
+              if len(parts) == 2:
+                  entries[parts[1]] = parts[0]
+          lines = [f"{digest}  {name}" for name, digest in sorted(entries.items())]
+          sums_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+          PY
+          fi
+          DN_VERSION="$dn_version" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          data = {
+              "tag": os.environ["TAG"],
+              "version": os.environ["DISPLAY_VERSION"],
+              "sdk_version": os.environ["SDK"],
+              "dartnative_version": os.environ["DN_VERSION"],
+          }
+          Path("version.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f SHA256SUMS.txt ] && git add SHA256SUMS.txt
+          git add version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update checksums and version for ${TAG} [skip ci]"
+            git push origin main
+          fi
 
           url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
           {
