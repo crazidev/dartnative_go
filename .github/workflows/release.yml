@@ -1,24 +1,39 @@
 name: Release
 
-# Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1` and this workflow:
-#   1. builds the unsigned iPhone IPA and publishes it to AppDrop (`ios.yml`).
-#      AppDrop's version is the tag without `v` (`v1.0` → SDK 1.0).
-#   2. builds the release-signed universal APK (`android.yml`) with the same
-#      versionName.
-#   3. builds all 6 standalone CLI archives (`cli.yml`).
-#   4. opens one GitHub Release titled `DartNative Go (SDK <version>)` with
-#      the AppDrop link, install/update steps, optional major-release plugins
-#      table, changelog, app packages, CLI archives, checksums, `install.sh`,
-#      `CHANGELOG.md`, and `SUPPORTED_PLUGINS.md`.
-#
-# The workflow file is taken from the tagged commit, so tag a commit that
-# already contains this file (after it has merged to main).
+# Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1`, or trigger
+# manually via `workflow_dispatch`:
+#   1. builds the unsigned iPhone IPA (`ios.yml`) and release-signed universal
+#      APK (`android.yml`) in parallel — skipping either if its asset is already
+#      attached to the GitHub Release (draft or published) or skipped manually.
+#   2. builds only the missing CLI archives (`cli.yml`) after app builds finish,
+#      combining linux-x64 and linux-arm64 onto one Linux runner.
+#   3. creates or updates the GitHub Release titled `DartNative Go (SDK <version>)`.
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.0-beta; defaults to current ref)
+        required: false
+        type: string
+      skip_ios:
+        description: Skip iOS build
+        required: false
+        default: false
+        type: boolean
+      skip_android:
+        description: Skip Android build
+        required: false
+        default: false
+        type: boolean
+      skip_cli:
+        description: Skip CLI build
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -30,7 +45,7 @@ concurrency:
 
 jobs:
   guard:
-    name: Validate release tag
+    name: Validate release tag & plan builds
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -38,14 +53,21 @@ jobs:
       display_version: ${{ steps.tag.outputs.display_version }}
       is_major: ${{ steps.tag.outputs.is_major }}
       is_prerelease: ${{ steps.tag.outputs.is_prerelease }}
+      run_ios: ${{ steps.plan.outputs.run_ios }}
+      run_android: ${{ steps.plan.outputs.run_android }}
+      run_cli: ${{ steps.plan.outputs.run_cli }}
+      cli_targets: ${{ steps.plan.outputs.cli_targets }}
     steps:
       - name: Require a v<number> tag
         id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag || '' }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
+          tag="${INPUT_TAG:-$REF_NAME}"
           if [[ ! "$tag" =~ ^v[0-9] ]]; then
-            echo "::error::Releases use tags like v1.0, v1.0.1, or v1.0-beta."
+            echo "::error::Releases use tags like v1.0, v1.0.1, or v1.0-beta (got '$tag')."
             exit 1
           fi
           raw_version="${tag#v}"
@@ -69,9 +91,59 @@ jobs:
           echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
           echo "Release SDK version: $sdk_version (display: $raw_version, major: $is_major, prerelease: $is_prerelease)"
 
+      - name: Check existing release artifacts
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          SKIP_IOS: ${{ inputs.skip_ios || false }}
+          SKIP_ANDROID: ${{ inputs.skip_android || false }}
+          SKIP_CLI: ${{ inputs.skip_cli || false }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh release view "$TAG" -R "$REPO" --json assets,isDraft 2>/dev/null || echo '{"assets":[],"isDraft":false}')"
+          export RELEASE_JSON="$release_json"
+
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          tag = os.environ["TAG"]
+          skip_ios = os.environ["SKIP_IOS"].lower() == "true"
+          skip_android = os.environ["SKIP_ANDROID"].lower() == "true"
+          skip_cli = os.environ["SKIP_CLI"].lower() == "true"
+
+          data = json.loads(os.environ["RELEASE_JSON"])
+          existing = {a["name"] for a in data.get("assets", [])}
+
+          ipa_name = f"dngo-{tag}-unsigned.ipa"
+          apk_name = f"dngo-{tag}-universal.apk"
+          cli_map = [
+              ("linux-arm64", "dngo-linux-arm64.tar.gz"),
+              ("linux-x64", "dngo-linux-x64.tar.gz"),
+              ("macos-arm64", "dngo-macos-arm64.tar.gz"),
+              ("macos-x64", "dngo-macos-x64.tar.gz"),
+              ("windows-x64", "dngo-windows-x64.zip"),
+              ("windows-arm64", "dngo-windows-arm64.zip"),
+          ]
+
+          run_ios = (not skip_ios) and (ipa_name not in existing)
+          run_android = (not skip_android) and (apk_name not in existing)
+          missing_cli = [name for name, asset in cli_map if asset not in existing]
+          run_cli = (not skip_cli) and bool(missing_cli)
+
+          print(f"run_ios={'true' if run_ios else 'false'}")
+          print(f"run_android={'true' if run_android else 'false'}")
+          print(f"run_cli={'true' if run_cli else 'false'}")
+          print(f"cli_targets={','.join(missing_cli)}")
+          PY
+
+          grep -E '^(run_ios|run_android|run_cli|cli_targets)=' "$GITHUB_OUTPUT" || true
+
   ios:
     name: Unsigned IPA & Simulator
     needs: guard
+    if: needs.guard.outputs.run_ios == 'true'
     uses: ./.github/workflows/ios.yml
     with:
       skip_simulator: false
@@ -81,7 +153,8 @@ jobs:
 
   android:
     name: Signed APK
-    needs: [guard, ios]
+    needs: guard
+    if: needs.guard.outputs.run_android == 'true'
     uses: ./.github/workflows/android.yml
     with:
       marketing_version: ${{ needs.guard.outputs.sdk_version }}
@@ -89,17 +162,23 @@ jobs:
 
   cli:
     name: CLI binaries
-    needs: [guard, ios]
+    needs: [guard, ios, android]
+    if: ${{ !failure() && !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.run_cli == 'true' }}
     uses: ./.github/workflows/cli.yml
+    with:
+      targets: ${{ needs.guard.outputs.cli_targets }}
 
   publish:
     name: GitHub Release
     needs: [guard, ios, android, cli]
+    if: ${{ !failure() && !cancelled() && needs.guard.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Check out the tagged commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.guard.outputs.tag }}
 
       - name: Download app and CLI artifacts
         uses: actions/download-artifact@v4
@@ -112,11 +191,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.tag }}
+          SDK: ${{ needs.guard.outputs.sdk_version }}
           DISPLAY_VERSION: ${{ needs.guard.outputs.display_version }}
           IS_MAJOR: ${{ needs.guard.outputs.is_major }}
           IS_PRERELEASE: ${{ needs.guard.outputs.is_prerelease }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          CLI_RESULT: ${{ needs.cli.result }}
           APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
-          SDK: ${{ needs.ios.outputs.sdk_version }}
           IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
           IPA_FILENAME: ${{ needs.ios.outputs.ipa_filename }}
           APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
@@ -124,68 +206,82 @@ jobs:
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
+          mkdir -p dist out
 
-          if [ -z "$APPDROP_URL" ]; then
-            echo "::error::The iOS build did not return an AppDrop link."
-            exit 1
-          fi
-          if [ "$SIGNED" != "true" ]; then
-            echo "::error::The APK is not signed with the release keystore."
-            exit 1
-          fi
-          if [ -z "$SDK" ]; then
-            echo "::error::The iOS build did not report the SDK version from the tag."
-            exit 1
-          fi
-
-          ipa_src="dist/${IPA_ARTIFACT}/${IPA_FILENAME}"
-          apk_src="dist/${APK_ARTIFACT}/${APK_FILENAME}"
-          if [ ! -f "$ipa_src" ]; then
-            echo "::error::IPA not found at $ipa_src"
-            find dist -type f -print
-            exit 1
-          fi
-          if [ ! -f "$apk_src" ]; then
-            echo "::error::APK not found at $apk_src"
-            find dist -type f -print
-            exit 1
-          fi
-
-          mkdir -p out
           ipa="dngo-${TAG}-unsigned.ipa"
           apk="dngo-${TAG}-universal.apk"
-          mv "$ipa_src" "out/$ipa"
-          mv "$apk_src" "out/$apk"
+          assets=()
 
-          # Collect all built CLI archives.
+          if [ "$IOS_RESULT" = "success" ]; then
+            if [ -z "$APPDROP_URL" ]; then
+              echo "::error::The iOS build did not return an AppDrop link."
+              exit 1
+            fi
+            ipa_src="dist/${IPA_ARTIFACT}/${IPA_FILENAME}"
+            if [ ! -f "$ipa_src" ]; then
+              echo "::error::IPA not found at $ipa_src"
+              find dist -type f -print
+              exit 1
+            fi
+            mv "$ipa_src" "out/$ipa"
+            assets+=("out/$ipa")
+          elif [ -z "$APPDROP_URL" ]; then
+            existing_body="$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)"
+            APPDROP_URL="$(printf '%s' "$existing_body" | grep -oE 'https://appdrop\.app/d/[A-Za-z0-9_-]+' | head -n1 || true)"
+          fi
+
+          if [ "$ANDROID_RESULT" = "success" ]; then
+            if [ "$SIGNED" != "true" ]; then
+              echo "::error::The APK is not signed with the release keystore."
+              exit 1
+            fi
+            apk_src="dist/${APK_ARTIFACT}/${APK_FILENAME}"
+            if [ ! -f "$apk_src" ]; then
+              echo "::error::APK not found at $apk_src"
+              find dist -type f -print
+              exit 1
+            fi
+            mv "$apk_src" "out/$apk"
+            assets+=("out/$apk")
+          fi
+
+          # Collect all newly built CLI archives.
           shopt -s nullglob
           cli_archives=(
             dist/dngo-*/dngo-*.tar.gz
             dist/dngo-*/dngo-*.zip
           )
-          if [ "${#cli_archives[@]}" -lt 1 ]; then
-            echo "::error::No CLI archives found under dist/dngo-*/"
-            find dist -type f -print
-            exit 1
-          fi
           for f in "${cli_archives[@]}"; do
-            mv "$f" "out/$(basename "$f")"
+            dest="out/$(basename "$f")"
+            mv "$f" "$dest"
+            assets+=("$dest")
           done
 
-          # Generate per-file checksums and one combined SHA256SUMS.txt.
+          # Generate combined SHA256SUMS.txt when archives were built in this run.
           (
             cd out
+            sum_inputs=()
             for file in "$ipa" "$apk" dngo-*.tar.gz dngo-*.zip; do
-              [ -f "$file" ] || continue
-              sha256sum "$file" > "${file}.sha256"
+              [ -f "$file" ] && sum_inputs+=("$file")
             done
-            cat *.sha256 | sort -k2 > SHA256SUMS.txt
+            if [ "${#sum_inputs[@]}" -gt 0 ]; then
+              sha256sum "${sum_inputs[@]}" | sort -k2 > SHA256SUMS.txt
+            fi
           )
+          if [ -s out/SHA256SUMS.txt ]; then
+            assets+=("out/SHA256SUMS.txt")
+          fi
 
           cp install.sh out/install.sh
           cp install.ps1 out/install.ps1
           cp CHANGELOG.md out/CHANGELOG.md
           cp SUPPORTED_PLUGINS.md out/SUPPORTED_PLUGINS.md
+          assets+=(
+            "out/install.sh"
+            "out/install.ps1"
+            "out/CHANGELOG.md"
+            "out/SUPPORTED_PLUGINS.md"
+          )
 
           set +e
           notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>out/changelog.status)"
@@ -198,6 +294,10 @@ jobs:
           fi
 
           base_dl="https://github.com/${REPO}/releases/download/${TAG}"
+          ios_install="Download and install the unsigned IPA"
+          if [ -n "$APPDROP_URL" ]; then
+            ios_install="[Install with AppDrop](${APPDROP_URL})"
+          fi
           {
             echo "## Release Summary"
             echo ""
@@ -211,7 +311,7 @@ jobs:
             echo ""
             echo "| Platform | Install / Update | Download |"
             echo "| :--- | :--- | :--- |"
-            echo "| **iOS** | [Install with AppDrop](${APPDROP_URL}) | [\`${ipa}\`](${base_dl}/${ipa}) |"
+            echo "| **iOS** | ${ios_install} | [\`${ipa}\`](${base_dl}/${ipa}) |"
             echo "| **Android** | Download and install the universal APK | [\`${apk}\`](${base_dl}/${apk}) |"
             echo ""
             echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android)."
@@ -256,18 +356,6 @@ jobs:
             printf '%s\n' "$notes_body"
           } > out/RELEASE_NOTES.md
 
-          assets=(
-            "out/$ipa"
-            "out/$apk"
-            out/dngo-*.tar.gz
-            out/dngo-*.zip
-            "out/SHA256SUMS.txt"
-            "out/install.sh"
-            "out/install.ps1"
-            "out/CHANGELOG.md"
-            "out/SUPPORTED_PLUGINS.md"
-          )
-
           title="DartNative Go (SDK ${DISPLAY_VERSION})"
           release_flags=(--latest)
           if [ "$IS_PRERELEASE" = "true" ]; then
@@ -281,7 +369,7 @@ jobs:
               "${release_flags[@]}"
           else
             gh release create "$TAG" "${assets[@]}" -R "$REPO" \
-              --target "$GITHUB_SHA" \
+              --target "$(git rev-parse HEAD)" \
               --verify-tag \
               --title "$title" \
               --notes-file out/RELEASE_NOTES.md \
@@ -294,9 +382,9 @@ jobs:
             echo ""
             echo "[$title]($url)"
             echo ""
-            echo "- AppDrop: $APPDROP_URL"
+            echo "- AppDrop: ${APPDROP_URL:-skipped}"
             echo "- SDK: \`$SDK\`"
-            echo "- \`$ipa\`"
-            echo "- \`$apk\`"
-            echo "- CLI archives: ${#cli_archives[@]}"
+            echo "- iOS job: \`$IOS_RESULT\`"
+            echo "- Android job: \`$ANDROID_RESULT\`"
+            echo "- CLI job: \`$CLI_RESULT\` (${#cli_archives[@]} archives built)"
           } >> "$GITHUB_STEP_SUMMARY"
