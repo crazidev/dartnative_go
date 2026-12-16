@@ -61,7 +61,7 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          TARGET: ${{ inputs.target || 'all' }}
+          TARGET: ${{ github.event.inputs.target || 'all' }}
         run: |
           set -euo pipefail
           all_targets='[

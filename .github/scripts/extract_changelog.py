@@ -54,11 +54,15 @@ def candidates(tag: str) -> list[str]:
     if tag.startswith("v"):
         version = tag[1:]
         names = [version, tag]
-        if version.count(".") == 1:
-            names.append(f"{version}.0")
-        elif version.count(".") == 2 and version.endswith(".0"):
-            names.append(version.rsplit(".", 1)[0])
-        return names
+        base = version.split("-", 1)[0]
+        if base != version:
+            names.append(base)
+        for candidate in (version, base):
+            if candidate.count(".") == 1:
+                names.append(f"{candidate}.0")
+            elif candidate.count(".") == 2 and candidate.endswith(".0"):
+                names.append(candidate.rsplit(".", 1)[0])
+        return list(dict.fromkeys(names))
     return [tag]
 
 

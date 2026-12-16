@@ -61,9 +61,9 @@ String normalizeDngoVersionTag(String raw) {
   }
   if (trimmed.toLowerCase() == 'latest') return 'latest';
   final withoutV = trimmed.startsWith('v') ? trimmed.substring(1) : trimmed;
-  if (!RegExp(r'^\d+(\.\d+){0,2}$').hasMatch(withoutV)) {
+  if (!RegExp(r'^\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?$').hasMatch(withoutV)) {
     throw DngoUseException(
-      "Invalid version '$trimmed'. Expected a version like 1.0, 1.0.1, v1.0, or latest.",
+      "Invalid version '$trimmed'. Expected a version like 1.0, 1.0.1, v1.0-beta, or latest.",
     );
   }
   return 'v$withoutV';

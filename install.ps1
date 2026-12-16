@@ -37,9 +37,9 @@ function Resolve-LatestTag {
 
 function Normalize-Tag([string]$Raw) {
   $trimmed = $Raw.Trim()
-  if ($trimmed -match '^v\d+(\.\d+){0,2}$') { return $trimmed }
-  if ($trimmed -match '^\d+(\.\d+){0,2}$') { return "v$trimmed" }
-  throw "DNGO_VERSION must be a version like 1.0 or v1.0 (got '$Raw')"
+  if ($trimmed -match '^v\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?$') { return $trimmed }
+  if ($trimmed -match '^\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?$') { return "v$trimmed" }
+  throw "DNGO_VERSION must be a version like 1.0, v1.0, or v1.0-beta (got '$Raw')"
 }
 
 function Detect-Arch {

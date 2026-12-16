@@ -34,7 +34,9 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sdk_version: ${{ steps.tag.outputs.sdk_version }}
+      display_version: ${{ steps.tag.outputs.display_version }}
       is_major: ${{ steps.tag.outputs.is_major }}
+      is_prerelease: ${{ steps.tag.outputs.is_prerelease }}
     steps:
       - name: Require a v<number> tag
         id: tag
@@ -42,22 +44,29 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
           if [[ ! "$tag" =~ ^v[0-9] ]]; then
-            echo "::error::Releases use tags like v1.0 or v1.0.1."
+            echo "::error::Releases use tags like v1.0, v1.0.1, or v1.0-beta."
             exit 1
           fi
-          version="${tag#v}"
-          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
-            echo "::error::Tag '$tag' must look like v1, v1.0, or v1.0.1 so AppDrop can show SDK $version."
+          raw_version="${tag#v}"
+          if [[ ! "$raw_version" =~ ^[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$tag' must look like v1, v1.0, v1.0.1, or v1.0-beta."
             exit 1
+          fi
+          sdk_version="${raw_version%%-*}"
+          is_prerelease="false"
+          if [[ "$raw_version" == *-* ]]; then
+            is_prerelease="true"
           fi
           is_major="false"
-          if [[ "$version" =~ ^[0-9]+(\.0){0,2}$ ]]; then
+          if [[ "$sdk_version" =~ ^[0-9]+(\.0){0,2}$ ]]; then
             is_major="true"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sdk_version=$version" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=$sdk_version" >> "$GITHUB_OUTPUT"
+          echo "display_version=$raw_version" >> "$GITHUB_OUTPUT"
           echo "is_major=$is_major" >> "$GITHUB_OUTPUT"
-          echo "Release SDK version: $version (major: $is_major)"
+          echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
+          echo "Release SDK version: $sdk_version (display: $raw_version, major: $is_major, prerelease: $is_prerelease)"
 
   ios:
     name: Unsigned IPA
@@ -102,7 +111,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.tag }}
+          DISPLAY_VERSION: ${{ needs.guard.outputs.display_version }}
           IS_MAJOR: ${{ needs.guard.outputs.is_major }}
+          IS_PRERELEASE: ${{ needs.guard.outputs.is_prerelease }}
           APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
           SDK: ${{ needs.ios.outputs.sdk_version }}
           IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
@@ -189,7 +200,7 @@ jobs:
           {
             echo "## Release Summary"
             echo ""
-            echo "Release of **DartNative Go (SDK ${SDK})** — unified mobile app (iOS & Android) and CLI release."
+            echo "Release of **DartNative Go (SDK ${DISPLAY_VERSION})** — unified mobile app (iOS & Android) and CLI release."
             echo ""
             echo "---"
             echo ""
@@ -218,7 +229,7 @@ jobs:
             echo ""
             echo "**Install or switch to a specific version (reuses cached versions):**"
             echo '```sh'
-            echo "dngo use ${SDK}"
+            echo "dngo use ${DISPLAY_VERSION}"
             echo "dngo use --list"
             echo '```'
             echo ""
@@ -261,20 +272,24 @@ jobs:
             "out/SUPPORTED_PLUGINS.md"
           )
 
-          title="DartNative Go (SDK ${SDK})"
+          title="DartNative Go (SDK ${DISPLAY_VERSION})"
+          release_flags=(--latest)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            release_flags=(--prerelease --latest=false)
+          fi
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" -R "$REPO" --clobber
             gh release edit "$TAG" -R "$REPO" \
               --title "$title" \
               --notes-file out/RELEASE_NOTES.md \
-              --latest
+              "${release_flags[@]}"
           else
             gh release create "$TAG" "${assets[@]}" -R "$REPO" \
               --target "$GITHUB_SHA" \
               --verify-tag \
               --title "$title" \
               --notes-file out/RELEASE_NOTES.md \
-              --latest
+              "${release_flags[@]}"
           fi
 
           url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"

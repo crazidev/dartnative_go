@@ -27,12 +27,14 @@ void main() {
     test('adds v prefix when missing', () {
       expect(normalizeDngoVersionTag('1.0'), 'v1.0');
       expect(normalizeDngoVersionTag('1.0.2'), 'v1.0.2');
+      expect(normalizeDngoVersionTag('1.0-beta'), 'v1.0-beta');
       expect(normalizeDngoVersionTag('2'), 'v2');
     });
 
     test('preserves v prefix and latest keyword', () {
       expect(normalizeDngoVersionTag('v1.0'), 'v1.0');
       expect(normalizeDngoVersionTag('v1.2.3'), 'v1.2.3');
+      expect(normalizeDngoVersionTag('v1.0-beta'), 'v1.0-beta');
       expect(normalizeDngoVersionTag('latest'), 'latest');
       expect(normalizeDngoVersionTag('LATEST'), 'latest');
     });
