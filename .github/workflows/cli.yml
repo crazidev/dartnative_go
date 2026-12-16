@@ -7,11 +7,17 @@ name: CLI
 # Called by `.github/workflows/release.yml` on `v*` tags so app and CLI
 # assets publish together in one unified GitHub Release.
 #
-# Targets: linux x64 and arm64, macOS arm64 and x64, Windows x64 and arm64.
-# linux-arm and linux-riscv64 are not built.
+# Targets: linux x64 and arm64 (combined on one ubuntu-latest runner),
+# macOS arm64 and x64, Windows x64 and arm64.
 
 on:
   workflow_call:
+    inputs:
+      targets:
+        description: Comma-separated target names to build (or 'all')
+        required: false
+        default: all
+        type: string
   workflow_dispatch:
     inputs:
       target:
@@ -56,39 +62,80 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      has_targets: ${{ steps.select.outputs.has_targets }}
     steps:
       - name: Build target matrix
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          TARGET: ${{ github.event.inputs.target || 'all' }}
+          DISPATCH_TARGET: ${{ github.event.inputs.target || 'all' }}
+          CALL_TARGETS: ${{ inputs.targets || 'all' }}
         run: |
           set -euo pipefail
-          all_targets='[
-            {"name":"linux-arm64","os":"ubuntu-24.04-arm","ext":"","archive":"tar.gz","pr_check":true},
-            {"name":"linux-x64","os":"ubuntu-latest","ext":"","archive":"tar.gz","pr_check":true},
-            {"name":"macos-arm64","os":"macos-15","ext":"","archive":"tar.gz","pr_check":false},
-            {"name":"macos-x64","os":"macos-15-intel","ext":"","archive":"tar.gz","pr_check":false},
-            {"name":"windows-x64","os":"windows-latest","ext":".exe","archive":"zip","pr_check":false},
-            {"name":"windows-arm64","os":"windows-11-arm","ext":".exe","archive":"zip","pr_check":false}
-          ]'
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            selected="$(printf '%s' "$all_targets" | jq -c '[.[] | select(.pr_check == true)]')"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$TARGET" != "all" ]; then
-            selected="$(printf '%s' "$all_targets" | jq -c --arg t "$TARGET" '[.[] | select(.name == $t)]')"
-            if [ "$selected" = "[]" ]; then
-              echo "::error::Unknown target '$TARGET'."
-              exit 1
-            fi
-          else
-            selected="$(printf '%s' "$all_targets" | jq -c '.')"
+          selected="$(python3 - <<'PY'
+          import json, os, sys
+
+          event = os.environ["EVENT_NAME"]
+          dispatch_target = os.environ["DISPATCH_TARGET"].strip()
+          call_targets = os.environ["CALL_TARGETS"].strip()
+
+          all_targets = [
+              {"name": "linux-x64", "runner": "linux", "os": "ubuntu-latest", "ext": "", "archive": "tar.gz", "target_os": "", "target_arch": "", "smoke": True, "pr_check": True},
+              {"name": "linux-arm64", "runner": "linux", "os": "ubuntu-latest", "ext": "", "archive": "tar.gz", "target_os": "linux", "target_arch": "arm64", "smoke": False, "pr_check": True},
+              {"name": "macos-arm64", "runner": "macos-arm64", "os": "macos-15", "ext": "", "archive": "tar.gz", "target_os": "", "target_arch": "", "smoke": True, "pr_check": False},
+              {"name": "macos-x64", "runner": "macos-x64", "os": "macos-15-intel", "ext": "", "archive": "tar.gz", "target_os": "", "target_arch": "", "smoke": True, "pr_check": False},
+              {"name": "windows-x64", "runner": "windows-x64", "os": "windows-latest", "ext": ".exe", "archive": "zip", "target_os": "", "target_arch": "", "smoke": True, "pr_check": False},
+              {"name": "windows-arm64", "runner": "windows-arm64", "os": "windows-11-arm", "ext": ".exe", "archive": "zip", "target_os": "", "target_arch": "", "smoke": True, "pr_check": False},
+          ]
+
+          if event == "pull_request":
+              chosen = [t for t in all_targets if t["pr_check"]]
+          elif event == "workflow_dispatch" and dispatch_target and dispatch_target != "all":
+              chosen = [t for t in all_targets if t["name"] == dispatch_target]
+              if not chosen:
+                  sys.exit(f"Unknown target '{dispatch_target}'.")
+          elif event == "workflow_call" and call_targets != "all":
+              wanted = {s.strip() for s in call_targets.split(",") if s.strip()}
+              chosen = [t for t in all_targets if t["name"] in wanted]
+          else:
+              chosen = all_targets
+
+          runners = []
+          by_runner = {}
+          for t in chosen:
+              r = t["runner"]
+              if r not in by_runner:
+                  entry = {
+                      "name": r,
+                      "os": t["os"],
+                      "ext": t["ext"],
+                      "archive": t["archive"],
+                      "targets": [],
+                  }
+                  by_runner[r] = entry
+                  runners.append(entry)
+              by_runner[r]["targets"].append({
+                  "name": t["name"],
+                  "target_os": t["target_os"],
+                  "target_arch": t["target_arch"],
+                  "smoke": t["smoke"],
+              })
+
+          print(json.dumps(runners, separators=(",", ":")))
+          PY
+          )"
+          has_targets="false"
+          if [ "$selected" != "[]" ]; then
+            has_targets="true"
           fi
           echo "matrix=$selected" >> "$GITHUB_OUTPUT"
-          echo "Selected targets: $(printf '%s' "$selected" | jq -r '.[].name' | tr '\n' ' ')"
+          echo "has_targets=$has_targets" >> "$GITHUB_OUTPUT"
+          echo "Selected runners: $selected"
 
   build:
     name: Build dngo (${{ matrix.name }})
     needs: plan
+    if: needs.plan.outputs.has_targets == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -123,61 +170,74 @@ jobs:
           restore-keys: |
             dngo-cli-pub-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Compile dngo (${{ matrix.name }})
+      - name: Compile and smoke test
         shell: bash
+        env:
+          TARGETS_JSON: ${{ toJSON(matrix.targets) }}
+          EXT: ${{ matrix.ext }}
+          RUNNER_OS: ${{ runner.os }}
         run: |
           set -euo pipefail
-          out="dist/dngo/dngo${{ matrix.ext }}"
-          dart tool/build_cli.dart -o "$out"
-          if [ "${{ runner.os }}" != "Windows" ]; then
-            chmod +x "$out"
-          fi
+          python3 - <<'PY'
+          import json, os, stat, subprocess
 
-      - name: Inspect binary
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          uname -m
-          file dist/dngo/dngo
-          ls -lh dist/dngo/dngo
+          targets = json.loads(os.environ["TARGETS_JSON"])
+          ext = os.environ["EXT"]
+          runner_os = os.environ["RUNNER_OS"]
 
-      - name: Smoke test binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./dist/dngo/dngo${{ matrix.ext }} version
-          ./dist/dngo/dngo${{ matrix.ext }} help > /dev/null
+          for t in targets:
+              name = t["name"]
+              out = f"dist/{name}/dngo/dngo{ext}"
+              cmd = ["dart", "tool/build_cli.dart", "-o", out]
+              if t["target_os"]:
+                  cmd.append(f"--target-os={t['target_os']}")
+              if t["target_arch"]:
+                  cmd.append(f"--target-arch={t['target_arch']}")
+              print(f"==> Building {name}: {' '.join(cmd)}", flush=True)
+              subprocess.run(cmd, check=True)
 
-      - name: Package archive (tar.gz)
+              if runner_os != "Windows":
+                  os.chmod(out, os.stat(out).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                  subprocess.run(["file", out], check=True)
+
+              if t["smoke"]:
+                  print(f"==> Smoke testing {name}", flush=True)
+                  subprocess.run([out, "version"], check=True)
+                  subprocess.run([out, "help"], check=True, stdout=subprocess.DEVNULL)
+          PY
+
+      - name: Package archives (tar.gz)
         if: matrix.archive == 'tar.gz'
         shell: bash
+        env:
+          TARGETS_JSON: ${{ toJSON(matrix.targets) }}
         run: |
           set -euo pipefail
           mkdir -p release
-          tar -czf "release/dngo-${{ matrix.name }}.tar.gz" -C dist dngo
-          if command -v sha256sum >/dev/null 2>&1; then
-            (cd release && sha256sum "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
-          else
-            (cd release && shasum -a 256 "dngo-${{ matrix.name }}.tar.gz" > "dngo-${{ matrix.name }}.tar.gz.sha256")
-          fi
-          cat "release/dngo-${{ matrix.name }}.tar.gz.sha256"
+          for name in $(python3 -c 'import json, os; print(" ".join(t["name"] for t in json.loads(os.environ["TARGETS_JSON"])))'); do
+            tar -czf "release/dngo-${name}.tar.gz" -C "dist/${name}" dngo
+            ls -lh "release/dngo-${name}.tar.gz"
+          done
 
       - name: Package archive (zip)
         if: matrix.archive == 'zip'
         shell: pwsh
+        env:
+          TARGETS_JSON: ${{ toJSON(matrix.targets) }}
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          $zip = "release/dngo-${{ matrix.name }}.zip"
-          Compress-Archive -Path "dist/dngo/dngo.exe" -DestinationPath $zip -Force
-          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  dngo-${{ matrix.name }}.zip" | Out-File -Encoding ascii -NoNewline "$zip.sha256"
-          Get-Content "$zip.sha256"
+          $targets = $env:TARGETS_JSON | ConvertFrom-Json
+          foreach ($t in $targets) {
+            $name = $t.name
+            $zip = "release/dngo-$name.zip"
+            Compress-Archive -Path "dist/$name/dngo/dngo.exe" -DestinationPath $zip -Force
+            Get-Item $zip | Select-Object Name, Length
+          }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: dngo-${{ matrix.name }}
-          path: release/dngo-${{ matrix.name }}.*
+          path: release/dngo-*
           if-no-files-found: error
           retention-days: 30
