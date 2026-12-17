@@ -277,13 +277,6 @@ jobs:
             fi
           )
 
-          cp install.sh out/install.sh
-          cp install.ps1 out/install.ps1
-          assets+=(
-            "out/install.sh"
-            "out/install.ps1"
-          )
-
           notes_body=""
           notes_status=1
           if [ "$SKIP_CHANGELOG" != "true" ]; then
@@ -381,21 +374,23 @@ jobs:
 
           # Upload each asset individually with retries so a transient failure on
           # a large binary (such as the universal APK) never aborts the whole set.
-          for asset in "${assets[@]}"; do
-            ok="false"
-            for attempt in 1 2 3; do
-              echo "Uploading $(basename "$asset") (attempt $attempt/3)..."
-              if gh release upload "$TAG" "$asset" -R "$REPO" --clobber; then
-                ok="true"
-                break
+          if [ "${#assets[@]}" -gt 0 ]; then
+            for asset in "${assets[@]}"; do
+              ok="false"
+              for attempt in 1 2 3; do
+                echo "Uploading $(basename "$asset") (attempt $attempt/3)..."
+                if gh release upload "$TAG" "$asset" -R "$REPO" --clobber; then
+                  ok="true"
+                  break
+                fi
+                sleep $((attempt * 5))
+              done
+              if [ "$ok" != "true" ]; then
+                echo "::error::Failed to upload release asset: $asset"
+                exit 1
               fi
-              sleep $((attempt * 5))
             done
-            if [ "$ok" != "true" ]; then
-              echo "::error::Failed to upload release asset: $asset"
-              exit 1
-            fi
-          done
+          fi
 
           # Commit combined checksums (SHA256SUMS.txt) and release version metadata
           # (version.json) to main instead of attaching .sha256 files as release assets.
