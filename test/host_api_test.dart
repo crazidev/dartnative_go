@@ -101,6 +101,10 @@ void main() {
     expect(DartGoHost.agenticRemoteControlEnabled, isTrue);
     expect(DartGoHost.allowScreenshotEnabled, isTrue);
     expect(DartGoHost.readRuntimeLogsEnabled, isFalse);
+    expect(DartGoHost.shakeToShowDevtoolsEnabled, isTrue);
+
+    await DartGoHost.setShakeToShowDevtoolsEnabled(false);
+    expect(DartGoHost.shakeToShowDevtoolsEnabled, isFalse);
   });
 }
 
@@ -126,6 +130,7 @@ class _FakeHost implements DartGoHostBinding {
   bool agenticRemoteControl = false;
   bool allowScreenshot = false;
   bool readRuntimeLogs = true;
+  bool shakeToShowDevtools = true;
   final Map<String, bool> devtoolVisible = {};
   final List<void Function()> listeners = [];
 
@@ -285,6 +290,14 @@ class _FakeHost implements DartGoHostBinding {
   @override
   Future<void> setReadRuntimeLogsEnabled(bool enabled) async {
     readRuntimeLogs = enabled;
+  }
+
+  @override
+  bool get shakeToShowDevtoolsEnabled => shakeToShowDevtools;
+
+  @override
+  Future<void> setShakeToShowDevtoolsEnabled(bool enabled) async {
+    shakeToShowDevtools = enabled;
   }
 
   @override
