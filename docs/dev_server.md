@@ -310,7 +310,7 @@ and connect:
 ```json
 {
   "protocol": "dart_go",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "appName": "my_app",
   "url": "http://192.168.1.20:8088",
   "bundleUrl": "http://192.168.1.20:8088/bundle.json",

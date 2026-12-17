@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -7,6 +10,17 @@ plugins {
 
 // Disable icon tree-shaking: interpreted guest code constructs IconData at runtime.
 project.ext.set("tree-shake-icons", "false")
+
+// Release signing credentials are loaded from `android/key.properties` when
+// present (generated from GitHub Secrets on CI, or created locally and ignored
+// by git). When absent, release builds fall back to the debug keystore so
+// local `dn run --release` and fork PR builds still work.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseKeystore = keystorePropertiesFile.exists()
+if (hasReleaseKeystore) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
 
 android {
     namespace = "com.example.dartnative_go"
@@ -33,11 +47,54 @@ android {
         versionName = dartnative.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                val storePath = requireNotNull(
+                    keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() },
+                ) {
+                    "Missing 'storeFile' in ${keystorePropertiesFile.path}"
+                }
+                val resolvedStore = file(storePath).let { candidate ->
+                    if (candidate.isAbsolute || candidate.exists()) {
+                        candidate
+                    } else {
+                        rootProject.file(storePath)
+                    }
+                }
+                require(resolvedStore.exists()) {
+                    "Keystore file not found: ${resolvedStore.path} " +
+                        "(from storeFile=$storePath in ${keystorePropertiesFile.path})"
+                }
+                storeFile = resolvedStore
+                storePassword = requireNotNull(
+                    keystoreProperties.getProperty("storePassword")?.takeIf { it.isNotBlank() },
+                ) {
+                    "Missing 'storePassword' in ${keystorePropertiesFile.path}"
+                }
+                keyAlias = requireNotNull(
+                    keystoreProperties.getProperty("keyAlias")?.takeIf { it.isNotBlank() },
+                ) {
+                    "Missing 'keyAlias' in ${keystorePropertiesFile.path}"
+                }
+                keyPassword = requireNotNull(
+                    keystoreProperties.getProperty("keyPassword")?.takeIf { it.isNotBlank() },
+                ) {
+                    "Missing 'keyPassword' in ${keystorePropertiesFile.path}"
+                }
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `dn run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                // Fall back to the debug key when android/key.properties is
+                // absent, so local `dn run --release` and unsigned PR builds work.
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

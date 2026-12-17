@@ -1,12 +1,17 @@
-# iOS CI (tests, unsigned IPA + Simulator)
+# CI (tests, iOS, Android, releases)
 
-Three workflows:
+Six workflows:
 
 | Workflow | Runs | Publishes | Use it when |
 | :--- | :--- | :--- | :--- |
-| [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates the iOS build on `main` |
-| [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want a build to upload to AppDrop yourself |
-| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | when the build runs | you want both artifacts, or CI publishing |
+| [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates iOS and Android builds on `main` |
+| [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want an iOS build to upload to AppDrop yourself |
+| [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | AppDrop (when the build runs) | you want both iOS artifacts, or CI publishing |
+| [`android.yml`](../.github/workflows/android.yml) | universal release `.apk` (optional `.aab`) on Linux | nothing by itself | you want an installable universal Android APK (or Play Store AAB) |
+| [`release.yml`](../.github/workflows/release.yml) | unsigned IPA, signed APK, and CLI archives | AppDrop, then one unified GitHub Release (`DartNative Go (SDK <version>)`) | you push a tag such as `v1.0` |
+| [`cli.yml`](../.github/workflows/cli.yml) | `dngo` binaries for Linux, macOS, and Windows | artifacts consumed by `release.yml` | called by `release.yml`, PRs, or manual dispatch |
+
+App and CLI ship together in the same `v*` release. See [Releasing](#releasing).
 
 ## `test.yml` — analyzer + host tests
 
@@ -24,11 +29,11 @@ pre-existing warnings and info lints, so `dn analyze`'s non-zero exit for those
 is reported as a warning instead of failing the run. Device-gated test groups
 skip themselves on the host.
 
-On `main`, `ios.yml` is triggered by this workflow's successful completion
-(`workflow_run`), not by the push itself. A red test run therefore never builds
-or publishes an IPA. A pull request builds the IPA only when its head branch is
-on the `ios.yml` allowlist; every other pull request runs these tests and skips
-the macOS build.
+On `main`, both `ios.yml` and `android.yml` are triggered by this workflow's
+successful completion (`workflow_run`), not by the push itself. A red test run
+therefore never builds or publishes a release. A pull request builds the iOS
+IPA only when its head branch is on the `ios.yml` allowlist; Android builds
+run on Linux and verify pull requests touching Android or app sources directly.
 
 ## `ios-unsigned.yml` — unsigned iPhone IPA
 
@@ -77,7 +82,7 @@ license key, which is compiled into the app.
   whose branch is not on the list below.
 - **Push to `main`** — starts `test.yml`; once it succeeds, this workflow
   builds, uploads artifacts and publishes to AppDrop.
-- **Push a `v*` tag** — builds, uploads artifacts and publishes.
+- **Push a `v*` tag** — does not start this file directly. [`release.yml`](../.github/workflows/release.yml) calls it (device IPA only), publishes to AppDrop, and attaches the IPA to the GitHub Release.
 - **Pull request** — does not build, unless the pull request's head branch
   has been added to the allowlist in
   [`.github/workflows/ios.yml`](../.github/workflows/ios.yml) (the `fromJSON`
@@ -367,3 +372,236 @@ gh secret set APPDROP_UPDATE_LINK   # https://appdrop.app/d/<id>/manage#<key>
 The fragment carries the key, so a link/key mismatch cannot happen. Run
 `npx appdrop links` **on the machine that created the link** to read it —
 AppDrop keeps the key there and nowhere else.
+
+---
+
+## `android.yml` — universal APK + release signing
+
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) builds a
+**universal release APK** (`arm64-v8a` and `x86_64` — DartNative's 64-bit
+Android ABIs for physical devices and emulators, without `--split-per-abi`) on
+`ubuntu-latest`, using the same pinned DartNative release (`DN_RELEASE:
+"1.10.1"`) and sibling `native_bottomsheet` checkout as `ios.yml`.
+
+### Artifacts and triggers
+
+| Trigger | What it does |
+| :--- | :--- |
+| **`workflow_dispatch`** | Builds the universal APK on any branch. Optional inputs: `build_number` (Android `versionCode`, defaults to `github.run_number`), `build_name` (Android `versionName`, defaults to `pubspec.yaml`), and `build_aab` (`true` to also build a Google Play `.aab`). |
+| **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the universal APK + `.sha256` as a GitHub Actions artifact. |
+| **Called by `release.yml`** | A `v*` tag runs [`release.yml`](../.github/workflows/release.yml), which calls this workflow. The APK's `versionName` is the tag without `v` (`v10.0` → `10.0`), the release keystore is required, and `release.yml` attaches `dngo-<tag>-universal.apk` to the GitHub Release. |
+| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages both `arm64-v8a` and `x86_64` ABIs. |
+
+```sh
+# Universal APK from a branch
+gh workflow run android.yml --ref <branch>
+
+# Universal APK + Play Store App Bundle (.aab)
+gh workflow run android.yml --ref <branch> -f build_aab=true
+
+# Override Android versionCode and versionName
+gh workflow run android.yml --ref <branch> -f build_number=42 -f build_name=0.2.0
+```
+
+> **Why `github.run_number` instead of `github.run_id`?** Android `versionCode`
+> must be a 32-bit signed integer (`1`–`2100000000` on Google Play).
+> `github.run_id` exceeds `Int32.MAX_VALUE`, so `android.yml` defaults to
+> `github.run_number`, which stays small and increments monotonically per run.
+
+### Android release signing setup in GitHub
+
+[`android/app/build.gradle.kts`](../android/app/build.gradle.kts) reads release
+signing credentials from `android/key.properties` when that file exists and
+falls back to the debug keystore when it is absent (so local `dn run --release`
+and fork PRs continue to work). Both `android/key.properties` and
+`*.jks`/`*.keystore` are git-ignored.
+
+To enable release signing in GitHub Actions, add four repository secrets under
+**Settings → Secrets and variables → Actions**:
+
+| Secret | What it is |
+| :--- | :--- |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded release keystore (`.jks` or `.keystore`), single-line (no line wraps needed; whitespace is stripped during decode). |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password (`storePassword`). |
+| `ANDROID_KEY_ALIAS` | Alias of the signing key inside the keystore (`keyAlias`). |
+| `ANDROID_KEY_PASSWORD` | Password for that key alias (`keyPassword`). |
+
+If **all four** secrets are set, the workflow decodes the keystore into
+`$RUNNER_TEMP` (outside the repository), validates the alias and store password
+with `keytool -list` before Gradle starts, writes a `0600`
+`android/key.properties` for the build, verifies the final APK signature with
+`apksigner verify --print-certs`, and deletes both files in an `always()`
+cleanup step before caches are saved.
+
+If **none** of the four secrets are set, the workflow logs a warning, builds
+with the debug keystore, and names the output `*-debug-signed.apk` so it cannot
+be mistaken for a release-signed build. A `v*` release does not use that
+fallback: it fails until all four secrets are set. If only **some** (1–3) of
+the secrets are set, the workflow fails immediately so a misconfiguration never
+produces a silently debug-signed artifact.
+
+#### 1. Generate a release keystore (one-time)
+
+If you do not already have a release keystore for `com.beatcodestudio.dngo`:
+
+```sh
+keytool -genkeypair -v \
+  -keystore dngo-release.jks \
+  -storetype PKCS12 \
+  -keyalg RSA \
+  -keysize 2048 \
+  -validity 10000 \
+  -alias dngo-release
+```
+
+> **Back up `dngo-release.jks` and its passwords securely (e.g. a password
+> manager).** Android rejects in-place upgrades signed with a different key, and
+> Google Play permanently ties the app to its upload/signing key. Never commit
+> the keystore to git.
+
+#### 2. Upload the secrets to GitHub
+
+```sh
+# Base64-encode without line wraps:
+# macOS:
+base64 -i dngo-release.jks | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64
+# Linux:
+base64 -w 0 dngo-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+
+# Set the remaining secrets (prompts securely without echoing to shell history):
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+#### 3. Local release signing (optional)
+
+To sign release builds locally with the same keystore, create
+`android/key.properties` (git-ignored):
+
+```properties
+storeFile=/absolute/path/to/dngo-release.jks
+storePassword=your-keystore-password
+keyAlias=dngo-release
+keyPassword=your-key-password
+```
+
+Then run:
+
+```sh
+dn build apk --release --no-tree-shake-icons
+# Output: build/app/outputs/dn-apk/app-release.apk
+```
+
+### Android CI caching
+
+| Cache | Paths | Key |
+| :--- | :--- | :--- |
+| DartNative SDK + Android engine | `~/zero` | `dn-sdk-android-<os>-<release>-<tarball sha256>` (falls back to `test.yml`'s `dn-sdk-` cache) |
+| Pub packages | `~/.pub-cache` | `dn-pub-<os>-<hash of pubspec.yaml, pubspec.lock, dn_plugins.lock>` |
+| Gradle wrapper & deps | `~/.gradle/caches`, `~/.gradle/wrapper` | `dn-gradle-<os>-<native_bottomsheet sha>-<Gradle & lockfile hashes>` |
+
+Signing files (`android/key.properties`, `$RUNNER_TEMP/upload-keystore.jks`)
+and Gradle cache lockfiles are removed in the `always()` cleanup step before
+caches are saved.
+
+## Releasing
+
+App and CLI ship together in **one** unified GitHub Release marked **Latest**,
+triggered by pushing a `v*` tag (for example `v1.0` or `v1.0.1`):
+
+```sh
+# Tag a commit that already contains release.yml and cli.yml.
+git tag v1.0
+git push origin v1.0
+```
+
+### Unified release (`release.yml`)
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) calls
+`ios.yml` (device IPA only, no Simulator), `android.yml`, and `cli.yml` in
+parallel, then opens one GitHub Release titled `DartNative Go (SDK <version>)`.
+
+1. **Unsigned IPA.** `dn build ios --release --no-codesign`. The marketing
+   version (`--build-name`) is the tag without `v`: `v1.0` stamps `1.0`.
+   AppDrop reads that from the IPA, so the share link shows SDK `1.0`.
+2. **AppDrop.** The IPA is uploaded to `APPDROP_UPDATE_LINK` with the label
+   `SDK 1.0`. The workflow checks that AppDrop's `shortVersion` equals `1.0`,
+   and fails if it does not.
+3. **Signed APK.** Universal `arm64-v8a` + `x86_64`, `versionName` set to the
+   same tag version (`1.0`). The four `ANDROID_KEYSTORE_*` secrets are
+   required. A missing keystore fails the release instead of falling back to
+   the debug key.
+4. **CLI binaries (`cli.yml`).** Compiles `dngo` with `dart tool/build_cli.dart`
+   (Dart SDK only, no license key) for `linux-x64`, `linux-arm64`,
+   `macos-arm64`, `macos-x64`, `windows-x64`, and `windows-arm64`.
+5. **GitHub Release.** Notes include the release summary, App install/update
+   table (iOS AppDrop + unsigned IPA, Android APK), CLI install/update steps
+   (macOS/Linux `install.sh`, Windows `install.ps1`, and `dngo use`), a link to
+   [`SUPPORTED_PLUGINS.md`](../SUPPORTED_PLUGINS.md), and the matching section
+   of [`CHANGELOG.md`](../CHANGELOG.md) (`## [1.0]` or `## [1.0.0]`; if neither
+   exists, `[Unreleased]`).
+
+   Assets attached:
+
+   | Asset | What it is |
+   | :--- | :--- |
+   | `dngo-v1.0-unsigned.ipa` | Unsigned iPhone build. `dngo install:ios` picks any `.ipa` on the latest release. |
+   | `dngo-v1.0-universal.apk` | Release-signed universal APK. |
+   | `dngo-*.tar.gz`, `dngo-*.zip` | Standalone CLI archives for Linux, macOS, and Windows (fetched automatically by `install.sh`, `install.ps1`, and `dngo use`). |
+   | `*.sha256`, `SHA256SUMS.txt` | Checksums for all app and CLI assets. |
+   | `install.sh` | POSIX installer for macOS and Linux. |
+   | `install.ps1` | PowerShell installer for Windows. |
+   | `CHANGELOG.md` | The changelog at the tagged commit. |
+   | `SUPPORTED_PLUGINS.md` | DartNative and community plugins in this shell: version and Android / iOS. |
+
+### Installing and switching CLI versions
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
+
+# Pin a specific version on macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0 sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+
+# Pin a specific version on Windows
+$env:DNGO_VERSION='v1.0'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+```
+
+Both installers cache each version under `~/.dngo/versions/<tag>/` and track
+the active version in `~/.dngo/current`. Switch versions (reusing cached
+binaries without re-downloading):
+
+```sh
+dngo use 1.0
+dngo use --list
+dngo use 1.0 --force   # re-download even if cached
+```
+
+Before tagging, move the notes you want into a version heading:
+
+```markdown
+## [1.0.0] - 2026-12-15
+```
+
+`v1.0` and `v1.0.0` both match that heading. `v1.0` also matches `## [1.0]`.
+
+### Secrets a release needs
+
+The same secrets as the iOS and Android workflows. No new names.
+
+| Secret | Used for |
+| :--- | :--- |
+| `DN_LICENSE_KEY` | Compiled into the IPA and the APK. |
+| `APPDROP_UPDATE_LINK` | Required on a `v*` release. Share link or `…/manage#<key>`. |
+| `APPDROP_MANAGE_KEY` | Required when the update link has no `#<key>` fragment. |
+| `ANDROID_KEYSTORE_BASE64` | Release keystore. Required on a `v*` release. |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password. |
+| `ANDROID_KEY_ALIAS` | Key alias. |
+| `ANDROID_KEY_PASSWORD` | Key password. |
+

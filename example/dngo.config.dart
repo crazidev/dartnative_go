@@ -9,7 +9,7 @@ DngoConfig get dngoConfig => DngoConfig(
       android: 'com.example.dartnativego',
     ),
     version: AppVersion(
-      name: '0.1.0',
+      name: '1.0.0',
       buildNumber: 1,
     ),
     icon: AppIcon(

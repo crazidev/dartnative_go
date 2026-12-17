@@ -1,0 +1,452 @@
+name: Release
+
+# Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1`, or trigger
+# manually via `workflow_dispatch`:
+#   1. builds the unsigned iPhone IPA (`ios.yml`) and release-signed universal
+#      APK (`android.yml`) in parallel — skipping either if its asset is already
+#      attached to the GitHub Release (draft or published) or skipped manually.
+#   2. builds only the missing CLI archives (`cli.yml`) after app builds finish,
+#      combining linux-x64 and linux-arm64 onto one Linux runner.
+#   3. creates or updates the GitHub Release titled `DartNative Go (SDK <version>)`.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.0-beta; defaults to current ref)
+        required: false
+        type: string
+      skip_ios:
+        description: Skip iOS build
+        required: false
+        default: false
+        type: boolean
+      skip_android:
+        description: Skip Android build
+        required: false
+        default: false
+        type: boolean
+      skip_cli:
+        description: Skip CLI build
+        required: false
+        default: false
+        type: boolean
+      skip_changelog:
+        description: Skip changelog section in release notes
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: dngo-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Validate release tag & plan builds
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sdk_version: ${{ steps.tag.outputs.sdk_version }}
+      display_version: ${{ steps.tag.outputs.display_version }}
+      is_major: ${{ steps.tag.outputs.is_major }}
+      is_prerelease: ${{ steps.tag.outputs.is_prerelease }}
+      run_ios: ${{ steps.plan.outputs.run_ios }}
+      run_android: ${{ steps.plan.outputs.run_android }}
+      run_cli: ${{ steps.plan.outputs.run_cli }}
+      cli_targets: ${{ steps.plan.outputs.cli_targets }}
+    steps:
+      - name: Require a v<number> tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag || '' }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9] ]]; then
+            echo "::error::Releases use tags like v1.0, v1.0.1, or v1.0-beta (got '$tag')."
+            exit 1
+          fi
+          raw_version="${tag#v}"
+          if [[ ! "$raw_version" =~ ^[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$tag' must look like v1, v1.0, v1.0.1, or v1.0-beta."
+            exit 1
+          fi
+          sdk_version="${raw_version%%-*}"
+          is_prerelease="false"
+          if [[ "$raw_version" == *-* ]]; then
+            is_prerelease="true"
+          fi
+          is_major="false"
+          if [[ "$sdk_version" =~ ^[0-9]+(\.0){0,2}$ ]]; then
+            is_major="true"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=$sdk_version" >> "$GITHUB_OUTPUT"
+          echo "display_version=$raw_version" >> "$GITHUB_OUTPUT"
+          echo "is_major=$is_major" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$is_prerelease" >> "$GITHUB_OUTPUT"
+          echo "Release SDK version: $sdk_version (display: $raw_version, major: $is_major, prerelease: $is_prerelease)"
+
+      - name: Check existing release artifacts
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          SKIP_IOS: ${{ inputs.skip_ios || false }}
+          SKIP_ANDROID: ${{ inputs.skip_android || false }}
+          SKIP_CLI: ${{ inputs.skip_cli || false }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh release view "$TAG" -R "$REPO" --json assets,isDraft 2>/dev/null || echo '{"assets":[],"isDraft":false}')"
+          export RELEASE_JSON="$release_json"
+
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          tag = os.environ["TAG"]
+          skip_ios = os.environ["SKIP_IOS"].lower() == "true"
+          skip_android = os.environ["SKIP_ANDROID"].lower() == "true"
+          skip_cli = os.environ["SKIP_CLI"].lower() == "true"
+
+          data = json.loads(os.environ["RELEASE_JSON"])
+          existing = {a["name"] for a in data.get("assets", [])}
+
+          ipa_name = f"dngo-{tag}-unsigned.ipa"
+          apk_name = f"dngo-{tag}-universal.apk"
+          cli_map = [
+              ("linux-arm64", "dngo-linux-arm64.tar.gz"),
+              ("linux-x64", "dngo-linux-x64.tar.gz"),
+              ("macos-arm64", "dngo-macos-arm64.tar.gz"),
+              ("macos-x64", "dngo-macos-x64.tar.gz"),
+              ("windows-x64", "dngo-windows-x64.zip"),
+              ("windows-arm64", "dngo-windows-arm64.zip"),
+          ]
+
+          run_ios = (not skip_ios) and (ipa_name not in existing)
+          run_android = (not skip_android) and (apk_name not in existing)
+          missing_cli = [name for name, asset in cli_map if asset not in existing]
+          run_cli = (not skip_cli) and bool(missing_cli)
+
+          print(f"run_ios={'true' if run_ios else 'false'}")
+          print(f"run_android={'true' if run_android else 'false'}")
+          print(f"run_cli={'true' if run_cli else 'false'}")
+          print(f"cli_targets={','.join(missing_cli)}")
+          PY
+
+          grep -E '^(run_ios|run_android|run_cli|cli_targets)=' "$GITHUB_OUTPUT" || true
+
+  ios:
+    name: Unsigned IPA & Simulator
+    needs: guard
+    if: needs.guard.outputs.run_ios == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      skip_simulator: false
+      label: SDK ${{ needs.guard.outputs.sdk_version }}
+      marketing_version: ${{ needs.guard.outputs.sdk_version }}
+    secrets: inherit
+
+  android:
+    name: Signed APK
+    needs: guard
+    if: needs.guard.outputs.run_android == 'true'
+    uses: ./.github/workflows/android.yml
+    with:
+      marketing_version: ${{ needs.guard.outputs.sdk_version }}
+    secrets: inherit
+
+  cli:
+    name: CLI binaries
+    needs: [guard, ios, android]
+    if: ${{ !failure() && !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.run_cli == 'true' }}
+    uses: ./.github/workflows/cli.yml
+    with:
+      targets: ${{ needs.guard.outputs.cli_targets }}
+
+  publish:
+    name: GitHub Release
+    needs: [guard, ios, android, cli]
+    if: ${{ !failure() && !cancelled() && needs.guard.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.guard.outputs.tag }}
+
+      - name: Download app and CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: false
+
+      - name: Publish unified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_HTTP_TIMEOUT: "300"
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          SDK: ${{ needs.guard.outputs.sdk_version }}
+          DISPLAY_VERSION: ${{ needs.guard.outputs.display_version }}
+          IS_MAJOR: ${{ needs.guard.outputs.is_major }}
+          IS_PRERELEASE: ${{ needs.guard.outputs.is_prerelease }}
+          SKIP_CHANGELOG: ${{ inputs.skip_changelog || false }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          CLI_RESULT: ${{ needs.cli.result }}
+          APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
+          IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
+          IPA_FILENAME: ${{ needs.ios.outputs.ipa_filename }}
+          APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
+          APK_FILENAME: ${{ needs.android.outputs.apk_filename }}
+          SIGNED: ${{ needs.android.outputs.signed }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist out
+
+          ipa="dngo-${TAG}-unsigned.ipa"
+          apk="dngo-${TAG}-universal.apk"
+          assets=()
+
+          if [ "$IOS_RESULT" = "success" ]; then
+            if [ -z "$APPDROP_URL" ]; then
+              echo "::error::The iOS build did not return an AppDrop link."
+              exit 1
+            fi
+            ipa_src="dist/${IPA_ARTIFACT}/${IPA_FILENAME}"
+            if [ ! -f "$ipa_src" ]; then
+              echo "::error::IPA not found at $ipa_src"
+              find dist -type f -print
+              exit 1
+            fi
+            mv "$ipa_src" "out/$ipa"
+            assets+=("out/$ipa")
+          elif [ -z "$APPDROP_URL" ]; then
+            existing_body="$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)"
+            APPDROP_URL="$(printf '%s' "$existing_body" | grep -oE 'https://appdrop\.app/d/[A-Za-z0-9_-]+' | head -n1 || true)"
+          fi
+
+          if [ "$ANDROID_RESULT" = "success" ]; then
+            if [ "$SIGNED" != "true" ]; then
+              echo "::error::The APK is not signed with the release keystore."
+              exit 1
+            fi
+            apk_src="dist/${APK_ARTIFACT}/${APK_FILENAME}"
+            if [ ! -f "$apk_src" ]; then
+              echo "::error::APK not found at $apk_src"
+              find dist -type f -print
+              exit 1
+            fi
+            mv "$apk_src" "out/$apk"
+            assets+=("out/$apk")
+          fi
+
+          # Collect all newly built CLI archives.
+          shopt -s nullglob
+          cli_archives=(
+            dist/dngo-*/dngo-*.tar.gz
+            dist/dngo-*/dngo-*.zip
+          )
+          for f in "${cli_archives[@]}"; do
+            name="$(basename "$f")"
+            dest="out/$name"
+            mv "$f" "$dest"
+            assets+=("$dest")
+          done
+
+          # Record checksums for all binaries/archives built in this run (committed to main below).
+          (
+            cd out
+            sum_inputs=()
+            for file in "$ipa" "$apk" dngo-*.tar.gz dngo-*.zip; do
+              [ -f "$file" ] && sum_inputs+=("$file")
+            done
+            if [ "${#sum_inputs[@]}" -gt 0 ]; then
+              sha256sum "${sum_inputs[@]}" | sort -k2 > new_sums.txt
+            fi
+          )
+
+          notes_body=""
+          notes_status=1
+          if [ "$SKIP_CHANGELOG" != "true" ]; then
+            set +e
+            notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>out/changelog.status)"
+            notes_status=$?
+            set -e
+            if [ "$notes_status" -ne 0 ] && [ "$notes_status" -ne 2 ]; then
+              echo "::error::Could not read a changelog section for $TAG."
+              cat out/changelog.status
+              exit 1
+            fi
+          fi
+
+          base_dl="https://github.com/${REPO}/releases/download/${TAG}"
+          ios_install="Download and install the unsigned IPA"
+          if [ -n "$APPDROP_URL" ]; then
+            ios_install="[Install with AppDrop](${APPDROP_URL})"
+          fi
+          {
+            echo "## Release Summary"
+            echo ""
+            echo "Release of **DartNative Go (SDK ${DISPLAY_VERSION})**."
+            echo ""
+            echo "---"
+            echo ""
+            echo "## Installation & Updates"
+            echo ""
+            echo "### 1. DartNative Go (App)"
+            echo ""
+            echo "| Platform | Install / Update | Download |"
+            echo "| :--- | :--- | :--- |"
+            echo "| **iOS** | ${ios_install} | [\`${ipa}\`](${base_dl}/${ipa}) |"
+            echo "| **Android** | Download and install the universal APK | [\`${apk}\`](${base_dl}/${apk}) |"
+            echo ""
+            echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android)."
+            echo ""
+            echo "### 2. DartNative Go (Server)"
+            echo ""
+            echo "**Install (macOS / Linux):**"
+            echo '```sh'
+            echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh"
+            echo '```'
+            echo ""
+            echo "**Install (Windows PowerShell):**"
+            echo '```powershell'
+            echo "irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex"
+            echo '```'
+            echo ""
+            echo "**Install or switch to a specific version (reuses cached versions):**"
+            echo '```sh'
+            echo "dngo use ${DISPLAY_VERSION}"
+            echo "dngo use --list"
+            echo '```'
+            echo ""
+            echo "**Update an existing installation:** re-run the install command for your platform, then verify with \`dngo version\`."
+            echo ""
+            if [ "$IS_MAJOR" = "true" ]; then
+              echo "### 3. Supported Plugins"
+              echo ""
+              echo "See the full compatibility table in [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md)."
+              echo ""
+            else
+              echo "### 3. Supported Plugins"
+              echo ""
+              echo "Full compatibility list: [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md)."
+              echo ""
+            fi
+            if [ "$SKIP_CHANGELOG" != "true" ] && [ "$notes_status" -eq 0 ] && [ -n "$notes_body" ]; then
+              echo "### 4. Changelog"
+              echo ""
+              printf '%s\n' "$notes_body"
+            fi
+          } > out/RELEASE_NOTES.md
+
+          title="DartNative Go (SDK ${DISPLAY_VERSION})"
+          release_flags=(--latest)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            release_flags=(--prerelease --latest=false)
+          fi
+
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release edit "$TAG" -R "$REPO" \
+              --title "$title" \
+              --notes-file out/RELEASE_NOTES.md \
+              "${release_flags[@]}"
+          else
+            gh release create "$TAG" -R "$REPO" \
+              --target "$(git rev-parse HEAD)" \
+              --verify-tag \
+              --title "$title" \
+              --notes-file out/RELEASE_NOTES.md \
+              "${release_flags[@]}"
+          fi
+
+          # Upload each asset individually with retries so a transient failure on
+          # a large binary (such as the universal APK) never aborts the whole set.
+          if [ "${#assets[@]}" -gt 0 ]; then
+            for asset in "${assets[@]}"; do
+              ok="false"
+              for attempt in 1 2 3; do
+                echo "Uploading $(basename "$asset") (attempt $attempt/3)..."
+                if gh release upload "$TAG" "$asset" -R "$REPO" --clobber; then
+                  ok="true"
+                  break
+                fi
+                sleep $((attempt * 5))
+              done
+              if [ "$ok" != "true" ]; then
+                echo "::error::Failed to upload release asset: $asset"
+                exit 1
+              fi
+            done
+          fi
+
+          # Commit combined checksums (SHA256SUMS.txt) and release version metadata
+          # (version.json) to main instead of attaching .sha256 files as release assets.
+          dn_version="$(sed -n 's/^# Built with DartNative \([0-9A-Za-z._-]*\)\..*/\1/p' dn_plugins.lock | head -n1)"
+          dn_version="${dn_version:-unknown}"
+          git fetch origin main
+          git checkout -B main origin/main
+          if [ -s out/new_sums.txt ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          sums_path = Path("SHA256SUMS.txt")
+          entries = {}
+          if sums_path.exists():
+              for line in sums_path.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split(None, 1)
+                  if len(parts) == 2:
+                      entries[parts[1]] = parts[0]
+          for line in Path("out/new_sums.txt").read_text(encoding="utf-8").splitlines():
+              parts = line.strip().split(None, 1)
+              if len(parts) == 2:
+                  entries[parts[1]] = parts[0]
+          lines = [f"{digest}  {name}" for name, digest in sorted(entries.items())]
+          sums_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+          PY
+          fi
+          DN_VERSION="$dn_version" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          data = {
+              "tag": os.environ["TAG"],
+              "version": os.environ["DISPLAY_VERSION"],
+              "sdk_version": os.environ["SDK"],
+              "dartnative_version": os.environ["DN_VERSION"],
+          }
+          Path("version.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f SHA256SUMS.txt ] && git add SHA256SUMS.txt
+          git add version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update checksums and version for ${TAG} [skip ci]"
+            git push origin main
+          fi
+
+          url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
+          {
+            echo "### GitHub Release"
+            echo ""
+            echo "[$title]($url)"
+            echo ""
+            echo "- AppDrop: ${APPDROP_URL:-skipped}"
+            echo "- SDK: \`$SDK\`"
+            echo "- iOS job: \`$IOS_RESULT\`"
+            echo "- Android job: \`$ANDROID_RESULT\`"
+            echo "- CLI job: \`$CLI_RESULT\` (${#cli_archives[@]} archives built)"
+          } >> "$GITHUB_STEP_SUMMARY"

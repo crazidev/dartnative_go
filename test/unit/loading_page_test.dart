@@ -25,12 +25,12 @@ void main() {
     test('embeds project identity and open deep link', () {
       final html = buildLoadingPageHtml(
         appName: 'example',
-        appVersion: '0.1.0+1',
+        appVersion: '1.0.0+1',
         serverUrl: 'http://172.20.10.3:8089',
         projectPath: '/tmp/example',
       );
       expect(html, contains('example'));
-      expect(html, contains('0.1.0+1'));
+      expect(html, contains('1.0.0+1'));
       expect(html, contains('http://172.20.10.3:8089'));
       expect(html, contains('dartnativego://open'));
       expect(html, contains('v$kDartGoVersion'));

@@ -190,7 +190,7 @@ void main() {
               jsonEncode({
                 'protocol': 'dart_go',
                 'appName': 'Mock Live Dev Server',
-                'appVersion': '0.1.0',
+                'appVersion': '1.0.0',
                 'serverUrl': 'http://127.0.0.1:$port',
               }),
             )

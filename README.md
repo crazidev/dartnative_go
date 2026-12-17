@@ -80,6 +80,38 @@ builds an unsigned `.ipa` plus a Simulator build and publishes the IPA through
 [docs/ci.md](docs/ci.md) for the required secrets and how to reproduce the
 build locally.
 
+Pushing a tag publishes a unified GitHub Release titled
+`DartNative Go (SDK <version>)` with the AppDrop link, the unsigned IPA, the
+signed APK, CLI archives for macOS/Linux/Windows, `install.sh`, `install.ps1`,
+and [`SUPPORTED_PLUGINS.md`](SUPPORTED_PLUGINS.md):
+
+```sh
+git tag v1.0
+git push origin v1.0
+```
+
+AppDrop and the APK show SDK `1.0` (the tag without `v`), not the `dn`
+toolchain pin and not the version in `pubspec.yaml`.
+
+Install the CLI:
+
+```sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+```
+
+Switch or reuse cached CLI versions:
+
+```sh
+dngo use 1.0
+dngo use --list
+```
+
 Release apps ship the **full** icon fonts: icon-font tree shaking is disabled
 in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and
 [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig) because the

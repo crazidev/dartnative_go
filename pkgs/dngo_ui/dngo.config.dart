@@ -11,7 +11,7 @@ DngoConfig get dngoConfig => DngoConfig(
       ios: 'com.beatcodestudio.dngo.ui',
       android: 'com.beatcodestudio.dngo.ui',
     ),
-    version: AppVersion(name: '0.1.0', buildNumber: 1),
+    version: AppVersion(name: '1.0.0', buildNumber: 1),
     icon: AppIcon(source: 'assets/dn-logo.png'),
     splash: SplashConfig(
       image: 'assets/dn-logo.png',

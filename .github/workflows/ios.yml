@@ -8,16 +8,59 @@ name: iOS
 # no certificates, provisioning profiles or Apple developer account.
 #
 # Every build that actually runs publishes its IPA to the same AppDrop link,
-# including builds from `main`, tags, a manual run, and a pull request whose
-# head branch is listed below, so that build can be installed on a phone.
+# including builds from `main`, a manual run, and a pull request whose head
+# branch is listed below, so that build can be installed on a phone. The
+# marketing version (`CFBundleShortVersionString`, which AppDrop shows) is the
+# release tag without `v` when `release.yml` calls this workflow (`v10.0` →
+# SDK 10.0). Other publishes (main, a manual run) still stamp `DN_RELEASE`
+# so the link does not fall back to the pubspec version. `DN_RELEASE` is the
+# `dn` toolchain pin either way; it is not the version AppDrop shows for a tag.
 # Other pull requests do not build. A push to `main` does not build directly:
 # it starts the `Tests` workflow, and this workflow runs only after that
-# succeeds (see `workflow_run` below). For an unsigned iPhone IPA with no
-# publishing at all, see ios-unsigned.yml.
+# succeeds (see `workflow_run` below). A `v*` tag does not start this file on
+# its own: `release.yml` calls it, then attaches the IPA to the GitHub Release.
+# For an unsigned iPhone IPA with no publishing at all, see ios-unsigned.yml.
 #
 # See docs/ci.md for the required secrets.
 
 on:
+  workflow_call:
+    inputs:
+      label:
+        description: AppDrop label (defaults to the branch or tag name)
+        required: false
+        type: string
+      marketing_version:
+        description: CFBundleShortVersionString AppDrop shows. release.yml passes the tag without v (v10.0 → 10.0).
+        required: false
+        type: string
+      publish_only:
+        description: Skip the build and re-publish an existing IPA artifact
+        required: false
+        default: false
+        type: boolean
+      skip_simulator:
+        description: Build only the unsigned device IPA (skip the Simulator .app)
+        required: false
+        default: false
+        type: boolean
+      artifact_build:
+        description: Build number of the IPA artifact to re-publish (defaults to the newest)
+        required: false
+        type: string
+    outputs:
+      appdrop_url:
+        description: Public AppDrop share link for this IPA
+        value: ${{ jobs.build.outputs.appdrop_url }}
+      ipa_artifact:
+        description: Actions artifact that holds the unsigned IPA
+        value: ${{ jobs.build.outputs.ipa_artifact }}
+      ipa_filename:
+        description: IPA filename inside that artifact
+        value: ${{ jobs.build.outputs.ipa_filename }}
+      sdk_version:
+        description: Version AppDrop shows (tag without v on a release, otherwise the dn toolchain pin)
+        value: ${{ jobs.build.outputs.sdk_version }}
   workflow_dispatch:
     inputs:
       label:
@@ -46,8 +89,6 @@ on:
     workflows: ["Tests"]
     types: [completed]
     branches: [main]
-  push:
-    tags: ["v*"]
   # Pull requests still match this trigger, but the build job skips unless the
   # head branch is listed in its `if` (or someone runs the workflow by hand).
   # A skip does not start a macOS runner.
@@ -88,6 +129,8 @@ env:
   # it, so CI must not build with whatever `latest` happens to be: that
   # silently re-stamps the app with a newer SDK and can change native output.
   DN_RELEASE: "1.10.1"
+  # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
+  MARKETING_VERSION: ${{ inputs.marketing_version }}
 
 jobs:
   build:
@@ -100,12 +143,18 @@ jobs:
     #
     # Pull requests do not build until the head branch is added to the JSON
     # array below. Manual runs (workflow_dispatch), a successful `Tests` run
-    # on `main`, and `v*` tags always build. Example, once a branch should
-    # build on its pull request:
+    # on `main`, and a call from `release.yml` (a `v*` tag) always build.
+    # Example, once a branch should build on its pull request:
     #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
     if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d","chore/dartnative-1.10.1-ci","feat/silly-benchmark"]'), github.head_ref)) }}
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
+
+    outputs:
+      appdrop_url: ${{ steps.appdrop.outputs.url }}
+      ipa_artifact: ${{ steps.ipa.outputs.artifact }}
+      ipa_filename: ${{ steps.ipa.outputs.name }}
+      sdk_version: ${{ steps.ipa.outputs.sdk }}
 
     # Job-level so a step's `if:` can test it (`secrets` is not a valid context
     # in `if:`). Empty on fork PRs, which cannot read repository secrets.
@@ -317,9 +366,14 @@ jobs:
       # manage *key*, from the link's `#<key>` fragment or from
       # APPDROP_MANAGE_KEY (AppDrop reads that variable itself).
       - name: Check AppDrop publishing configuration
-        if: ${{ env.APPDROP_UPDATE_LINK != '' }}
+        if: ${{ env.APPDROP_UPDATE_LINK != '' || startsWith(github.ref, 'refs/tags/v') }}
         run: |
           set -euo pipefail
+
+          if [ -z "${APPDROP_UPDATE_LINK:-}" ]; then
+            echo "::error::A v* release must publish to AppDrop. Set APPDROP_UPDATE_LINK (see docs/ci.md)."
+            exit 1
+          fi
 
           if ! [[ "$APPDROP_UPDATE_LINK" =~ /d/[a-z0-9]{10} ]]; then
             echo "::error::APPDROP_UPDATE_LINK is not an AppDrop link (expected https://appdrop.app/d/<id> or .../manage#<key>)."
@@ -368,8 +422,35 @@ jobs:
         run: dn precache --ios
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
+      # --build-name is the version AppDrop shows. A release passes the tag
+      # without `v` (v10.0 → 10.0). Other publishes use the dn toolchain pin
+      # so the link does not fall back to the pubspec version.
       - name: Build unsigned device app
-        run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+        run: |
+          set -euo pipefail
+          build_name="${MARKETING_VERSION:-$DN_RELEASE}"
+          echo "Marketing version: $build_name"
+          dn build ios --release --no-codesign --build-name "$build_name" --build-number "$BUILD_NUMBER"
+
+      - name: Check the marketing version
+        run: |
+          set -euo pipefail
+          expected="${MARKETING_VERSION:-$DN_RELEASE}"
+          plist="build/ios/iphoneos/Runner.app/Info.plist"
+          test -f "$plist"
+          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          echo "CFBundleShortVersionString=$short"
+          norm() {
+            local v="$1"
+            while [ "$(printf '%s' "$v" | tr -cd '.' | wc -c)" -lt 2 ]; do
+              v="${v}.0"
+            done
+            printf '%s' "$v"
+          }
+          if [ "$(norm "$short")" != "$(norm "$expected")" ]; then
+            echo "::error::IPA marketing version is '$short', expected SDK $expected."
+            exit 1
+          fi
 
       - name: Package unsigned IPA
         id: ipa
@@ -385,26 +466,9 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$ipa_dir/Payload" "$ipa"
           echo "path=$ipa" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$ipa")" >> "$GITHUB_OUTPUT"
+          echo "artifact=dngo-ipa-$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "sdk=${MARKETING_VERSION:-$DN_RELEASE}" >> "$GITHUB_OUTPUT"
           ls -lh "$ipa"
-
-      # Release mode cannot be built for the Simulator, so use debug.
-      # Skipped on dispatch with `skip_simulator` (the IPA is the deliverable).
-      - name: Build Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
-
-      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
-      # is already stored as a zip by upload-artifact, and keeping the bundle
-      # intact means it can be dragged straight into an iOS Simulator.
-      - name: Collect Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        id: simulator
-        run: |
-          set -euo pipefail
-          app="build/ios/iphonesimulator/Runner.app"
-          test -d "$app"
-          echo "path=$app" >> "$GITHUB_OUTPUT"
-          du -sh "$app"
 
       # Two separate artifacts, one per deliverable: the unsigned IPA that
       # AppDrop re-signs, and the Simulator bundle for local testing. They are
@@ -414,15 +478,6 @@ jobs:
         with:
           name: dngo-ipa-${{ env.BUILD_NUMBER }}
           path: ${{ steps.ipa.outputs.path }}
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Simulator app
-        if: ${{ inputs.skip_simulator != true }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dngo-simulator-${{ env.BUILD_NUMBER }}
-          path: ${{ steps.simulator.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -436,13 +491,18 @@ jobs:
       # docs/ci.md). Publishing without it would create a new share link that
       # nobody could ever update, so a repository build fails instead.
       - name: Publish to AppDrop
+        id: appdrop
         if: ${{ env.APPDROP_UPDATE_LINK != '' }}
         env:
           APPDROP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
 
-          args=(--label "$APPDROP_LABEL" --json --update "$APPDROP_UPDATE_LINK")
+          label="$APPDROP_LABEL"
+          if [ -n "${MARKETING_VERSION:-}" ]; then
+            label="SDK ${MARKETING_VERSION}"
+          fi
+          args=(--label "$label" --json --update "$APPDROP_UPDATE_LINK")
           # Re-running the same workflow reuses its run id; AppDrop needs --force
           # to accept the same build number again.
           if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
@@ -478,13 +538,35 @@ jobs:
           rm -f "$raw"
 
           url="$(jq -r '.url // empty' build/ios/appdrop.json)"
-          if [ -n "$url" ]; then
-            {
-              echo "### AppDrop"
-              echo ""
-              echo "Install on iPhone: $url"
-            } >> "$GITHUB_STEP_SUMMARY"
+          short="$(jq -r '.shortVersion // empty' build/ios/appdrop.json)"
+          expected="${MARKETING_VERSION:-$DN_RELEASE}"
+          norm() {
+            local v="$1"
+            while [ "$(printf '%s' "$v" | tr -cd '.' | wc -c)" -lt 2 ]; do
+              v="${v}.0"
+            done
+            printf '%s' "$v"
+          }
+          if [ "$(norm "$short")" != "$(norm "$expected")" ]; then
+            echo "::error::AppDrop shortVersion is '$short', expected SDK $expected."
+            exit 1
           fi
+          if [ -z "$url" ]; then
+            echo "::error::AppDrop did not return a share link."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### AppDrop"
+            echo ""
+            echo "Install on iPhone: $url"
+            echo ""
+            if [ -n "${MARKETING_VERSION:-}" ]; then
+              echo "Version: SDK \`$short\`"
+            else
+              echo "Version: \`$short\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload AppDrop metadata
         if: ${{ always() && hashFiles('build/ios/appdrop.json') != '' }}
@@ -492,6 +574,34 @@ jobs:
         with:
           name: dngo-appdrop-${{ env.BUILD_NUMBER }}
           path: build/ios/appdrop.json
+          retention-days: 14
+
+      # Release mode cannot be built for the Simulator, so use debug.
+      # Skipped on dispatch with `skip_simulator` (the IPA is the deliverable).
+      - name: Build Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        run: dn build ios --simulator --debug --build-number "$BUILD_NUMBER"
+
+      # Uploaded as the .app directory itself (no `ditto` zip): the artifact
+      # is already stored as a zip by upload-artifact, and keeping the bundle
+      # intact means it can be dragged straight into an iOS Simulator.
+      - name: Collect Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        id: simulator
+        run: |
+          set -euo pipefail
+          app="build/ios/iphonesimulator/Runner.app"
+          test -d "$app"
+          echo "path=$app" >> "$GITHUB_OUTPUT"
+          du -sh "$app"
+
+      - name: Upload Simulator app
+        if: ${{ inputs.skip_simulator != true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-simulator-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.simulator.outputs.path }}
+          if-no-files-found: error
           retention-days: 14
 
       # Runs after every upload and before the cache is saved. Keeps the whole
