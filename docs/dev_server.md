@@ -134,6 +134,12 @@ advertises that host in the banner, QR code, and deep link.
 
 ### Remote agent workflow
 
+These routes are **off by default**. `dngo` and the shell answer
+`403 {"error":"agentic_control_disabled"}` and hide screenshot, agent banner,
+notify, log pull, and HTTP reload/restart until both are built with
+`--dart-define=DNGO_AGENTIC_CONTROL=true`. Background keep-alive and
+shake-to-show DevTools are not part of that flag.
+
 The control routes are plain HTTP/JSON so they work the same over a LAN IP,
 `localhost`, or a Cloudflare quick tunnel (HTTPS + WebSocket are both already
 supported). A remote agent can keep reloads from landing mid-edit:

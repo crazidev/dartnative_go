@@ -44,6 +44,8 @@ void main() {
           enableQrCode: false,
           customHost: '127.0.0.1',
           rebuildAst: false,
+          // The product default is off. This group covers the enabled surface.
+          agenticControlEnabled: true,
         ),
         screenshots: screenshots,
       );

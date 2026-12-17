@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dngo_api/features.dart';
 import 'package:path/path.dart' as p;
 
 import '../../launch/launch_image.dart';
@@ -48,6 +49,11 @@ class DartGoServerOptions {
   /// Same snapshot `dngo --version` prints (baked into this process).
   final DngoVersionInfo versions;
 
+  /// HTTP agent control: screenshot, agent banner session, notify, log pull,
+  /// and `/reload` / `/restart`. Defaults to [kAgenticRemoteControlEnabled].
+  /// Background keep-alive and shake-to-show DevTools are not server routes.
+  final bool agenticControlEnabled;
+
   const DartGoServerOptions({
     required this.projectDir,
     this.startPort = 8088,
@@ -60,6 +66,7 @@ class DartGoServerOptions {
     this.devLogs = false,
     this.profile = false,
     this.versions = DngoVersionInfo.current,
+    this.agenticControlEnabled = kAgenticRemoteControlEnabled,
   });
 }
 
@@ -428,7 +435,6 @@ class DartGoServer {
 
   void _broadcast(Map<String, dynamic> data) => _socketHub.broadcast(data);
 
-
   void _broadcastReload([
     Object? changedFilesInput,
     String? baseDir,
@@ -472,6 +478,24 @@ class DartGoServer {
         route != '/notify' &&
         route != '/screenshots.json') {
       return false;
+    }
+
+    if (!options.agenticControlEnabled) {
+      sendJson(
+        request,
+        {
+          'ok': false,
+          'error': 'agentic_control_disabled',
+          'enabled': false,
+          'message':
+              'Agentic remote control is disabled. Background keep-alive and '
+              'shake-to-show DevTools stay available. Rebuild dngo and the '
+              'shell with --dart-define=DNGO_AGENTIC_CONTROL=true to enable '
+              'screenshot, agent banner, notify, logs, reload, and restart.',
+        },
+        status: HttpStatus.forbidden,
+      );
+      return true;
     }
 
     if (route == '/screenshots.json' && request.method == 'GET') {
