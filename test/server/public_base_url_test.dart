@@ -40,6 +40,9 @@ void main() {
           enableQrCode: false,
           customHost: '127.0.0.1',
           rebuildAst: false,
+          // This group checks tunnel URLs on the agent status and screenshot
+          // routes, which are off unless the flag is set.
+          agenticControlEnabled: true,
         ),
       );
       unawaited(server.start());
