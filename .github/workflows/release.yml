@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_changelog:
+        description: Skip changelog section in release notes
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -173,7 +178,7 @@ jobs:
     needs: [guard, ios, android, cli]
     if: ${{ !failure() && !cancelled() && needs.guard.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check out the tagged commit
         uses: actions/checkout@v4
@@ -189,12 +194,14 @@ jobs:
       - name: Publish unified release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_HTTP_TIMEOUT: "300"
           REPO: ${{ github.repository }}
           TAG: ${{ needs.guard.outputs.tag }}
           SDK: ${{ needs.guard.outputs.sdk_version }}
           DISPLAY_VERSION: ${{ needs.guard.outputs.display_version }}
           IS_MAJOR: ${{ needs.guard.outputs.is_major }}
           IS_PRERELEASE: ${{ needs.guard.outputs.is_prerelease }}
+          SKIP_CHANGELOG: ${{ inputs.skip_changelog || false }}
           IOS_RESULT: ${{ needs.ios.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           CLI_RESULT: ${{ needs.cli.result }}
@@ -252,12 +259,13 @@ jobs:
             dist/dngo-*/dngo-*.zip
           )
           for f in "${cli_archives[@]}"; do
-            dest="out/$(basename "$f")"
+            name="$(basename "$f")"
+            dest="out/$name"
             mv "$f" "$dest"
             assets+=("$dest")
           done
 
-          # Generate combined SHA256SUMS.txt when archives were built in this run.
+          # Record checksums for all binaries/archives built in this run (committed to main below).
           (
             cd out
             sum_inputs=()
@@ -265,32 +273,22 @@ jobs:
               [ -f "$file" ] && sum_inputs+=("$file")
             done
             if [ "${#sum_inputs[@]}" -gt 0 ]; then
-              sha256sum "${sum_inputs[@]}" | sort -k2 > SHA256SUMS.txt
+              sha256sum "${sum_inputs[@]}" | sort -k2 > new_sums.txt
             fi
           )
-          if [ -s out/SHA256SUMS.txt ]; then
-            assets+=("out/SHA256SUMS.txt")
-          fi
 
-          cp install.sh out/install.sh
-          cp install.ps1 out/install.ps1
-          cp CHANGELOG.md out/CHANGELOG.md
-          cp SUPPORTED_PLUGINS.md out/SUPPORTED_PLUGINS.md
-          assets+=(
-            "out/install.sh"
-            "out/install.ps1"
-            "out/CHANGELOG.md"
-            "out/SUPPORTED_PLUGINS.md"
-          )
-
-          set +e
-          notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>out/changelog.status)"
-          notes_status=$?
-          set -e
-          if [ "$notes_status" -ne 0 ] && [ "$notes_status" -ne 2 ]; then
-            echo "::error::Could not read a changelog section for $TAG."
-            cat out/changelog.status
-            exit 1
+          notes_body=""
+          notes_status=1
+          if [ "$SKIP_CHANGELOG" != "true" ]; then
+            set +e
+            notes_body="$(python3 .github/scripts/extract_changelog.py CHANGELOG.md "$TAG" 2>out/changelog.status)"
+            notes_status=$?
+            set -e
+            if [ "$notes_status" -ne 0 ] && [ "$notes_status" -ne 2 ]; then
+              echo "::error::Could not read a changelog section for $TAG."
+              cat out/changelog.status
+              exit 1
+            fi
           fi
 
           base_dl="https://github.com/${REPO}/releases/download/${TAG}"
@@ -339,21 +337,19 @@ jobs:
             if [ "$IS_MAJOR" = "true" ]; then
               echo "### 3. Supported Plugins"
               echo ""
-              echo "See the full compatibility table in [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md) *(also attached to this release)*."
+              echo "See the full compatibility table in [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md)."
               echo ""
             else
               echo "### 3. Supported Plugins"
               echo ""
-              echo "Full compatibility list: [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md) *(also attached to this release)*."
+              echo "Full compatibility list: [SUPPORTED_PLUGINS.md](https://github.com/${REPO}/blob/${TAG}/SUPPORTED_PLUGINS.md)."
               echo ""
             fi
-            if [ "$notes_status" -eq 2 ]; then
-              echo "> No \`## [${SDK}]\` heading in \`CHANGELOG.md\` yet, so the notes below are the \`[Unreleased]\` section."
+            if [ "$SKIP_CHANGELOG" != "true" ] && [ "$notes_status" -eq 0 ] && [ -n "$notes_body" ]; then
+              echo "### 4. Changelog"
               echo ""
+              printf '%s\n' "$notes_body"
             fi
-            echo "### 4. Changelog"
-            echo ""
-            printf '%s\n' "$notes_body"
           } > out/RELEASE_NOTES.md
 
           title="DartNative Go (SDK ${DISPLAY_VERSION})"
@@ -361,19 +357,85 @@ jobs:
           if [ "$IS_PRERELEASE" = "true" ]; then
             release_flags=(--prerelease --latest=false)
           fi
+
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" -R "$REPO" --clobber
             gh release edit "$TAG" -R "$REPO" \
               --title "$title" \
               --notes-file out/RELEASE_NOTES.md \
               "${release_flags[@]}"
           else
-            gh release create "$TAG" "${assets[@]}" -R "$REPO" \
+            gh release create "$TAG" -R "$REPO" \
               --target "$(git rev-parse HEAD)" \
               --verify-tag \
               --title "$title" \
               --notes-file out/RELEASE_NOTES.md \
               "${release_flags[@]}"
+          fi
+
+          # Upload each asset individually with retries so a transient failure on
+          # a large binary (such as the universal APK) never aborts the whole set.
+          if [ "${#assets[@]}" -gt 0 ]; then
+            for asset in "${assets[@]}"; do
+              ok="false"
+              for attempt in 1 2 3; do
+                echo "Uploading $(basename "$asset") (attempt $attempt/3)..."
+                if gh release upload "$TAG" "$asset" -R "$REPO" --clobber; then
+                  ok="true"
+                  break
+                fi
+                sleep $((attempt * 5))
+              done
+              if [ "$ok" != "true" ]; then
+                echo "::error::Failed to upload release asset: $asset"
+                exit 1
+              fi
+            done
+          fi
+
+          # Commit combined checksums (SHA256SUMS.txt) and release version metadata
+          # (version.json) to main instead of attaching .sha256 files as release assets.
+          dn_version="$(sed -n 's/^# Built with DartNative \([0-9A-Za-z._-]*\)\..*/\1/p' dn_plugins.lock | head -n1)"
+          dn_version="${dn_version:-unknown}"
+          git fetch origin main
+          git checkout -B main origin/main
+          if [ -s out/new_sums.txt ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          sums_path = Path("SHA256SUMS.txt")
+          entries = {}
+          if sums_path.exists():
+              for line in sums_path.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split(None, 1)
+                  if len(parts) == 2:
+                      entries[parts[1]] = parts[0]
+          for line in Path("out/new_sums.txt").read_text(encoding="utf-8").splitlines():
+              parts = line.strip().split(None, 1)
+              if len(parts) == 2:
+                  entries[parts[1]] = parts[0]
+          lines = [f"{digest}  {name}" for name, digest in sorted(entries.items())]
+          sums_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+          PY
+          fi
+          DN_VERSION="$dn_version" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          data = {
+              "tag": os.environ["TAG"],
+              "version": os.environ["DISPLAY_VERSION"],
+              "sdk_version": os.environ["SDK"],
+              "dartnative_version": os.environ["DN_VERSION"],
+          }
+          Path("version.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f SHA256SUMS.txt ] && git add SHA256SUMS.txt
+          git add version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update checksums and version for ${TAG} [skip ci]"
+            git push origin main
           fi
 
           url="$(gh release view "$TAG" -R "$REPO" --json url --jq .url)"
