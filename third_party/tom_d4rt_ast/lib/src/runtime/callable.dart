@@ -2262,6 +2262,22 @@ class InterpretedFunction implements Callable {
         if (!identical(fastResult, AstFastCompiler.kNotHandled)) {
           return fastResult;
         }
+      } else if (compiled == null && positionalArguments.isEmpty) {
+        final nmod = AstFastCompiler.tryGetNativeModuleFunction0(this);
+        if (nmod != null) {
+          final nmodResult = nmod.tryInvoke0External(boundThis);
+          if (!identical(nmodResult, AstFastCompiler.kNotHandled)) {
+            return nmodResult;
+          }
+        }
+      } else if (compiled == null && positionalArguments.length == 1) {
+        final nbc = AstFastCompiler.tryGetNativeBytecodeFunction(this);
+        if (nbc != null) {
+          final nbcResult = nbc.tryInvoke1External(positionalArguments[0]);
+          if (!identical(nbcResult, AstFastCompiler.kNotHandled)) {
+            return nbcResult;
+          }
+        }
       }
     }
     // Establish `D4.activeVisitor` for the duration of every interpreted
