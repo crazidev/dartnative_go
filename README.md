@@ -28,38 +28,38 @@
 
 ---
 
+## Introduction
+
 DartNative Go is a learning environment and a development sandbox for getting started with DartNative.
 
-The **shell** is a native iOS and Android app you install once. **`dngo`** serves your project over Wi-Fi. Save a file and the screen updates, with state still in place.
+The **preview app** is a native iOS and Android app you install once. The **CLI** serves your project over Wi-Fi. Save a file and the screen updates, with state still in place.
 
-You rebuild the shell when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
+You rebuild the preview app when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
 
 **[DartNative Go (SDK 1.0-beta)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
-
-## Introduction
 
 Two processes share the work.
 
 | | What it does |
 | :--- | :--- |
-| **Shell** | The native iOS and Android app. The development sandbox, plugins, launcher, and DevTools. Installed once. |
-| **`dngo`** | The dev server on your computer. Watches the project, builds the bundle, serves it, and prints the QR code. |
+| **Preview app** | The native iOS and Android app. The development sandbox, plugins, launcher, and DevTools. Installed once. |
+| **CLI** | The dev server on your computer. Watches the project, builds the bundle, serves it, and prints the QR code. |
 
 ```mermaid
 flowchart LR
   editor["Your editor<br/>lib/*.dart"]
-  dngo["dngo start<br/>watch, bundle, serve<br/>QR code and discovery"]
-  phone["DartNative Go<br/>development sandbox<br/>native views"]
+  cli["CLI<br/>dngo start<br/>watch, bundle, serve<br/>QR code and discovery"]
+  phone["Preview app<br/>development sandbox<br/>native views"]
 
-  editor -->|save| dngo
-  dngo -->|bundle| phone
-  phone -->|logs| dngo
+  editor -->|save| cli
+  cli -->|bundle| phone
+  phone -->|logs| cli
 ```
 
 Three people use it:
 
 - **Learners and app developers** try a DartNative UI on a device or simulator, and hand someone a QR code or a URL when the screen is worth opening.
-- **Plugin authors** ship native setup in `build_config.dart` and confirm a package against the shell with `dngo doctor`.
+- **Plugin authors** ship native setup in `build_config.dart` and confirm a package against the preview app with `dngo doctor`.
 - **Contributors** work on the sandbox, the CLI, the bridges, and the host UI in this repository. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Why it exists
