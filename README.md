@@ -36,19 +36,6 @@ You rebuild the shell when the native surface changes. Everyday Dart edits skip 
 
 **[DartNative Go (SDK 1.0-beta)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
 
-## Contents
-
-- [Introduction](#introduction)
-- [Why it exists](#why-it-exists)
-- [Features](#features)
-- [Use](#use)
-  - [Installation and updates](#installation-and-updates)
-  - [Build from source](#build-from-source)
-  - [Run a project](#run-a-project)
-- [Documentation](#documentation)
-- [Attribution](#attribution)
-- [License](#license)
-
 ## Introduction
 
 Two processes share the work.
