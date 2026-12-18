@@ -273,7 +273,7 @@ static void helper_vec_add_all(VmState* vm, int64_t dst_addr, int64_t src_addr) 
 // 1. App-Store-Safe `[[clang::musttail]]` Threaded Interpreter
 // ============================================================================
 
-using Handler = int64_t (*)(
+typedef int64_t (*Handler)(
     uint32_t ins,
     const uint32_t* pc,
     int64_t* regs,
