@@ -28,13 +28,11 @@
 
 ---
 
-DartNative Go is a learning environment and a development sandbox for getting started with DartNative.
+The **shell** is a native iOS and Android app you install once, with the sandbox and this release's plugins inside. **`dngo`** serves your project over Wi-Fi. Save a file and the screen updates, with state still in place.
 
-The **shell** is a native iOS and Android app you install once. It carries the sandbox and the native plugins for this release. **`dngo`** runs on your computer, watches your project, and serves a bundle over Wi-Fi. The phone runs that bundle and draws it with real native views. Save a file and the screen updates, with the app's state still in place.
+Rebuild the shell when native code changes. Everyday Dart edits skip Xcode and Gradle.
 
-You rebuild the shell when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
-
-**DartNative Go 1.0 is in public beta.** The app and the CLI ship together. Install the pair from the same release so the plugin versions match.
+**1.0 is in public beta.** Install the app and the CLI from the same release so the plugin versions match.
 
 ## Contents
 
