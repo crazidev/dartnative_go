@@ -147,13 +147,14 @@ That install is the shell. Run it again when native code or bridges change. Gues
 Release artifacts from a checkout:
 
 ```sh
+dn build appbundle --release --no-tree-shake-icons
 dn build apk --release --no-tree-shake-icons
 dn build ipa
 ```
 
 Icon-font tree shaking stays off in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig). The sandbox creates `IconData` from code points while the guest runs, and a shaken font draws those icons as empty boxes. Keep the flag, and pass `--no-tree-shake-icons` on a release build you invoke yourself.
 
-How CI signs and publishes the IPA and APK is in [docs/ci.md](docs/ci.md).
+How CI signs and publishes the IPA, AAB, and APK is in [docs/ci.md](docs/ci.md).
 
 **CLI from this checkout**
 

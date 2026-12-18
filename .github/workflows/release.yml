@@ -2,9 +2,10 @@ name: Release
 
 # Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1`, or trigger
 # manually via `workflow_dispatch`:
-#   1. builds the unsigned iPhone IPA (`ios.yml`) and release-signed universal
-#      APK (`android.yml`) in parallel — skipping either if its asset is already
-#      attached to the GitHub Release (draft or published) or skipped manually.
+#   1. builds the unsigned iPhone IPA (`ios.yml`) and release-signed AAB plus
+#      universal APK packaged from that AAB (`android.yml`) in parallel —
+#      skipping either if its asset is already attached to the GitHub Release
+#      (draft or published) or skipped manually.
 #   2. builds only the missing CLI archives (`cli.yml`) after app builds finish,
 #      combining linux-x64 and linux-arm64 onto one Linux runner.
 #   3. creates or updates the GitHub Release titled `DartNative Go (SDK <version>)`.
@@ -39,6 +40,21 @@ on:
         required: false
         default: false
         type: boolean
+      skip_play_upload:
+        description: Skip uploading the signed AAB to Google Play
+        required: false
+        default: false
+        type: boolean
+      play_track:
+        description: Play track for the AAB upload
+        required: false
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
 
 permissions:
   contents: write
@@ -123,6 +139,7 @@ jobs:
 
           ipa_name = f"dngo-{tag}-unsigned.ipa"
           apk_name = f"dngo-{tag}-universal.apk"
+          aab_name = f"dngo-{tag}.aab"
           cli_map = [
               ("linux-arm64", "dngo-linux-arm64.tar.gz"),
               ("linux-x64", "dngo-linux-x64.tar.gz"),
@@ -133,7 +150,9 @@ jobs:
           ]
 
           run_ios = (not skip_ios) and (ipa_name not in existing)
-          run_android = (not skip_android) and (apk_name not in existing)
+          run_android = (not skip_android) and (
+              apk_name not in existing or aab_name not in existing
+          )
           missing_cli = [name for name, asset in cli_map if asset not in existing]
           run_cli = (not skip_cli) and bool(missing_cli)
 
@@ -157,12 +176,14 @@ jobs:
     secrets: inherit
 
   android:
-    name: Signed APK
+    name: Signed AAB and APK
     needs: guard
     if: needs.guard.outputs.run_android == 'true'
     uses: ./.github/workflows/android.yml
     with:
       marketing_version: ${{ needs.guard.outputs.sdk_version }}
+      upload_play: ${{ inputs.skip_play_upload != true }}
+      play_track: ${{ inputs.play_track || 'internal' }}
     secrets: inherit
 
   cli:
@@ -210,6 +231,8 @@ jobs:
           IPA_FILENAME: ${{ needs.ios.outputs.ipa_filename }}
           APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
           APK_FILENAME: ${{ needs.android.outputs.apk_filename }}
+          AAB_ARTIFACT: ${{ needs.android.outputs.aab_artifact }}
+          AAB_FILENAME: ${{ needs.android.outputs.aab_filename }}
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
@@ -217,6 +240,7 @@ jobs:
 
           ipa="dngo-${TAG}-unsigned.ipa"
           apk="dngo-${TAG}-universal.apk"
+          aab="dngo-${TAG}.aab"
           assets=()
 
           if [ "$IOS_RESULT" = "success" ]; then
@@ -239,7 +263,7 @@ jobs:
 
           if [ "$ANDROID_RESULT" = "success" ]; then
             if [ "$SIGNED" != "true" ]; then
-              echo "::error::The APK is not signed with the release keystore."
+              echo "::error::The Android build is not signed with the release keystore."
               exit 1
             fi
             apk_src="dist/${APK_ARTIFACT}/${APK_FILENAME}"
@@ -250,6 +274,14 @@ jobs:
             fi
             mv "$apk_src" "out/$apk"
             assets+=("out/$apk")
+            aab_src="dist/${AAB_ARTIFACT}/${AAB_FILENAME}"
+            if [ ! -f "$aab_src" ]; then
+              echo "::error::AAB not found at $aab_src"
+              find dist -type f -print
+              exit 1
+            fi
+            mv "$aab_src" "out/$aab"
+            assets+=("out/$aab")
           fi
 
           # Collect all newly built CLI archives.
@@ -269,7 +301,7 @@ jobs:
           (
             cd out
             sum_inputs=()
-            for file in "$ipa" "$apk" dngo-*.tar.gz dngo-*.zip; do
+            for file in "$ipa" "$apk" "$aab" dngo-*.tar.gz dngo-*.zip; do
               [ -f "$file" ] && sum_inputs+=("$file")
             done
             if [ "${#sum_inputs[@]}" -gt 0 ]; then
@@ -311,6 +343,7 @@ jobs:
             echo "| :--- | :--- | :--- |"
             echo "| **iOS** | ${ios_install} | [\`${ipa}\`](${base_dl}/${ipa}) |"
             echo "| **Android** | Download and install the universal APK | [\`${apk}\`](${base_dl}/${apk}) |"
+            echo "| **Android Play** | Signed App Bundle | [\`${aab}\`](${base_dl}/${aab}) |"
             echo ""
             echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android)."
             echo ""

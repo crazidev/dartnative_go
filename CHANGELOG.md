@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Android CI builds a Play App Bundle first.** The universal APK is packaged
+  from that AAB with bundletool. Manual Android runs and `v*` releases can
+  upload the signed AAB to a chosen Play track (`internal`, `alpha`, `beta`,
+  or `production`) and reupload a previous run's AAB without rebuilding.
 - **Agentic remote control is off by default.** Screenshot, agent banner,
   notify, log pull, and HTTP reload/restart stay in the tree but the dev
   server returns `403 agentic_control_disabled` and the shell hides those

@@ -1,16 +1,20 @@
 name: Android
 
-# Builds a universal 64-bit release APK (`arm64-v8a` + `x86_64`, matching the
-# Android ABIs shipped by DartNative) on Linux, with an optional
-# `workflow_dispatch` toggle (`build_aab`) to also produce a Google Play App
-# Bundle (`.aab`).
+# Builds a Google Play App Bundle (`.aab`) on Linux, then packages the
+# universal 64-bit release APK (`arm64-v8a` + `x86_64`) from that bundle with
+# bundletool.
 #
 # Release signing uses four repository secrets (`ANDROID_KEYSTORE_BASE64`,
 # `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`)
 # written to a temporary `android/key.properties` for the build and scrubbed
 # afterwards. When none of the signing secrets are configured (for example on a
 # fork PR or before signing is set up), Gradle falls back to the debug keystore
-# and the artifact is labelled `-debug-signed`.
+# and the artifacts are labelled `-debug-signed`.
+#
+# A manual run can upload the signed AAB to a Play track (`internal`, `alpha`,
+# `beta`, or `production`) with `PLAY_SERVICE_ACCOUNT_JSON`. Set
+# `reupload_run_id` to upload a previously built AAB again without rebuilding.
+# Pull requests and `main` builds publish GitHub artifacts only.
 #
 # A push to `main` does not build directly: it starts the `Tests` workflow, and
 # this workflow runs only after that succeeds (see `workflow_run` below).
@@ -18,7 +22,7 @@ name: Android
 # Tagged releases stamp `versionName` with the tag minus `v` (`v10.0` →
 # SDK 10.0), the same value AppDrop shows, and require the release keystore.
 # `DN_RELEASE` stays the `dn` toolchain pin. `release.yml` attaches the APK
-# to the GitHub Release.
+# and AAB to the GitHub Release and uploads the AAB to the chosen Play track.
 #
 # See docs/ci.md for the required secrets and keystore setup instructions.
 
@@ -37,11 +41,16 @@ on:
         description: Android versionName (defaults to pubspec.yaml version)
         required: false
         type: string
-      build_aab:
-        description: Also build a Google Play App Bundle (.aab)
+      upload_play:
+        description: Upload the signed AAB to Google Play
         required: false
         default: false
         type: boolean
+      play_track:
+        description: Play track for the upload (internal, alpha, beta, or production)
+        required: false
+        default: internal
+        type: string
     outputs:
       apk_artifact:
         description: Actions artifact that holds the universal APK
@@ -49,8 +58,14 @@ on:
       apk_filename:
         description: APK filename inside that artifact
         value: ${{ jobs.build.outputs.apk_filename }}
+      aab_artifact:
+        description: Actions artifact that holds the Play App Bundle
+        value: ${{ jobs.build.outputs.aab_artifact }}
+      aab_filename:
+        description: AAB filename inside that artifact
+        value: ${{ jobs.build.outputs.aab_filename }}
       signed:
-        description: true when the release keystore signed the APK
+        description: true when the release keystore signed the AAB and APK
         value: ${{ jobs.build.outputs.signed }}
       sdk_version:
         description: versionName stamped on a release (tag without v)
@@ -65,11 +80,25 @@ on:
         description: Android versionName (defaults to pubspec.yaml version)
         required: false
         type: string
-      build_aab:
-        description: Also build a Google Play App Bundle (.aab)
+      upload_play:
+        description: Upload the signed AAB to Google Play
         required: false
-        default: false
+        default: true
         type: boolean
+      play_track:
+        description: Play track for the upload
+        required: false
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      reupload_run_id:
+        description: Previous Android run ID whose signed AAB should be uploaded again without rebuilding
+        required: false
+        type: string
   # Gate `main` builds on the Linux test workflow: a red `Tests` run on `main`
   # never produces an Android build.
   workflow_run:
@@ -91,6 +120,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -116,19 +146,25 @@ env:
   # DartNative 1.10.1 Gradle plugin (`FlutterExtension.kt`).
   ANDROID_COMPILE_SDK: "36"
   ANDROID_NDK_VERSION: "28.2.13676358"
+  PLAY_PACKAGE_NAME: com.beatcodestudio.dngo
+  PLAY_TRACK: ${{ inputs.play_track || 'internal' }}
+  BUNDLETOOL_VERSION: "1.18.3"
+  BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
 
 jobs:
   build:
-    name: Build universal APK
+    name: Build AAB and universal APK
     # A `workflow_run` trigger fires on completion whether the tests passed or
-    # failed; only a green run may build.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    # failed; only a green run may build. A reupload dispatch skips the rebuild.
+    if: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'workflow_dispatch' || inputs.reupload_run_id == '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     outputs:
       apk_artifact: ${{ steps.apk.outputs.artifact_name }}
       apk_filename: ${{ steps.apk.outputs.filename }}
+      aab_artifact: ${{ steps.aab.outputs.artifact_name }}
+      aab_filename: ${{ steps.aab.outputs.filename }}
       signed: ${{ steps.signing.outputs.signed }}
       build_number: ${{ env.BUILD_NUMBER }}
       sdk_version: ${{ steps.sdk.outputs.sdk }}
@@ -175,6 +211,13 @@ jobs:
           if [ -n "${BUILD_NAME:-}" ]; then
             echo "Android versionName override: $BUILD_NAME"
           fi
+          case "$PLAY_TRACK" in
+            internal|alpha|beta|production) ;;
+            *)
+              echo "::error::play_track ('$PLAY_TRACK') must be internal, alpha, beta, or production."
+              exit 1
+              ;;
+          esac
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -398,28 +441,23 @@ jobs:
       - name: Precache Android engine artifacts
         run: dn precache --android
 
-      # Builds a single universal APK containing DartNative's supported 64-bit
-      # Android ABIs (`arm64-v8a` for phones/ARM emulators and `x86_64` for
-      # x86_64 emulators, no --split-per-abi). Icon tree-shaking is disabled
-      # because interpreted guest code constructs IconData at runtime.
-      - name: Build universal release APK
+      # Icon tree-shaking is disabled because interpreted guest code constructs
+      # IconData at runtime. The universal APK is packaged from this bundle.
+      - name: Build Play Store App Bundle (AAB)
+        id: aab
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
-          args=(build apk --release --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          args=(build appbundle --release --no-tree-shake-icons --build-number "$BUILD_NUMBER")
           if [ -n "${BUILD_NAME:-}" ]; then
             args+=(--build-name "$BUILD_NAME")
           fi
           dn "${args[@]}"
 
-      - name: Collect and verify universal APK
-        id: apk
-        env:
-          SIGNED: ${{ steps.signing.outputs.signed }}
-        run: |
-          set -euo pipefail
-          src="build/app/outputs/dn-apk/app-release.apk"
+          src="build/app/outputs/bundle/release/app-release.aab"
           if [ ! -f "$src" ]; then
-            echo "::error::Expected universal APK not found at $src"
+            echo "::error::Expected App Bundle not found at $src"
             find build/app/outputs -maxdepth 4 -type f 2>/dev/null || true
             exit 1
           fi
@@ -430,9 +468,93 @@ jobs:
           fi
           dist_dir="build/app/outputs/dist"
           mkdir -p "$dist_dir"
-          filename="dngo-universal-${BUILD_NUMBER}${suffix}.apk"
+          filename="dngo-${BUILD_NUMBER}${suffix}.aab"
           dest="$dist_dir/$filename"
           cp "$src" "$dest"
+          (cd "$dist_dir" && sha256sum "$filename" > "${filename}.sha256")
+          sha256="$(cut -d' ' -f1 "${dest}.sha256")"
+          size="$(ls -lh "$dest" | awk '{print $5}')"
+
+          echo "path=$dest" >> "$GITHUB_OUTPUT"
+          echo "sha256_path=${dest}.sha256" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=dngo-android-aab-${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          ls -lh "$dest" "${dest}.sha256"
+
+      - name: Package universal APK from the AAB
+        id: apk
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          AAB_PATH: ${{ steps.aab.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          bundletool="$RUNNER_TEMP/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          curl -fsSL --retry 3 --retry-all-errors \
+            -o "$bundletool" \
+            "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+          echo "${BUNDLETOOL_SHA256}  ${bundletool}" | sha256sum -c -
+
+          if [ "$SIGNED" = "true" ]; then
+            ks="$RUNNER_TEMP/upload-keystore.jks"
+            ks_pass="$ANDROID_KEYSTORE_PASSWORD"
+            ks_alias="$ANDROID_KEY_ALIAS"
+            key_pass="$ANDROID_KEY_PASSWORD"
+          else
+            mkdir -p "$HOME/.android"
+            ks="$HOME/.android/debug.keystore"
+            if [ ! -f "$ks" ]; then
+              keytool -genkeypair -v \
+                -keystore "$ks" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            ks_pass="android"
+            ks_alias="androiddebugkey"
+            key_pass="android"
+          fi
+
+          ks_pass_file="$RUNNER_TEMP/bundletool-ks.pass"
+          key_pass_file="$RUNNER_TEMP/bundletool-key.pass"
+          umask 077
+          printf '%s' "$ks_pass" > "$ks_pass_file"
+          printf '%s' "$key_pass" > "$key_pass_file"
+
+          apks="$RUNNER_TEMP/dngo-universal.apks"
+          java -jar "$bundletool" build-apks \
+            --bundle="$AAB_PATH" \
+            --output="$apks" \
+            --mode=universal \
+            --overwrite \
+            --ks="$ks" \
+            --ks-pass="file:${ks_pass_file}" \
+            --ks-key-alias="$ks_alias" \
+            --key-pass="file:${key_pass_file}"
+          rm -f "$ks_pass_file" "$key_pass_file"
+
+          suffix=""
+          if [ "$SIGNED" != "true" ]; then
+            suffix="-debug-signed"
+          fi
+          dist_dir="build/app/outputs/dist"
+          mkdir -p "$dist_dir"
+          filename="dngo-universal-${BUILD_NUMBER}${suffix}.apk"
+          dest="$dist_dir/$filename"
+          if ! unzip -Z1 "$apks" | grep -qx 'universal.apk'; then
+            echo "::error::bundletool did not produce universal.apk inside $apks"
+            unzip -Z1 "$apks" || true
+            exit 1
+          fi
+          unzip -p "$apks" universal.apk > "$dest"
 
           # Verify the APK is universal across DartNative's 64-bit Android ABIs
           # (DartNative ships arm64-v8a + x86_64, not 32-bit armeabi-v7a).
@@ -448,7 +570,6 @@ jobs:
             esac
           done
 
-          # Verify APK signature with apksigner and print the signing cert info.
           apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -1)"
           if [ -n "${apksigner:-}" ]; then
             "$apksigner" verify --print-certs "$dest"
@@ -496,46 +617,15 @@ jobs:
           echo "size=$size" >> "$GITHUB_OUTPUT"
           ls -lh "$dest" "${dest}.sha256"
 
-      - name: Build Play Store App Bundle (AAB)
-        if: ${{ inputs.build_aab == true }}
-        id: aab
-        env:
-          SIGNED: ${{ steps.signing.outputs.signed }}
-        run: |
-          set -euo pipefail
-          args=(build appbundle --release --no-tree-shake-icons --build-number "$BUILD_NUMBER")
-          if [ -n "${BUILD_NAME:-}" ]; then
-            args+=(--build-name "$BUILD_NAME")
-          fi
-          dn "${args[@]}"
-
-          src="build/app/outputs/bundle/release/app-release.aab"
-          if [ ! -f "$src" ]; then
-            echo "::error::Expected App Bundle not found at $src"
-            find build/app/outputs -maxdepth 4 -type f 2>/dev/null || true
-            exit 1
-          fi
-
-          suffix=""
-          if [ "$SIGNED" != "true" ]; then
-            suffix="-debug-signed"
-          fi
-          dist_dir="build/app/outputs/dist"
-          mkdir -p "$dist_dir"
-          filename="dngo-${BUILD_NUMBER}${suffix}.aab"
-          dest="$dist_dir/$filename"
-          cp "$src" "$dest"
-          (cd "$dist_dir" && sha256sum "$filename" > "${filename}.sha256")
-          sha256="$(cut -d' ' -f1 "${dest}.sha256")"
-          size="$(ls -lh "$dest" | awk '{print $5}')"
-
-          echo "path=$dest" >> "$GITHUB_OUTPUT"
-          echo "sha256_path=${dest}.sha256" >> "$GITHUB_OUTPUT"
-          echo "filename=$filename" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=dngo-android-aab-${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
-          echo "size=$size" >> "$GITHUB_OUTPUT"
-          ls -lh "$dest" "${dest}.sha256"
+      - name: Upload Play Store App Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.aab.outputs.artifact_name }}
+          path: |
+            ${{ steps.aab.outputs.path }}
+            ${{ steps.aab.outputs.sha256_path }}
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload universal APK
         uses: actions/upload-artifact@v4
@@ -547,16 +637,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Play Store App Bundle
-        if: ${{ inputs.build_aab == true }}
-        uses: actions/upload-artifact@v4
+      - name: Upload AAB to Google Play
+        if: ${{ inputs.upload_play == true }}
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          AAB_PATH: ${{ steps.aab.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [ "$SIGNED" != "true" ]; then
+            echo "::error::Play uploads require the release keystore."
+            exit 1
+          fi
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set. Add the Play service account JSON as a repository secret (see docs/ci.md)."
+            exit 1
+          fi
+          echo "Uploading $AAB_PATH to Play track '$PLAY_TRACK'."
+
+      - name: Publish AAB to the chosen Play track
+        if: ${{ inputs.upload_play == true }}
+        uses: r0adkll/upload-google-play@v1.1.5
         with:
-          name: ${{ steps.aab.outputs.artifact_name }}
-          path: |
-            ${{ steps.aab.outputs.path }}
-            ${{ steps.aab.outputs.sha256_path }}
-          if-no-files-found: error
-          retention-days: 14
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PLAY_PACKAGE_NAME }}
+          releaseFiles: ${{ steps.aab.outputs.path }}
+          tracks: ${{ env.PLAY_TRACK }}
+          status: completed
+          releaseName: ${{ env.BUILD_NAME || env.BUILD_NUMBER }}
 
       - name: Summary
         env:
@@ -568,9 +676,10 @@ jobs:
           AAB_FILENAME: ${{ steps.aab.outputs.filename }}
           AAB_SIZE: ${{ steps.aab.outputs.size }}
           AAB_SHA256: ${{ steps.aab.outputs.sha256 }}
+          UPLOAD_PLAY: ${{ inputs.upload_play }}
         run: |
           {
-            echo "### Android Universal Build"
+            echo "### Android AAB and universal APK"
             echo ""
             if [ "$SIGNED" = "true" ]; then
               echo "- Signing: **release keystore**"
@@ -583,11 +692,14 @@ jobs:
             fi
             echo "- DartNative toolchain: \`$DN_RELEASE\`"
             echo "- ABIs: \`$APK_ABIS\`"
-            echo "- APK: \`$APK_FILENAME\` ($APK_SIZE)"
-            echo "- SHA-256: \`$APK_SHA256\`"
-            if [ -n "${AAB_FILENAME:-}" ]; then
-              echo "- AAB: \`$AAB_FILENAME\` ($AAB_SIZE)"
-              echo "- AAB SHA-256: \`$AAB_SHA256\`"
+            echo "- AAB: \`$AAB_FILENAME\` ($AAB_SIZE)"
+            echo "- AAB SHA-256: \`$AAB_SHA256\`"
+            echo "- APK packaged from AAB: \`$APK_FILENAME\` ($APK_SIZE)"
+            echo "- APK SHA-256: \`$APK_SHA256\`"
+            if [ "$UPLOAD_PLAY" = "true" ]; then
+              echo "- Play track: \`$PLAY_TRACK\`"
+            else
+              echo "- Play upload: skipped"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -596,6 +708,94 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks"
+          rm -f android/key.properties "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/bundletool-all-${BUNDLETOOL_VERSION}.jar" "$RUNNER_TEMP/dngo-universal.apks" "$RUNNER_TEMP/bundletool-ks.pass" "$RUNNER_TEMP/bundletool-key.pass"
           rm -f ~/.gradle/caches/modules-2/modules-2.lock
           rm -rf ~/.gradle/caches/*/plugin-resolution
+
+  reupload:
+    name: Reupload AAB to Play
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.reupload_run_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate reupload inputs
+        env:
+          REUPLOAD_RUN_ID: ${{ inputs.reupload_run_id }}
+          UPLOAD_PLAY: ${{ inputs.upload_play }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$REUPLOAD_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::reupload_run_id ('$REUPLOAD_RUN_ID') must be a workflow run ID."
+            exit 1
+          fi
+          if [ "$UPLOAD_PLAY" != "true" ]; then
+            echo "::error::Reupload requires upload_play=true."
+            exit 1
+          fi
+          case "$PLAY_TRACK" in
+            internal|alpha|beta|production) ;;
+            *)
+              echo "::error::play_track ('$PLAY_TRACK') must be internal, alpha, beta, or production."
+              exit 1
+              ;;
+          esac
+
+      - name: Download the previous AAB artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.reupload_run_id }}
+          github-token: ${{ github.token }}
+          pattern: dngo-android-aab-*
+          path: reupload
+          merge-multiple: true
+
+      - name: Select the signed AAB
+        id: aab
+        run: |
+          set -euo pipefail
+          mapfile -t aabs < <(find reupload -type f -name '*.aab' | sort)
+          if [ "${#aabs[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one AAB in run ${{ inputs.reupload_run_id }}, found ${#aabs[@]}."
+            find reupload -type f -print || true
+            exit 1
+          fi
+          aab="${aabs[0]}"
+          case "$aab" in
+            *-debug-signed.aab)
+              echo "::error::Refusing to upload a debug-signed AAB to Google Play."
+              exit 1
+              ;;
+          esac
+          echo "path=$aab" >> "$GITHUB_OUTPUT"
+          ls -lh "$aab"
+
+      - name: Confirm the Play service account secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set. Add the Play service account JSON as a repository secret (see docs/ci.md)."
+            exit 1
+          fi
+          echo "Reuploading ${{ steps.aab.outputs.path }} to Play track '$PLAY_TRACK'."
+
+      - name: Publish the existing AAB to the chosen Play track
+        uses: r0adkll/upload-google-play@v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PLAY_PACKAGE_NAME }}
+          releaseFiles: ${{ steps.aab.outputs.path }}
+          tracks: ${{ env.PLAY_TRACK }}
+          status: completed
+          releaseName: reupload-${{ inputs.reupload_run_id }}
+
+      - name: Summary
+        run: |
+          {
+            echo "### Play reupload"
+            echo ""
+            echo "- Source run: \`${{ inputs.reupload_run_id }}\`"
+            echo "- AAB: \`${{ steps.aab.outputs.path }}\`"
+            echo "- Play track: \`$PLAY_TRACK\`"
+          } >> "$GITHUB_STEP_SUMMARY"
