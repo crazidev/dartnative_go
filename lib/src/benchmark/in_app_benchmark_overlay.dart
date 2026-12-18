@@ -48,6 +48,14 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
   List<_BenchRow> _rows = const [];
   double _overallGeomean = 0;
   Map<String, double> _catGeomeans = const {};
+  final List<String> _logs = <String>[];
+
+  void _log(String msg) {
+    if (!mounted) return;
+    setState(() {
+      _logs.add(msg);
+    });
+  }
 
   @override
   void initState() {
@@ -59,11 +67,15 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
     setState(() {
       _running = true;
       _error = null;
+      _rows = const [];
+      _logs.clear();
       _status = 'Running Native AOT suite...';
     });
+    _log('[bench] NativeVmFfi.isAvailable = ${NativeVmFfi.isAvailable}');
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     try {
+      _log('[bench] Running Native AOT (22 workloads)...');
       final aotRaw = runSuiteAsJson(
         warmupMs: 60,
         minSampleMs: 20,
@@ -71,14 +83,17 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       );
       final aotMap = jsonDecode(aotRaw) as Map<String, dynamic>;
       final aotList = (aotMap['results'] as List).cast<Map<String, dynamic>>();
+      _log('[bench] Native AOT done (${aotList.length} results)');
 
       if (!mounted) return;
       setState(() => _status = 'Decoding AST bundle & running Go VM...');
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       final bytes = loadEmbeddedBenchmarkAstBytes();
+      _log('[bench] Embedded AST bundle: ${bytes.length} bytes');
       final bundle = AstBundle.fromZip(bytes);
       final runner = D4rtRunner();
+      _log('[bench] Running Go VM (runBenchmarksJson)...');
       final goRaw = runner.executeBundleAs<String>(
         bundle,
         name: 'runBenchmarksJson',
@@ -86,6 +101,7 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       );
       final goMap = jsonDecode(goRaw) as Map<String, dynamic>;
       final goList = (goMap['results'] as List).cast<Map<String, dynamic>>();
+      _log('[bench] Go VM done (${goList.length} results)');
 
       final goByName = <String, Map<String, dynamic>>{
         for (final r in goList) r['name'] as String: r,
@@ -131,7 +147,9 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
         _running = false;
         _status = 'Done (${rows.length} benchmarks)';
       });
+      _log('[bench] Overall Go/AOT: ${_overallGeomean.toStringAsFixed(2)}x');
     } catch (e, st) {
+      _log('[bench] ERROR: $e');
       if (!mounted) return;
       setState(() {
         _running = false;
@@ -144,191 +162,276 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
   Widget build(BuildContext context) {
     if (_dismissed) return widget.child;
     final allOk = _rows.isNotEmpty && _rows.every((r) => r.checksumOk);
+    final vmOk = NativeVmFfi.isAvailable;
     return Stack(
       children: [
         widget.child,
         Positioned.fill(
-          child: SafeArea(
-            child: Container(
-              color: const Color(0xF5111318),
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'DartNative Go — Real Device Benchmark',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: _running ? null : _runBenchmarks,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2563EB),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Re-run',
+          child: Container(
+            color: const Color(0xFF111318),
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'DartNative Go — Real Device Benchmark',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
                               decoration: TextDecoration.none,
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () => setState(() => _dismissed = true),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF334155),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'Close',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              decoration: TextDecoration.none,
+                        GestureDetector(
+                          onTap: _running ? null : _runBenchmarks,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2563EB),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Re-run',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.none,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _running
-                        ? _status
-                        : 'Overall Go/AOT: ${_overallGeomean.toStringAsFixed(2)}x  |  '
-                            'Checksums: ${allOk ? "ALL PASS" : "MISMATCH"}',
-                    style: TextStyle(
-                      color: allOk ? const Color(0xFF4ADE80) : const Color(0xFFFACC15),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      decoration: TextDecoration.none,
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => setState(() => _dismissed = true),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF334155),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Close',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  if (_catGeomeans.isNotEmpty) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
-                      _catGeomeans.entries
-                          .map((e) => '${e.key}: ${e.value.toStringAsFixed(2)}x')
-                          .join('  •  '),
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 11,
+                      'Tier 2 C++ VM (d4rt_vm): ${vmOk ? "ACTIVE" : "INACTIVE (Tier 1 only)"}',
+                      style: TextStyle(
+                        color: vmOk ? const Color(0xFF4ADE80) : const Color(0xFFF87171),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                         decoration: TextDecoration.none,
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 10),
-                  if (_error != null)
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: Color(0xFFF87171),
-                            fontSize: 11,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _rows.length,
-                        itemBuilder: (context, i) {
-                          final r = _rows[i];
-                          return Container(
-                            padding: const EdgeInsets.symmetric(vertical: 5),
-                            decoration: const BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(color: Color(0xFF1E293B)),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 4,
-                                  child: Text(
-                                    r.name,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${r.aotUs.toStringAsFixed(0)}µs',
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                      color: Color(0xFF94A3B8),
-                                      fontSize: 11,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${r.goUs.toStringAsFixed(0)}µs',
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${r.ratio.toStringAsFixed(1)}x ${r.checksumOk ? "✓" : "✗"}',
-                                    textAlign: TextAlign.right,
-                                    style: TextStyle(
-                                      color: r.checksumOk
-                                          ? (r.ratio <= 2.5
-                                              ? const Color(0xFF4ADE80)
-                                              : const Color(0xFF38BDF8))
-                                          : const Color(0xFFF87171),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                    const SizedBox(height: 4),
+                    Text(
+                      _running
+                          ? _status
+                          : 'Overall Go/AOT: ${_overallGeomean.toStringAsFixed(2)}x  |  '
+                              'Checksums: ${allOk ? "ALL PASS" : "MISMATCH"}',
+                      style: TextStyle(
+                        color: allOk ? const Color(0xFF4ADE80) : const Color(0xFFFACC15),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.none,
                       ),
                     ),
-                ],
+                    if (_catGeomeans.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _catGeomeans.entries
+                            .map((e) => '${e.key}: ${e.value.toStringAsFixed(2)}x')
+                            .join('  •  '),
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 11,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0B0D11),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF1E293B)),
+                      ),
+                      child: Text(
+                        _logs.join('\n'),
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_error != null)
+                      Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: Color(0xFFF87171),
+                          fontSize: 11,
+                          decoration: TextDecoration.none,
+                        ),
+                      )
+                    else ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: Color(0xFF334155)),
+                          ),
+                        ),
+                        child: const Row(
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: Text(
+                                'Benchmark',
+                                style: TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                'AOT',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                'Go',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                'Go/AOT',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (final r in _rows)
+                        Container(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: Color(0xFF1E293B)),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 4,
+                                child: Text(
+                                  r.name,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '${r.aotUs.toStringAsFixed(0)}µs',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    color: Color(0xFF94A3B8),
+                                    fontSize: 11,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '${r.goUs.toStringAsFixed(0)}µs',
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  '${r.ratio.toStringAsFixed(1)}x ${r.checksumOk ? "✓" : "✗"}',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    color: r.checksumOk
+                                        ? (r.ratio <= 2.5
+                                            ? const Color(0xFF4ADE80)
+                                            : const Color(0xFF38BDF8))
+                                        : const Color(0xFFF87171),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),

@@ -177,6 +177,7 @@ class NativeVmFfi {
         '${Directory.current.path}/third_party/tom_d4rt_ast/native/libd4rt_vm.so',
       ],
       if (Platform.isMacOS || Platform.isIOS) ...[
+        'd4rt_vm.framework/d4rt_vm',
         'libd4rt_vm.dylib',
         'third_party/tom_d4rt_ast/native/libd4rt_vm.dylib',
       ],
