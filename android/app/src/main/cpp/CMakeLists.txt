@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18.1)
 project(d4rt_vm LANGUAGES CXX)
 
 add_library(d4rt_vm SHARED
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/tom_d4rt_ast/native/d4rt_vm.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../third_party/tom_d4rt_ast/native/d4rt_vm.cpp
 )
 
 set_target_properties(d4rt_vm PROPERTIES
