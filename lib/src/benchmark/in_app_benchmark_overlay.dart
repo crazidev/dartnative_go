@@ -2,11 +2,10 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dartnative/dartnative.dart';
+import 'package:dn_interpreter_benchmarks/suite.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 
-// ignore: avoid_relative_lib_imports
-import '../../../benchmarks/interpreter/lib/suite.dart';
-import '../../../tool/benchmarks_ast_bundle_data.g.dart';
+import 'benchmarks_ast_bundle_data.g.dart';
 
 /// Temporary in-app benchmark overlay for real-device AOT vs Go verification.
 /// Remove this file and its 2-line hook in `lib/main.dart` once confirmed.
@@ -82,10 +81,8 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       final goRaw = runner.executeBundle(
         bundle,
         entryPoint: 'package:dn_interpreter_benchmarks/main.dart',
-        args: <String>[
-          '--warmup-ms=60',
-          '--sample-ms=20',
-          '--samples=5',
+        positionalArgs: <Object?>[
+          <String>['--warmup-ms=60', '--sample-ms=20', '--samples=5'],
         ],
       ) as String;
       final goMap = jsonDecode(goRaw) as Map<String, dynamic>;
