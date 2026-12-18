@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -78,13 +79,20 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       final bytes = loadEmbeddedBenchmarkAstBytes();
       final bundle = AstBundle.fromZip(bytes);
       final runner = D4rtRunner();
-      final goRaw = runner.executeBundle(
-        bundle,
-        entryPoint: 'package:dn_interpreter_benchmarks/main.dart',
-        positionalArgs: <Object?>[
-          <String>['--warmup-ms=60', '--sample-ms=20', '--samples=5'],
-        ],
-      ) as String;
+      final outBuf = StringBuffer();
+      runZoned(
+        () => runner.executeBundle(
+          bundle,
+          entryPoint: 'package:dn_interpreter_benchmarks/main.dart',
+          positionalArgs: <Object?>[
+            <String>['--warmup-ms=60', '--sample-ms=20', '--samples=5'],
+          ],
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => outBuf.writeln(line),
+        ),
+      );
+      final goRaw = outBuf.toString().trim();
       final goMap = jsonDecode(goRaw) as Map<String, dynamic>;
       final goList = (goMap['results'] as List).cast<Map<String, dynamic>>();
 
