@@ -75,7 +75,7 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       setState(() => _status = 'Decoding AST bundle & running Go VM...');
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      final bytes = base64Decode(benchmarksAstBundleBase64);
+      final bytes = loadEmbeddedBenchmarkAstBytes();
       final bundle = AstBundle.fromZip(bytes);
       final runner = D4rtRunner();
       final goRaw = runner.executeBundle(
