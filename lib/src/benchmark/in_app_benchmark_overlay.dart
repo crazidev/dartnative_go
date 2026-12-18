@@ -79,20 +79,11 @@ class _InAppBenchmarkGateState extends State<InAppBenchmarkGate> {
       final bytes = loadEmbeddedBenchmarkAstBytes();
       final bundle = AstBundle.fromZip(bytes);
       final runner = D4rtRunner();
-      final outBuf = StringBuffer();
-      runZoned(
-        () => runner.executeBundle(
-          bundle,
-          entryPoint: 'package:dn_interpreter_benchmarks/main.dart',
-          positionalArgs: <Object?>[
-            <String>['--warmup-ms=60', '--sample-ms=20', '--samples=5'],
-          ],
-        ),
-        zoneSpecification: ZoneSpecification(
-          print: (self, parent, zone, line) => outBuf.writeln(line),
-        ),
+      final goRaw = runner.executeBundleAs<String>(
+        bundle,
+        name: 'runBenchmarksJson',
+        positionalArgs: <Object?>['', 60, 20, 5],
       );
-      final goRaw = outBuf.toString().trim();
       final goMap = jsonDecode(goRaw) as Map<String, dynamic>;
       final goList = (goMap['results'] as List).cast<Map<String, dynamic>>();
 
