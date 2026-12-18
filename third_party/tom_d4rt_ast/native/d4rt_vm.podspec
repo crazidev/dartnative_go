@@ -8,7 +8,6 @@ Pod::Spec.new do |s|
   s.source           = { :path => '.' }
   s.platform         = :ios, '16.1'
   s.source_files     = 'd4rt_vm.cpp'
-  s.static_framework = true
   s.pod_target_xcconfig = {
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     'GCC_OPTIMIZATION_LEVEL' => '3',
