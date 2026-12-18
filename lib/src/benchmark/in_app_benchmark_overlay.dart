@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:dartnative/dartnative.dart';
 import 'package:dn_interpreter_benchmarks/suite.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
+import 'package:tom_d4rt_ast/src/runtime/native_vm_ffi_stub.dart'
+    if (dart.library.ffi) 'package:tom_d4rt_ast/src/runtime/native_vm_ffi_io.dart';
 
 import 'benchmarks_ast_bundle_data.g.dart';
 
