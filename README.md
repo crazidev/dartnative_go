@@ -34,7 +34,7 @@ The **shell** is a native iOS and Android app you install once. **`dngo`** serve
 
 You rebuild the shell when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
 
-**DartNative Go 1.0 is in public beta.** The app and the CLI ship together. Install the pair from the same release so the plugin versions match.
+**[DartNative Go (SDK 1.0-beta)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
 
 ## Contents
 
@@ -42,7 +42,7 @@ You rebuild the shell when the native surface changes. Everyday Dart edits skip 
 - [Why it exists](#why-it-exists)
 - [Features](#features)
 - [Use](#use)
-  - [Download](#download)
+  - [Installation and updates](#installation-and-updates)
   - [Build from source](#build-from-source)
   - [Run a project](#run-a-project)
 - [Documentation](#documentation)
@@ -93,49 +93,47 @@ DartNative Go is that environment for DartNative. It is a development sandbox fo
 
 ## Use
 
-Install the released app and CLI, or build the shell from this repository. Then point `dngo` at a DartNative project.
+Install the preview app and the CLI from the [current release](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta), or build the shell from this repository. Then point `dngo` at a DartNative project.
 
-### Download
+### Installation and updates
 
-The current public build is the **1.0-beta** pre-release. Pin that version until a stable release is marked Latest on GitHub. The installers refuse to guess when Latest is empty.
+#### 1. Preview app
 
-**CLI, macOS and Linux**
+| Platform | Install / Update | Download |
+| :--- | :--- | :--- |
+| **iOS** | [Install with AppDrop](https://appdrop.app/d/5d4ci6urr3) | [`dngo-v1.0-beta-unsigned.ipa`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-unsigned.ipa) |
+| **Android** | Download and install the universal APK | [`dngo-v1.0-beta-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-universal.apk) |
+
+> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android).
+
+#### 2. CLI
+
+`1.0-beta` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
+
+**Install (macOS / Linux):**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta sh
 ```
 
-**CLI, Windows (PowerShell)**
+**Install (Windows PowerShell):**
 
 ```powershell
 $env:DNGO_VERSION='v1.0-beta'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 ```
 
-When the release includes a checksum, the installer verifies it. The binary is cached under `~/.dngo/versions/` and linked onto your PATH (`%USERPROFILE%\.dngo\bin` on Windows). Open a new terminal, then:
-
-```sh
-dngo version
-dngo use --list
-```
-
-Switch or refresh a cached version without a reinstall:
+**Install or switch to a specific version** (reuses cached versions):
 
 ```sh
 dngo use 1.0-beta
-dngo use 1.0-beta --force
+dngo use --list
 ```
 
-Once a stable release exists, omit `DNGO_VERSION` and the same scripts install Latest. Archives for every OS and CPU are also attached to the [release](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) if you prefer to unpack `dngo` yourself.
+**Update an existing installation:** re-run the install command for your platform, then verify with `dngo version`.
 
-**App**
+#### 3. Supported plugins
 
-| Platform | Install |
-| :--- | :--- |
-| **iOS** | [Install with AppDrop](https://appdrop.app/d/5d4ci6urr3). AppDrop signs the build with the Apple ID of the person installing it. Each published release updates this same link. |
-| **iOS, signing it yourself** | [`dngo-v1.0-beta-unsigned.ipa`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-unsigned.ipa) |
-| **Android** | [`dngo-v1.0-beta-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-universal.apk). Install it directly. A newer APK installs over the existing app. |
-
-Newer tags are listed on the [releases page](https://github.com/crazidev/dartnative_go/releases). Keep the CLI on the same version as the app. Plugin versions for this shell are in [SUPPORTED_PLUGINS.md](SUPPORTED_PLUGINS.md).
+See the full compatibility table in [SUPPORTED_PLUGINS.md](SUPPORTED_PLUGINS.md).
 
 ### Build from source
 
