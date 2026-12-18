@@ -1,129 +1,262 @@
-# dartnative_go
+<p align="center">
+  <img src="assets/dn-logo.png" width="120" alt="DartNative Go">
+</p>
 
-A **dartnative** client runtime and development shell (similar to _Expo Go_ for React Native), powered by `tom_d4rt`. It allows authoring, interpreting, and live hot-reloading multi-file DartNative apps dynamically over Wi-Fi / localhost.
+<h1 align="center">DartNative Go</h1>
 
-> 📖 **Docs**: [Website](website/) · [docs/README.md](docs/README.md) · [Prebuild & plugin `build_config`](docs/prebuild.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+<p align="center">
+  A development sandbox for <a href="https://dartpub.dev">DartNative</a>.<br>
+  Inspired by <a href="https://expo.dev/go">Expo Go</a>: a learning environment for getting started, on a real device.
+</p>
 
-## DartNative Go CLI (`dngo`)
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-111111"></a>
+  <a href="https://github.com/crazidev/dartnative_go/releases"><img alt="Public beta" src="https://img.shields.io/badge/status-public%20beta-111111"></a>
+</p>
 
-The `dngo` CLI is the universal tool to start projects, validate native plugin compatibility, detect assets, and broadcast discovery beacons for the mobile app.
+<p align="center">
+  <a href="#use">Use it</a>
+  &nbsp;·&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
+  &nbsp;·&nbsp;
+  <a href="docs/README.md">Docs</a>
+  &nbsp;·&nbsp;
+  <a href="SUPPORTED_PLUGINS.md">Plugins</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/crazidev/dartnative_go/releases">Releases</a>
+</p>
 
-### Install Globally
+---
 
-Install the standalone `dngo` binary globally so you can use it in any terminal and project:
+## Introduction
 
-```sh
-dart run tool/install_global.dart
+DartNative Go is a learning environment and a development sandbox for getting started with DartNative.
+
+The **preview app** is a native iOS and Android app you install once. The **CLI** serves your project over Wi-Fi. Save a file and the screen updates, with state still in place.
+
+You rebuild the preview app when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
+
+**[DartNative Go (SDK 1.0-beta)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
+
+Two processes share the work.
+
+| | What it does |
+| :--- | :--- |
+| **Preview app** | The native iOS and Android app. The development sandbox, plugins, launcher, and DevTools. Installed once. |
+| **CLI** | The dev server on your computer. Watches the project, builds the bundle, serves it, and prints the QR code. |
+
+```mermaid
+flowchart LR
+  editor["Your editor<br/>lib/*.dart"]
+  cli["CLI<br/>dngo start<br/>watch, bundle, serve<br/>QR code and discovery"]
+  phone["Preview app<br/>development sandbox<br/>native views"]
+
+  editor -->|save| cli
+  cli -->|bundle| phone
+  phone -->|logs| cli
 ```
 
-Once installed, use `dngo` directly anywhere:
+Three people use it:
+
+- **Learners and app developers** try a DartNative UI on a device or simulator, and hand someone a QR code or a URL when the screen is worth opening.
+- **Plugin authors** ship native setup in `build_config.dart` and confirm a package against the preview app with `dngo doctor`.
+- **Contributors** work on the sandbox, the CLI, the bridges, and the host UI in this repository. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Why it exists
+
+Getting started with a native app usually means waiting on a compile. [Expo Go](https://expo.dev/go) showed a simpler start for React Native: one client, already full of native modules, and your project reloads inside it.
+
+DartNative Go is that environment for DartNative. It is a development sandbox for learning the framework and trying an app on a device, before a store build is part of the loop.
+
+## Features
+
+- **A sandbox you install once.** Open a project from the LAN, a QR code, a URL, or a `dartnativego://` link.
+- **Hot reload that keeps state.** Save a file. Providers, widget state, and scroll position stay. `r` reloads. `R` restarts.
+- **Real native UI.** The shell draws native views and runs the plugins it was built with. `dngo doctor` checks that your project matches.
+- **A dev server with a small surface.** `dngo start` rebuilds the bundle, serves assets, prints a QR code, and lists the project in the launcher.
+- **A project that fits.** `dngo create` scaffolds an app this shell can run. `dngo prebuild` syncs `android/` and `ios/` from `dngo.config.dart`.
+- **A preview you can send.** `dngo build preview` writes a bundle any static host can serve. Open that URL in the shell.
+- **DevTools on the device.** Logs, errors, and reload controls sit over the running app.
+
+## Use
+
+Install the preview app and the CLI from the [current release](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta), or build the shell from this repository. Then point `dngo` at a DartNative project.
+
+### Installation and updates
+
+#### 1. Preview app
+
+| Platform | Install / Update | Download |
+| :--- | :--- | :--- |
+| **iOS** | [Install with AppDrop](https://appdrop.app/d/5d4ci6urr3) | [`dngo-v1.0-beta-unsigned.ipa`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-unsigned.ipa) |
+| **Android** | Download and install the universal APK | [`dngo-v1.0-beta-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-universal.apk) |
+
+> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android).
+
+#### 2. CLI
+
+`1.0-beta` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
+
+**Install (macOS / Linux):**
 
 ```sh
-# Start the dev server in any DartNative project
-dngo start
-
-# Check plugin compatibility and assets
-dngo doctor
-
-# Sync android/ and ios/ from dngo.config.dart (and plugin build_config.dart)
-dngo prebuild
-
-# Check versions and supported native plugins
-dngo version
-
-# Build a Vercel/Netlify-ready static preview (AST + assets + manifest)
-dngo build preview
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta sh
 ```
 
-Plugin authors: ship native permissions in a package-root `build_config.dart`.
-See [docs/prebuild.md](docs/prebuild.md).
-
-### Key Features
-
-- **Plugin Version Validation**: Validates that all native plugins in `pubspec.yaml` match the versions compiled into DartNative Go runtime (e.g. `dartnative`, `dartnative_share`, `dartnative_webview` at `^1.0.0`).
-- **DartNative Compatibility Layer**: Built-in bridge support for `package:dartnative/flutter_compat.dart` enabling drop-in compatibility for common DartNative widgets and paradigms.
-- **VS Code Debug Adapter (DAP)**: Start with `dngo start --dap` to enable IDE breakpoints, stepping, variable inspection, and stack trace navigation directly in VS Code.
-- **Asset Detection & Serving**: Auto-discovers app icons and splash screen configurations (`dartnative_splash`), serving them via `/assets/icon.png`, `/assets/splash.png`, and `/manifest.json`.
-- **Port Range & Multi-Port UDP Broadcast**: Automatically finds an available port across a range (`8088..8098`) and broadcasts discovery beacons across the local network so mobile clients can auto-connect.
-- **Terminal QR Code**: Prints an ANSI half-block QR code directly in the terminal for instant mobile camera connection.
-
-## Run it
-
-```sh
-dn pub get
-dn run -d <device-id>
-```
-
-dartnative apps require a license. Subscribe at
-[dartpub.dev/framework](https://dartpub.dev/framework), copy your license key
-(`dnk_...`) from the Framework panel, and configure it once:
-
-```sh
-dn config --license-key dnk_...
-```
-
-After that `dn run` just works, on every platform. (Prefer not to store the
-key? Pass it per run instead: `dn run --dart-define=DN_LICENSE_KEY=dnk_...`.)
-
-Always use **`dn`** for run/build/pub commands — not the underlying SDK CLI.
-
-### Release builds
-
-```sh
-dn build apk
-dn build ipa
-```
-
-The iOS workflow ([`.github/workflows/ios.yml`](.github/workflows/ios.yml))
-builds an unsigned `.ipa` plus a Simulator build and publishes the IPA through
-[AppDrop](https://docs.appdrop.app), which signs it for each installer. See
-[docs/ci.md](docs/ci.md) for the required secrets and how to reproduce the
-build locally.
-
-Pushing a tag publishes a unified GitHub Release titled
-`DartNative Go (SDK <version>)` with the AppDrop link, the unsigned IPA, the
-signed APK, CLI archives for macOS/Linux/Windows, `install.sh`, `install.ps1`,
-and [`SUPPORTED_PLUGINS.md`](SUPPORTED_PLUGINS.md):
-
-```sh
-git tag v1.0
-git push origin v1.0
-```
-
-AppDrop and the APK show SDK `1.0` (the tag without `v`), not the `dn`
-toolchain pin and not the version in `pubspec.yaml`.
-
-Install the CLI:
-
-```sh
-# macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
-```
+**Install (Windows PowerShell):**
 
 ```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+$env:DNGO_VERSION='v1.0-beta'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 ```
 
-Switch or reuse cached CLI versions:
+**Install or switch to a specific version** (reuses cached versions):
 
 ```sh
-dngo use 1.0
+dngo use 1.0-beta
 dngo use --list
 ```
 
-Release apps ship the **full** icon fonts: icon-font tree shaking is disabled
-in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and
-[`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig) because the
-interpreter creates `IconData` from code points in guest code at runtime, and the
-shaker only accepts `const IconData`. Leave it off — enabling it fails the
-release build, and a forced subset would draw interpreted icons as blank boxes.
+**Update an existing installation:** re-run the install command for your platform, then verify with `dngo version`.
+
+#### 3. Supported plugins
+
+See the full compatibility table in [SUPPORTED_PLUGINS.md](SUPPORTED_PLUGINS.md).
+
+### Build from source
+
+Build the shell when you want a simulator or emulator build, a device you sign yourself, or a change that has not shipped yet.
+
+| Requirement | Notes |
+| :--- | :--- |
+| [DartNative CLI (`dn`)](https://dartpub.dev) | Fetches packages and builds the shell. Use `dn` for `pub`, `run`, and `build`. |
+| A DartNative license | Subscribe at [dartpub.dev/framework](https://dartpub.dev/framework), then `dn config --license-key dnk_...`. Per run, `dn run --dart-define=DN_LICENSE_KEY=dnk_...` also works. |
+| iOS | Xcode, and an iOS 16.1+ device or Simulator. |
+| Android | Android SDK, and a device or emulator on API 26+. |
+| Network | The phone and the computer on the same Wi-Fi. A QR code or a typed URL still works when the network blocks UDP broadcast. |
+
+```sh
+git clone https://github.com/crazidev/dartnative_go.git
+cd dartnative_go
+dn config --license-key dnk_...
+dn pub get
+dn run
+```
+
+That install is the shell. Run it again when native code or bridges change. Guest Dart reloads inside the shell you already have.
+
+Release artifacts from a checkout:
+
+```sh
+dn build apk --release --no-tree-shake-icons
+dn build ipa
+```
+
+Icon-font tree shaking stays off in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig). The sandbox creates `IconData` from code points while the guest runs, and a shaken font draws those icons as empty boxes. Keep the flag, and pass `--no-tree-shake-icons` on a release build you invoke yourself.
+
+How CI signs and publishes the IPA and APK is in [docs/ci.md](docs/ci.md).
+
+**CLI from this checkout**
+
+The CLI is plain Dart. Compiling it needs no license key.
+
+```sh
+dart run tool/install_global.dart
+dngo version
+```
+
+Without a global install, from the repository root:
+
+```sh
+dart run bin/dngo.dart version
+dart run bin/dngo.dart start --project=example
+```
+
+### Run a project
+
+With the shell installed and `dngo` on your PATH, serve any compatible DartNative project:
+
+```sh
+cd path/to/your_app
+dngo doctor
+dngo start
+```
+
+The terminal prints the server URL and a QR code. On a network that allows broadcast, the project appears in the launcher on its own. Tap it, scan the code, or type the URL. The shell downloads the bundle, runs `main()`, and mounts your app.
+
+Edit `lib/main.dart` and save. The device reloads. A file that fails to compile leaves the previous version on the device, and the terminal prints the error in red.
+
+While the server is running:
+
+| Key | Action |
+| :--- | :--- |
+| `r` | Hot reload on every connected device |
+| `R` | Hot restart, in a fresh sandbox session |
+| `q` | Print the QR code again |
+| `v` | Verbose logs |
+| `c` | Clear the terminal |
+| `h` | Help |
+
+Open a server you already know:
+
+```sh
+dngo open --url=192.168.1.10:8088 --qr       # scan from a phone
+dngo open --url=192.168.1.10:8088 --device   # iOS Simulator or adb
+```
+
+Publish a preview the shell can open from a URL:
+
+```sh
+dngo build preview
+dngo build preview --serve
+```
+
+**A new project** needs the DartNative toolchain as well as `dngo`, because create delegates to `dn create`:
+
+```sh
+dngo create
+cd <your-app>
+dngo start
+```
+
+**The bundled example** is a plugin gallery and the shortest path through a real multi-file app. From a checkout of this repository:
+
+```sh
+cd example
+dngo start
+```
+
+The command reference is [docs/cli.md](docs/cli.md). The long walkthrough, including hot reload on a device, is [docs/getting_started.md](docs/getting_started.md).
+
+## Documentation
+
+| | |
+| :--- | :--- |
+| [Contributing](CONTRIBUTING.md) | Install the tree and make a first change |
+| [Documentation index](docs/README.md) | Every guide, and the short version of the loop |
+| [Getting started](docs/getting_started.md) | CLI, shell, first connection, first reload |
+| [CLI reference](docs/cli.md) | Every `dngo` command, flag, and interactive key |
+| [Architecture](docs/architecture.md) | The orientation page |
+| [Architecture by feature](docs/architecture/README.md) | Ownership, flows, and invariants |
+| [Deep dive](ARCHITECTURE.md) | Bridges and the reload pipeline |
+| [Hot reload](docs/hot_reload.md) | How state survives a reload |
+| [Runtime modes](docs/runtime_modes.md) | Bundle mode and source mode |
+| [Dev server](docs/dev_server.md) | HTTP, WebSocket, discovery |
+| [Prebuild](docs/prebuild.md) | `dngo.config.dart` and plugin `build_config.dart` |
+| [Static preview](docs/preview_bundle.md) | `dngo build preview` |
+| [Testing](docs/architecture/testing.md) | Suites, the harness, device runs |
+| [CI and releases](docs/ci.md) | Workflows, secrets, and how a tag becomes a release |
+| [Supported plugins](SUPPORTED_PLUGINS.md) | Version and platform matrix |
+| [Changelog](CHANGELOG.md) | Release history |
 
 ## Attribution
 
-This project uses and extends [`tom_d4rt`](https://github.com/al-the-bear/tom_d4rt), an interpreter and ecosystem created and maintained by [al-the-bear](https://github.com/al-the-bear).
+The client-runtime idea — one installed app that opens the project you are writing — comes from [Expo Go](https://expo.dev/go).
 
-According to `tom_d4rt`'s own attribution notice, the project is an extended clone of the original D4rt project by **Moustapha Kodjo Amadou**, first published in 2025, and is based on his interpreter idea.
+The development sandbox is built on [`tom_d4rt`](https://github.com/al-the-bear/tom_d4rt), created and maintained by [al-the-bear](https://github.com/al-the-bear). `tom_d4rt`'s own notice describes it as an extended clone of the original D4rt project by **Moustapha Kodjo Amadou**, first published in 2025. This repository vendors that family under `third_party/` so the patches we ship stay with the app.
 
-- [tom_d4rt repository](https://github.com/al-the-bear/tom_d4rt)
+- [tom_d4rt](https://github.com/al-the-bear/tom_d4rt)
 - [Original D4rt attribution](https://github.com/al-the-bear/tom_d4rt#readme)
+
+## License
+
+[MIT](LICENSE) © 2026 Beatcode Studio.
