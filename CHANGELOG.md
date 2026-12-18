@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Shake to Show DevTools** stay available.
 
 ### Added
+- **Play Store privacy policy.** [`docs/privacy-policy.md`](docs/privacy-policy.md)
+  is the public policy URL for the DartNative Go Android listing.
 - **Cloudflare tunnel / proxy support for absolute URLs**:
   - `/manifest.json`, `/icon-fonts.json`, agent status, and screenshot URLs are
     now built from the request's `Host` (plus `X-Forwarded-Host` /

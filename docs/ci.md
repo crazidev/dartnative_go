@@ -427,6 +427,11 @@ Google Play can require the first bundle for a new app listing to be uploaded
 in Play Console before the API accepts uploads. After that first Console
 upload, CI and `reupload_run_id` can publish later bundles.
 
+Play Console also needs a public privacy policy URL. Use
+[`docs/privacy-policy.md`](privacy-policy.md):
+
+`https://github.com/crazidev/dartnative_go/blob/main/docs/privacy-policy.md`
+
 > **Why `github.run_number` instead of `github.run_id`?** Android `versionCode`
 > must be a 32-bit signed integer (`1`–`2100000000` on Google Play).
 > `github.run_id` exceeds `Int32.MAX_VALUE`, so `android.yml` defaults to
