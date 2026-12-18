@@ -7,8 +7,8 @@ Six workflows:
 | [`test.yml`](../.github/workflows/test.yml) | `dn analyze` + the host test suite on Linux | never | every change; it gates iOS and Android builds on `main` |
 | [`ios-unsigned.yml`](../.github/workflows/ios-unsigned.yml) | the unsigned iPhone `.ipa` only | never | you want an iOS build to upload to AppDrop yourself |
 | [`ios.yml`](../.github/workflows/ios.yml) | the unsigned `.ipa` **and** the Simulator app | AppDrop (when the build runs) | you want both iOS artifacts, or CI publishing |
-| [`android.yml`](../.github/workflows/android.yml) | universal release `.apk` (optional `.aab`) on Linux | nothing by itself | you want an installable universal Android APK (or Play Store AAB) |
-| [`release.yml`](../.github/workflows/release.yml) | unsigned IPA, signed APK, and CLI archives | AppDrop, then one unified GitHub Release (`DartNative Go (SDK <version>)`) | you push a tag such as `v1.0` |
+| [`android.yml`](../.github/workflows/android.yml) | signed `.aab`, then a universal `.apk` packaged from that bundle | Google Play, when a manual run or release asks for it | you want a Play bundle, a sideload APK, or a Play track upload |
+| [`release.yml`](../.github/workflows/release.yml) | unsigned IPA, signed AAB/APK, and CLI archives | AppDrop, Google Play internal testing, then one unified GitHub Release (`DartNative Go (SDK <version>)`) | you push a tag such as `v1.0` |
 | [`cli.yml`](../.github/workflows/cli.yml) | `dngo` binaries for Linux, macOS, and Windows | artifacts consumed by `release.yml` | called by `release.yml`, PRs, or manual dispatch |
 
 App and CLI ship together in the same `v*` release. See [Releasing](#releasing).
@@ -375,33 +375,62 @@ AppDrop keeps the key there and nowhere else.
 
 ---
 
-## `android.yml` — universal APK + release signing
+## `android.yml` — AAB, universal APK, and Play upload
 
 [`.github/workflows/android.yml`](../.github/workflows/android.yml) builds a
-**universal release APK** (`arm64-v8a` and `x86_64` — DartNative's 64-bit
-Android ABIs for physical devices and emulators, without `--split-per-abi`) on
-`ubuntu-latest`, using the same pinned DartNative release (`DN_RELEASE:
-"1.10.1"`) and sibling `native_bottomsheet` checkout as `ios.yml`.
+**Google Play App Bundle** on `ubuntu-latest`, then packages a **universal
+release APK** (`arm64-v8a` and `x86_64`) from that bundle with bundletool
+`1.18.3`. It uses the same pinned DartNative release (`DN_RELEASE: "1.10.1"`)
+and sibling `native_bottomsheet` checkout as `ios.yml`.
 
 ### Artifacts and triggers
 
 | Trigger | What it does |
 | :--- | :--- |
-| **`workflow_dispatch`** | Builds the universal APK on any branch. Optional inputs: `build_number` (Android `versionCode`, defaults to `github.run_number`), `build_name` (Android `versionName`, defaults to `pubspec.yaml`), and `build_aab` (`true` to also build a Google Play `.aab`). |
-| **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the universal APK + `.sha256` as a GitHub Actions artifact. |
-| **Called by `release.yml`** | A `v*` tag runs [`release.yml`](../.github/workflows/release.yml), which calls this workflow. The APK's `versionName` is the tag without `v` (`v10.0` → `10.0`), the release keystore is required, and `release.yml` attaches `dngo-<tag>-universal.apk` to the GitHub Release. |
-| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the Android build compiles and packages both `arm64-v8a` and `x86_64` ABIs. |
+| **`workflow_dispatch`** | Builds the AAB and packages the universal APK on any branch. By default it also uploads the signed AAB to Play `internal`. Optional inputs: `build_number`, `build_name`, `upload_play`, `play_track` (`internal`, `alpha`, `beta`, `production`), and `reupload_run_id`. |
+| **Push to `main`** | Runs after `test.yml` succeeds (`workflow_run`) and uploads the AAB, universal APK, and `.sha256` files as GitHub Actions artifacts only. |
+| **Called by `release.yml`** | A `v*` tag runs [`release.yml`](../.github/workflows/release.yml), which calls this workflow. `versionName` is the tag without `v` (`v10.0` → `10.0`), the release keystore is required, the AAB is uploaded to the chosen Play track, and `release.yml` attaches `dngo-<tag>-universal.apk` and `dngo-<tag>.aab` to the GitHub Release. |
+| **Pull request** | Runs on PRs touching Android, app, or dependency files to verify the AAB builds and the packaged APK contains both `arm64-v8a` and `x86_64`. |
 
 ```sh
-# Universal APK from a branch
+# Build the AAB, package the universal APK, and upload to internal testing
 gh workflow run android.yml --ref <branch>
 
-# Universal APK + Play Store App Bundle (.aab)
-gh workflow run android.yml --ref <branch> -f build_aab=true
+# Build without uploading to Play
+gh workflow run android.yml --ref <branch> -f upload_play=false
+
+# Upload to open testing
+gh workflow run android.yml --ref <branch> -f play_track=beta
+
+# Reupload a previously built signed AAB to a track without rebuilding
+gh workflow run android.yml --ref <branch> -f reupload_run_id=<run-id> -f play_track=internal
 
 # Override Android versionCode and versionName
 gh workflow run android.yml --ref <branch> -f build_number=42 -f build_name=0.2.0
 ```
+
+Play track names:
+
+| Play Console | `play_track` |
+| :--- | :--- |
+| Internal testing | `internal` |
+| Closed testing | `alpha` |
+| Open testing | `beta` |
+| Production | `production` |
+
+A reupload uses the AAB artifact from the earlier Android run. Use it to retry
+a failed Play publish. Google Play accepts that same `versionCode` on another
+track when the bundle is already in the app; a second upload of a version code
+Play already stored is rejected.
+
+Google Play can require the first bundle for a new app listing to be uploaded
+in Play Console before the API accepts uploads. After that first Console
+upload, CI and `reupload_run_id` can publish later bundles.
+
+Play Console also needs a public privacy policy URL. Use
+[`docs/privacy-policy.md`](privacy-policy.md):
+
+`https://github.com/crazidev/dartnative_go/blob/main/docs/privacy-policy.md`
 
 > **Why `github.run_number` instead of `github.run_id`?** Android `versionCode`
 > must be a 32-bit signed integer (`1`–`2100000000` on Google Play).
@@ -425,6 +454,7 @@ To enable release signing in GitHub Actions, add four repository secrets under
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password (`storePassword`). |
 | `ANDROID_KEY_ALIAS` | Alias of the signing key inside the keystore (`keyAlias`). |
 | `ANDROID_KEY_PASSWORD` | Password for that key alias (`keyPassword`). |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Full Google Play service account JSON. Required when a run uploads or reuploads an AAB. |
 
 If **all four** secrets are set, the workflow decodes the keystore into
 `$RUNNER_TEMP` (outside the repository), validates the alias and store password
@@ -434,11 +464,21 @@ with `keytool -list` before Gradle starts, writes a `0600`
 cleanup step before caches are saved.
 
 If **none** of the four secrets are set, the workflow logs a warning, builds
-with the debug keystore, and names the output `*-debug-signed.apk` so it cannot
-be mistaken for a release-signed build. A `v*` release does not use that
-fallback: it fails until all four secrets are set. If only **some** (1–3) of
-the secrets are set, the workflow fails immediately so a misconfiguration never
-produces a silently debug-signed artifact.
+with the debug keystore, and names the outputs `*-debug-signed.aab` and
+`*-debug-signed.apk` so they cannot be mistaken for a release-signed build.
+Play upload refuses a debug-signed AAB. A `v*` release fails until all four
+secrets are set. If only **some** (1–3) of the secrets are set, the workflow
+fails immediately so a misconfiguration never produces a silently debug-signed
+artifact.
+
+Store the Play service account JSON as `PLAY_SERVICE_ACCOUNT_JSON`. The
+service account must already have permission for `com.beatcodestudio.dngo` in
+Play Console. Manual Android runs upload by default, so that secret is
+required unless `upload_play=false`.
+
+```sh
+gh secret set PLAY_SERVICE_ACCOUNT_JSON < play-service-account.json
+```
 
 #### 1. Generate a release keystore (one-time)
 
@@ -489,8 +529,8 @@ keyPassword=your-key-password
 Then run:
 
 ```sh
-dn build apk --release --no-tree-shake-icons
-# Output: build/app/outputs/dn-apk/app-release.apk
+dn build appbundle --release --no-tree-shake-icons
+# Output: build/app/outputs/bundle/release/app-release.aab
 ```
 
 ### Android CI caching
@@ -528,10 +568,12 @@ parallel, then opens one GitHub Release titled `DartNative Go (SDK <version>)`.
 2. **AppDrop.** The IPA is uploaded to `APPDROP_UPDATE_LINK` with the label
    `SDK 1.0`. The workflow checks that AppDrop's `shortVersion` equals `1.0`,
    and fails if it does not.
-3. **Signed APK.** Universal `arm64-v8a` + `x86_64`, `versionName` set to the
+3. **Signed AAB and APK.** The workflow builds a release AAB, packages a
+   universal `arm64-v8a` + `x86_64` APK from that bundle, and uploads the AAB
+   to Play `internal` unless `skip_play_upload` is set. `versionName` is the
    same tag version (`1.0`). The four `ANDROID_KEYSTORE_*` secrets are
    required. A missing keystore fails the release instead of falling back to
-   the debug key.
+   the debug key. Play upload also needs `PLAY_SERVICE_ACCOUNT_JSON`.
 4. **CLI binaries (`cli.yml`).** Compiles `dngo` with `dart tool/build_cli.dart`
    (Dart SDK only, no license key) for `linux-x64`, `linux-arm64`,
    `macos-arm64`, `macos-x64`, `windows-x64`, and `windows-arm64`.
@@ -547,7 +589,8 @@ parallel, then opens one GitHub Release titled `DartNative Go (SDK <version>)`.
    | Asset | What it is |
    | :--- | :--- |
    | `dngo-v1.0-unsigned.ipa` | Unsigned iPhone build. `dngo install:ios` picks any `.ipa` on the latest release. |
-   | `dngo-v1.0-universal.apk` | Release-signed universal APK. |
+   | `dngo-v1.0-universal.apk` | Release-signed universal APK packaged from the AAB. |
+   | `dngo-v1.0.aab` | Release-signed Play App Bundle. |
    | `dngo-*.tar.gz`, `dngo-*.zip` | Standalone CLI archives for Linux, macOS, and Windows (fetched automatically by `install.sh`, `install.ps1`, and `dngo use`). |
    | `*.sha256`, `SHA256SUMS.txt` | Checksums for all app and CLI assets. |
    | `install.sh` | POSIX installer for macOS and Linux. |
@@ -593,15 +636,16 @@ Before tagging, move the notes you want into a version heading:
 
 ### Secrets a release needs
 
-The same secrets as the iOS and Android workflows. No new names.
+The same secrets as the iOS and Android workflows.
 
 | Secret | Used for |
 | :--- | :--- |
-| `DN_LICENSE_KEY` | Compiled into the IPA and the APK. |
+| `DN_LICENSE_KEY` | Compiled into the IPA and the Android build. |
 | `APPDROP_UPDATE_LINK` | Required on a `v*` release. Share link or `…/manage#<key>`. |
 | `APPDROP_MANAGE_KEY` | Required when the update link has no `#<key>` fragment. |
 | `ANDROID_KEYSTORE_BASE64` | Release keystore. Required on a `v*` release. |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password. |
 | `ANDROID_KEY_ALIAS` | Key alias. |
 | `ANDROID_KEY_PASSWORD` | Key password. |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Play service account JSON. Required when the release uploads the AAB. |
 

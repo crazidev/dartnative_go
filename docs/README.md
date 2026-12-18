@@ -25,6 +25,7 @@ under 50 ms — no native recompilation.
 
 ## Other key documents
 
+- [Privacy Policy](privacy-policy.md) — Play Store privacy policy for the preview app.
 - [Root README](../README.md) — project overview and quick start.
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — the exhaustive deep-dive (bridge
   internals, widget proxies, reload pipeline internals).
