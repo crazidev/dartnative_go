@@ -1,4 +1,5 @@
 import 'package:dartnative/dartnative.dart';
+import 'package:dngo_api/host_api.dart';
 
 import '../devtool/agentic_control_section.dart';
 import '../devtool/host_devtool_sheet.dart';
@@ -6,9 +7,10 @@ import '../theme/host_ui_theme.dart';
 
 /// Settings tab for [HostLauncher].
 ///
-/// Groups Agentic Remote Control (master toggle, Sound/Location background
-/// keep-alive selector, and agent permissions), Appearance, Notices, and About
-/// into elevated cards with contextual info popups.
+/// Groups Appearance, background keep-alive, shake-to-show DevTools, and
+/// About into elevated cards. Agentic remote control (screenshot, agent
+/// banner, notify, logs) is included only while
+/// [DartGoHost.agenticRemoteControlAvailable] is true.
 ///
 /// Callbacks are typed as `Function` rather than nominal function typedefs so
 /// interpreted D4rt closures (`dynamic Function(...)`) are accepted cleanly.
@@ -71,6 +73,20 @@ class HostSettingsTab extends StatelessWidget {
     return normalized == 'background location' || normalized == 'location';
   }
 
+  /// Dropdown value for the standalone keep-alive card, including Off.
+  String get _standaloneKeepAliveValue {
+    final normalized = keepAliveMode.trim().toLowerCase();
+    if (normalized == 'background location' || normalized == 'location') {
+      return 'Background location';
+    }
+    if (normalized == 'silent audio' ||
+        normalized == 'silentaudio' ||
+        normalized == 'sound') {
+      return 'Silent audio';
+    }
+    return 'Off';
+  }
+
   void _showInfo(BuildContext context, String title, String message) {
     showAlert(
       context: context,
@@ -84,8 +100,9 @@ class HostSettingsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final isLocation = _isLocationSelected;
-    final selectedKeepAliveValue =
-        isLocation ? 'Background location' : 'Silent audio';
+    final selectedKeepAliveValue = isLocation
+        ? 'Background location'
+        : 'Silent audio';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
@@ -154,74 +171,143 @@ class HostSettingsTab extends StatelessWidget {
 
           const SizedBox(height: 24),
 
-          // ── AGENTIC CONTROL ───────────────────────────────────────────────
-          AgenticControlSection(
-            theme: theme,
-            enabled: agenticRemoteControl,
-            onToggleEnabled: (v) => onToggleAgenticRemoteControl(v),
-            allowScreenshot: allowScreenshot,
-            onToggleAllowScreenshot: (v) => onToggleAllowScreenshot(v),
-            allowPushNotification: remoteNotifications,
-            onToggleAllowPushNotification: (v) =>
-                onToggleRemoteNotifications(v),
-            shareLogs: readRuntimeLogs,
-            onToggleShareLogs: (v) => onToggleReadRuntimeLogs(v),
-            agentBanner: agentBanner,
-            onToggleAgentBanner: (v) => onToggleAgentBanner(v),
-            topChild: Row(
-              children: [
-                Text(
-                  'Background Mode',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: theme.foreground,
-                  ),
-                ),
-                _infoButton(
-                  theme: theme,
-                  size: 16,
-                  onTap: () => _showInfo(
-                    context,
-                    'Background Keep-Alive Modes',
-                    'Choose how DartNative Go stays awake when '
-                        'backgrounded:\n\n'
-                        '• Sound (Default): Loops an inaudible silent '
-                        'audio track that mixes cleanly with your music '
-                        'and podcasts. Minimal battery impact.\n\n'
-                        '• Location: Uses background location updates to '
-                        'keep the socket alive (iOS only). Requires '
-                        'Always Location permission.',
-                  ),
-                ),
-                const Spacer(),
-                Transform.translate(
-                  offset: const Offset(12, 0),
-                  child: DropdownButton<String>(
-                    value: selectedKeepAliveValue,
+          // Keep-alive stays available on its own. Screenshot, agent banner,
+          // notify, and log sharing stay behind the agentic-control flag.
+          if (DartGoHost.agenticRemoteControlAvailable)
+            AgenticControlSection(
+              theme: theme,
+              enabled: agenticRemoteControl,
+              onToggleEnabled: (v) => onToggleAgenticRemoteControl(v),
+              allowScreenshot: allowScreenshot,
+              onToggleAllowScreenshot: (v) => onToggleAllowScreenshot(v),
+              allowPushNotification: remoteNotifications,
+              onToggleAllowPushNotification: (v) =>
+                  onToggleRemoteNotifications(v),
+              shareLogs: readRuntimeLogs,
+              onToggleShareLogs: (v) => onToggleReadRuntimeLogs(v),
+              agentBanner: agentBanner,
+              onToggleAgentBanner: (v) => onToggleAgentBanner(v),
+              topChild: Row(
+                children: [
+                  Text(
+                    'Background Mode',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
                       color: theme.foreground,
                     ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Silent audio',
-                        child: Text('Sound'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Background location',
-                        child: Text('Location'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) onSelectKeepAliveMode(v);
-                    },
                   ),
+                  _infoButton(
+                    theme: theme,
+                    size: 16,
+                    onTap: () => _showInfo(
+                      context,
+                      'Background Keep-Alive Modes',
+                      'Choose how DartNative Go stays awake when '
+                          'backgrounded:\n\n'
+                          '• Sound (Default): Loops an inaudible silent '
+                          'audio track that mixes cleanly with your music '
+                          'and podcasts. Minimal battery impact.\n\n'
+                          '• Location: Uses background location updates to '
+                          'keep the socket alive (iOS only). Requires '
+                          'Always Location permission.',
+                    ),
+                  ),
+                  const Spacer(),
+                  Transform.translate(
+                    offset: const Offset(12, 0),
+                    child: DropdownButton<String>(
+                      value: selectedKeepAliveValue,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: theme.foreground,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'Silent audio',
+                          child: Text('Sound'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'Background location',
+                          child: Text('Location'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) onSelectKeepAliveMode(v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            _sectionHeader('BACKGROUND', theme),
+            const SizedBox(height: 8),
+            DevToolContainers(
+              theme: theme,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Keep in background',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: theme.foreground,
+                      ),
+                    ),
+                    _infoButton(
+                      theme: theme,
+                      size: 16,
+                      onTap: () => _showInfo(
+                        context,
+                        'Keep in background',
+                        'Choose how DartNative Go stays awake when '
+                            'backgrounded:\n\n'
+                            '• Off: The system may suspend the app.\n\n'
+                            '• Sound: Loops an inaudible silent audio track '
+                            'that mixes cleanly with your music and podcasts. '
+                            'Minimal battery impact.\n\n'
+                            '• Location: Uses background location updates to '
+                            'keep the socket alive (iOS only). Requires '
+                            'Always Location permission.',
+                      ),
+                    ),
+                    const Spacer(),
+                    Transform.translate(
+                      offset: const Offset(12, 0),
+                      child: DropdownButton<String>(
+                        value: _standaloneKeepAliveValue,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: theme.foreground,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'Off',
+                            child: Text('Off'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Silent audio',
+                            child: Text('Sound'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Background location',
+                            child: Text('Location'),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) onSelectKeepAliveMode(v);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
+          ],
 
           const SizedBox(height: 24),
 

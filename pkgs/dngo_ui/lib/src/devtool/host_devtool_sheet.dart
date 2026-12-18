@@ -660,7 +660,9 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
                   ),
                 ],
               ),
-              if (widget.isDevServer && _globalAgenticControlEnabled) ...[
+              if (DartGoHost.agenticRemoteControlAvailable &&
+                  widget.isDevServer &&
+                  _globalAgenticControlEnabled) ...[
                 const SizedBox(height: 20),
                 AgenticControlSection(
                   theme: theme,

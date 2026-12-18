@@ -15,7 +15,7 @@ The shell app around the interpreted guest.
 | `lib/src/runner/guest_runner.dart` | Host-facing runtime interface + builder typedef implemented by `AstGuestRunner` and `InterpreterRunner`. |
 | `lib/src/preview/` | `PreviewScreen` + `PreviewState`: the pushed launch/preview route (splash → mounted guest). Error surfaces are drawn by the shell layer, not here. |
 | `pkgs/dngo_ui/lib/src/launcher/` | Launcher route: recent projects, server URL entry, discovery. Calls `DartGoHost`. |
-| `pkgs/dngo_ui/lib/src/devtool/` | Editable DevTools pill (`HostDevToolButton`) and sheet (`HostDevToolSheet`). The shell embeds these; a previewed UI renders its own copy. |
+| `pkgs/dngo_ui/lib/src/devtool/` | Editable DevTools pill (`HostDevToolButton`) and sheet (`HostDevToolSheet`). The shell embeds these; a previewed UI renders its own copy. Agentic controls in the sheet are hidden unless `DNGO_AGENTIC_CONTROL` is set. |
 | `lib/src/client/` | Persistence (`ProjectStorage`, `ThemeStorage`, `ErrorDisplayStorage`, `RuntimeModeStorage`), HTTP client, LAN scanner. |
 | `lib/src/devtool/` | Shell DevTools overlay (`DevToolOverlay`): shake detector, host-owned sheet, AST profile panel. Pill/sheet widgets come from `pkgs/dngo_ui`. |
 | `lib/src/widgets/` | `GuestErrorBanner`, `InterpreterErrorView`, splash, breakpoint overlay. |

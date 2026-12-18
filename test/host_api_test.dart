@@ -69,6 +69,10 @@ void main() {
     expect(DartGoHost.binding, same(fake));
   });
 
+  test('agentic remote control is off unless the build flag is set', () {
+    expect(DartGoHost.agenticRemoteControlAvailable, isFalse);
+  });
+
   test('unbound calls fail clearly', () {
     DartGoHost.unbind(fake);
     expect(DartGoHost.discover, throwsStateError);

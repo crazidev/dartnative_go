@@ -16,7 +16,10 @@
 /// it installed at startup.
 library;
 
+import 'features.dart';
 import 'version.dart';
+
+export 'features.dart';
 
 /// Library URIs the interpreter bridge and the AST bundler agree on.
 ///
@@ -324,6 +327,14 @@ class DartGoHost {
   /// DartNative Go mobile runtime version compiled into this build.
   static String get runtimeVersion => kDartGoRuntimeVersion;
 
+  /// Whether screenshot, agent banner, notify, log pull, and HTTP
+  /// reload/restart are available. Background keep-alive and shake-to-show
+  /// DevTools stay available when this is false.
+  ///
+  /// Does not require a binding: it is the compile-time
+  /// [kAgenticRemoteControlEnabled] flag.
+  static bool get agenticRemoteControlAvailable => kAgenticRemoteControlEnabled;
+
   static Future<void> claimDevTools() => _api.claimDevTools();
 
   static Future<void> releaseDevTools() => _api.releaseDevTools();
@@ -406,8 +417,7 @@ class DartGoHost {
     bool visible,
   ) => _api.setDevtoolVisibleFor(projectUrl, visible);
 
-  static bool get shakeToShowDevtoolsEnabled =>
-      _api.shakeToShowDevtoolsEnabled;
+  static bool get shakeToShowDevtoolsEnabled => _api.shakeToShowDevtoolsEnabled;
 
   static Future<void> setShakeToShowDevtoolsEnabled(bool enabled) =>
       _api.setShakeToShowDevtoolsEnabled(enabled);

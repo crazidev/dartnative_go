@@ -174,6 +174,12 @@ class _DartNativeGoState extends State<DartNativeGo> {
   bool get _effectiveAgenticControlEnabled =>
       _agenticRemoteControlEnabled && _sessionAgenticControlEnabled;
 
+  /// Screenshot, agent banner, notify, and log pull. Off while
+  /// [kAgenticRemoteControlEnabled] is false, even if a previous session
+  /// saved the master toggle as on.
+  bool get _remoteAgentFeaturesEnabled =>
+      kAgenticRemoteControlEnabled && _effectiveAgenticControlEnabled;
+
   /// Whether remote agents may capture screenshots of the current app window.
   bool _allowScreenshotEnabled = AllowScreenshotStorage.currentEnabled;
 
@@ -427,6 +433,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
 
   /// Loads the persisted agent-banner setting and repaints when it is known.
   Future<void> _restoreAgentBannerSetting() async {
+    if (!kAgenticRemoteControlEnabled) {
+      _agentBannerEnabled = false;
+      return;
+    }
     final enabled = await AgentBannerStorage.loadEnabled();
     if (!mounted) return;
     _agentBannerEnabled = enabled;
@@ -436,6 +446,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// Shows or hides the agent banner and persists the choice. The dev server
   /// still defers reloads while an agent works; only the notice is hidden.
   void _setAgentBanner(bool enabled) {
+    if (!kAgenticRemoteControlEnabled) return;
     _agentBannerEnabled = enabled;
     AgentBannerStorage.saveEnabled(enabled);
     _publishPreview();
@@ -443,6 +454,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   Future<void> _restoreRemoteNotificationSetting() async {
+    if (!kAgenticRemoteControlEnabled) {
+      _remoteNotificationsEnabled = false;
+      return;
+    }
     final enabled = await RemoteNotificationStorage.loadEnabled();
     if (!mounted) return;
     _remoteNotificationsEnabled = enabled;
@@ -452,6 +467,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// Enables/disables native notifications for dev-server pushes and asks for
   /// permission the first time it is turned on.
   Future<void> _setRemoteNotifications(bool enabled) async {
+    if (!kAgenticRemoteControlEnabled) return;
     _remoteNotificationsEnabled = enabled;
     await RemoteNotificationStorage.saveEnabled(enabled);
     if (enabled) {
@@ -517,7 +533,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// backgrounded. The notice is cancelled when the user turns notifications
   /// off in DevTools.
   void _handleRemoteNotification(RemoteNotification notification) {
-    if (!_effectiveAgenticControlEnabled || !_remoteNotificationsEnabled) {
+    if (!_remoteAgentFeaturesEnabled || !_remoteNotificationsEnabled) {
       return;
     }
     unawaited(_deliverRemoteNotification(notification));
@@ -572,11 +588,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
 
   Future<void> _restoreAgentControlSettings() async {
     final savedMode = await KeepAliveStorage.loadMode();
-    final remoteControl = await AgenticRemoteControlStorage.loadEnabled(
-      fallbackKeepAliveMode: savedMode,
-    );
-    final allowScreenshot = await AllowScreenshotStorage.loadEnabled();
-    final readRuntimeLogs = await ReadRuntimeLogsStorage.loadEnabled();
+    final remoteControl = kAgenticRemoteControlEnabled
+        ? await AgenticRemoteControlStorage.loadEnabled(
+            fallbackKeepAliveMode: savedMode,
+          )
+        : false;
+    final allowScreenshot = kAgenticRemoteControlEnabled
+        ? await AllowScreenshotStorage.loadEnabled()
+        : false;
+    final readRuntimeLogs = kAgenticRemoteControlEnabled
+        ? await ReadRuntimeLogsStorage.loadEnabled()
+        : false;
     final shakeToShowDevtools = await ShakeToShowDevtoolsStorage.loadEnabled();
     if (!mounted) return;
     _agenticRemoteControlEnabled = remoteControl;
@@ -584,10 +606,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _allowScreenshotEnabled = allowScreenshot;
     _readRuntimeLogsEnabled = readRuntimeLogs;
     _shakeToShowDevtoolsEnabled = shakeToShowDevtools;
-    if (remoteControl && savedMode != KeepAliveMode.off) {
-      await _applyKeepAlive(savedMode);
+    // Keep-alive is independent of agentic remote control while that surface
+    // is flagged off. When the flag is on, keep-alive still follows the
+    // master toggle.
+    if (kAgenticRemoteControlEnabled) {
+      if (remoteControl && savedMode != KeepAliveMode.off) {
+        await _applyKeepAlive(savedMode);
+      } else {
+        await _applyKeepAlive(KeepAliveMode.off);
+      }
     } else {
-      await _applyKeepAlive(KeepAliveMode.off);
+      await _applyKeepAlive(savedMode);
     }
   }
 
@@ -618,7 +647,9 @@ class _DartNativeGoState extends State<DartNativeGo> {
 
   Future<void> _setKeepAliveMode(String label) async {
     final mode = keepAliveModeFromInput(label) ?? KeepAliveMode.off;
-    if (mode != KeepAliveMode.off && !_agenticRemoteControlEnabled) {
+    if (kAgenticRemoteControlEnabled &&
+        mode != KeepAliveMode.off &&
+        !_agenticRemoteControlEnabled) {
       _agenticRemoteControlEnabled = true;
       await AgenticRemoteControlStorage.saveEnabled(true);
     }
@@ -626,6 +657,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   Future<void> _setAgenticRemoteControl(bool enabled) async {
+    if (!kAgenticRemoteControlEnabled) return;
     _agenticRemoteControlEnabled = enabled;
     _sessionAgenticControlEnabled = enabled;
     await AgenticRemoteControlStorage.saveEnabled(enabled);
@@ -642,6 +674,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   void _setSessionAgenticControl(bool enabled) {
+    if (!kAgenticRemoteControlEnabled) return;
     if (enabled && !_agenticRemoteControlEnabled) return;
     _sessionAgenticControlEnabled = enabled;
     if (!mounted) return;
@@ -650,6 +683,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   Future<void> _setAllowScreenshot(bool enabled) async {
+    if (!kAgenticRemoteControlEnabled) return;
     _allowScreenshotEnabled = enabled;
     await AllowScreenshotStorage.saveEnabled(enabled);
     if (!mounted) return;
@@ -658,6 +692,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   }
 
   Future<void> _setReadRuntimeLogs(bool enabled) async {
+    if (!kAgenticRemoteControlEnabled) return;
     _readRuntimeLogsEnabled = enabled;
     await ReadRuntimeLogsStorage.saveEnabled(enabled);
     if (!mounted) return;
@@ -681,7 +716,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   Future<void> _respondToScreenshotRequest(String requestId) async {
     final conn = _liveConnection;
     if (conn == null || !conn.isConnected) return;
-    if (!_effectiveAgenticControlEnabled || !_allowScreenshotEnabled) {
+    if (!_remoteAgentFeaturesEnabled || !_allowScreenshotEnabled) {
       conn.sendScreenshotResponse(
         requestId,
         ok: false,
@@ -1596,7 +1631,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
             _reloadApp(changedFiles: changedList, isAssetChange: isAssetChange),
         onRestart: () => _restartApp(),
         onAgentState: (working, task, {bool completed = false}) {
-          if (!mounted) return;
+          if (!kAgenticRemoteControlEnabled || !mounted) return;
           _agentWorking = working;
           _agentTask = task;
           _agentNoticeTimer?.cancel();
@@ -1617,7 +1652,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
         onNotification: _handleRemoteNotification,
         onScreenshotRequest: _handleScreenshotRequest,
         canSendLogs: () =>
-            _effectiveAgenticControlEnabled && _readRuntimeLogsEnabled,
+            _remoteAgentFeaturesEnabled && _readRuntimeLogsEnabled,
         onSetVerbose: (enabled) {
           if (mounted) {
             _verboseLogs = enabled;
@@ -2146,100 +2181,103 @@ class _DartNativeGoState extends State<DartNativeGo> {
       key: _screenshotBoundaryKey,
       child: ValueListenableBuilder<PreviewState>(
         valueListenable: _previewState,
-      builder: (context, s, _) {
-        final errorSurface = _buildGuestErrorSurface(s);
-        final agentSurface =
-            _agentBannerEnabled && (s.agentWorking || s.agentCompleted)
-            ? AgentWorkingBanner(
-                working: s.agentWorking,
-                task: s.agentTask,
-                completed: s.agentCompleted,
-              )
-            : null;
-        final notice = _localNotice;
-        final noticeSurface = notice == null
-            ? null
-            : HostNoticeBanner(
-                title: notice.title,
-                body: notice.body,
-                level: notice.level,
-                bottomInset: agentSurface != null ? 76 : 12,
+        builder: (context, s, _) {
+          final errorSurface = _buildGuestErrorSurface(s);
+          final agentSurface =
+              kAgenticRemoteControlEnabled &&
+                  _agentBannerEnabled &&
+                  (s.agentWorking || s.agentCompleted)
+              ? AgentWorkingBanner(
+                  working: s.agentWorking,
+                  task: s.agentTask,
+                  completed: s.agentCompleted,
+                )
+              : null;
+          final notice = _localNotice;
+          final noticeSurface = notice == null
+              ? null
+              : HostNoticeBanner(
+                  title: notice.title,
+                  body: notice.body,
+                  level: notice.level,
+                  bottomInset: agentSurface != null ? 76 : 12,
+                );
+          // The floating pill defaults to the bottom-right, where it would sit on
+          // top of the full-screen error view's actions and steal their taps. The
+          // error view owns Home/Reload, so hide the pill while it is up. A
+          // previewed UI that claimed DevTools renders its own editable copy.
+          final devToolsEnabled =
+              s.isAppMounted &&
+              !_guestOwnsDevTools &&
+              !previewStateNeedsFullScreenError(
+                s,
+                expanded: _errorViewExpanded,
               );
-        // The floating pill defaults to the bottom-right, where it would sit on
-        // top of the full-screen error view's actions and steal their taps. The
-        // error view owns Home/Reload, so hide the pill while it is up. A
-        // previewed UI that claimed DevTools renders its own editable copy.
-        final devToolsEnabled =
-            s.isAppMounted &&
-            !_guestOwnsDevTools &&
-            !previewStateNeedsFullScreenError(
-              s,
-              expanded: _errorViewExpanded,
-            );
-        final runtimeModeIndex = selectableRuntimeModes.indexOf(
-          runtimeModeFromBool(_useAst),
-        );
-        // Overlay stays mounted; floating button and shake are gated by isAppMounted.
-        return ShellThemeScope(
-          child: DevToolOverlay(
-            isEnabled: devToolsEnabled,
-            shakeEnabled: _shakeToShowDevtoolsEnabled,
-            appName: s.appName,
-            appVersion: s.appVersion,
-            serverUrl: s.serverUrl,
-            isConnected: s.isConnected,
-            isDevServer: s.isDevServer,
-            globalAgenticControlEnabled: _agenticRemoteControlEnabled,
-            agenticControlEnabled: _effectiveAgenticControlEnabled,
-            onToggleAgenticControl: (enabled) =>
-                _setSessionAgenticControl(enabled == true),
-            allowScreenshot: _allowScreenshotEnabled,
-            onToggleAllowScreenshot: (enabled) =>
-                unawaited(_setAllowScreenshot(enabled == true)),
-            shareLogs: _readRuntimeLogsEnabled,
-            onToggleShareLogs: (enabled) =>
-                unawaited(_setReadRuntimeLogs(enabled == true)),
-            onGoHome: _unmountApp,
-            onReload: () {
-              if (_isLoadingBundle) return;
-              _restartApp();
-            },
-            cacheLabel: _dependencyCacheLabel(),
-            onClearCache: _clearDependencyCache,
-            runtimeModes: [
-              for (final mode in selectableRuntimeModes) mode.label,
-            ],
-            selectedRuntimeModeIndex: runtimeModeIndex < 0
-                ? 0
-                : runtimeModeIndex,
-            onSelectRuntimeMode: (index) =>
-                _setMode(selectableRuntimeModes[index]),
-            verboseLogs: _verboseLogs,
-            onToggleVerbose: _setVerbose,
-            agentBannerEnabled: _agentBannerEnabled,
-            onToggleAgentBanner: _setAgentBanner,
-            remoteNotificationsEnabled: _remoteNotificationsEnabled,
-            onToggleRemoteNotifications: _setRemoteNotifications,
-            showFloatingButton: _devtoolButtonVisible,
-            onToggleFloatingButton: (visible) {
-              final url = _devtoolProjectUrl;
-              if (url == null || url.isEmpty) return;
-              unawaited(_setDevtoolVisibleForProject(url, visible == true));
-            },
-            extraSection: _useAst && _astProfileEnabled
-                ? _buildAstProfileSection()
-                : null,
-            // A guest failure is drawn above the routes, below the button.
-            errorSurface: errorSurface,
-            // Agent activity notice (snackbar) above the routes.
-            agentSurface: agentSurface,
-            // Host warning notice (keep-alive/notification failures).
-            noticeSurface: noticeSurface,
-            // The routes (and the app overlay) show through underneath.
-            child: content,
-          ),
-        );
-      },
+          final runtimeModeIndex = selectableRuntimeModes.indexOf(
+            runtimeModeFromBool(_useAst),
+          );
+          // Overlay stays mounted; floating button and shake are gated by isAppMounted.
+          return ShellThemeScope(
+            child: DevToolOverlay(
+              isEnabled: devToolsEnabled,
+              shakeEnabled: _shakeToShowDevtoolsEnabled,
+              appName: s.appName,
+              appVersion: s.appVersion,
+              serverUrl: s.serverUrl,
+              isConnected: s.isConnected,
+              isDevServer: s.isDevServer,
+              globalAgenticControlEnabled:
+                  kAgenticRemoteControlEnabled && _agenticRemoteControlEnabled,
+              agenticControlEnabled: _remoteAgentFeaturesEnabled,
+              onToggleAgenticControl: (enabled) =>
+                  _setSessionAgenticControl(enabled == true),
+              allowScreenshot: _allowScreenshotEnabled,
+              onToggleAllowScreenshot: (enabled) =>
+                  unawaited(_setAllowScreenshot(enabled == true)),
+              shareLogs: _readRuntimeLogsEnabled,
+              onToggleShareLogs: (enabled) =>
+                  unawaited(_setReadRuntimeLogs(enabled == true)),
+              onGoHome: _unmountApp,
+              onReload: () {
+                if (_isLoadingBundle) return;
+                _restartApp();
+              },
+              cacheLabel: _dependencyCacheLabel(),
+              onClearCache: _clearDependencyCache,
+              runtimeModes: [
+                for (final mode in selectableRuntimeModes) mode.label,
+              ],
+              selectedRuntimeModeIndex: runtimeModeIndex < 0
+                  ? 0
+                  : runtimeModeIndex,
+              onSelectRuntimeMode: (index) =>
+                  _setMode(selectableRuntimeModes[index]),
+              verboseLogs: _verboseLogs,
+              onToggleVerbose: _setVerbose,
+              agentBannerEnabled: _agentBannerEnabled,
+              onToggleAgentBanner: _setAgentBanner,
+              remoteNotificationsEnabled: _remoteNotificationsEnabled,
+              onToggleRemoteNotifications: _setRemoteNotifications,
+              showFloatingButton: _devtoolButtonVisible,
+              onToggleFloatingButton: (visible) {
+                final url = _devtoolProjectUrl;
+                if (url == null || url.isEmpty) return;
+                unawaited(_setDevtoolVisibleForProject(url, visible == true));
+              },
+              extraSection: _useAst && _astProfileEnabled
+                  ? _buildAstProfileSection()
+                  : null,
+              // A guest failure is drawn above the routes, below the button.
+              errorSurface: errorSurface,
+              // Agent activity notice (snackbar) above the routes.
+              agentSurface: agentSurface,
+              // Host warning notice (keep-alive/notification failures).
+              noticeSurface: noticeSurface,
+              // The routes (and the app overlay) show through underneath.
+              child: content,
+            ),
+          );
+        },
       ),
     );
   }

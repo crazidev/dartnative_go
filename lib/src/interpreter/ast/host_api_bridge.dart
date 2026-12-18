@@ -165,6 +165,8 @@ ast.BridgedClass _hostClass() {
       'readRuntimeLogsEnabled': (visitor) => DartGoHost.readRuntimeLogsEnabled,
       'shakeToShowDevtoolsEnabled': (visitor) =>
           DartGoHost.shakeToShowDevtoolsEnabled,
+      'agenticRemoteControlAvailable': (visitor) =>
+          DartGoHost.agenticRemoteControlAvailable,
     },
     staticMethodSignatures: {
       'discover': 'Future<List<DartGoProject>> discover()',
@@ -228,6 +230,7 @@ ast.BridgedClass _hostClass() {
       'allowScreenshotEnabled': 'bool get allowScreenshotEnabled',
       'readRuntimeLogsEnabled': 'bool get readRuntimeLogsEnabled',
       'shakeToShowDevtoolsEnabled': 'bool get shakeToShowDevtoolsEnabled',
+      'agenticRemoteControlAvailable': 'bool get agenticRemoteControlAvailable',
     },
   );
 }
