@@ -54,6 +54,17 @@ class _HostLauncherState extends State<HostLauncher>
     'App Version',
   ];
 
+  /// Go SDK in Settings is the two-number version this release is on
+  /// (`1.0.0` and `1.0.0+1` both show as `1.0`).
+  static String _sdkVersionLabel(String version) {
+    final core = version.split('+').first.trim();
+    final parts = core.split('.');
+    if (parts.length >= 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+      return '${parts[0]}.${parts[1]}';
+    }
+    return core;
+  }
+
   final TextEditingController _urlController = TextEditingController();
   List<DartGoProject> _projects = const [];
   List<DartGoProject> _recentProjects = const [];
@@ -547,7 +558,7 @@ class _HostLauncherState extends State<HostLauncher>
                   statLabels: _statLabels,
                   statValues: [
                     DartGoHost.dartNativeVersion,
-                    DartGoHost.dngoVersion,
+                    _sdkVersionLabel(DartGoHost.dngoVersion),
                     DartGoHost.runtimeVersion,
                   ],
                 ),
