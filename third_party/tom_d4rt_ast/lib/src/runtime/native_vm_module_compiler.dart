@@ -616,7 +616,7 @@ class _NativeModuleCompiler {
     if (entryCode.typeParameterNames.isNotEmpty) return null;
     final retTag = _computeReturnTypeTag(entryCode.declaredReturnType);
     final returnsVoid = entryCode.declaredReturnType?.name == 'void';
-    if (retTag != _kTypeInt && retTag != _kTypeAny && !returnsVoid) return null;
+    if (retTag != _kTypeInt && !returnsVoid) return null;
 
     // Entry function is always task 0 at pc = 0!
     _fnTasks.add(
