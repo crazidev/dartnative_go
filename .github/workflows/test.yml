@@ -156,7 +156,53 @@ jobs:
       - name: Run host test suite
         run: |
           set -euo pipefail
-          dn test test/ --reporter expanded 2>&1 | tee test.log
+          status=0
+          dn test test/ --reporter expanded 2>&1 | tee test.log || status=$?
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+
+          # Work around an intermittent flutter_tester Linux engine segfault
+          # during test finalization (TestDeviceException) by re-running only
+          # the crashed file(s) when no other test reported [E].
+          python3 - "$status" <<'PY'
+          import subprocess
+          import sys
+
+          orig_status = int(sys.argv[1])
+          with open("test.log", "r", encoding="utf-8", errors="replace") as f:
+              lines = f.read().splitlines()
+
+          crashed_files = []
+          for i, line in enumerate(lines):
+              if "TestDeviceException(Shell subprocess crashed with segmentation fault.)" in line and i >= 1:
+                  candidate = lines[i - 1].strip()
+                  if candidate.endswith(".dart") and candidate not in crashed_files:
+                      crashed_files.append(candidate)
+
+          if not crashed_files:
+              print("::error::Test suite failed without a recognized TestDeviceException crash.")
+              sys.exit(orig_status)
+
+          error_lines = [l for l in lines if l.rstrip().endswith("[E]")]
+          for err in error_lines:
+              if not any(cf in err for cf in crashed_files):
+                  print(f"::error::Non-crash test failure detected: {err}")
+                  sys.exit(orig_status)
+
+          print(f"::warning::Re-running {len(crashed_files)} test file(s) that hit flutter_tester segfault: {crashed_files}")
+          for cf in crashed_files:
+              passed = False
+              for attempt in (1, 2):
+                  print(f"Retry {attempt}/2: dn test {cf} --reporter expanded")
+                  res = subprocess.run(["dn", "test", cf, "--reporter", "expanded"])
+                  if res.returncode == 0:
+                      passed = True
+                      break
+              if not passed:
+                  print(f"::error::Test file failed on retry: {cf}")
+                  sys.exit(1)
+          PY
 
       - name: Upload logs
         if: ${{ failure() }}
