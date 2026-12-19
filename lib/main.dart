@@ -4,6 +4,7 @@ import 'package:dartnative_notifications/dartnative_notifications.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'src/app_shell.dart';
+import 'src/benchmark/in_app_benchmark_overlay.dart';
 import 'package:dngo_ui/dngo_ui.dart';
 import 'src/runner/ast_guest_runner.dart';
 import 'src/theme/theme_providers.dart';
@@ -21,7 +22,9 @@ Future<void> main(List<String> args) async {
 
   runApp(
     const ProviderScope(
-      child: DartNativeGo(createRunner: AstGuestRunner.create),
+      child: InAppBenchmarkGate(
+        child: DartNativeGo(createRunner: AstGuestRunner.create),
+      ),
     ),
   );
 }

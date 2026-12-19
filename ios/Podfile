@@ -30,6 +30,7 @@ dartnative_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
+  pod 'd4rt_vm', :path => '../third_party/tom_d4rt_ast/native'
   dartnative_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 end
 
