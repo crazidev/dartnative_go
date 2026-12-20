@@ -11,6 +11,7 @@ enum DartGoCommand {
   create,
   build,
   use,
+  update,
   help,
   unknown,
 }
@@ -123,6 +124,9 @@ class DartGoCommandLine {
     }
     if (first == 'use') {
       return _simple(DartGoCommand.use, args.skip(1).toList(), baseDir);
+    }
+    if (first == 'update') {
+      return _simple(DartGoCommand.update, args.skip(1).toList(), baseDir);
     }
 
     final startArgs = first == 'start' ? args.skip(1).toList() : args;

@@ -95,15 +95,34 @@ Install the preview app and the CLI from the [current release](https://github.co
 
 #### 2. CLI
 
+**Install with DartNative (recommended):**
+
+```sh
+dn install dngo -g
+```
+
+Run commands directly with `dart run dngo:<command>` (or `dngo <command>`):
+
+```sh
+dart run dngo:start
+dart run dngo:doctor
+dart run dngo:update
+dart run dngo:version
+```
+
+Other supported entrypoints: `dngo:open`, `dngo:prebuild`, `dngo:prebuild_init`, `dngo:create`, `dngo:build`, `dngo:use`, and `dngo:help`.
+
+**Standalone binary install:**
+
 `1.0-beta` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
 
-**Install (macOS / Linux):**
+**macOS / Linux:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta sh
 ```
 
-**Install (Windows PowerShell):**
+**Windows PowerShell:**
 
 ```powershell
 $env:DNGO_VERSION='v1.0-beta'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
@@ -116,7 +135,13 @@ dngo use 1.0-beta
 dngo use --list
 ```
 
-**Update an existing installation:** re-run the install command for your platform, then verify with `dngo version`.
+**Update an existing installation:**
+
+```sh
+dart run dngo:update   # or: dngo update
+```
+
+Verify with `dngo version` (or `dart run dngo:version`).
 
 #### 3. Supported plugins
 
