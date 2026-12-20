@@ -144,7 +144,8 @@ enum Op : uint8_t {
   OP_OBJGET_JNE_IMM = 78,   // 2-word: if (((int64_t*)regs[a])[b] != c-128) pc = w1
   OP_LIST_LEN = 79,         // regs[a] = ((const int64_t*)regs[b])[-1]
   OP_LIST_COPY = 80,        // regs[a] = helper_list_copy(vm, regs[b])
-  OP_COUNT = 81
+  OP_CLASSID_JEQ = 81,      // 3-word: if (((const int64_t*)regs[a])[-1] == (int32_t)w1) pc = w2
+  OP_COUNT = 82
 };
 
 // Binary-op kinds for OP_OBJ_BINOP_* (index = opkind byte c).
@@ -926,6 +927,14 @@ OP_FN(op_list_copy) {
   DISPATCH_NEXT();
 }
 
+OP_FN(op_classid_jeq) {
+  uint32_t class_id = *pc++;
+  uint32_t target = *pc++;
+  auto* obj = reinterpret_cast<const int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  if (obj[-1] == static_cast<int32_t>(class_id)) pc = vm->code_base + target;
+  DISPATCH_NEXT();
+}
+
 const Handler kDispatch[OP_COUNT] = {
     op_ret,           op_ret_void,      op_load_imm,     op_load_const,
     op_mov,           op_add,           op_sub,          op_mul,
@@ -947,7 +956,7 @@ const Handler kDispatch[OP_COUNT] = {
     op_vec_push,      op_vec_add_all,   op_vec_len,      op_vec_get,
     op_vec_set,       op_new_ptr_list,  op_obj_inc,      op_obj_binop_imm,
     op_obj_binop_reg, op_objget_jeq_imm, op_objget_jne_imm,
-    op_list_len,      op_list_copy,
+    op_list_len,      op_list_copy,     op_classid_jeq,
 };
 
 // ============================================================================
@@ -1832,6 +1841,15 @@ static JitCacheEntry* jit_compile_or_get(
             emit_check_err();
             em.store_r(a, X64Emitter::RAX);
             break;
+          case OP_CLASSID_JEQ: {
+            uint32_t class_id = code[pc++];
+            uint32_t target = code[pc++];
+            em.load_r(X64Emitter::RCX, a);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::RCX, -8);
+            em.cmp_r_imm32(X64Emitter::RAX, static_cast<int32_t>(class_id));
+            relocs.push_back({em.jcc_rel32(0x84), target});
+            break;
+          }
           default:
             ok = false;
             break;
@@ -2743,6 +2761,15 @@ static JitCacheEntry* jit_compile_or_get(
             emit_check_err();
             em.store_r(a, Arm64Emitter::X0);
             break;
+          case OP_CLASSID_JEQ: {
+            uint32_t class_id = code[pc++];
+            uint32_t target = code[pc++];
+            em.load_r(Arm64Emitter::X10, a);
+            em.ldur64(Arm64Emitter::X9, Arm64Emitter::X10, -8);
+            em.cmp_imm(Arm64Emitter::X9, static_cast<int32_t>(class_id));
+            relocs.push_back({em.bcond_placeholder(Arm64Emitter::COND_EQ), target, true});
+            break;
+          }
           default:
             ok = false;
             break;

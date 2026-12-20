@@ -332,6 +332,17 @@ class _NativeModuleCompiler {
   Set<int> _inlineParamRegs = <int>{};
   int _inlineDepth = 0;
 
+  // Return-capture state for inlined bodies whose `return` statements must
+  // become jumps to a shared end label (virtual impls, ctor bodies):
+  // returns compile to `MOV _inlineRetReg, expr; JMP -> _inlineRetPatches`.
+  bool _inlineRetActive = false;
+  int _inlineRetReg = 0;
+  List<int> _inlineRetPatches = <int>[];
+
+  // Phase-2 flag: virtual-call inlining only runs in the second compile
+  // pass, when the closed world (classes + vtable entries) is known.
+  bool _virtInlineEnabled = false;
+
 
   _NativeModuleCompiler({
     required this.entryCode,
@@ -919,6 +930,45 @@ class _NativeModuleCompiler {
     return slot;
   }
 
+  /// Fixpoint worklist: compile enqueued tasks and populate vtable entries
+  /// for every concrete class matching a virtual slot, until stable.
+  bool _runFixpoint() {
+    var progress = true;
+    while (progress) {
+      progress = false;
+      for (var i = 0; i < _fnTasks.length; i++) {
+        final task = _fnTasks[i];
+        if (!task.compiled) {
+          task.compiled = true;
+          progress = true;
+          if (!_compileTask(task)) return false;
+        }
+      }
+      // Populate vtable entries for every concrete class matching a virtual slot.
+      for (final vs in _virtSlots) {
+        for (final ci in _classes) {
+          if (ci.klass.isAbstract) continue;
+          if (!ci.klass.isSubtypeOf(vs.baseClass)) continue;
+          final vKey = ci.classId * 1024 + vs.slot;
+          if (_vtableEntries.containsKey(vKey)) continue;
+          final impl = ci.klass.findInstanceMethod(vs.methodName);
+          if (impl == null) return false;
+          final fnIdx = _enqueueMethod(
+            ci.klass,
+            vs.methodName,
+            impl,
+            entryEnv,
+            isStatic: false,
+          );
+          if (fnIdx == null) return false;
+          _vtableEntries[vKey] = fnIdx;
+          progress = true;
+        }
+      }
+    }
+    return true;
+  }
+
   NativeModuleFunction? compile() {
     if (!NativeVmFfi.isAvailable) return null;
     if (entryCode.isAsync ||
@@ -959,40 +1009,84 @@ class _NativeModuleCompiler {
       ),
     );
 
-    // Fixpoint worklist: compile functions + discover concrete subclasses for vtable.
-    var progress = true;
-    while (progress) {
-      progress = false;
-      for (var i = 0; i < _fnTasks.length; i++) {
-        final task = _fnTasks[i];
-        if (!task.compiled) {
-          task.compiled = true;
-          progress = true;
-          if (!_compileTask(task)) {
-            return null;
-          }
-        }
+    if (!_runFixpoint()) return null;
+
+    // Phase 2: virtual-call inlining. Phase 1 discovered the closed world
+    // (classes, vtable entries); recompiling with _virtInlineEnabled lets
+    // virtual callsites inline every concrete impl behind a classId guard.
+    // Phase-1 state is snapshotted so any phase-2 failure restores the
+    // plain virtual-call bytecode untouched.
+    if (_virtSlots.isNotEmpty) {
+      final savedIns = List<int>.of(_ins);
+      final savedConsts = List<int>.of(_consts);
+      final savedCallPatches = List<_MCallPatch>.of(_callPatches);
+      final savedStridePatches = List<(int, int)>.of(_stridePatches);
+      final savedEntryPcs = <int>[for (final t in _fnTasks) t.entryPc];
+      final savedTasksLen = _fnTasks.length;
+      final savedClassesLen = _classes.length;
+      final savedClassMap = Map<InterpretedClass, _MClassInfo>.of(_classMap);
+      final savedFnIndex = Map<Object, int>.of(_fnIndexByKey);
+      final savedVirtSlotsLen = _virtSlots.length;
+      final savedVirtSlotMap = Map<String, _MVirtSlot>.of(_virtSlotMap);
+      final savedVtableEntries = Map<int, int>.of(_vtableEntries);
+      final savedCtorIdx = <int>[for (final c in _classes) c.ctorFnIdx];
+      final savedIntField = _entryThisIntField;
+      final savedListField = _entryThisListField;
+
+      _ins.clear();
+      _consts.clear();
+      _constMap.clear();
+      _callPatches.clear();
+      _stridePatches.clear();
+      _entryThisIntField = null;
+      _entryThisListField = null;
+      for (final t in _fnTasks) {
+        t.compiled = false;
+        t.entryPc = -1;
       }
-      // Populate vtable entries for every concrete class matching a virtual slot.
-      for (final vs in _virtSlots) {
-        for (final ci in _classes) {
-          if (ci.klass.isAbstract) continue;
-          if (!ci.klass.isSubtypeOf(vs.baseClass)) continue;
-          final vKey = ci.classId * 1024 + vs.slot;
-          if (_vtableEntries.containsKey(vKey)) continue;
-          final impl = ci.klass.findInstanceMethod(vs.methodName);
-          if (impl == null) return null;
-          final fnIdx = _enqueueMethod(
-            ci.klass,
-            vs.methodName,
-            impl,
-            entryEnv,
-            isStatic: false,
-          );
-          if (fnIdx == null) return null;
-          _vtableEntries[vKey] = fnIdx;
-          progress = true;
+      _virtInlineEnabled = true;
+      if (!_runFixpoint()) {
+        _ins
+          ..clear()
+          ..addAll(savedIns);
+        _consts
+          ..clear()
+          ..addAll(savedConsts);
+        _constMap.clear();
+        for (var i = 0; i < savedConsts.length; i++) {
+          _constMap[savedConsts[i]] = i;
         }
+        _callPatches
+          ..clear()
+          ..addAll(savedCallPatches);
+        _stridePatches
+          ..clear()
+          ..addAll(savedStridePatches);
+        _fnTasks.removeRange(savedTasksLen, _fnTasks.length);
+        _classes.removeRange(savedClassesLen, _classes.length);
+        _virtSlots.removeRange(savedVirtSlotsLen, _virtSlots.length);
+        _classMap
+          ..clear()
+          ..addAll(savedClassMap);
+        _fnIndexByKey
+          ..clear()
+          ..addAll(savedFnIndex);
+        _virtSlotMap
+          ..clear()
+          ..addAll(savedVirtSlotMap);
+        _vtableEntries
+          ..clear()
+          ..addAll(savedVtableEntries);
+        for (var i = 0; i < savedCtorIdx.length; i++) {
+          _classes[i].ctorFnIdx = savedCtorIdx[i];
+        }
+        for (var i = 0; i < savedEntryPcs.length; i++) {
+          _fnTasks[i].compiled = true;
+          _fnTasks[i].entryPc = savedEntryPcs[i];
+        }
+        _entryThisIntField = savedIntField;
+        _entryThisListField = savedListField;
+        _virtInlineEnabled = false;
       }
     }
 
@@ -1205,6 +1299,19 @@ class _NativeModuleCompiler {
       return true;
     }
     if (node is SReturnStatement) {
+      if (_inlineRetActive) {
+        final expr = node.expression;
+        if (expr != null) {
+          final r = _compileExpr(expr);
+          if (r == null) return false;
+          if (r.reg != _inlineRetReg) {
+            _emit(_nEncABC(_nopMov, _inlineRetReg, r.reg, 0));
+          }
+          _freeTemp(r);
+        }
+        _inlineRetPatches.add(_emitJmpPlaceholder(_nopJmp));
+        return true;
+      }
       final expr = node.expression;
       if (expr == null) {
         _emit(_nEncABC(_nopRetVoid, 0, 0, 0));
@@ -2356,6 +2463,19 @@ class _NativeModuleCompiler {
         extraRegs.add(e.reg);
         temps.add(e);
       }
+      final inlined = _tryEmitVirtualInline(
+        vs,
+        recv.reg,
+        extraRegs,
+        needResult,
+      );
+      if (inlined != null) {
+        for (var i = temps.length - 1; i >= 0; i--) {
+          _freeTemp(temps[i]);
+        }
+        _freeTemp(recv);
+        return inlined;
+      }
       final dst = needResult ? _allocReg() : 255;
       _emitVirtCall(dst, recv.reg, vs.slot, extraRegs);
       for (var i = temps.length - 1; i >= 0; i--) {
@@ -2483,6 +2603,10 @@ class _NativeModuleCompiler {
     _inlineParamRegs = <int>{...prevParamRegs, ...argRegs};
     _inlineStack.add(task.fnIdx);
     _inlineDepth++;
+    // Direct-inline shapes handle returns structurally; keep any outer
+    // return-capture (virtual/ctor inline) out of this body's compile.
+    final prevRetActive = _inlineRetActive;
+    _inlineRetActive = false;
     _MExpr? res;
     var ok = true;
     _pushScope();
@@ -2526,6 +2650,7 @@ class _NativeModuleCompiler {
     } catch (_) {
       ok = false;
     } finally {
+      _inlineRetActive = prevRetActive;
       _popScope();
       _inlineParamRegs = prevParamRegs;
       _inlineStack.removeLast();
@@ -2570,12 +2695,32 @@ class _NativeModuleCompiler {
           task.paramTypes[i],
         );
       }
-      ok = _compileCtorBody(
-        task,
-        emitRet: false,
-        paramRegOf: (i) => argRegs[i + 1],
-      );
+      // Capture ctor-body returns to jumps over the rest of the inline
+      // expansion (return values are discarded; a scratch reg absorbs any
+      // stray value write).
+      final prevActive = _inlineRetActive;
+      final prevReg = _inlineRetReg;
+      final prevPatches = _inlineRetPatches;
+      final patches = <int>[];
+      final scratchReg = _allocReg();
+      _inlineRetActive = true;
+      _inlineRetReg = scratchReg;
+      _inlineRetPatches = patches;
+      try {
+        ok = _compileCtorBody(
+          task,
+          emitRet: false,
+          paramRegOf: (i) => argRegs[i + 1],
+        );
+      } finally {
+        _inlineRetActive = prevActive;
+        _inlineRetReg = prevReg;
+        _inlineRetPatches = prevPatches;
+      }
       if (ok) {
+        for (final p in patches) {
+          _patchJmpABx(p, _ins.length);
+        }
         for (var w = snap.insLen; w < _ins.length; w++) {
           final op = _ins[w] & 0xFF;
           if (op == _nopRet || op == _nopRetVoid) {
@@ -2595,6 +2740,136 @@ class _NativeModuleCompiler {
     }
     if (!ok) _restoreInline(snap);
     return ok;
+  }
+
+  /// Compiles [task]'s body with `return` statements captured to jumps into
+  /// [patches] (caller patches them to the shared end label). Scope and
+  /// param bindings are the caller's responsibility. Capture state is
+  /// saved/restored so nested inlines compose.
+  (bool, List<int>) _compileInlineBodyCaptured(
+    _MFnTask task,
+    int retReg,
+  ) {
+    final code = task.code!;
+    final prevActive = _inlineRetActive;
+    final prevReg = _inlineRetReg;
+    final prevPatches = _inlineRetPatches;
+    final patches = <int>[];
+    _inlineRetActive = true;
+    _inlineRetReg = retReg;
+    _inlineRetPatches = patches;
+    var ok = true;
+    try {
+      final body = code.body;
+      if (body is SExpressionFunctionBody && body.expression != null) {
+        final r = _compileExpr(body.expression!);
+        if (r == null) {
+          ok = false;
+        } else {
+          if (r.reg != retReg) _emit(_nEncABC(_nopMov, retReg, r.reg, 0));
+          _freeTemp(r);
+        }
+      } else if (body is SBlockFunctionBody && body.block != null) {
+        ok = _compileStmt(body.block!);
+      } else {
+        ok = false;
+      }
+    } catch (_) {
+      ok = false;
+    } finally {
+      _inlineRetActive = prevActive;
+      _inlineRetReg = prevReg;
+      _inlineRetPatches = prevPatches;
+    }
+    return (ok, patches);
+  }
+
+  /// Speculatively inlines a virtual call: a chain of classId guards
+  /// (`OP_CLASSID_JEQ`) dispatching to each concrete impl's body inlined at
+  /// this site with returns captured to the shared result reg, falling back
+  /// to `OP_BAILOUT` for a class outside the closed world. Only runs in
+  /// phase 2 (see [_virtInlineEnabled]); any impl that fails to inline
+  /// restores the snapshot and the caller emits a plain virtual call.
+  _MExpr? _tryEmitVirtualInline(
+    _MVirtSlot vs,
+    int recvReg,
+    List<int> extraArgs,
+    bool needResult,
+  ) {
+    // Depth 1 occurs when the enclosing method was itself inlined (e.g.
+    // `_TaskControlBlock.run` inlined into `schedule`): still allow, impl
+    // bodies then compile at depth 2 (nested direct inlines denied).
+    if (!_virtInlineEnabled || _inlineDepth > 1) return null;
+
+    final impls = <(int, _MFnTask)>[];
+    for (final ci in _classes) {
+      if (ci.klass.isAbstract) continue;
+      if (!ci.klass.isSubtypeOf(vs.baseClass)) continue;
+      final fnIdx = _vtableEntries[ci.classId * 1024 + vs.slot];
+      if (fnIdx == null) return null;
+      impls.add((ci.classId, _fnTasks[fnIdx]));
+    }
+    for (final (_, t) in impls) {
+      if (t.code == null || t.isCtor) return null;
+      if (t.paramTypes.length != extraArgs.length + 1) return null;
+      if (_inlineStack.contains(t.fnIdx)) return null;
+    }
+
+    final snap = _snapInline();
+    final prevParamRegs = _inlineParamRegs;
+    final dst = needResult ? _allocReg() : 255;
+    final retReg = needResult ? dst : _allocReg();
+    if (needResult) _emit(_nEncAsBx(_nopLoadImm, dst, 0));
+    final allRegs = <int>[recvReg, ...extraArgs];
+    _inlineParamRegs = <int>{...prevParamRegs, ...allRegs};
+    final endPatches = <int>[];
+    var ok = true;
+    for (final (classId, task) in impls) {
+      if (!ok) break;
+      _emit(_nEncABC(_nopClassidJeq, recvReg, 0, 0));
+      _emit(classId);
+      final guardTargetPos = _ins.length;
+      _emit(0);
+      final nextCheckPos = _emitJmpPlaceholder(_nopJmp);
+      _patchWord(guardTargetPos, _ins.length);
+      _pushScope();
+      _inlineStack.add(task.fnIdx);
+      _inlineDepth++;
+      try {
+        for (var i = 0; i < allRegs.length; i++) {
+          _scopes.last[task.paramNames[i]] = _MLocal(
+            task.paramNames[i],
+            allRegs[i],
+            task.paramTypes[i],
+          );
+        }
+        final wordsBefore = _ins.length;
+        final (bok, patches) = _compileInlineBodyCaptured(task, retReg);
+        ok = bok && (_ins.length - wordsBefore <= 96);
+        endPatches.addAll(patches);
+      } catch (_) {
+        ok = false;
+      } finally {
+        _popScope();
+        _inlineStack.removeLast();
+        _inlineDepth--;
+      }
+      if (ok) {
+        endPatches.add(_emitJmpPlaceholder(_nopJmp));
+        _patchJmpABx(nextCheckPos, _ins.length);
+      }
+    }
+    _inlineParamRegs = prevParamRegs;
+    if (!needResult) _freeTemp(_MExpr(retReg, _MType.int_, true));
+    if (!ok) {
+      _restoreInline(snap);
+      return null;
+    }
+    _emit(_nEncABC(_nopBailout, 0, 0, 0));
+    for (final p in endPatches) {
+      _patchJmpABx(p, _ins.length);
+    }
+    return _MExpr(dst == 255 ? 0 : dst, vs.returnType, needResult);
   }
 
   _MExpr? _emitCompiledCall(
