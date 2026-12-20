@@ -64,6 +64,29 @@ typedef _ExecVtableDart =
       Pointer<Int32>,
     );
 
+typedef _ExecVtable2C =
+    Int64 Function(
+      Pointer<Uint32>,
+      Pointer<Int64>,
+      Pointer<Uint32>,
+      Int32,
+      Int32,
+      Int64,
+      Int64,
+      Pointer<Int32>,
+    );
+typedef _ExecVtable2Dart =
+    int Function(
+      Pointer<Uint32>,
+      Pointer<Int64>,
+      Pointer<Uint32>,
+      int,
+      int,
+      int,
+      int,
+      Pointer<Int32>,
+    );
+
 typedef _ExecVec1C =
     Int64 Function(
       Pointer<Uint32>,
@@ -104,6 +127,7 @@ class NativeVmFfi {
   static late final _Exec2Dart _exec2;
   static late final _Exec3Dart _exec3;
   static late final _ExecVtableDart _execVtable;
+  static _ExecVtable2Dart? _execVtable2;
   static late final _ExecVec1Dart _execVec1;
   static late final _MallocDart _malloc;
   static late final _ReadRegDart _readReg;
@@ -145,6 +169,16 @@ class NativeVmFfi {
         'd4rt_vm_exec_vtable',
         isLeaf: true,
       );
+      // Optional (newer libd4rt_vm): two-arg vtable entry for modules that
+      // marshal a `this` List<int> field. Absent in older binaries.
+      try {
+        _execVtable2 = lib.lookupFunction<_ExecVtable2C, _ExecVtable2Dart>(
+          'd4rt_vm_exec_vtable2',
+          isLeaf: true,
+        );
+      } catch (_) {
+        _execVtable2 = null;
+      }
       _execVec1 = lib.lookupFunction<_ExecVec1C, _ExecVec1Dart>(
         'd4rt_vm_exec_vec1',
         isLeaf: true,
@@ -282,6 +316,13 @@ class NativeVmFfi {
   @pragma('vm:prefer-inline')
   static int pointerAddress(Object ptr) => (ptr as Pointer).address;
 
+  static Object dataPtrFromAddress(int addr) =>
+      Pointer<Int64>.fromAddress(addr);
+
+  static void writeI64At(Object ptr, int index, int value) {
+    (ptr as Pointer<Int64>)[index] = value;
+  }
+
   @pragma('vm:prefer-inline')
   static int exec0(Object code, Object consts) =>
       _exec0(code as Pointer<Uint32>, consts as Pointer<Int64>, _errPtr);
@@ -325,6 +366,29 @@ class NativeVmFfi {
     vtableStride,
     vtableLen,
     a0,
+    _errPtr,
+  );
+
+  /// Whether the loaded library exports `d4rt_vm_exec_vtable2`.
+  static bool get hasExecVtable2 => _execVtable2 != null;
+
+  @pragma('vm:prefer-inline')
+  static int execVtable2(
+    Object code,
+    Object consts,
+    Object? vtable,
+    int vtableStride,
+    int vtableLen,
+    int a0,
+    int a1,
+  ) => _execVtable2!(
+    code as Pointer<Uint32>,
+    consts as Pointer<Int64>,
+    vtable == null ? nullptr : vtable as Pointer<Uint32>,
+    vtableStride,
+    vtableLen,
+    a0,
+    a1,
     _errPtr,
   );
 

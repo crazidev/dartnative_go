@@ -30,7 +30,19 @@ class NativeVmFfi {
     int vtableLen,
     int a0,
   ) => 0;
+  static bool get hasExecVtable2 => false;
+  static int execVtable2(
+    Object code,
+    Object consts,
+    Object? vtable,
+    int vtableStride,
+    int vtableLen,
+    int a0,
+    int a1,
+  ) => 0;
   static int pointerAddress(Object ptr) => 0;
+  static Object dataPtrFromAddress(int addr) => Object();
+  static void writeI64At(Object ptr, int index, int value) {}
   static int readReg(int idx) => 0;
   static int get lastError => 0;
 }

@@ -75,6 +75,13 @@ const int _nopVecLen = 70;
 const int _nopVecGet = 71;
 const int _nopVecSet = 72;
 const int _nopNewPtrList = 73;
+const int _nopObjInc = 74;
+const int _nopObjBinopImm = 75;
+const int _nopObjBinopReg = 76;
+const int _nopObjgetJeqImm = 77;
+const int _nopObjgetJneImm = 78;
+const int _nopListLen = 79;
+const int _nopListCopy = 80;
 
 @pragma('vm:prefer-inline')
 int _nEncABC(int op, int a, int b, int c) =>
@@ -516,11 +523,10 @@ class _NativeVmCompiler {
       _freeTemp(r);
     } else {
       if (!_compileStmt(bodyNode)) return null;
-      if (_ins.isEmpty ||
-          ((_ins.last & 0xFF) != _nopRet &&
-              (_ins.last & 0xFF) != _nopRetVoid)) {
-        _emit(_nEncABC(_nopRetVoid, 0, 0, 0));
-      }
+      // Always append RET_VOID: the last *word* may be a 2-word op operand
+      // aliasing RET/RET_VOID, which would drop the return entirely. The
+      // appended word is dead when the body already returns.
+      _emit(_nEncABC(_nopRetVoid, 0, 0, 0));
     }
     _popScope();
 
