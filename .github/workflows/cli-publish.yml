@@ -141,20 +141,21 @@ jobs:
       - name: Publish and sync on dartpub.dev
         working-directory: /tmp/dngo_publish
         env:
+          OWNER: ${{ github.repository_owner }}
           SYNC_ONLY: ${{ inputs.sync_only || false }}
           DRY_RUN: ${{ inputs.dry_run || false }}
           FORCE: ${{ inputs.force || false }}
         run: |
           set -euo pipefail
           if [ "$DRY_RUN" = "true" ]; then
-            dn publish --dry-run
+            dn publish --owner "$OWNER" --dry-run
           elif [ "$SYNC_ONLY" = "true" ]; then
-            dn sync
+            dn sync --owner "$OWNER" || dn sync
           else
-            publish_args=(publish)
+            publish_args=(publish --owner "$OWNER")
             if [ "$FORCE" = "true" ]; then
               publish_args+=(--force)
             fi
             dn "${publish_args[@]}"
-            dn sync
+            dn sync --owner "$OWNER" || dn sync
           fi

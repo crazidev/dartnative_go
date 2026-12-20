@@ -105,18 +105,6 @@ on:
     workflows: ["Tests"]
     types: [completed]
     branches: [main]
-  pull_request:
-    paths:
-      - ".github/workflows/android.yml"
-      - "android/**"
-      - "lib/**"
-      - "pkgs/**"
-      - "third_party/**"
-      - "pubspec.yaml"
-      - "pubspec.lock"
-      - "buildkit.yaml"
-      - "buildkit_ast.yaml"
-      - "dn_plugins.lock"
 
 permissions:
   contents: read

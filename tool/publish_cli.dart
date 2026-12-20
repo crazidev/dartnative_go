@@ -84,11 +84,14 @@ Future<void> main(List<String> args) async {
       return;
     }
 
+    final owner = options.owner ?? _resolveGitHubOwner(repoRoot);
+    final ownerArgs = owner != null ? ['--owner', owner] : const <String>[];
+
     if (options.syncOnly) {
       stdout.writeln('Syncing README.md & CHANGELOG.md via `dn sync`...');
       await _runOrFail(
         'dn',
-        ['sync'],
+        ['sync', ...ownerArgs],
         workingDirectory: stageDir.path,
       );
       return;
@@ -98,7 +101,7 @@ Future<void> main(List<String> args) async {
       stdout.writeln('Running `dn publish --dry-run`...');
       await _runOrFail(
         'dn',
-        ['publish', '--dry-run'],
+        ['publish', ...ownerArgs, '--dry-run'],
         workingDirectory: stageDir.path,
       );
       return;
@@ -107,7 +110,7 @@ Future<void> main(List<String> args) async {
     stdout.writeln('Publishing dngo $version to dartpub.dev via `dn publish`...');
     await _runOrFail(
       'dn',
-      ['publish', if (options.force) '--force'],
+      ['publish', ...ownerArgs, if (options.force) '--force'],
       workingDirectory: stageDir.path,
     );
 
@@ -115,7 +118,7 @@ Future<void> main(List<String> args) async {
       stdout.writeln('Syncing README.md & CHANGELOG.md via `dn sync`...');
       await _runOrFail(
         'dn',
-        ['sync'],
+        ['sync', ...ownerArgs],
         workingDirectory: stageDir.path,
       );
     }
@@ -290,6 +293,7 @@ class _PublishOptions {
   const _PublishOptions({
     required this.outputDir,
     required this.version,
+    required this.owner,
     required this.stageOnly,
     required this.dryRun,
     required this.syncOnly,
@@ -301,6 +305,7 @@ class _PublishOptions {
 
   final String? outputDir;
   final String? version;
+  final String? owner;
   final bool stageOnly;
   final bool dryRun;
   final bool syncOnly;
@@ -312,6 +317,7 @@ class _PublishOptions {
   static _PublishOptions parse(List<String> args) {
     String? outputDir;
     String? version;
+    String? owner;
     var stageOnly = false;
     var dryRun = false;
     var syncOnly = false;
@@ -344,6 +350,10 @@ class _PublishOptions {
         version = args[++i];
       } else if (arg.startsWith('--version=')) {
         version = arg.substring('--version='.length);
+      } else if (arg == '--owner' && i + 1 < args.length) {
+        owner = args[++i];
+      } else if (arg.startsWith('--owner=')) {
+        owner = arg.substring('--owner='.length);
       } else {
         stderr.writeln('Unknown argument: $arg');
         _printUsage();
@@ -354,6 +364,7 @@ class _PublishOptions {
     return _PublishOptions(
       outputDir: outputDir,
       version: version,
+      owner: owner,
       stageOnly: stageOnly,
       dryRun: dryRun,
       syncOnly: syncOnly,
@@ -363,6 +374,22 @@ class _PublishOptions {
       showHelp: showHelp,
     );
   }
+}
+
+String? _resolveGitHubOwner(Directory repoRoot) {
+  try {
+    final result = Process.runSync(
+      'git',
+      ['remote', 'get-url', 'origin'],
+      workingDirectory: repoRoot.path,
+    );
+    if (result.exitCode == 0) {
+      final url = result.stdout.toString().trim();
+      final match = RegExp(r'github\.com[:/]([^/]+)/').firstMatch(url);
+      if (match != null) return match.group(1);
+    }
+  } catch (_) {}
+  return 'crazidev';
 }
 
 void _printUsage() {
