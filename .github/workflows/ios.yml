@@ -430,7 +430,7 @@ jobs:
           set -euo pipefail
           build_name="${MARKETING_VERSION:-$DN_RELEASE}"
           echo "Marketing version: $build_name"
-          dn build ios --release --no-codesign --build-name "$build_name" --build-number "$BUILD_NUMBER"
+          dn build ios --release --no-codesign --no-tree-shake-icons --build-name "$build_name" --build-number "$BUILD_NUMBER"
 
       - name: Check the marketing version
         run: |

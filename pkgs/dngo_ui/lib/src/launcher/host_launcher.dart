@@ -11,7 +11,6 @@ import 'launcher_app_bar.dart';
 import 'project_card.dart';
 import 'recent_projects_list.dart';
 import 'settings_tab.dart';
-import 'package:lucide_kit/lucide_kit.dart';
 
 /// Launcher the shell embeds, and the root widget `dart_go start` previews.
 ///
@@ -44,7 +43,7 @@ class _HostLauncherState extends State<HostLauncher>
     'Dark',
   ];
   static const List<IconData> _themeIcons = [
-    LucideIcons.sunMoon,
+    CupertinoIcons.circle_lefthalf_fill,
     CupertinoIcons.sun_max_fill,
     CupertinoIcons.moon_stars_fill,
   ];

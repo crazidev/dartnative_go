@@ -186,7 +186,7 @@ jobs:
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app
-        run: dn build ios --release --no-codesign --build-number "$BUILD_NUMBER"
+        run: dn build ios --release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER"
 
       - name: Package unsigned IPA
         id: ipa
