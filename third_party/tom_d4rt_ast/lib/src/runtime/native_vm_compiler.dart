@@ -82,6 +82,7 @@ const int _nopObjgetJeqImm = 77;
 const int _nopObjgetJneImm = 78;
 const int _nopListLen = 79;
 const int _nopListCopy = 80;
+const int _nopClassidJeq = 81;
 
 @pragma('vm:prefer-inline')
 int _nEncABC(int op, int a, int b, int c) =>
