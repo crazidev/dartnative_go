@@ -115,6 +115,26 @@ class AstFastCompiler {
     return box.value;
   }
 
+  // FunctionCodes that already spent their one stale-world eviction (see
+  // [shouldEvictNativeModule]). Keyed by code identity: a hot reload
+  // publishes new FunctionCode objects, which get their own chance.
+  static final Set<FunctionCode> _nmodEvictedOnce = <FunctionCode>{};
+
+  /// Whether a cached native module for [code] should be evicted after a
+  /// runtime bailout, allowing exactly one recompile per FunctionCode.
+  /// A bailout can mean the closed world went stale (e.g. a subclass was
+  /// added by hot reload without this entry's code changing, so its guard
+  /// chain falls through to OP_BAILOUT); recompiling recaptures the world.
+  /// Bounded to once per code so genuinely-bailing modules don't thrash.
+  static bool shouldEvictNativeModule(FunctionCode code) =>
+      _nmodEvictedOnce.add(code);
+
+  /// Drops the cached [NativeModuleFunction] for [fn]'s current code so the
+  /// next lookup recompiles it against the current class hierarchy.
+  static void invalidateNativeModuleFunction0(InterpretedFunction fn) {
+    _nativeMod0Cache[fn.currentCode] = null;
+  }
+
   /// Returns a cached [NativeModuleFunction] for a 0-arg [InterpretedFunction]
   /// even when [CompiledFunction] returned `null`.
   static NativeModuleFunction? tryGetNativeModuleFunction0(
