@@ -99,12 +99,6 @@ on:
         description: Previous Android run ID whose signed AAB should be uploaded again without rebuilding
         required: false
         type: string
-  # Gate `main` builds on the Linux test workflow: a red `Tests` run on `main`
-  # never produces an Android build.
-  workflow_run:
-    workflows: ["Tests"]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
@@ -112,7 +106,7 @@ permissions:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   # Android `versionCode` is a 32-bit signed int (max 2,100,000,000 on Google
@@ -144,7 +138,7 @@ jobs:
     name: Build AAB and universal APK
     # A `workflow_run` trigger fires on completion whether the tests passed or
     # failed; only a green run may build. A reupload dispatch skips the rebuild.
-    if: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'workflow_dispatch' || inputs.reupload_run_id == '') }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.reupload_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

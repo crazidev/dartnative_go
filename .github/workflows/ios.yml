@@ -81,36 +81,13 @@ on:
         description: Build number of the IPA artifact to re-publish (defaults to the newest)
         required: false
         type: string
-  # Gate the publishing build on the Linux test workflow: a red `Tests` run on
-  # `main` never produces or uploads an IPA. Manual dispatches run this
-  # workflow directly. Pull requests match the trigger below, but the build
-  # job skips unless the head branch is allowlisted.
-  workflow_run:
-    workflows: ["Tests"]
-    types: [completed]
-    branches: [main]
-  # Pull requests still match this trigger, but the build job skips unless the
-  # head branch is listed in its `if` (or someone runs the workflow by hand).
-  # A skip does not start a macOS runner.
-  pull_request:
-    paths:
-      - ".github/workflows/ios.yml"
-      - "ios/**"
-      - "lib/**"
-      - "pkgs/**"
-      - "third_party/**"
-      - "pubspec.yaml"
-      - "pubspec.lock"
-      - "buildkit.yaml"
-      - "buildkit_ast.yaml"
-      - "dn_plugins.lock"
 
 permissions:
   contents: read
 
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   # Unique per workflow run, so AppDrop always sees a new build number.
@@ -146,8 +123,8 @@ jobs:
     # on `main`, and a call from `release.yml` (a `v*` tag) always build.
     # Example, once a branch should build on its pull request:
     #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
-    if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d","chore/dartnative-1.10.1-ci","feat/silly-benchmark"]'), github.head_ref)) }}
-    runs-on: macos-15
+    if: ${{ !inputs.publish_only }}
+    runs-on: macos-latest
     timeout-minutes: 90
 
     outputs:
