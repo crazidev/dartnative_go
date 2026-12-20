@@ -10,6 +10,7 @@ Six workflows:
 | [`android.yml`](../.github/workflows/android.yml) | signed `.aab`, then a universal `.apk` packaged from that bundle | Google Play, when a manual run or release asks for it | you want a Play bundle, a sideload APK, or a Play track upload |
 | [`release.yml`](../.github/workflows/release.yml) | unsigned IPA, signed AAB/APK, and CLI archives | AppDrop, Google Play internal testing, then one unified GitHub Release (`DartNative Go (SDK <version>)`) | you push a tag such as `v1.0` |
 | [`cli.yml`](../.github/workflows/cli.yml) | `dngo` binaries for Linux, macOS, and Windows | artifacts consumed by `release.yml` | called by `release.yml`, PRs, or manual dispatch |
+| [`cli-publish.yml`](../.github/workflows/cli-publish.yml) | stage & validate `dngo` package | `dartpub.dev` via `dn publish` & `dn sync` | automatically on `main` CLI changes, or manual dispatch |
 
 App and CLI ship together in the same `v*` release. See [Releasing](#releasing).
 

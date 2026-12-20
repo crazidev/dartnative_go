@@ -1,0 +1,160 @@
+name: Publish CLI (dartpub.dev)
+
+# Publishes the standalone `dngo` CLI package to dartpub.dev via `dn publish`
+# and syncs README.md & CHANGELOG.md via `dn sync`.
+#
+# Automatically runs on pushes to `main` that touch CLI sources/dependencies,
+# or manually via `workflow_dispatch` (including `sync_only` and `dry_run`).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bin/**"
+      - "lib/dngo.dart"
+      - "lib/host_api.dart"
+      - "lib/server.dart"
+      - "lib/server_component.dart"
+      - "lib/src/cli/**"
+      - "lib/src/prebuild/**"
+      - "lib/src/server/**"
+      - "pkgs/dngo_api/**"
+      - "pkgs/dngo_config/**"
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/publish_cli.dart"
+      - "tool/sync_versions.dart"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - ".github/workflows/cli-publish.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional package version override (defaults to pubspec.yaml)
+        required: false
+        type: string
+      sync_only:
+        description: Only sync README.md & CHANGELOG.md (skip publishing a new version)
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: Stage, analyze, and run `dn publish --dry-run` without publishing
+        required: false
+        default: false
+        type: boolean
+      force:
+        description: Pass --force to `dn publish`
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DN_RELEASE: "1.10.1"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+
+jobs:
+  publish:
+    name: Publish dngo CLI to dartpub.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve DartNative SDK cache key
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dngo-cli-publish-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            dngo-cli-publish-pub-${{ runner.os }}-
+
+      - name: Install the DartNative SDK
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DN_LICENSE_KEY" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::DN_LICENSE_KEY is not set; continuing in dry-run mode."
+              exit 0
+            fi
+            echo "::error::DN_LICENSE_KEY secret is required to publish to dartpub.dev."
+            exit 1
+          fi
+          dn config --license-key "$DN_LICENSE_KEY"
+
+      - name: Stage and validate dngo CLI package
+        env:
+          VERSION_OVERRIDE: ${{ inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          args=(--stage-only -o /tmp/dngo_publish)
+          if [ -n "$VERSION_OVERRIDE" ]; then
+            args+=(--version="$VERSION_OVERRIDE")
+          fi
+          dart run tool/publish_cli.dart "${args[@]}"
+
+      - name: Publish and sync on dartpub.dev
+        working-directory: /tmp/dngo_publish
+        env:
+          SYNC_ONLY: ${{ inputs.sync_only || false }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            dn publish --dry-run
+          elif [ "$SYNC_ONLY" = "true" ]; then
+            dn sync
+          else
+            publish_args=(publish)
+            if [ "$FORCE" = "true" ]; then
+              publish_args+=(--force)
+            fi
+            dn "${publish_args[@]}"
+            dn sync
+          fi

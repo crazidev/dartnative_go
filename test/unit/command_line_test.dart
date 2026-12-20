@@ -194,5 +194,16 @@ void main() {
         isTrue,
       );
     });
+
+    test('parses update command and options', () {
+      final parsed = DartGoCommandLine.parse(
+        ['update', '--dn', '--force'],
+        currentDir: cwd,
+      );
+
+      expect(parsed.command, DartGoCommand.update);
+      expect(parsed.commandArgs, ['--dn', '--force']);
+      expect(parsed.projectDir.path, cwd.path);
+    });
   });
 }
