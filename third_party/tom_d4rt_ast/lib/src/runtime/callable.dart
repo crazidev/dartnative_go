@@ -2309,6 +2309,12 @@ class InterpretedFunction implements Callable {
           if (!identical(nmodResult, AstFastCompiler.kNotHandled)) {
             return nmodResult;
           }
+          // Bailout: possibly a stale closed world (hot-reloaded subclass
+          // missing from the guard chain). Evict once per FunctionCode so
+          // the next call recompiles against the current hierarchy.
+          if (AstFastCompiler.shouldEvictNativeModule(currentCode)) {
+            AstFastCompiler.invalidateNativeModuleFunction0(this);
+          }
         }
       } else if (compiled == null && positionalArguments.length == 1) {
         final nbc = AstFastCompiler.tryGetNativeBytecodeFunction(this);

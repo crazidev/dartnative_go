@@ -556,7 +556,19 @@ class CompiledFunction {
       ).compile();
     }
     final nmod = _nativeMod0;
-    if (nmod != null) return nmod.invoke0(thisVal);
+    if (nmod != null) {
+      try {
+        return nmod.invoke0(thisVal);
+      } on _BailoutException {
+        // Possibly a stale closed world (subclass added by hot reload):
+        // drop the cached module once so the next call recompiles it.
+        if (AstFastCompiler.shouldEvictNativeModule(_sourceCode)) {
+          _nativeMod0Attempted = false;
+          _nativeMod0 = null;
+        }
+        rethrow;
+      }
+    }
     final d = _depth;
     final frame = _acquireFrame();
     try {
@@ -609,7 +621,16 @@ class CompiledFunction {
         ).compile();
         cache[key] = mod;
       }
-      if (mod != null) return mod.invoke0(null);
+      if (mod != null) {
+        try {
+          return mod.invoke0(null);
+        } on _BailoutException {
+          if (AstFastCompiler.shouldEvictNativeModule(_sourceCode)) {
+            cache.remove(key);
+          }
+          rethrow;
+        }
+      }
     }
     final v0 = _hasParamChecks ? _checkParam(0, a0, closureEnv) : a0;
     final d = _depth;
