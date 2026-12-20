@@ -9,11 +9,20 @@ class NativeModuleFunction {
   final int vtableStride;
   final int vtableLen;
   final String? thisIntFieldName;
+  final String? thisListFieldName;
   final bool returnsVoid;
 
   // Monomorphic IC for optional `this` int field (e.g. `BinaryTreesBench.maxDepth`).
   InterpretedClass? _icKlass;
   int _icSlot = -1;
+
+  // Monomorphic IC + reusable header-carrying scratch buffer for an optional
+  // `this` List<int> field (data ptr in reg 0, length in reg 1, header word
+  // at data[-1] read by OP_LIST_LEN).
+  InterpretedClass? _icListKlass;
+  int _icListSlot = -1;
+  Object? _listBaseBuf;
+  int _listBufCap = 0;
 
   NativeModuleFunction({
     required this.codePtr,
@@ -22,10 +31,66 @@ class NativeModuleFunction {
     this.vtableStride = 0,
     this.vtableLen = 0,
     this.thisIntFieldName,
+    this.thisListFieldName,
     this.returnsVoid = false,
   });
 
   Object? invoke0(Object? thisVal) {
+    final listFn = thisListFieldName;
+    if (listFn != null) {
+      if (!NativeVmFfi.hasExecVtable2) throw const _BailoutException();
+      if (thisVal is! InterpretedInstance) throw const _BailoutException();
+      final k = thisVal.klass;
+      Object? fv;
+      int? slot;
+      if (identical(k, _icListKlass) && _icListSlot >= 0) {
+        slot = _icListSlot;
+      } else {
+        slot = k.fastFieldSlotOf(listFn);
+        if (slot != null) {
+          _icListKlass = k;
+          _icListSlot = slot;
+        }
+      }
+      if (slot != null) {
+        fv = thisVal.fastGetSlot(k, slot);
+      } else {
+        // `late` fields live outside the fast-slot layout.
+        final lv = thisVal.rawLateField(listFn);
+        if (lv == null) throw const _BailoutException();
+        fv = lv.value;
+      }
+      final raw = fv is BridgedInstance ? fv.nativeObject : fv;
+      if (raw is! List) throw const _BailoutException();
+      final len = raw.length;
+      if (_listBaseBuf == null || _listBufCap < len + 1) {
+        var cap = _listBufCap == 0 ? 256 : _listBufCap;
+        while (cap < len + 1) {
+          cap <<= 1;
+        }
+        _listBaseBuf = NativeVmFfi.allocScratchI64(cap)!;
+        _listBufCap = cap;
+      }
+      final base = _listBaseBuf!;
+      final baseAddr = NativeVmFfi.pointerAddress(base);
+      final dataAddr = baseAddr + 8;
+      final dataPtr = NativeVmFfi.dataPtrFromAddress(dataAddr);
+      // Header word at data[-1] = length (read by OP_LIST_LEN).
+      NativeVmFfi.writeI64At(base, 0, len);
+      NativeVmFfi.copyListToI64(raw, dataPtr);
+      final res = NativeVmFfi.execVtable2(
+        codePtr,
+        constsPtr,
+        vtablePtr,
+        vtableStride,
+        vtableLen,
+        dataAddr,
+        len,
+      );
+      if (NativeVmFfi.lastError != 0) throw const _BailoutException();
+      NativeVmFfi.copyI64ToList(dataPtr, raw);
+      return returnsVoid ? null : res;
+    }
     int a0 = 0;
     final fn = thisIntFieldName;
     if (fn != null) {
@@ -152,6 +217,50 @@ class _MCallPatch {
   const _MCallPatch(this.insWordPos, this.targetFnIdx, this.patchKind);
 }
 
+/// Snapshot of module-compiler state taken before a speculative tiny-function
+/// inline; restored wholesale when the inline attempt bails, so a failed
+/// attempt emits nothing and registers nothing.
+class _InlineSnap {
+  final int insLen;
+  final int nextReg;
+  final int maxReg;
+  final int loopsLen;
+  final int callPatchesLen;
+  final int stridePatchesLen;
+  final int classesLen;
+  final int fnTasksLen;
+  final int constsLen;
+  final int virtSlotsLen;
+  final Map<InterpretedClass, _MClassInfo> classMap;
+  final Map<Object, int> fnIndexByKey;
+  final Map<String, _MVirtSlot> virtSlotMap;
+  final Map<int, int> vtableEntries;
+  final Map<int, int> constMap;
+  // ctorFnIdx per class present at snapshot time (index-aligned with
+  // _classes): truncating _fnTasks on restore would otherwise leave a
+  // stale task index cached on pre-existing class infos.
+  final List<int> ctorFnIdxByClass;
+
+  const _InlineSnap({
+    required this.insLen,
+    required this.nextReg,
+    required this.maxReg,
+    required this.loopsLen,
+    required this.callPatchesLen,
+    required this.stridePatchesLen,
+    required this.classesLen,
+    required this.fnTasksLen,
+    required this.constsLen,
+    required this.virtSlotsLen,
+    required this.classMap,
+    required this.fnIndexByKey,
+    required this.virtSlotMap,
+    required this.vtableEntries,
+    required this.constMap,
+    required this.ctorFnIdxByClass,
+  });
+}
+
 class _MVirtSlot {
   final InterpretedClass baseClass;
   final String methodName;
@@ -202,8 +311,11 @@ class _NativeModuleCompiler {
   // Map of (classId, vtableSlot) -> targetFnIdx
   final Map<int, int> _vtableEntries = <int, int>{};
 
-  // Optional `this` int field on entry method (passed as reg 0).
+  // Optional `this` int field on entry method (passed as reg 0), or optional
+  // `this` List<int> field (data ptr in reg 0, length in reg 1). At most one
+  // of the two may be marshaled per entry module.
   String? _entryThisIntField;
+  String? _entryThisListField;
 
   // Per-function compilation state
   late _MFnTask _curFn;
@@ -212,6 +324,14 @@ class _NativeModuleCompiler {
   final List<Map<String, _MLocal>> _scopes = <Map<String, _MLocal>>[];
   final List<_NvLoop> _loops = <_NvLoop>[];
   final List<(int, int)> _stridePatches = <(int, int)>[]; // (wordPos, shift)
+
+  // Tiny-function inlining state (see _tryInlineCompiledCall). Param regs
+  // bound directly to caller arg slots must never be written by the inlined
+  // body (Dart params are copies), tracked via _inlineParamRegs.
+  final List<int> _inlineStack = <int>[];
+  Set<int> _inlineParamRegs = <int>{};
+  int _inlineDepth = 0;
+
 
   _NativeModuleCompiler({
     required this.entryCode,
@@ -286,6 +406,203 @@ class _NativeModuleCompiler {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Whether [name] is declared as an instance field on the entry owner
+  /// class (or a superclass), including `late` fields (excluded from the
+  /// fast-slot layout).
+  bool _entryFieldDeclared(String name) {
+    InterpretedClass? cur = entryOwnerClass;
+    while (cur != null) {
+      for (final decl in cur.fieldDeclarations) {
+        if (decl.isStatic) continue;
+        for (final v in decl.fields?.variables ?? const <SVariableDeclaration>[]) {
+          if (v.name?.name == name) return true;
+        }
+      }
+      cur = cur.superclass;
+    }
+    return false;
+  }
+
+  /// The declared type of [name] as an instance field on the entry owner
+  /// class (or a superclass), by annotation or literal initializer; null
+  /// when undeclared or the type cannot be resolved.
+  _MType? _entryFieldType(String name) {
+    InterpretedClass? cur = entryOwnerClass;
+    while (cur != null) {
+      for (final decl in cur.fieldDeclarations) {
+        if (decl.isStatic) continue;
+        for (final v in decl.fields?.variables ?? const <SVariableDeclaration>[]) {
+          if (v.name?.name != name) continue;
+          final t = _resolveTypeAnn(decl.fields?.type, _curFn.env);
+          if (t != null) return t;
+          if (v.initializer is SIntegerLiteral) return _MType.int_;
+          return null;
+        }
+      }
+      cur = cur.superclass;
+    }
+    return null;
+  }
+
+  /// Binary-op kind byte for `OP_OBJ_BINOP_*` (mirrors `BinOpKind` in
+  /// `d4rt_vm.cpp`); -1 for unsupported operators.
+  int _binopKindForOp(String op) => switch (op) {
+    '+' => 0,
+    '-' => 1,
+    '*' => 2,
+    '&' => 3,
+    '|' => 4,
+    '^' => 5,
+    '<<' => 6,
+    '>>' => 7,
+    '>>>' => 8,
+    '~/' => 9,
+    '%' => 10,
+    _ => -1,
+  };
+
+  int _compoundBinopKind(String op) => switch (op) {
+    '+=' => 0,
+    '-=' => 1,
+    '*=' => 2,
+    '&=' => 3,
+    '|=' => 4,
+    '^=' => 5,
+    '<<=' => 6,
+    '>>=' => 7,
+    '>>>=' => 8,
+    '~/=' => 9,
+    '%=' => 10,
+    _ => -1,
+  };
+
+  /// Compiles the object part of a field reference (`this` for a bare field
+  /// name, or the target expression for `obj.field`) WITHOUT emitting the
+  /// field load, for use by fused field ops. Emits bytecode for the object
+  /// expression; callers that may fall through on failure must snapshot via
+  /// [_snapInline]/[_restoreInline] first. `objTemp` is non-null when the
+  /// object expression produced a temp the caller must free after emitting
+  /// the fused op.
+  ({int objReg, int fieldIdx, _MType fieldType, _MExpr? objTemp})?
+  _tryCompileFieldRef(SAstNode node) {
+    var n = node;
+    if (n is SPostfixExpression && n.operator == '!' && n.operand != null) {
+      n = n.operand!;
+    }
+    if (n is SSimpleIdentifier) {
+      final thisLoc = _lookup('this');
+      if (thisLoc == null || !thisLoc.type.isObj) return null;
+      final ci = _ensureClass(thisLoc.type.klass!, _curFn.env);
+      final fIdx = ci?.fieldIndex[n.name];
+      if (ci == null || fIdx == null) return null;
+      return (
+        objReg: thisLoc.reg,
+        fieldIdx: fIdx,
+        fieldType: ci.fields[fIdx].type,
+        objTemp: null,
+      );
+    }
+    SAstNode? target;
+    String? prop;
+    if (n is SPrefixedIdentifier && n.prefix != null && n.identifier != null) {
+      target = n.prefix;
+      prop = n.identifier!.name;
+    } else if (n is SPropertyAccess &&
+        n.operator != '?.' &&
+        n.target != null &&
+        n.propertyName != null) {
+      target = n.target;
+      prop = n.propertyName!.name;
+    } else {
+      return null;
+    }
+    final obj = _compileExpr(target!);
+    if (obj == null || !obj.type.isObj) return null;
+    final ci = _ensureClass(obj.type.klass!, _curFn.env);
+    final fIdx = ci?.fieldIndex[prop!];
+    if (ci == null || fIdx == null) return null;
+    return (
+      objReg: obj.reg,
+      fieldIdx: fIdx,
+      fieldType: ci.fields[fIdx].type,
+      objTemp: obj,
+    );
+  }
+
+  /// Fused `field == imm` / `field != imm` branch (one dispatch instead of
+  /// load + compare). Returns null (snapshot restored) when [cond] is not a
+  /// field-vs-small-int equality, letting callers fall through to the
+  /// generic comparison compile.
+  void Function(int)? _tryFieldImmBranch(
+    SBinaryExpression cond, {
+    required bool branchIfTrue,
+  }) {
+    final op = cond.operator;
+    if (op != '==' && op != '!=') return null;
+    final l = cond.leftOperand;
+    final r = cond.rightOperand;
+    if (l == null || r == null) return null;
+    int? imm;
+    SAstNode? fieldNode;
+    if (r is SIntegerLiteral && r.value != null && r.value! >= -128 && r.value! <= 127) {
+      imm = r.value;
+      fieldNode = l;
+    } else if (l is SIntegerLiteral && l.value != null && l.value! >= -128 && l.value! <= 127) {
+      imm = l.value;
+      fieldNode = r;
+    } else if (r is SNullLiteral) {
+      imm = 0;
+      fieldNode = l;
+    } else if (l is SNullLiteral) {
+      imm = 0;
+      fieldNode = r;
+    } else {
+      return null;
+    }
+    final snap = _snapInline();
+    final fr = _tryCompileFieldRef(fieldNode!);
+    if (fr == null) {
+      _restoreInline(snap);
+      return null;
+    }
+    final isEq = op == '==';
+    final jumpIfEq = branchIfTrue ? isEq : !isEq;
+    _emit(
+      _nEncABC(
+        jumpIfEq ? _nopObjgetJeqImm : _nopObjgetJneImm,
+        fr.objReg,
+        fr.fieldIdx,
+        imm! + 128,
+      ),
+    );
+    final pos = _ins.length;
+    _emit(0);
+    if (fr.objTemp != null) _freeTemp(fr.objTemp!);
+    return (t) => _patchWord(pos, t);
+  }
+
+  /// Whether [node] contains a `return` anywhere inside it.
+  bool _stmtHasReturn(SAstNode node) {
+    if (node is SReturnStatement) return true;
+    if (node is SBlock) return node.statements.any(_stmtHasReturn);
+    if (node is SIfStatement) {
+      return (node.thenStatement != null &&
+              _stmtHasReturn(node.thenStatement!)) ||
+          (node.elseStatement != null &&
+              _stmtHasReturn(node.elseStatement!));
+    }
+    if (node is SWhileStatement) {
+      return node.body != null && _stmtHasReturn(node.body!);
+    }
+    if (node is SDoStatement) {
+      return node.body != null && _stmtHasReturn(node.body!);
+    }
+    if (node is SForStatement) {
+      return node.body != null && _stmtHasReturn(node.body!);
+    }
+    return false;
   }
 
   int? _tryResolveStaticConstInt(InterpretedClass? cls, String name) {
@@ -614,9 +931,18 @@ class _NativeModuleCompiler {
       return null;
     }
     if (entryCode.typeParameterNames.isNotEmpty) return null;
-    final retTag = _computeReturnTypeTag(entryCode.declaredReturnType);
-    final returnsVoid = entryCode.declaredReturnType?.name == 'void';
-    if (retTag != _kTypeInt && !returnsVoid) return null;
+    // Effective return name: applied (generic) wins, then declared. Entry
+    // results cross the FFI boundary as a raw int64, so only `int`/`void`
+    // entries are safe (bool/object returns would surface as Dart ints).
+    final retNameRaw = entryCode.declaredReturnTypeApplied?.name ??
+        entryCode.declaredReturnType?.name;
+    final retName = (retNameRaw != null && retNameRaw.endsWith('?'))
+        ? retNameRaw.substring(0, retNameRaw.length - 1)
+        : retNameRaw;
+    final returnsVoid = retName == 'void';
+    if (!returnsVoid && retName != 'int') {
+      return null;
+    }
 
     // Entry function is always task 0 at pc = 0!
     _fnTasks.add(
@@ -642,7 +968,9 @@ class _NativeModuleCompiler {
         if (!task.compiled) {
           task.compiled = true;
           progress = true;
-          if (!_compileTask(task)) return null;
+          if (!_compileTask(task)) {
+            return null;
+          }
         }
       }
       // Populate vtable entries for every concrete class matching a virtual slot.
@@ -709,6 +1037,7 @@ class _NativeModuleCompiler {
       vtableStride: vtableStride,
       vtableLen: vtableLen,
       thisIntFieldName: _entryThisIntField,
+      thisListFieldName: _entryThisListField,
       returnsVoid: returnsVoid,
     );
   }
@@ -724,7 +1053,9 @@ class _NativeModuleCompiler {
 
     _pushScope();
     if (task.fnIdx == 0) {
-      // Reserve reg 0 for optional entry `this` int field.
+      // Reserve reg 0 (entry `this` field value / list data ptr) and reg 1
+      // (list length for the List<int> field form).
+      _allocReg();
       _allocReg();
     } else {
       for (var i = 0; i < task.paramNames.length; i++) {
@@ -744,11 +1075,12 @@ class _NativeModuleCompiler {
         _freeTemp(r);
       } else if (body is SBlockFunctionBody && body.block != null) {
         if (!_compileStmt(body.block!)) return false;
-        if (_ins.isEmpty ||
-            ((_ins.last & 0xFF) != _nopRet &&
-                (_ins.last & 0xFF) != _nopRetVoid)) {
-          _emit(_nEncABC(_nopRetVoid, 0, 0, 0));
-        }
+        // Always append RET_VOID: checking the last *word* for a RET opcode
+        // is unsound when the final instruction is a 2-word op whose operand
+        // word's low byte aliases RET/RET_VOID (e.g. OP_OBJ_BINOP_REG with
+        // srcReg 1), which would let execution fall through into the next
+        // task. The appended word is dead when the body already returns.
+        _emit(_nEncABC(_nopRetVoid, 0, 0, 0));
       } else {
         return false;
       }
@@ -770,9 +1102,15 @@ class _NativeModuleCompiler {
     return true;
   }
 
-  bool _compileCtorBody(_MFnTask task) {
+  bool _compileCtorBody(
+    _MFnTask task, {
+    bool emitRet = true,
+    int Function(int paramIndex)? paramRegOf,
+  }) {
     final ci = task.ctorClass!;
-    const thisReg = 0;
+    // Standalone ctor tasks bind `this` at reg 0; inlined ctors bind it to
+    // the caller's freshly allocated object reg via the inline scope.
+    final thisReg = _lookup('this')?.reg ?? 0;
     // 1. Run default field initializers (objects start zero-filled, so skip literal 0 / null).
     for (var i = 0; i < ci.fields.length; i++) {
       final init = ci.fields[i].init;
@@ -793,7 +1131,7 @@ class _NativeModuleCompiler {
           final pn = p.name?.name;
           final fIdx = pn != null ? ci.fieldIndex[pn] : null;
           if (fIdx == null) return false;
-          _emit(_nEncABC(_nopObjSet, thisReg, fIdx, i + 1));
+          _emit(_nEncABC(_nopObjSet, thisReg, fIdx, paramRegOf?.call(i) ?? i + 1));
         }
       }
       // 3. Constructor initializer list (`: state = ...`).
@@ -818,7 +1156,7 @@ class _NativeModuleCompiler {
         return false;
       }
     }
-    _emit(_nEncABC(_nopRet, thisReg, 0, 0));
+    if (emitRet) _emit(_nEncABC(_nopRet, thisReg, 0, 0));
     return true;
   }
 
@@ -1025,6 +1363,8 @@ class _NativeModuleCompiler {
         p1True(_ins.length);
         return p2False;
       }
+      final fusedField = _tryFieldImmBranch(cond, branchIfTrue: false);
+      if (fusedField != null) return fusedField;
       if (op == '<' || op == '<=' || op == '>' || op == '>=' || op == '==' || op == '!=') {
         if ((op == '==' || op == '!=') && cond.rightOperand is SNullLiteral) {
           final l = _compileExpr(cond.leftOperand!);
@@ -1088,6 +1428,8 @@ class _NativeModuleCompiler {
         cond.leftOperand != null &&
         cond.rightOperand != null) {
       final op = cond.operator;
+      final fusedField = _tryFieldImmBranch(cond, branchIfTrue: true);
+      if (fusedField != null) return fusedField;
       if (op == '<' || op == '<=' || op == '>' || op == '>=' || op == '==' || op == '!=') {
         if ((op == '==' || op == '!=') && cond.rightOperand is SNullLiteral) {
           final l = _compileExpr(cond.leftOperand!);
@@ -1163,28 +1505,37 @@ class _NativeModuleCompiler {
       final delta = op == '++' ? 1 : -1;
       if (opnd is SSimpleIdentifier) {
         final loc = _lookup(opnd.name);
-        if (loc != null && loc.type.isInt) {
+        if (loc != null &&
+            loc.type.isInt &&
+            !_inlineParamRegs.contains(loc.reg)) {
           _emit(_nEncAsBx(_nopInc, loc.reg, delta));
           return true;
         }
-        // `this` int field increment/decrement!
+        // `this` int field increment/decrement (fused single op)!
         final thisLoc = _lookup('this');
         if (thisLoc != null && thisLoc.type.isObj) {
           final ci = _ensureClass(thisLoc.type.klass!, _curFn.env);
           final fIdx = ci?.fieldIndex[opnd.name];
           if (fIdx != null && ci!.fields[fIdx].type.isInt) {
-            final tmp = _allocReg();
-            _emit(_nEncABC(_nopObjGet, tmp, thisLoc.reg, fIdx));
-            _emit(_nEncAsBx(_nopInc, tmp, delta));
-            _emit(_nEncABC(_nopObjSet, thisLoc.reg, fIdx, tmp));
-            _nextReg--;
+            _emit(_nEncABC(_nopObjInc, thisLoc.reg, fIdx, delta + 128));
             return true;
           }
         }
       }
+      // `obj.field` increment/decrement (fused single op)!
+      if (opnd is SPrefixedIdentifier || opnd is SPropertyAccess) {
+        final fr = _tryCompileFieldRef(opnd as SAstNode);
+        if (fr != null && fr.fieldType.isInt) {
+          _emit(_nEncABC(_nopObjInc, fr.objReg, fr.fieldIdx, delta + 128));
+          if (fr.objTemp != null) _freeTemp(fr.objTemp!);
+          return true;
+        }
+      }
       return false;
     }
-    if (expr is SAssignmentExpression) return _compileAssignment(expr) != null;
+    if (expr is SAssignmentExpression) {
+      return _compileAssignment(expr, needValue: false) != null;
+    }
     if (expr is SMethodInvocation) {
       return _compileMethodInvocation(expr, needResult: false) != null;
     }
@@ -1241,16 +1592,33 @@ class _NativeModuleCompiler {
       // Static const int on owner class
       final sc = _tryResolveStaticConstInt(_curFn.ownerClass, name);
       if (sc != null) return _emitLoadInt(sc);
-      // Entry `this` int field (e.g. `BinaryTreesBench.maxDepth`)
+      // Entry `this` field (e.g. `BinaryTreesBench.maxDepth` int, or
+      // `QuickSortInPlaceBench._template` List<int>). Only an `int` or
+      // `List<int>` field may be marshaled (regs 0 / 0+1); any other field
+      // here must bail the whole module compile instead of being misread at
+      // runtime (per-call bailout + deopt). At most one field is marshaled.
       if (_curFn.fnIdx == 0 && entryOwnerClass != null) {
         if (_entryThisIntField == name) {
           return const _MExpr(0, _MType.int_, false);
         }
+        if (_entryThisListField == name) {
+          return const _MExpr(0, _MType.listInt, false);
+        }
         if (_entryThisIntField == null &&
-            entryOwnerClass!.fastFieldSlotOf(name) != null &&
+            _entryThisListField == null &&
+            _entryFieldDeclared(name) &&
             !entryOwnerClass!.doubleFieldNames.contains(name)) {
-          _entryThisIntField = name;
-          return const _MExpr(0, _MType.int_, false);
+          final ft = _entryFieldType(name);
+          if (ft == null) return null;
+          if (ft.isInt) {
+            _entryThisIntField = name;
+            return const _MExpr(0, _MType.int_, false);
+          }
+          if (ft.kind == _MTypeKind.listInt) {
+            _entryThisListField = name;
+            return const _MExpr(0, _MType.listInt, false);
+          }
+          return null;
         }
       }
       // Top-level const int in environment (e.g. `_callsSyncLimit`)
@@ -1435,6 +1803,16 @@ class _NativeModuleCompiler {
       }
     }
     final t = _compileExpr(targetNode);
+    // `list.length` for header-carrying arena lists (OP_LIST_LEN).
+    if (t != null &&
+        propName == 'length' &&
+        (t.type.kind == _MTypeKind.listInt ||
+            t.type.kind == _MTypeKind.listObj)) {
+      final dst = _allocReg();
+      _emit(_nEncABC(_nopListLen, dst, t.reg, 0));
+      _freeTemp(t);
+      return _MExpr(dst, _MType.int_, true);
+    }
     if (t == null || !t.type.isObj) return null;
     final ci = _ensureClass(t.type.klass!, _curFn.env);
     final fIdx = ci?.fieldIndex[propName];
@@ -1445,7 +1823,34 @@ class _NativeModuleCompiler {
     return _MExpr(dst, ci!.fields[fIdx].type, true);
   }
 
-  _MExpr? _compileAssignment(SAssignmentExpression node) {
+  /// Emits a fused `obj[field] op= rhs` (single dispatch). Returns
+  /// `(false, null)` when [rhsNode] fails to compile; on success the second
+  /// element is the operand temp to free (null for immediate operands).
+  (bool, _MExpr?) _emitFusedFieldBinop(
+    int objReg,
+    int fieldIdx,
+    int kind,
+    SAstNode rhsNode,
+  ) {
+    if (rhsNode is SIntegerLiteral && rhsNode.value != null) {
+      final v = rhsNode.value!;
+      if (v >= -2147483648 && v <= 2147483647) {
+        _emit(_nEncABC(_nopObjBinopImm, objReg, fieldIdx, kind));
+        _emit(v & 0xFFFFFFFF);
+        return (true, null);
+      }
+    }
+    final rv = _compileExpr(rhsNode);
+    if (rv == null || !rv.type.isInt) return (false, null);
+    _emit(_nEncABC(_nopObjBinopReg, objReg, fieldIdx, kind));
+    _emit(rv.reg);
+    return (true, rv);
+  }
+
+  _MExpr? _compileAssignment(
+    SAssignmentExpression node, {
+    bool needValue = true,
+  }) {
     final lhs = node.leftHandSide;
     final rhs = node.rightHandSide;
     final op = node.operator;
@@ -1453,7 +1858,19 @@ class _NativeModuleCompiler {
 
     if (lhs is SSimpleIdentifier) {
       final loc = _lookup(lhs.name);
+      if (loc != null && _inlineParamRegs.contains(loc.reg)) return null;
       if (loc != null) {
+        // Fused local compound with small immediate: `x += 1` in one op.
+        if (op != '=' &&
+            rhs is SIntegerLiteral &&
+            rhs.value != null &&
+            rhs.value! >= -128 &&
+            rhs.value! <= 127 &&
+            (op == '+=' || op == '-=' || op == '*=')) {
+          final immOp = op == '+=' ? _nopAddImm : (op == '-=' ? _nopSubImm : _nopMulImm);
+          _emit(_nEncABC(immOp, loc.reg, loc.reg, rhs.value! + 128));
+          return _MExpr(loc.reg, loc.type, false);
+        }
         final rv = _compileExpr(rhs);
         if (rv == null) return null;
         if (op == '=') {
@@ -1472,6 +1889,47 @@ class _NativeModuleCompiler {
         final ci = _ensureClass(thisLoc.type.klass!, _curFn.env);
         final fIdx = ci?.fieldIndex[lhs.name];
         if (fIdx != null) {
+          final fieldType = ci!.fields[fIdx].type;
+          // Fused compound assignment: `field op= rhs`.
+          final compoundKind = _compoundBinopKind(op);
+          if (compoundKind >= 0 && fieldType.isInt) {
+            final (ok, operandTemp) = _emitFusedFieldBinop(
+              thisLoc.reg,
+              fIdx,
+              compoundKind,
+              rhs,
+            );
+            if (!ok) return null;
+            if (operandTemp != null) _freeTemp(operandTemp);
+            if (!needValue) return _MExpr(0, fieldType, false);
+            final tmp = _allocReg();
+            _emit(_nEncABC(_nopObjGet, tmp, thisLoc.reg, fIdx));
+            return _MExpr(tmp, fieldType, true);
+          }
+          // Fused self-assignment: `field = field <op> rhs`.
+          if (op == '=' &&
+              fieldType.isInt &&
+              rhs is SBinaryExpression &&
+              rhs.leftOperand != null &&
+              rhs.rightOperand != null &&
+              rhs.leftOperand is SSimpleIdentifier &&
+              (rhs.leftOperand as SSimpleIdentifier).name == lhs.name) {
+            final kind = _binopKindForOp(rhs.operator);
+            if (kind >= 0) {
+              final (ok, operandTemp) = _emitFusedFieldBinop(
+                thisLoc.reg,
+                fIdx,
+                kind,
+                rhs.rightOperand!,
+              );
+              if (!ok) return null;
+              if (operandTemp != null) _freeTemp(operandTemp);
+              if (!needValue) return _MExpr(0, fieldType, false);
+              final tmp = _allocReg();
+              _emit(_nEncABC(_nopObjGet, tmp, thisLoc.reg, fIdx));
+              return _MExpr(tmp, fieldType, true);
+            }
+          }
           final rv = _compileExpr(rhs);
           if (rv == null) return null;
           if (op == '=') {
@@ -1485,7 +1943,7 @@ class _NativeModuleCompiler {
             _emit(_nEncABC(aOp, tmp, tmp, rv.reg));
             _emit(_nEncABC(_nopObjSet, thisLoc.reg, fIdx, tmp));
             _freeTemp(rv);
-            return _MExpr(tmp, ci!.fields[fIdx].type, true);
+            return _MExpr(tmp, fieldType, true);
           }
         }
       }
@@ -1505,18 +1963,42 @@ class _NativeModuleCompiler {
       objNode = lhs.target;
       fName = lhs.propertyName!.name;
     }
-    if (objNode != null && fName != null && op == '=') {
+    if (objNode != null && fName != null) {
       final obj = _compileExpr(objNode);
       if (obj == null || !obj.type.isObj) return null;
       final ci = _ensureClass(obj.type.klass!, _curFn.env);
       final fIdx = ci?.fieldIndex[fName];
-      if (fIdx == null) return null;
-      final rv = _compileExpr(rhs);
-      if (rv == null) return null;
-      _emit(_nEncABC(_nopObjSet, obj.reg, fIdx, rv.reg));
-      _freeTemp(rv);
-      _freeTemp(obj);
-      return _MExpr(0, ci!.fields[fIdx].type, false);
+      if (ci == null || fIdx == null) return null;
+      final fieldType = ci.fields[fIdx].type;
+      if (op == '=') {
+        final rv = _compileExpr(rhs);
+        if (rv == null) return null;
+        _emit(_nEncABC(_nopObjSet, obj.reg, fIdx, rv.reg));
+        _freeTemp(rv);
+        _freeTemp(obj);
+        return _MExpr(0, fieldType, false);
+      }
+      // Fused compound assignment on an object field: `obj.field op= rhs`.
+      final compoundKind = _compoundBinopKind(op);
+      if (compoundKind >= 0 && fieldType.isInt) {
+        final (ok, operandTemp) = _emitFusedFieldBinop(
+          obj.reg,
+          fIdx,
+          compoundKind,
+          rhs,
+        );
+        if (!ok) return null;
+        if (operandTemp != null) _freeTemp(operandTemp);
+        if (!needValue) {
+          _freeTemp(obj);
+          return _MExpr(0, fieldType, false);
+        }
+        final tmp = _allocReg();
+        _emit(_nEncABC(_nopObjGet, tmp, obj.reg, fIdx));
+        _freeTemp(obj);
+        return _MExpr(tmp, fieldType, true);
+      }
+      return null;
     }
 
     // `arr[i] = val`
@@ -1594,6 +2076,21 @@ class _NativeModuleCompiler {
       return null;
     }
 
+    // `List<T>.of(other)` — header-carrying copy (OP_LIST_COPY).
+    if (typeName == 'List' && ctorName == 'of' && args.length == 1) {
+      final src = _compileExpr(args[0]);
+      if (src == null ||
+          (src.type.kind != _MTypeKind.listInt &&
+              src.type.kind != _MTypeKind.listObj)) {
+        return null;
+      }
+      final dst = _allocReg();
+      _emit(_nEncABC(_nopListCopy, dst, src.reg, 0));
+      final srcType = src.type;
+      _freeTemp(src);
+      return _MExpr(dst, srcType, true);
+    }
+
     // User class constructor: `ClassName(args...)`
     if (typeName != null && (ctorName == null || ctorName.isEmpty)) {
       final looked = _safeEnvLookup(_curFn.env, typeName);
@@ -1609,7 +2106,10 @@ class _NativeModuleCompiler {
     if (ci == null) return null;
     final ctorIdx = _enqueueCtor(ci, _curFn.env);
     if (ctorIdx == null) return null;
-    if (_fnTasks[ctorIdx].paramTypes.length != args.length + 1) return null;
+    if (ctorIdx >= _fnTasks.length ||
+        _fnTasks[ctorIdx].paramTypes.length != args.length + 1) {
+      return null;
+    }
 
     final objReg = _allocReg();
     _emit(_nEncABC(_nopNewObj, objReg, ci.classId, ci.fields.length));
@@ -1621,7 +2121,13 @@ class _NativeModuleCompiler {
       argRegs.add(e.reg);
       temps.add(e);
     }
-    _emitSubCall(255, ctorIdx, argRegs);
+    final inlinedCtor = _tryInlineCtor(
+      _fnTasks[ctorIdx],
+      ci,
+      objReg,
+      argRegs,
+    );
+    if (!inlinedCtor) _emitSubCall(255, ctorIdx, argRegs);
     for (var i = temps.length - 1; i >= 0; i--) {
       _freeTemp(temps[i]);
     }
@@ -1722,6 +2228,27 @@ class _NativeModuleCompiler {
           final fnIdx = _enqueueMethod(cls, mName, sm, _curFn.env, isStatic: true);
           if (fnIdx == null) return null;
           return _emitCompiledCall(fnIdx, null, args, needResult);
+        }
+      }
+      // Implicit `this` instance method in a task with no `this` in scope
+      // (the entry task, and statically-enqueued callees such as `_qsort`
+      // recursing into itself): there is no arena-layout `this` available,
+      // so enqueue the callee statically. Bodies that reference `this` or
+      // bare fields then fail compilation and the whole module safely
+      // falls back to Tier1.
+      if (thisLoc == null && _curFn.ownerClass != null) {
+        final m = _curFn.ownerClass!.findInstanceMethod(mName);
+        if (m != null) {
+          final fnIdx = _enqueueMethod(
+            _curFn.ownerClass!,
+            mName,
+            m,
+            _curFn.env,
+            isStatic: true,
+          );
+          if (fnIdx != null) {
+            return _emitCompiledCall(fnIdx, null, args, needResult);
+          }
         }
       }
       // Static method on owner class (e.g. `create(depth - 1)` inside `_TreeNode.create`)
@@ -1844,8 +2371,230 @@ class _NativeModuleCompiler {
     final fnIdx = _enqueueMethod(cls, mName, m, _curFn.env, isStatic: false);
     if (fnIdx == null) return null;
     final res = _emitCompiledCall(fnIdx, recv.reg, args, needResult);
-    _freeTemp(recv);
+    // An identity inline may return the receiver temp itself; leave it
+    // allocated for the caller of this result to free.
+    if (res == null || !(res.isTemp && res.reg == recv.reg)) {
+      _freeTemp(recv);
+    }
     return res;
+  }
+
+  _InlineSnap _snapInline() => _InlineSnap(
+    insLen: _ins.length,
+    nextReg: _nextReg,
+    maxReg: _maxReg,
+    loopsLen: _loops.length,
+    callPatchesLen: _callPatches.length,
+    stridePatchesLen: _stridePatches.length,
+    classesLen: _classes.length,
+    fnTasksLen: _fnTasks.length,
+    constsLen: _consts.length,
+    virtSlotsLen: _virtSlots.length,
+    classMap: Map<InterpretedClass, _MClassInfo>.of(_classMap),
+    fnIndexByKey: Map<Object, int>.of(_fnIndexByKey),
+    virtSlotMap: Map<String, _MVirtSlot>.of(_virtSlotMap),
+    vtableEntries: Map<int, int>.of(_vtableEntries),
+    constMap: Map<int, int>.of(_constMap),
+    ctorFnIdxByClass: <int>[for (final c in _classes) c.ctorFnIdx],
+  );
+
+  void _restoreInline(_InlineSnap s) {
+    _ins.removeRange(s.insLen, _ins.length);
+    _nextReg = s.nextReg;
+    _maxReg = s.maxReg;
+    _loops.removeRange(s.loopsLen, _loops.length);
+    _callPatches.removeRange(s.callPatchesLen, _callPatches.length);
+    _stridePatches.removeRange(s.stridePatchesLen, _stridePatches.length);
+    _classes.removeRange(s.classesLen, _classes.length);
+    _fnTasks.removeRange(s.fnTasksLen, _fnTasks.length);
+    _consts.removeRange(s.constsLen, _consts.length);
+    _virtSlots.removeRange(s.virtSlotsLen, _virtSlots.length);
+    _classMap
+      ..clear()
+      ..addAll(s.classMap);
+    _fnIndexByKey
+      ..clear()
+      ..addAll(s.fnIndexByKey);
+    _virtSlotMap
+      ..clear()
+      ..addAll(s.virtSlotMap);
+    _vtableEntries
+      ..clear()
+      ..addAll(s.vtableEntries);
+    _constMap
+      ..clear()
+      ..addAll(s.constMap);
+    for (var i = 0; i < s.ctorFnIdxByClass.length; i++) {
+      _classes[i].ctorFnIdx = s.ctorFnIdxByClass[i];
+    }
+  }
+
+  /// Speculatively inlines a tiny callee at a direct-call site: expression
+  /// bodies, single-`return` blocks, and single-expression-statement void
+  /// bodies whose bytecode stays tiny. Params bind directly to the caller's
+  /// arg regs (writes to param regs bail via `_inlineParamRegs`), `this`
+  /// binds to the receiver reg. Any failure restores the snapshot taken
+  /// before the attempt and falls back to a regular sub-call. Eliminates
+  /// the call/ret dispatch pair (the dominant cost for small calls on the
+  /// threaded interpreter) and, on the JIT, the frame hop entirely.
+  _MExpr? _tryInlineCompiledCall(
+    _MFnTask task,
+    int? thisReg,
+    List<int> argRegs,
+    bool needResult,
+  ) {
+    final code = task.code;
+    if (code == null || task.isCtor) return null;
+    if (_inlineStack.contains(task.fnIdx) || _inlineDepth >= 2) return null;
+    if (task.paramNames.length != argRegs.length) return null;
+    if (thisReg != null && task.ownerClass == null) return null;
+
+    // Eligible body shapes only.
+    SAstNode? exprNode;
+    SAstNode? stmtNode;
+    SBlock? blockNode;
+    final body = code.body;
+    if (body is SExpressionFunctionBody && body.expression != null) {
+      exprNode = body.expression;
+    } else if (body is SBlockFunctionBody && body.block != null) {
+      final stmts = body.block!.statements;
+      if (stmts.length == 1 && stmts[0] is SReturnStatement) {
+        exprNode = (stmts[0] as SReturnStatement).expression;
+        if (exprNode == null) return null;
+      } else if (!needResult &&
+          stmts.length == 1 &&
+          stmts[0] is SExpressionStatement &&
+          (stmts[0] as SExpressionStatement).expression != null) {
+        stmtNode = (stmts[0] as SExpressionStatement).expression;
+      } else if (stmts.isNotEmpty &&
+          !stmts.take(stmts.length - 1).any(_stmtHasReturn)) {
+        // Multi-statement block: no nested returns before the final
+        // statement, which may itself be a plain `return` handled inline.
+        blockNode = body.block;
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+
+    final snap = _snapInline();
+    final prevParamRegs = _inlineParamRegs;
+    _inlineParamRegs = <int>{...prevParamRegs, ...argRegs};
+    _inlineStack.add(task.fnIdx);
+    _inlineDepth++;
+    _MExpr? res;
+    var ok = true;
+    _pushScope();
+    try {
+      for (var i = 0; i < argRegs.length; i++) {
+        _scopes.last[task.paramNames[i]] = _MLocal(
+          task.paramNames[i],
+          argRegs[i],
+          task.paramTypes[i],
+        );
+      }
+      if (exprNode != null) {
+        res = _compileExpr(exprNode);
+        ok = res != null;
+      } else if (blockNode != null) {
+        res = const _MExpr(0, _MType.int_, false);
+        final stmts = blockNode.statements;
+        for (var i = 0; i < stmts.length && ok; i++) {
+          final isLast = i == stmts.length - 1;
+          if (isLast && stmts[i] is SReturnStatement) {
+            final retExpr = (stmts[i] as SReturnStatement).expression;
+            if (retExpr != null) {
+              final r = _compileExpr(retExpr);
+              if (r == null) {
+                ok = false;
+              } else {
+                res = r;
+              }
+            }
+          } else if (!_compileStmt(stmts[i])) {
+            ok = false;
+          }
+        }
+      } else {
+        ok = _compileExprAsStmt(stmtNode!);
+        res = const _MExpr(0, _MType.int_, false);
+      }
+      if (ok && _ins.length - snap.insLen > (blockNode != null ? 40 : 16)) {
+        ok = false;
+      }
+    } catch (_) {
+      ok = false;
+    } finally {
+      _popScope();
+      _inlineParamRegs = prevParamRegs;
+      _inlineStack.removeLast();
+      _inlineDepth--;
+    }
+    if (!ok) {
+      _restoreInline(snap);
+      return null;
+    }
+    if (!needResult) {
+      if (res!.isTemp) _freeTemp(res);
+      return _MExpr(0, task.returnType, false);
+    }
+    return _MExpr(res!.reg, task.returnType, res.isTemp);
+  }
+
+  /// Speculatively inlines a constructor call after the object allocation:
+  /// field initializers + field-param bindings + initializer list + body,
+  /// with the final `RET` suppressed. Bails (snapshot restore) if the body
+  /// emits any return or the expansion grows past the tiny threshold.
+  bool _tryInlineCtor(
+    _MFnTask task,
+    _MClassInfo ci,
+    int objReg,
+    List<int> argRegs,
+  ) {
+    if (_inlineStack.contains(task.fnIdx) || _inlineDepth >= 2) return false;
+    if (task.paramNames.length != argRegs.length) return false;
+
+    final snap = _snapInline();
+    final prevParamRegs = _inlineParamRegs;
+    _inlineParamRegs = <int>{...prevParamRegs, ...argRegs};
+    _inlineStack.add(task.fnIdx);
+    _inlineDepth++;
+    var ok = true;
+    _pushScope();
+    try {
+      for (var i = 0; i < argRegs.length; i++) {
+        _scopes.last[task.paramNames[i]] = _MLocal(
+          task.paramNames[i],
+          argRegs[i],
+          task.paramTypes[i],
+        );
+      }
+      ok = _compileCtorBody(
+        task,
+        emitRet: false,
+        paramRegOf: (i) => argRegs[i + 1],
+      );
+      if (ok) {
+        for (var w = snap.insLen; w < _ins.length; w++) {
+          final op = _ins[w] & 0xFF;
+          if (op == _nopRet || op == _nopRetVoid) {
+            ok = false;
+            break;
+          }
+        }
+      }
+      if (ok && _ins.length - snap.insLen > 32) ok = false;
+    } catch (_) {
+      ok = false;
+    } finally {
+      _popScope();
+      _inlineParamRegs = prevParamRegs;
+      _inlineStack.removeLast();
+      _inlineDepth--;
+    }
+    if (!ok) _restoreInline(snap);
+    return ok;
   }
 
   _MExpr? _emitCompiledCall(
@@ -1864,6 +2613,16 @@ class _NativeModuleCompiler {
       if (e == null) return null;
       argRegs.add(e.reg);
       temps.add(e);
+    }
+    final inlined = _tryInlineCompiledCall(task, thisReg, argRegs, needResult);
+    if (inlined != null) {
+      for (var i = temps.length - 1; i >= 0; i--) {
+        // Keep the result temp alive when it aliases an arg temp (identity
+        // inline): the caller frees it via the returned _MExpr.
+        if (inlined.isTemp && temps[i].reg == inlined.reg) continue;
+        _freeTemp(temps[i]);
+      }
+      return inlined;
     }
     final dst = needResult ? _allocReg() : 255;
     _emitSubCall(dst, fnIdx, argRegs);

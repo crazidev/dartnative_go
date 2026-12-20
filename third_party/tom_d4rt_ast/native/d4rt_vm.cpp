@@ -135,8 +135,40 @@ enum Op : uint8_t {
   OP_VEC_GET = 71,          // regs[a] = ((Vec*)regs[b])->data[regs[c]]
   OP_VEC_SET = 72,          // ((Vec*)regs[a])->data[regs[b]] = regs[c]
   OP_NEW_PTR_LIST = 73,     // regs[a] = arena_alloc_i64_zero(regs[b])
-  OP_COUNT = 74
+
+  // Fused object-field ops (single dispatch for load-op-store / load-branch)
+  OP_OBJ_INC = 74,          // ((int64_t*)regs[a])[b] += (c - 128)
+  OP_OBJ_BINOP_IMM = 75,    // 2-word: ((int64_t*)regs[a])[b] op= (int32)w1; c=opkind
+  OP_OBJ_BINOP_REG = 76,    // 2-word: ((int64_t*)regs[a])[b] op= regs[w1]; c=opkind
+  OP_OBJGET_JEQ_IMM = 77,   // 2-word: if (((int64_t*)regs[a])[b] == c-128) pc = w1
+  OP_OBJGET_JNE_IMM = 78,   // 2-word: if (((int64_t*)regs[a])[b] != c-128) pc = w1
+  OP_LIST_LEN = 79,         // regs[a] = ((const int64_t*)regs[b])[-1]
+  OP_LIST_COPY = 80,        // regs[a] = helper_list_copy(vm, regs[b])
+  OP_COUNT = 81
 };
+
+// Binary-op kinds for OP_OBJ_BINOP_* (index = opkind byte c).
+enum BinOpKind : uint8_t {
+  BOP_ADD = 0, BOP_SUB = 1, BOP_MUL = 2, BOP_AND = 3, BOP_OR = 4,
+  BOP_XOR = 5, BOP_SHL = 6, BOP_SHR = 7, BOP_USHR = 8, BOP_TDIV = 9,
+  BOP_MOD = 10
+};
+
+static inline int64_t apply_binop(uint32_t kind, int64_t lhs, int64_t rhs) {
+  switch (kind) {
+    case BOP_ADD: return lhs + rhs;
+    case BOP_SUB: return lhs - rhs;
+    case BOP_MUL: return lhs * rhs;
+    case BOP_AND: return lhs & rhs;
+    case BOP_OR: return lhs | rhs;
+    case BOP_XOR: return lhs ^ rhs;
+    case BOP_SHL: return lhs << rhs;
+    case BOP_SHR: return lhs >> rhs;
+    case BOP_USHR: return static_cast<int64_t>(static_cast<uint64_t>(lhs) >> rhs);
+    case BOP_TDIV: return lhs / rhs;
+    default: return lhs % rhs;
+  }
+}
 
 struct CallFrame {
   const uint32_t* pc;
@@ -185,20 +217,40 @@ static inline void* arena_alloc_bytes(VmState* vm, size_t bytes) {
   return p;
 }
 
+// i64/pointer lists carry a 1-word header at data[-1] holding the length
+// (mirrors the classId header word on objects), enabling OP_LIST_LEN.
 static int64_t helper_new_i64_list(VmState* vm, int64_t len, int64_t fill) {
   if (len < 0) {
     vm->error = 1;
     return 0;
   }
-  size_t bytes = static_cast<size_t>(len) * sizeof(int64_t);
-  auto* ptr = static_cast<int64_t*>(arena_alloc_bytes(vm, bytes));
-  if (!ptr) return 0;
+  size_t bytes = static_cast<size_t>(len + 1) * sizeof(int64_t);
+  auto* raw = static_cast<int64_t*>(arena_alloc_bytes(vm, bytes));
+  if (!raw) return 0;
+  raw[0] = len;
+  int64_t* ptr = raw + 1;
   if (fill == 0) {
-    std::memset(ptr, 0, bytes);
+    std::memset(ptr, 0, static_cast<size_t>(len) * sizeof(int64_t));
   } else {
     for (int64_t i = 0; i < len; i++) ptr[i] = fill;
   }
   return reinterpret_cast<intptr_t>(ptr);
+}
+
+static int64_t helper_list_copy(VmState* vm, int64_t src_addr) {
+  const int64_t* src = reinterpret_cast<const int64_t*>(static_cast<intptr_t>(src_addr));
+  int64_t len = src[-1];
+  if (len < 0) {
+    vm->error = 1;
+    return 0;
+  }
+  int64_t dst = helper_new_i64_list(vm, len, 0);
+  if (!dst) return 0;
+  if (len > 0) {
+    std::memcpy(reinterpret_cast<void*>(static_cast<intptr_t>(dst)), src,
+                static_cast<size_t>(len) * sizeof(int64_t));
+  }
+  return dst;
 }
 
 static int64_t helper_new_u8_list(VmState* vm, int64_t len, int64_t fill) {
@@ -825,6 +877,55 @@ OP_FN(op_new_ptr_list) {
   DISPATCH_NEXT();
 }
 
+OP_FN(op_obj_inc) {
+  auto* obj = reinterpret_cast<int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  obj[(ins >> 16) & 0xFF] += static_cast<int64_t>(ins >> 24) - 128;
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_obj_binop_imm) {
+  uint32_t imm32 = *pc++;
+  auto* obj = reinterpret_cast<int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  int64_t& slot = obj[(ins >> 16) & 0xFF];
+  slot = apply_binop(ins >> 24, slot, static_cast<int32_t>(imm32));
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_obj_binop_reg) {
+  uint32_t src = *pc++;
+  auto* obj = reinterpret_cast<int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  int64_t& slot = obj[(ins >> 16) & 0xFF];
+  slot = apply_binop(ins >> 24, slot, regs[src]);
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_objget_jeq_imm) {
+  uint32_t target = *pc++;
+  auto* obj = reinterpret_cast<const int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  if (obj[(ins >> 16) & 0xFF] == static_cast<int64_t>(ins >> 24) - 128) pc = vm->code_base + target;
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_objget_jne_imm) {
+  uint32_t target = *pc++;
+  auto* obj = reinterpret_cast<const int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  if (obj[(ins >> 16) & 0xFF] != static_cast<int64_t>(ins >> 24) - 128) pc = vm->code_base + target;
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_list_len) {
+  auto* arr = reinterpret_cast<const int64_t*>(static_cast<intptr_t>(regs[(ins >> 16) & 0xFF]));
+  regs[(ins >> 8) & 0xFF] = arr[-1];
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_list_copy) {
+  int64_t p = helper_list_copy(vm, regs[(ins >> 16) & 0xFF]);
+  if (vm->error) return 0;
+  regs[(ins >> 8) & 0xFF] = p;
+  DISPATCH_NEXT();
+}
+
 const Handler kDispatch[OP_COUNT] = {
     op_ret,           op_ret_void,      op_load_imm,     op_load_const,
     op_mov,           op_add,           op_sub,          op_mul,
@@ -844,7 +945,9 @@ const Handler kDispatch[OP_COUNT] = {
     op_call_sub_n,    op_new_obj,       op_obj_get,      op_obj_set,
     op_call_virt_0,   op_call_virt_1,   op_call_virt_2,  op_vec_new,
     op_vec_push,      op_vec_add_all,   op_vec_len,      op_vec_get,
-    op_vec_set,       op_new_ptr_list,
+    op_vec_set,       op_new_ptr_list,  op_obj_inc,      op_obj_binop_imm,
+    op_obj_binop_reg, op_objget_jeq_imm, op_objget_jne_imm,
+    op_list_len,      op_list_copy,
 };
 
 // ============================================================================
@@ -1040,6 +1143,12 @@ class X64Emitter {
   }
   void alu_r_r(uint8_t op, uint8_t dst, uint8_t src) {
     rex_w(src, dst); b(op); b(static_cast<uint8_t>(0xC0 | ((src & 7) << 3) | (dst & 7)));
+  }
+  // ALU r64, imm32 (ext: ADD=0 OR=1 AND=4 SUB=5 XOR=6)
+  void alu_r_imm32(uint8_t ext, uint8_t dst, int32_t imm) {
+    rex_w(0, dst);
+    b(0x81); b(static_cast<uint8_t>(0xC0 | ((ext & 7) << 3) | (dst & 7)));
+    u32(static_cast<uint32_t>(imm));
   }
   void imul_r_r(uint8_t dst, uint8_t src) {
     rex_w(dst, src); b(0x0F); b(0xAF); b(static_cast<uint8_t>(0xC0 | ((dst & 7) << 3) | (src & 7)));
@@ -1637,6 +1746,91 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(X64Emitter::RDX, b);
             em.load_r(X64Emitter::RAX, c);
             em.mov_m64_idx8_r(X64Emitter::RCX, X64Emitter::RDX, X64Emitter::RAX);
+            break;
+          case OP_OBJ_INC:
+            em.load_r(X64Emitter::RCX, a);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::RCX, static_cast<int32_t>(b * 8));
+            em.add_r_imm32(X64Emitter::RAX, static_cast<int32_t>(c) - 128);
+            em.mov_m64_r(X64Emitter::RCX, static_cast<int32_t>(b * 8), X64Emitter::RAX);
+            break;
+          case OP_OBJ_BINOP_IMM: {
+            uint32_t imm32 = code[pc++];
+            int32_t imm = static_cast<int32_t>(imm32);
+            em.load_r(X64Emitter::R9, a);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::R9, static_cast<int32_t>(b * 8));
+            switch (c) {
+              case BOP_ADD: em.add_r_imm32(X64Emitter::RAX, imm); break;
+              case BOP_SUB: em.sub_r_imm32(X64Emitter::RAX, imm); break;
+              case BOP_MUL: em.imul_r_r_imm32(X64Emitter::RAX, X64Emitter::RAX, imm); break;
+              case BOP_AND: em.alu_r_imm32(4, X64Emitter::RAX, imm); break;
+              case BOP_OR: em.alu_r_imm32(1, X64Emitter::RAX, imm); break;
+              case BOP_XOR: em.alu_r_imm32(6, X64Emitter::RAX, imm); break;
+              case BOP_SHL: em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_SHR: em.b(0x48); em.b(0xC1); em.b(0xF8); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_USHR: em.b(0x48); em.b(0xC1); em.b(0xE8); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_TDIV:
+                em.mov_r_imm64(X64Emitter::RCX, imm);
+                em.b(0x48); em.b(0x99);
+                em.b(0x48); em.b(0xF7); em.b(0xF9);
+                break;
+              default:
+                em.mov_r_imm64(X64Emitter::RCX, imm);
+                em.b(0x48); em.b(0x99);
+                em.b(0x48); em.b(0xF7); em.b(0xF9);
+                em.mov_r_r(X64Emitter::RAX, X64Emitter::RDX);
+                break;
+            }
+            em.mov_m64_r(X64Emitter::R9, static_cast<int32_t>(b * 8), X64Emitter::RAX);
+            break;
+          }
+          case OP_OBJ_BINOP_REG: {
+            uint32_t src = code[pc++];
+            em.load_r(X64Emitter::R9, a);
+            em.load_r(X64Emitter::RCX, src);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::R9, static_cast<int32_t>(b * 8));
+            switch (c) {
+              case BOP_ADD: em.alu_r_r(0x01, X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_SUB: em.alu_r_r(0x29, X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_MUL: em.imul_r_r(X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_AND: em.alu_r_r(0x21, X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_OR: em.alu_r_r(0x09, X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_XOR: em.alu_r_r(0x31, X64Emitter::RAX, X64Emitter::RCX); break;
+              case BOP_SHL: em.b(0x48); em.b(0xD3); em.b(0xE0); break;
+              case BOP_SHR: em.b(0x48); em.b(0xD3); em.b(0xF8); break;
+              case BOP_USHR: em.b(0x48); em.b(0xD3); em.b(0xE8); break;
+              case BOP_TDIV:
+                em.b(0x48); em.b(0x99);
+                em.b(0x48); em.b(0xF7); em.b(0xF9);
+                break;
+              default:
+                em.b(0x48); em.b(0x99);
+                em.b(0x48); em.b(0xF7); em.b(0xF9);
+                em.mov_r_r(X64Emitter::RAX, X64Emitter::RDX);
+                break;
+            }
+            em.mov_m64_r(X64Emitter::R9, static_cast<int32_t>(b * 8), X64Emitter::RAX);
+            break;
+          }
+          case OP_OBJGET_JEQ_IMM:
+          case OP_OBJGET_JNE_IMM: {
+            uint32_t target = code[pc++];
+            em.load_r(X64Emitter::RCX, a);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::RCX, static_cast<int32_t>(b * 8));
+            em.cmp_r_imm32(X64Emitter::RAX, static_cast<int32_t>(c) - 128);
+            relocs.push_back({em.jcc_rel32(op == OP_OBJGET_JEQ_IMM ? 0x84 : 0x85), target});
+            break;
+          }
+          case OP_LIST_LEN:
+            em.load_r(X64Emitter::RCX, b);
+            em.mov_r_m64(X64Emitter::RAX, X64Emitter::RCX, -8);
+            em.store_r(a, X64Emitter::RAX);
+            break;
+          case OP_LIST_COPY:
+            em.mov_r_r(X64Emitter::RDI, X64Emitter::R13);
+            em.load_r(X64Emitter::RSI, b);
+            em.call_abs(reinterpret_cast<void*>(helper_list_copy));
+            emit_check_err();
+            em.store_r(a, X64Emitter::RAX);
             break;
           default:
             ok = false;
@@ -2455,6 +2649,100 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(Arm64Emitter::X11, c);
             em.str_idx8(Arm64Emitter::X11, Arm64Emitter::X9, Arm64Emitter::X10);
             break;
+          case OP_OBJ_INC:
+            em.load_r(Arm64Emitter::X10, a);
+            em.ldr_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            em.add_imm(Arm64Emitter::X9, Arm64Emitter::X9, static_cast<int32_t>(c) - 128);
+            em.str_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            break;
+          case OP_OBJ_BINOP_IMM: {
+            uint32_t imm32 = code[pc++];
+            int32_t imm = static_cast<int32_t>(imm32);
+            em.load_r(Arm64Emitter::X10, a);
+            em.ldr_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            switch (c) {
+              case BOP_ADD: em.add_imm(Arm64Emitter::X9, Arm64Emitter::X9, imm); break;
+              case BOP_SUB: em.sub_imm(Arm64Emitter::X9, Arm64Emitter::X9, imm); break;
+              case BOP_MUL:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.mul_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              case BOP_AND:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.and_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              case BOP_OR:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.orr_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              case BOP_XOR:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.eor_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              case BOP_SHL: em.lsl_imm(Arm64Emitter::X9, Arm64Emitter::X9, static_cast<uint32_t>(imm)); break;
+              case BOP_SHR: em.asr_imm(Arm64Emitter::X9, Arm64Emitter::X9, static_cast<uint32_t>(imm)); break;
+              case BOP_USHR:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.lsrv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              case BOP_TDIV:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.sdiv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11);
+                break;
+              default:
+                em.mov_imm64(Arm64Emitter::X11, imm);
+                em.sdiv_r(Arm64Emitter::X12, Arm64Emitter::X9, Arm64Emitter::X11);
+                em.msub_r(Arm64Emitter::X9, Arm64Emitter::X12, Arm64Emitter::X11, Arm64Emitter::X9);
+                break;
+            }
+            em.str_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            break;
+          }
+          case OP_OBJ_BINOP_REG: {
+            uint32_t src = code[pc++];
+            em.load_r(Arm64Emitter::X10, a);
+            em.load_r(Arm64Emitter::X11, src);
+            em.ldr_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            switch (c) {
+              case BOP_ADD: em.add_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_SUB: em.sub_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_MUL: em.mul_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_AND: em.and_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_OR: em.orr_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_XOR: em.eor_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_SHL: em.lslv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_SHR: em.asrv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_USHR: em.lsrv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              case BOP_TDIV: em.sdiv_r(Arm64Emitter::X9, Arm64Emitter::X9, Arm64Emitter::X11); break;
+              default:
+                em.sdiv_r(Arm64Emitter::X12, Arm64Emitter::X9, Arm64Emitter::X11);
+                em.msub_r(Arm64Emitter::X9, Arm64Emitter::X12, Arm64Emitter::X11, Arm64Emitter::X9);
+                break;
+            }
+            em.str_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            break;
+          }
+          case OP_OBJGET_JEQ_IMM:
+          case OP_OBJGET_JNE_IMM: {
+            uint32_t target = code[pc++];
+            em.load_r(Arm64Emitter::X10, a);
+            em.ldr_uoff64(Arm64Emitter::X9, Arm64Emitter::X10, b * 8);
+            em.cmp_imm(Arm64Emitter::X9, static_cast<int32_t>(c) - 128);
+            relocs.push_back({em.bcond_placeholder(op == OP_OBJGET_JEQ_IMM ? Arm64Emitter::COND_EQ : Arm64Emitter::COND_NE), target, true});
+            break;
+          }
+          case OP_LIST_LEN:
+            em.load_r(Arm64Emitter::X9, b);
+            em.ldur64(Arm64Emitter::X9, Arm64Emitter::X9, -8);
+            em.store_r(a, Arm64Emitter::X9);
+            break;
+          case OP_LIST_COPY:
+            em.mov_r(Arm64Emitter::X0, Arm64Emitter::X21);
+            em.load_r(Arm64Emitter::X1, b);
+            em.call_c_helper(reinterpret_cast<void*>(helper_list_copy));
+            emit_check_err();
+            em.store_r(a, Arm64Emitter::X0);
+            break;
           default:
             ok = false;
             break;
@@ -2600,6 +2888,22 @@ D4RT_EXPORT int64_t d4rt_vm_exec_vtable(
     int64_t a0,
     int32_t* out_error) {
   g_regs[0] = a0;
+  return vm_run(code, consts, vtable, vtable_stride, vtable_len, out_error);
+}
+
+// Two-arg vtable entry: g_regs[0] = a0, g_regs[1] = a1 (module entry points
+// marshaling a `this` List<int> field pass data ptr + length in reg 0/1).
+D4RT_EXPORT int64_t d4rt_vm_exec_vtable2(
+    const uint32_t* code,
+    const int64_t* consts,
+    const uint32_t* vtable,
+    int32_t vtable_stride,
+    int32_t vtable_len,
+    int64_t a0,
+    int64_t a1,
+    int32_t* out_error) {
+  g_regs[0] = a0;
+  g_regs[1] = a1;
   return vm_run(code, consts, vtable, vtable_stride, vtable_len, out_error);
 }
 
