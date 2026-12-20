@@ -997,7 +997,27 @@ class X64Emitter {
   std::vector<uint8_t> buf;
 
   static constexpr uint8_t RAX = 0, RCX = 1, RDX = 2, RBX = 3, RSP = 4, RSI = 6, RDI = 7;
-  static constexpr uint8_t R8 = 8, R9 = 9, R12 = 12, R13 = 13, R14 = 14, R15 = 15;
+  static constexpr uint8_t R8 = 8, R9 = 9, R10 = 10, R11 = 11, R12 = 12, R13 = 13, R14 = 14, R15 = 15;
+
+  // Guest-register cache: cacheVm_[hostReg] = guest slot whose current value
+  // the host register provably holds AND that memory already holds (clean
+  // invariant), or -1. Any direct write to a pooled host register must call
+  // cache_invalidate() first; the cache is flushed at branch targets,
+  // calls, and returns. R10/R11 are otherwise unused by the emitter.
+  int cacheVm_[16];
+  X64Emitter() {
+    for (int i = 0; i < 16; i++) cacheVm_[i] = -1;
+  }
+  static bool is_pooled(uint8_t r) {
+    return r == RAX || r == RCX || r == R8 || r == R9 || r == R10 || r == R11;
+  }
+  void cache_invalidate(uint8_t r) {
+    if (is_pooled(r)) cacheVm_[r] = -1;
+  }
+  void cache_flush_all() {
+    cacheVm_[RAX] = cacheVm_[RCX] = cacheVm_[R8] = -1;
+    cacheVm_[R9] = cacheVm_[R10] = cacheVm_[R11] = -1;
+  }
 
   void b(uint8_t v) { buf.push_back(v); }
   void u32(uint32_t v) {
@@ -1035,16 +1055,32 @@ class X64Emitter {
     }
   }
 
-  // mov dst, [rbx + vm_reg*8]
+  // mov dst, [rbx + vm_reg*8] (cache-aware for pooled dst)
   void load_r(uint8_t dst, uint32_t vm_reg) {
+    if (is_pooled(dst)) {
+      if (cacheVm_[dst] == static_cast<int>(vm_reg)) return;  // hit: already there
+      cacheVm_[dst] = -1;
+      static constexpr uint8_t kPool[6] = {RAX, RCX, R8, R9, R10, R11};
+      for (uint8_t h : kPool) {
+        if (h != dst && cacheVm_[h] == static_cast<int>(vm_reg)) {
+          mov_r_r(dst, h);
+          cacheVm_[dst] = static_cast<int>(vm_reg);
+          return;
+        }
+      }
+    }
     rex_w(dst, RBX); b(0x8B); modrm_disp(dst, RBX, static_cast<int32_t>(vm_reg * 8));
+    if (is_pooled(dst)) cacheVm_[dst] = static_cast<int>(vm_reg);
   }
-  // mov [rbx + vm_reg*8], src
+  // mov [rbx + vm_reg*8], src (cache-aware for pooled src)
   void store_r(uint32_t vm_reg, uint8_t src) {
+    if (is_pooled(src) && cacheVm_[src] == static_cast<int>(vm_reg)) return;  // already stored
     rex_w(src, RBX); b(0x89); modrm_disp(src, RBX, static_cast<int32_t>(vm_reg * 8));
+    if (is_pooled(src)) cacheVm_[src] = static_cast<int>(vm_reg);
   }
   // mov dst, [base + disp]
   void mov_r_m64(uint8_t dst, uint8_t base, int32_t disp) {
+    cache_invalidate(dst);
     rex_w(dst, base); b(0x8B); modrm_disp(dst, base, disp);
   }
   // mov [base + disp], src
@@ -1053,6 +1089,7 @@ class X64Emitter {
   }
   // mov dst, [base + idx*8]
   void mov_r_m64_idx8(uint8_t dst, uint8_t base, uint8_t idx) {
+    cache_invalidate(dst);
     rex(true, dst, idx, base);
     b(0x8B);
     uint8_t r = dst & 7, rm = base & 7, ix = idx & 7;
@@ -1081,6 +1118,7 @@ class X64Emitter {
   }
   // movzx dst, byte [base + idx]
   void movzx_r_m8_idx(uint8_t dst, uint8_t base, uint8_t idx) {
+    cache_invalidate(dst);
     rex(true, dst, idx, base);
     b(0x0F); b(0xB6);
     uint8_t r = dst & 7, rm = base & 7, ix = idx & 7;
@@ -1121,9 +1159,11 @@ class X64Emitter {
     b(imm);
   }
   void mov_r_r(uint8_t dst, uint8_t src) {
+    cache_invalidate(dst);
     rex_w(src, dst); b(0x89); b(static_cast<uint8_t>(0xC0 | ((src & 7) << 3) | (dst & 7)));
   }
   void mov_r_imm64(uint8_t dst, int64_t imm) {
+    cache_invalidate(dst);
     if (imm >= INT32_MIN && imm <= INT32_MAX) {
       rex_w(0, dst); b(0xC7); b(static_cast<uint8_t>(0xC0 | (dst & 7)));
       u32(static_cast<uint32_t>(static_cast<int32_t>(imm)));
@@ -1134,6 +1174,7 @@ class X64Emitter {
   }
   void add_r_imm32(uint8_t dst, int32_t imm) {
     if (imm == 0) return;
+    cache_invalidate(dst);
     rex_w(0, dst);
     if (imm >= -128 && imm <= 127) {
       b(0x83); b(static_cast<uint8_t>(0xC0 | (dst & 7))); b(static_cast<uint8_t>(imm));
@@ -1143,6 +1184,7 @@ class X64Emitter {
   }
   void sub_r_imm32(uint8_t dst, int32_t imm) {
     if (imm == 0) return;
+    cache_invalidate(dst);
     rex_w(0, dst);
     if (imm >= -128 && imm <= 127) {
       b(0x83); b(static_cast<uint8_t>(0xE8 | (dst & 7))); b(static_cast<uint8_t>(imm));
@@ -1151,18 +1193,22 @@ class X64Emitter {
     }
   }
   void alu_r_r(uint8_t op, uint8_t dst, uint8_t src) {
+    cache_invalidate(dst);
     rex_w(src, dst); b(op); b(static_cast<uint8_t>(0xC0 | ((src & 7) << 3) | (dst & 7)));
   }
   // ALU r64, imm32 (ext: ADD=0 OR=1 AND=4 SUB=5 XOR=6)
   void alu_r_imm32(uint8_t ext, uint8_t dst, int32_t imm) {
+    cache_invalidate(dst);
     rex_w(0, dst);
     b(0x81); b(static_cast<uint8_t>(0xC0 | ((ext & 7) << 3) | (dst & 7)));
     u32(static_cast<uint32_t>(imm));
   }
   void imul_r_r(uint8_t dst, uint8_t src) {
+    cache_invalidate(dst);
     rex_w(dst, src); b(0x0F); b(0xAF); b(static_cast<uint8_t>(0xC0 | ((dst & 7) << 3) | (src & 7)));
   }
   void imul_r_r_imm32(uint8_t dst, uint8_t src, int32_t imm) {
+    cache_invalidate(dst);
     rex_w(dst, src);
     if (imm >= -128 && imm <= 127) {
       b(0x6B); b(static_cast<uint8_t>(0xC0 | ((dst & 7) << 3) | (src & 7)));
@@ -1172,7 +1218,9 @@ class X64Emitter {
       u32(static_cast<uint32_t>(imm));
     }
   }
-  void cmp_r_r(uint8_t a, uint8_t breg) { alu_r_r(0x39, a, breg); }
+  void cmp_r_r(uint8_t a, uint8_t breg) {
+    rex_w(breg, a); b(0x39); b(static_cast<uint8_t>(0xC0 | ((breg & 7) << 3) | (a & 7)));
+  }
   void cmp_r_imm32(uint8_t a, int32_t imm) {
     rex_w(0, a);
     if (imm >= -128 && imm <= 127) {
@@ -1182,12 +1230,13 @@ class X64Emitter {
     }
   }
   void push_r(uint8_t r) { if (r >= 8) b(0x41); b(static_cast<uint8_t>(0x50 | (r & 7))); }
-  void pop_r(uint8_t r) { if (r >= 8) b(0x41); b(static_cast<uint8_t>(0x58 | (r & 7))); }
+  void pop_r(uint8_t r) { cache_invalidate(r); if (r >= 8) b(0x41); b(static_cast<uint8_t>(0x58 | (r & 7))); }
 
   size_t jmp_rel32() { b(0xE9); size_t p = buf.size(); u32(0); return p; }
   size_t jcc_rel32(uint8_t cc) { b(0x0F); b(cc); size_t p = buf.size(); u32(0); return p; }
-  size_t call_rel32() { b(0xE8); size_t p = buf.size(); u32(0); return p; }
+  size_t call_rel32() { cache_flush_all(); b(0xE8); size_t p = buf.size(); u32(0); return p; }
   void call_abs(void* fn) {
+    cache_flush_all();
     mov_r_imm64(RAX, reinterpret_cast<intptr_t>(fn));
     b(0xFF); b(0xD0); // call rax
   }
@@ -1264,10 +1313,64 @@ static JitCacheEntry* jit_compile_or_get(
         em.patch_i32(j, static_cast<int32_t>(bailout_off) - static_cast<int32_t>(j + 4));
       };
 
+      // Pre-scan branch/call targets so the register cache can be flushed
+      // at every join point (target insn) during emission below. Lengths
+      // here must mirror the emission switch's operand consumption.
+      std::vector<char> isTarget(static_cast<size_t>(code_len) + 1, 0);
+      {
+        auto mark = [&](uint32_t t) {
+          if (t < static_cast<uint32_t>(code_len)) isTarget[t] = 1;
+        };
+        int32_t wpc = 0;
+        while (wpc < code_len) {
+          uint32_t wins = code[wpc];
+          uint8_t wop = wins & 0xFF;
+          int32_t wlen = 1;
+          switch (wop) {
+            case OP_JMP: mark(wins >> 16); break;
+            case OP_JLT: case OP_JLE: case OP_JGT: case OP_JGE: case OP_JEQ: case OP_JNE:
+            case OP_JLT_IMM: case OP_JLE_IMM: case OP_JGT_IMM: case OP_JGE_IMM:
+            case OP_JEQ_IMM: case OP_JNE_IMM: case OP_INC_JLT: case OP_INC_JLE:
+            case OP_ADD_REG_JLE: case OP_I64_GET_JLT: case OP_I64_GET_JGT:
+            case OP_U8_GET_JFALSE: case OP_U8_GET_JTRUE:
+            case OP_OBJGET_JEQ_IMM: case OP_OBJGET_JNE_IMM:
+            case OP_CALL_SUB_0: case OP_CALL_SUB_1:
+              if (wpc + 1 < code_len) mark(code[wpc + 1]);
+              wlen = 2;
+              break;
+            case OP_CALL_SELF_1: mark(0); break;
+            case OP_CALL_SELF_2: case OP_CALL_SELF_3: mark(0); wlen = 2; break;
+            case OP_CALL_SUB_2: case OP_CALL_SUB_3:
+              if (wpc + 1 < code_len) mark(code[wpc + 1] & 0xFFFF);
+              wlen = 2;
+              break;
+            case OP_CALL_SUB_N:
+              if (wpc + 1 < code_len) mark(code[wpc + 1]);
+              wlen = 4;
+              break;
+            case OP_CALL_VIRT_0: case OP_CALL_VIRT_1: case OP_CALL_VIRT_2:
+            case OP_OBJ_BINOP_IMM: case OP_OBJ_BINOP_REG:
+              wlen = 2;
+              break;
+            case OP_CLASSID_JEQ:
+              if (wpc + 2 < code_len) mark(code[wpc + 2]);
+              wlen = 3;
+              break;
+            default: break;
+          }
+          wpc += wlen;
+        }
+        if (vtable && vtable_len > 0) {
+          for (int32_t i = 0; i < vtable_len; i++) mark(vtable[i]);
+        }
+        mark(0);
+      }
+
       bool ok = true;
       int32_t pc = 0;
       while (pc < code_len && ok) {
         pc_to_off[static_cast<size_t>(pc)] = em.buf.size();
+        if (isTarget[static_cast<size_t>(pc)]) em.cache_flush_all();
         uint32_t ins = code[pc++];
         uint8_t op = ins & 0xFF;
         uint32_t a = (ins >> 8) & 0xFF;
@@ -1278,10 +1381,12 @@ static JitCacheEntry* jit_compile_or_get(
 
         switch (op) {
           case OP_RET:
+            em.cache_flush_all();
             em.load_r(X64Emitter::RAX, a);
             em.ret();
             break;
           case OP_RET_VOID:
+            em.cache_flush_all();
             em.mov_r_imm64(X64Emitter::RAX, 0);
             em.ret();
             break;
@@ -1318,6 +1423,7 @@ static JitCacheEntry* jit_compile_or_get(
           case OP_TDIV:
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0x99); // cqo
             em.b(0x48); em.b(0xF7); em.b(0xF9); // idiv rcx
             em.store_r(a, X64Emitter::RAX);
@@ -1325,6 +1431,7 @@ static JitCacheEntry* jit_compile_or_get(
           case OP_MOD:
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0x99); // cqo
             em.b(0x48); em.b(0xF7); em.b(0xF9); // idiv rcx
             em.store_r(a, X64Emitter::RDX);
@@ -1350,18 +1457,21 @@ static JitCacheEntry* jit_compile_or_get(
           case OP_SHL:
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xD3); em.b(0xE0); // shl rax, cl
             em.store_r(a, X64Emitter::RAX);
             break;
           case OP_SHR:
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xD3); em.b(0xF8); // sar rax, cl
             em.store_r(a, X64Emitter::RAX);
             break;
           case OP_USHR:
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xD3); em.b(0xE8); // shr rax, cl
             em.store_r(a, X64Emitter::RAX);
             break;
@@ -1388,11 +1498,13 @@ static JitCacheEntry* jit_compile_or_get(
             break;
           case OP_SHR_IMM:
             em.load_r(X64Emitter::RAX, b);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xC1); em.b(0xF8); em.b(static_cast<uint8_t>(c));
             em.store_r(a, X64Emitter::RAX);
             break;
           case OP_SHL_IMM:
             em.load_r(X64Emitter::RAX, b);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(static_cast<uint8_t>(c));
             em.store_r(a, X64Emitter::RAX);
             break;
@@ -1403,11 +1515,13 @@ static JitCacheEntry* jit_compile_or_get(
             break;
           case OP_NEG:
             em.load_r(X64Emitter::RAX, b);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xF7); em.b(0xD8); // neg rax
             em.store_r(a, X64Emitter::RAX);
             break;
           case OP_BIT_NOT:
             em.load_r(X64Emitter::RAX, b);
+            em.cache_invalidate(X64Emitter::RAX);
             em.b(0x48); em.b(0xF7); em.b(0xD0); // not rax
             em.store_r(a, X64Emitter::RAX);
             break;
@@ -1530,9 +1644,11 @@ static JitCacheEntry* jit_compile_or_get(
           }
           case OP_CALL_SELF_1:
             em.load_r(X64Emitter::RAX, b);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(c * 8));
             em.store_r(0, X64Emitter::RAX);
             relocs.push_back({em.call_rel32(), 0});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(c * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1540,10 +1656,12 @@ static JitCacheEntry* jit_compile_or_get(
             uint32_t stride = code[pc++];
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::RCX);
             relocs.push_back({em.call_rel32(), 0});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1554,19 +1672,23 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
             em.load_r(X64Emitter::RDX, w1 & 0xFF);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::RCX);
             em.store_r(2, X64Emitter::RDX);
             relocs.push_back({em.call_rel32(), 0});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
           }
           case OP_CALL_SUB_0: {
             uint32_t target = code[pc++];
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(b * 8));
             relocs.push_back({em.call_rel32(), target});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(b * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1574,9 +1696,11 @@ static JitCacheEntry* jit_compile_or_get(
           case OP_CALL_SUB_1: {
             uint32_t target = code[pc++];
             em.load_r(X64Emitter::RAX, b);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(c * 8));
             em.store_r(0, X64Emitter::RAX);
             relocs.push_back({em.call_rel32(), target});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(c * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1587,10 +1711,12 @@ static JitCacheEntry* jit_compile_or_get(
             uint32_t stride = w1 >> 16;
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::RCX);
             relocs.push_back({em.call_rel32(), target});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1603,11 +1729,13 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(X64Emitter::RAX, b);
             em.load_r(X64Emitter::RCX, c);
             em.load_r(X64Emitter::RDX, a2);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::RCX);
             em.store_r(2, X64Emitter::RDX);
             relocs.push_back({em.call_rel32(), target});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1624,8 +1752,10 @@ static JitCacheEntry* jit_compile_or_get(
               em.load_r(X64Emitter::RAX, src_r);
               em.store_r(stride + i, X64Emitter::RAX);
             }
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             relocs.push_back({em.call_rel32(), target});
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1664,9 +1794,11 @@ static JitCacheEntry* jit_compile_or_get(
             em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
             if (c != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(c));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
-            em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all(); em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1684,10 +1816,12 @@ static JitCacheEntry* jit_compile_or_get(
             em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
             if (vslot != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(vslot));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::R8);
-            em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all(); em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1707,11 +1841,13 @@ static JitCacheEntry* jit_compile_or_get(
             em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
             if (vslot != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(vslot));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.add_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             em.store_r(0, X64Emitter::RAX);
             em.store_r(1, X64Emitter::R8);
             em.store_r(2, X64Emitter::R9);
-            em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all(); em.b(0xFF); em.b(0xD2); // call rdx
+            em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
             em.sub_r_imm32(X64Emitter::RBX, static_cast<int32_t>(stride * 8));
             if (a != 255) em.store_r(a, X64Emitter::RAX);
             break;
@@ -1774,16 +1910,18 @@ static JitCacheEntry* jit_compile_or_get(
               case BOP_AND: em.alu_r_imm32(4, X64Emitter::RAX, imm); break;
               case BOP_OR: em.alu_r_imm32(1, X64Emitter::RAX, imm); break;
               case BOP_XOR: em.alu_r_imm32(6, X64Emitter::RAX, imm); break;
-              case BOP_SHL: em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(static_cast<uint8_t>(imm)); break;
-              case BOP_SHR: em.b(0x48); em.b(0xC1); em.b(0xF8); em.b(static_cast<uint8_t>(imm)); break;
-              case BOP_USHR: em.b(0x48); em.b(0xC1); em.b(0xE8); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_SHL: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_SHR: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xC1); em.b(0xF8); em.b(static_cast<uint8_t>(imm)); break;
+              case BOP_USHR: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xC1); em.b(0xE8); em.b(static_cast<uint8_t>(imm)); break;
               case BOP_TDIV:
                 em.mov_r_imm64(X64Emitter::RCX, imm);
+                em.cache_invalidate(X64Emitter::RAX);
                 em.b(0x48); em.b(0x99);
                 em.b(0x48); em.b(0xF7); em.b(0xF9);
                 break;
               default:
                 em.mov_r_imm64(X64Emitter::RCX, imm);
+                em.cache_invalidate(X64Emitter::RAX);
                 em.b(0x48); em.b(0x99);
                 em.b(0x48); em.b(0xF7); em.b(0xF9);
                 em.mov_r_r(X64Emitter::RAX, X64Emitter::RDX);
@@ -1804,14 +1942,16 @@ static JitCacheEntry* jit_compile_or_get(
               case BOP_AND: em.alu_r_r(0x21, X64Emitter::RAX, X64Emitter::RCX); break;
               case BOP_OR: em.alu_r_r(0x09, X64Emitter::RAX, X64Emitter::RCX); break;
               case BOP_XOR: em.alu_r_r(0x31, X64Emitter::RAX, X64Emitter::RCX); break;
-              case BOP_SHL: em.b(0x48); em.b(0xD3); em.b(0xE0); break;
-              case BOP_SHR: em.b(0x48); em.b(0xD3); em.b(0xF8); break;
-              case BOP_USHR: em.b(0x48); em.b(0xD3); em.b(0xE8); break;
+              case BOP_SHL: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xD3); em.b(0xE0); break;
+              case BOP_SHR: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xD3); em.b(0xF8); break;
+              case BOP_USHR: em.cache_invalidate(X64Emitter::RAX); em.b(0x48); em.b(0xD3); em.b(0xE8); break;
               case BOP_TDIV:
+                em.cache_invalidate(X64Emitter::RAX);
                 em.b(0x48); em.b(0x99);
                 em.b(0x48); em.b(0xF7); em.b(0xF9);
                 break;
               default:
+                em.cache_invalidate(X64Emitter::RAX);
                 em.b(0x48); em.b(0x99);
                 em.b(0x48); em.b(0xF7); em.b(0xF9);
                 em.mov_r_r(X64Emitter::RAX, X64Emitter::RDX);
