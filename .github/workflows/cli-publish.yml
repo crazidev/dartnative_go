@@ -111,21 +111,24 @@ jobs:
           dn use "$DN_RELEASE"
           dn --version
 
-      - name: Configure DartNative license
+      - name: Configure DartNative credentials
         env:
           DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+          DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           set -euo pipefail
-          if [ -z "$DN_LICENSE_KEY" ]; then
+          if [ -n "$DN_LICENSE_KEY" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+          if [ -z "$DN_PUBLISH_TOKEN" ]; then
             if [ "$DRY_RUN" = "true" ]; then
-              echo "::warning::DN_LICENSE_KEY is not set; continuing in dry-run mode."
+              echo "::warning::DN_PUBLISH_TOKEN is not set; continuing in dry-run mode."
               exit 0
             fi
-            echo "::error::DN_LICENSE_KEY secret is required to publish to dartpub.dev."
+            echo "::error::DN_PUBLISH_TOKEN secret is required to publish to dartpub.dev."
             exit 1
           fi
-          dn config --license-key "$DN_LICENSE_KEY"
 
       - name: Stage and validate dngo CLI package
         env:
@@ -141,6 +144,7 @@ jobs:
       - name: Publish and sync on dartpub.dev
         working-directory: /tmp/dngo_publish
         env:
+          DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
           OWNER: ${{ github.repository_owner }}
           SYNC_ONLY: ${{ inputs.sync_only || false }}
           DRY_RUN: ${{ inputs.dry_run || false }}
@@ -150,12 +154,12 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then
             dn publish --owner "$OWNER" --dry-run
           elif [ "$SYNC_ONLY" = "true" ]; then
-            dn sync --owner "$OWNER" || dn sync
+            dn plugin sync --owner "$OWNER" || dn plugin sync
           else
             publish_args=(publish --owner "$OWNER")
             if [ "$FORCE" = "true" ]; then
               publish_args+=(--force)
             fi
             dn "${publish_args[@]}"
-            dn sync --owner "$OWNER" || dn sync
+            dn plugin sync --owner "$OWNER" || dn plugin sync
           fi

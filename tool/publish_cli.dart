@@ -88,10 +88,10 @@ Future<void> main(List<String> args) async {
     final ownerArgs = owner != null ? ['--owner', owner] : const <String>[];
 
     if (options.syncOnly) {
-      stdout.writeln('Syncing README.md & CHANGELOG.md via `dn sync`...');
+      stdout.writeln('Syncing README.md & CHANGELOG.md via `dn plugin sync`...');
       await _runOrFail(
         'dn',
-        ['sync', ...ownerArgs],
+        ['plugin', 'sync', ...ownerArgs],
         workingDirectory: stageDir.path,
       );
       return;
@@ -115,10 +115,10 @@ Future<void> main(List<String> args) async {
     );
 
     if (options.syncAfterPublish) {
-      stdout.writeln('Syncing README.md & CHANGELOG.md via `dn sync`...');
+      stdout.writeln('Syncing README.md & CHANGELOG.md via `dn plugin sync`...');
       await _runOrFail(
         'dn',
-        ['sync', ...ownerArgs],
+        ['plugin', 'sync', ...ownerArgs],
         workingDirectory: stageDir.path,
       );
     }
