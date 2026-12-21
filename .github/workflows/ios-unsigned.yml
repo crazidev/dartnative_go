@@ -57,8 +57,10 @@ jobs:
           set -euo pipefail
           dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
           rm -rf "$dest"
-          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
-            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+          git init "$dest"
+          git -C "$dest" remote add origin "$NATIVE_BOTTOMSHEET_REPO"
+          git -C "$dest" fetch --depth 1 origin "$NATIVE_BOTTOMSHEET_REF"
+          git -C "$dest" checkout --detach FETCH_HEAD
 
           expected="$(awk '
             /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
