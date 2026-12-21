@@ -1,26 +1,24 @@
 // D4rt Bridge - Generated file, do not edit
-// Sources: 6 files
-// Generated: 2026-11-16T04:50:57.693297 by tom_d4rt_generator 1.26.2
+// Sources: 5 files
+// Generated: 2026-12-21T01:17:18.176596 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
 import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 
-import 'package:dartnative/src/core.dart' as $dartnative_1;
-import 'package:dartnative/src/painting.dart' as $dartnative_2;
 import 'package:dartnative/dartnative.dart' as $flutter_widgets;
 import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart'
     as $bottomsheet_mgr;
-import 'package:native_bottomsheet/src/ffi_bindings.dart'
+import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_1;
-import 'package:native_bottomsheet/src/sheet_controller.dart'
+import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_2;
-import 'package:native_bottomsheet/src/sheet_detent.dart'
+import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_3;
-import 'package:native_bottomsheet/src/sheet_platform_config.dart'
+import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_4;
-import 'package:native_bottomsheet/src/show_bottom_sheet.dart'
+import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_5;
 
 /// Bridge class for native_bottomsheet module.
@@ -38,7 +36,6 @@ class NativeBottomsheetBridge {
       _createDNSheetAndroidConfigBridge(),
       _createDNSheetPlatformConfigBridge(),
       _createBottomSheetFFIBindingsBridge(),
-      _createColorBridge(),
     ];
   }
 
@@ -54,7 +51,6 @@ class NativeBottomsheetBridge {
       'DNSheetAndroidConfig': _createDNSheetAndroidConfigBridge,
       'DNSheetPlatformConfig': _createDNSheetPlatformConfigBridge,
       'BottomSheetFFIBindings': _createBottomSheetFFIBindingsBridge,
-      'Color': _createColorBridge,
     };
   }
 
@@ -69,7 +65,6 @@ class NativeBottomsheetBridge {
       'DNSheetAndroidConfig': $native_bottomsheet_4.DNSheetAndroidConfig,
       'DNSheetPlatformConfig': $native_bottomsheet_4.DNSheetPlatformConfig,
       'BottomSheetFFIBindings': $native_bottomsheet_1.BottomSheetFFIBindings,
-      'Color': $dartnative_2.Color,
     };
   }
 
@@ -90,7 +85,6 @@ class NativeBottomsheetBridge {
           'package:native_bottomsheet/src/sheet_platform_config.dart',
       'BottomSheetFFIBindings':
           'package:native_bottomsheet/src/ffi_bindings.dart',
-      'Color': 'package:dartnative/src/painting.dart',
     };
   }
 
@@ -198,8 +192,25 @@ class NativeBottomsheetBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -207,6 +218,7 @@ class NativeBottomsheetBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -225,6 +237,7 @@ class NativeBottomsheetBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -237,6 +250,7 @@ class NativeBottomsheetBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -303,10 +317,6 @@ class NativeBottomsheetBridge {
           named,
           'scrimOpacity',
         );
-        final backgroundColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'backgroundColor',
-        );
         final adaptToContainerBackground = D4.getNamedArgWithDefault<bool>(
           named,
           'adaptToContainerBackground',
@@ -356,7 +366,8 @@ class NativeBottomsheetBridge {
               named,
               'platformConfig',
             );
-        if (!named.containsKey('detents')) {
+        if (!named.containsKey('detents') &&
+            !named.containsKey('backgroundColor')) {
           return $native_bottomsheet_5.showBottomSheet(
             context,
             builder: builder,
@@ -364,7 +375,6 @@ class NativeBottomsheetBridge {
             showGrabber: showGrabber,
             cornerRadius: cornerRadius,
             scrimOpacity: scrimOpacity,
-            backgroundColor: backgroundColor,
             adaptToContainerBackground: adaptToContainerBackground,
             isDismissable: isDismissable,
             scrollExpandsSheet: scrollExpandsSheet,
@@ -376,7 +386,8 @@ class NativeBottomsheetBridge {
             platformConfig: platformConfig,
           );
         }
-        if (named.containsKey('detents')) {
+        if (named.containsKey('detents') &&
+            !named.containsKey('backgroundColor')) {
           final detents = D4.coerceList<$native_bottomsheet_3.DNSheetDetent>(
             named['detents'],
             'detents',
@@ -388,7 +399,6 @@ class NativeBottomsheetBridge {
             showGrabber: showGrabber,
             cornerRadius: cornerRadius,
             scrimOpacity: scrimOpacity,
-            backgroundColor: backgroundColor,
             adaptToContainerBackground: adaptToContainerBackground,
             isDismissable: isDismissable,
             scrollExpandsSheet: scrollExpandsSheet,
@@ -399,6 +409,63 @@ class NativeBottomsheetBridge {
             onDismissAttempted: onDismissAttempted,
             platformConfig: platformConfig,
             detents: detents,
+          );
+        }
+        if (!named.containsKey('detents') &&
+            named.containsKey('backgroundColor')) {
+          final backgroundColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'backgroundColor',
+            'showBottomSheet',
+          );
+          return $native_bottomsheet_5.showBottomSheet(
+            context,
+            builder: builder,
+            initialDetent: initialDetent,
+            showGrabber: showGrabber,
+            cornerRadius: cornerRadius,
+            scrimOpacity: scrimOpacity,
+            adaptToContainerBackground: adaptToContainerBackground,
+            isDismissable: isDismissable,
+            scrollExpandsSheet: scrollExpandsSheet,
+            routerEnabled: routerEnabled,
+            onDetentChanged: onDetentChanged,
+            onPresented: onPresented,
+            onDismissed: onDismissed,
+            onDismissAttempted: onDismissAttempted,
+            platformConfig: platformConfig,
+            backgroundColor: backgroundColor,
+          );
+        }
+        if (named.containsKey('detents') &&
+            named.containsKey('backgroundColor')) {
+          final detents = D4.coerceList<$native_bottomsheet_3.DNSheetDetent>(
+            named['detents'],
+            'detents',
+          );
+          final backgroundColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'backgroundColor',
+            'showBottomSheet',
+          );
+          return $native_bottomsheet_5.showBottomSheet(
+            context,
+            builder: builder,
+            initialDetent: initialDetent,
+            showGrabber: showGrabber,
+            cornerRadius: cornerRadius,
+            scrimOpacity: scrimOpacity,
+            adaptToContainerBackground: adaptToContainerBackground,
+            isDismissable: isDismissable,
+            scrollExpandsSheet: scrollExpandsSheet,
+            routerEnabled: routerEnabled,
+            onDetentChanged: onDetentChanged,
+            onPresented: onPresented,
+            onDismissed: onDismissed,
+            onDismissAttempted: onDismissAttempted,
+            platformConfig: platformConfig,
+            detents: detents,
+            backgroundColor: backgroundColor,
           );
         }
         throw StateError(
@@ -423,7 +490,7 @@ class NativeBottomsheetBridge {
   static Map<String, String> globalFunctionSignatures() {
     return {
       'showBottomSheet':
-          'DNSheetController showBottomSheet(dynamic context, {required Widget Function(dynamic context, DNSheetController controller) builder, List<DNSheetDetent> detents = const [DNSheetDetent.large], DNSheetDetent? initialDetent, bool showGrabber = true, double? cornerRadius, double? scrimOpacity, Color? backgroundColor, bool adaptToContainerBackground = true, bool isDismissable = true, bool scrollExpandsSheet = true, bool routerEnabled = false, void Function(DNSheetDetent detent)? onDetentChanged, void Function()? onPresented, void Function()? onDismissed, void Function()? onDismissAttempted, DNSheetPlatformConfig? platformConfig})',
+          'DNSheetController showBottomSheet(dynamic context, {required InvalidType Function(dynamic context, DNSheetController controller) builder, List<DNSheetDetent> detents = const [DNSheetDetent.large], DNSheetDetent? initialDetent, bool showGrabber = true, double? cornerRadius, double? scrimOpacity, InvalidType backgroundColor, bool adaptToContainerBackground = true, bool isDismissable = true, bool scrollExpandsSheet = true, bool routerEnabled = false, void Function(DNSheetDetent detent)? onDetentChanged, void Function()? onPresented, void Function()? onDismissed, void Function()? onDismissAttempted, DNSheetPlatformConfig? platformConfig})',
     };
   }
 
@@ -434,7 +501,6 @@ class NativeBottomsheetBridge {
   /// multiple barrels.
   static List<String> sourceLibraries() {
     return [
-      'package:dartnative/src/painting.dart',
       'package:native_bottomsheet/src/ffi_bindings.dart',
       'package:native_bottomsheet/src/sheet_controller.dart',
       'package:native_bottomsheet/src/sheet_detent.dart',
@@ -448,12 +514,7 @@ class NativeBottomsheetBridge {
   /// Use this in your D4rt initialization script to make all
   /// bridged classes available to scripts.
   static String getImportBlock() {
-    final imports = StringBuffer();
-    imports.writeln(
-      "import 'package:native_bottomsheet/native_bottomsheet.dart';",
-    );
-    imports.writeln("import 'package:dartnative/dartnative.dart';");
-    return imports.toString();
+    return "import 'package:native_bottomsheet/native_bottomsheet.dart';";
   }
 
   /// Returns barrel import URIs for sub-packages discovered through re-exports.
@@ -463,15 +524,11 @@ class NativeBottomsheetBridge {
   /// These barrels need to be registered with the interpreter separately
   /// so that module resolution finds content for those URIs.
   static List<String> subPackageBarrels() {
-    return [
-      'package:dartnative/dartnative.dart',
-    ];
+    return [];
   }
 
   /// Returns a list of bridged enum names.
-  static List<String> get enumNames => [
-    'DNSecureFlagPolicy',
-  ];
+  static List<String> get enumNames => ['DNSecureFlagPolicy'];
 }
 
 // =============================================================================
@@ -531,12 +588,8 @@ BridgedClass _createDNSheetDetentBridge() {
       'fraction': 'const factory DNSheetDetent.fraction(double fraction)',
       'pixels': 'const factory DNSheetDetent.pixels(double height)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, dynamic> toJson()',
-    },
-    getterSignatures: {
-      'label': 'String get label',
-    },
+    methodSignatures: {'toJson': 'Map<String, dynamic> toJson()'},
+    getterSignatures: {'label': 'String get label'},
     staticGetterSignatures: {
       'medium': 'DNSheetDetent get medium',
       'large': 'DNSheetDetent get large',
@@ -1020,21 +1073,9 @@ BridgedClass _createDNSheetAndroidConfigBridge() {
           named,
           'tonalElevation',
         );
-        final containerColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'containerColor',
-        );
-        final scrimColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'scrimColor',
-        );
         final scrimOpacity = D4.getOptionalNamedArg<double?>(
           named,
           'scrimOpacity',
-        );
-        final contentColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'contentColor',
         );
         final sheetGesturesEnabled = D4.getOptionalNamedArg<bool?>(
           named,
@@ -1070,20 +1111,208 @@ BridgedClass _createDNSheetAndroidConfigBridge() {
           'floatingGrabber',
           true,
         );
-        return $native_bottomsheet_4.DNSheetAndroidConfig(
-          tonalElevation: tonalElevation,
-          containerColor: containerColor,
-          scrimColor: scrimColor,
-          scrimOpacity: scrimOpacity,
-          contentColor: contentColor,
-          sheetGesturesEnabled: sheetGesturesEnabled,
-          sheetMaxWidthDp: sheetMaxWidthDp,
-          shouldDismissOnBackPress: shouldDismissOnBackPress,
-          shouldDismissOnClickOutside: shouldDismissOnClickOutside,
-          securePolicy: securePolicy,
-          isAppearanceLightStatusBars: isAppearanceLightStatusBars,
-          isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
-          floatingGrabber: floatingGrabber,
+        if (!named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            scrimColor: scrimColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetAndroidConfig',
+          );
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            scrimColor: scrimColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            contentColor: contentColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetAndroidConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            contentColor: contentColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetAndroidConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            scrimColor: scrimColor,
+            contentColor: contentColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetAndroidConfig',
+          );
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetAndroidConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetAndroidConfig',
+          );
+          return $native_bottomsheet_4.DNSheetAndroidConfig(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            scrimColor: scrimColor,
+            contentColor: contentColor,
+          );
+        }
+        throw StateError(
+          'Unreachable: all named parameter combinations should be covered',
         );
       },
     },
@@ -1177,17 +1406,15 @@ BridgedClass _createDNSheetAndroidConfigBridge() {
       },
     },
     constructorSignatures: {
-      '': 'const DNSheetAndroidConfig({double? tonalElevation, Color? containerColor, Color? scrimColor, double? scrimOpacity, Color? contentColor, bool? sheetGesturesEnabled, double? sheetMaxWidthDp, bool? shouldDismissOnBackPress, bool? shouldDismissOnClickOutside, DNSecureFlagPolicy? securePolicy, bool? isAppearanceLightStatusBars, bool? isAppearanceLightNavigationBars, bool floatingGrabber = true})',
+      '': 'const DNSheetAndroidConfig({double? tonalElevation, InvalidType containerColor, InvalidType scrimColor, double? scrimOpacity, InvalidType contentColor, bool? sheetGesturesEnabled, double? sheetMaxWidthDp, bool? shouldDismissOnBackPress, bool? shouldDismissOnClickOutside, DNSecureFlagPolicy? securePolicy, bool? isAppearanceLightStatusBars, bool? isAppearanceLightNavigationBars, bool floatingGrabber = true})',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, dynamic> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, dynamic> toJson()'},
     getterSignatures: {
       'tonalElevation': 'double? get tonalElevation',
-      'containerColor': 'Color? get containerColor',
-      'scrimColor': 'Color? get scrimColor',
+      'containerColor': 'InvalidType get containerColor',
+      'scrimColor': 'InvalidType get scrimColor',
       'scrimOpacity': 'double? get scrimOpacity',
-      'contentColor': 'Color? get contentColor',
+      'contentColor': 'InvalidType get contentColor',
       'sheetGesturesEnabled': 'bool? get sheetGesturesEnabled',
       'sheetMaxWidthDp': 'double? get sheetMaxWidthDp',
       'shouldDismissOnBackPress': 'bool? get shouldDismissOnBackPress',
@@ -1262,21 +1489,9 @@ BridgedClass _createDNSheetPlatformConfigBridge() {
           named,
           'tonalElevation',
         );
-        final containerColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'containerColor',
-        );
-        final scrimColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'scrimColor',
-        );
         final scrimOpacity = D4.getOptionalNamedArg<double?>(
           named,
           'scrimOpacity',
-        );
-        final contentColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
-          named,
-          'contentColor',
         );
         final sheetGesturesEnabled = D4.getOptionalNamedArg<bool?>(
           named,
@@ -1312,20 +1527,208 @@ BridgedClass _createDNSheetPlatformConfigBridge() {
           'floatingGrabber',
           true,
         );
-        return $native_bottomsheet_4.DNSheetPlatformConfig.android(
-          tonalElevation: tonalElevation,
-          containerColor: containerColor,
-          scrimColor: scrimColor,
-          scrimOpacity: scrimOpacity,
-          contentColor: contentColor,
-          sheetGesturesEnabled: sheetGesturesEnabled,
-          sheetMaxWidthDp: sheetMaxWidthDp,
-          shouldDismissOnBackPress: shouldDismissOnBackPress,
-          shouldDismissOnClickOutside: shouldDismissOnClickOutside,
-          securePolicy: securePolicy,
-          isAppearanceLightStatusBars: isAppearanceLightStatusBars,
-          isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
-          floatingGrabber: floatingGrabber,
+        if (!named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            scrimColor: scrimColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            !named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetPlatformConfig',
+          );
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            scrimColor: scrimColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            contentColor: contentColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            !named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetPlatformConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            contentColor: contentColor,
+          );
+        }
+        if (!named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetPlatformConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            scrimColor: scrimColor,
+            contentColor: contentColor,
+          );
+        }
+        if (named.containsKey('containerColor') &&
+            named.containsKey('scrimColor') &&
+            named.containsKey('contentColor')) {
+          final containerColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'containerColor',
+            'DNSheetPlatformConfig',
+          );
+          final scrimColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'scrimColor',
+            'DNSheetPlatformConfig',
+          );
+          final contentColor = D4.getRequiredNamedArg<dynamic>(
+            named,
+            'contentColor',
+            'DNSheetPlatformConfig',
+          );
+          return $native_bottomsheet_4.DNSheetPlatformConfig.android(
+            tonalElevation: tonalElevation,
+            scrimOpacity: scrimOpacity,
+            sheetGesturesEnabled: sheetGesturesEnabled,
+            sheetMaxWidthDp: sheetMaxWidthDp,
+            shouldDismissOnBackPress: shouldDismissOnBackPress,
+            shouldDismissOnClickOutside: shouldDismissOnClickOutside,
+            securePolicy: securePolicy,
+            isAppearanceLightStatusBars: isAppearanceLightStatusBars,
+            isAppearanceLightNavigationBars: isAppearanceLightNavigationBars,
+            floatingGrabber: floatingGrabber,
+            containerColor: containerColor,
+            scrimColor: scrimColor,
+            contentColor: contentColor,
+          );
+        }
+        throw StateError(
+          'Unreachable: all named parameter combinations should be covered',
         );
       },
     },
@@ -1348,7 +1751,7 @@ BridgedClass _createDNSheetPlatformConfigBridge() {
       'ios':
           'factory DNSheetPlatformConfig.ios({DNSheetDetent? largestUndimmedDetent, bool edgeAttachedInCompactHeight = false, bool widthFollowsContentSizeWhenEdgeAttached = false, bool prefersPageSizing = true})',
       'android':
-          'factory DNSheetPlatformConfig.android({double? tonalElevation, Color? containerColor, Color? scrimColor, double? scrimOpacity, Color? contentColor, bool? sheetGesturesEnabled, double? sheetMaxWidthDp, bool? shouldDismissOnBackPress, bool? shouldDismissOnClickOutside, DNSecureFlagPolicy? securePolicy, bool? isAppearanceLightStatusBars, bool? isAppearanceLightNavigationBars, bool floatingGrabber = true})',
+          'factory DNSheetPlatformConfig.android({double? tonalElevation, InvalidType containerColor, InvalidType scrimColor, double? scrimOpacity, InvalidType contentColor, bool? sheetGesturesEnabled, double? sheetMaxWidthDp, bool? shouldDismissOnBackPress, bool? shouldDismissOnClickOutside, DNSecureFlagPolicy? securePolicy, bool? isAppearanceLightStatusBars, bool? isAppearanceLightNavigationBars, bool floatingGrabber = true})',
     },
     getterSignatures: {
       'ios': 'DNSheetIOSConfig? get ios',
@@ -1585,165 +1988,13 @@ BridgedClass _createBottomSheetFFIBindingsBridge() {
       'pop': 'void pop({required int sheetId})',
       'removeHandler': 'void removeHandler(int sheetId)',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
     staticGetterSignatures: {
       'instance': 'BottomSheetFFIBindings get instance',
       'eventDetentChanged': 'int get eventDetentChanged',
       'eventDismissed': 'int get eventDismissed',
       'eventDismissAttempted': 'int get eventDismissAttempted',
       'eventPresented': 'int get eventPresented',
-    },
-  );
-}
-
-// =============================================================================
-// Color Bridge
-// =============================================================================
-
-BridgedClass _createColorBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_2.Color,
-    name: 'Color',
-    isAssignable: (v) => v is $dartnative_2.Color,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'Color');
-        final value = D4.getRequiredArg<int>(positional, 0, 'value', 'Color');
-        return $dartnative_2.Color(value);
-      },
-      'fromRGBO': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 4, 'Color');
-        final r = D4.getRequiredArg<int>(positional, 0, 'r', 'Color');
-        final g = D4.getRequiredArg<int>(positional, 1, 'g', 'Color');
-        final b = D4.getRequiredArg<int>(positional, 2, 'b', 'Color');
-        final opacity = D4.getRequiredArg<double>(
-          positional,
-          3,
-          'opacity',
-          'Color',
-        );
-        return $dartnative_2.Color.fromRGBO(r, g, b, opacity);
-      },
-      'fromARGB': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 4, 'Color');
-        final a = D4.getRequiredArg<int>(positional, 0, 'a', 'Color');
-        final r = D4.getRequiredArg<int>(positional, 1, 'r', 'Color');
-        final g = D4.getRequiredArg<int>(positional, 2, 'g', 'Color');
-        final b = D4.getRequiredArg<int>(positional, 3, 'b', 'Color');
-        return $dartnative_2.Color.fromARGB(a, r, g, b);
-      },
-    },
-    getters: {
-      'value': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').value,
-      'alpha': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').alpha,
-      'red': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').red,
-      'green': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').green,
-      'blue': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').blue,
-      'a': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').a,
-      'r': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').r,
-      'g': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').g,
-      'b': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').b,
-      'opacity': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').opacity,
-      'hashCode': (visitor, target) =>
-          D4.validateTarget<$dartnative_2.Color>(target, 'Color').hashCode,
-    },
-    methods: {
-      'withOpacity': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_2.Color>(target, 'Color');
-        D4.requireMinArgs(positional, 1, 'withOpacity');
-        final opacity = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'opacity',
-          'withOpacity',
-        );
-        return t.withOpacity(opacity);
-      },
-      'withValues': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_2.Color>(target, 'Color');
-        final alpha = D4.getOptionalNamedArg<double?>(named, 'alpha');
-        return t.withValues(alpha: alpha);
-      },
-      'withAlpha': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_2.Color>(target, 'Color');
-        D4.requireMinArgs(positional, 1, 'withAlpha');
-        final a = D4.getRequiredArg<int>(positional, 0, 'a', 'withAlpha');
-        return t.withAlpha(a);
-      },
-      'toString': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_2.Color>(target, 'Color');
-        return t.toString();
-      },
-      '==': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_2.Color>(target, 'Color');
-        // GEN-103: Dart spec — non-null == null is always false.
-        if (positional.isEmpty || positional[0] == null) return false;
-        final other = D4.getRequiredArg<Object>(
-          positional,
-          0,
-          'other',
-          'operator==',
-        );
-        return t == other;
-      },
-    },
-    staticMethods: {
-      'lerp': (visitor, positional, named, typeArgs) {
-        D4.requireMinArgs(positional, 3, 'lerp');
-        final a = D4.getRequiredArg<$dartnative_2.Color?>(
-          positional,
-          0,
-          'a',
-          'lerp',
-        );
-        final b = D4.getRequiredArg<$dartnative_2.Color?>(
-          positional,
-          1,
-          'b',
-          'lerp',
-        );
-        final t_ = D4.getRequiredArg<double>(positional, 2, 't', 'lerp');
-        return $dartnative_2.Color.lerp(a, b, t_);
-      },
-    },
-    constructorSignatures: {
-      '': 'const Color(int value)',
-      'fromRGBO': 'const Color.fromRGBO(int r, int g, int b, double opacity)',
-      'fromARGB': 'const Color.fromARGB(int a, int r, int g, int b)',
-    },
-    methodSignatures: {
-      'withOpacity': 'Color withOpacity(double opacity)',
-      'withValues': 'Color withValues({double? alpha})',
-      'withAlpha': 'Color withAlpha(int a)',
-      'toString': 'String toString()',
-    },
-    getterSignatures: {
-      'value': 'int get value',
-      'alpha': 'int get alpha',
-      'red': 'int get red',
-      'green': 'int get green',
-      'blue': 'int get blue',
-      'a': 'int get a',
-      'r': 'int get r',
-      'g': 'int get g',
-      'b': 'int get b',
-      'opacity': 'double get opacity',
-      'hashCode': 'int get hashCode',
-    },
-    staticMethodSignatures: {
-      'lerp': 'Color? lerp(Color? a, Color? b, double t)',
     },
   );
 }

@@ -435,6 +435,15 @@ void _patchNativeBottomsheetBridges(File file) {
     "D4.castCallbackResult<dynamic>(D4.callInterpreterCallback(visitor!, builderRaw, [p0, p1]))",
     "\$bottomsheet_mgr.NativeBottomSheetScope(controller: p1, child: D4.extractBridgedArg<\$flutter_widgets.Widget>(D4.callInterpreterCallback(visitor!, builderRaw, [p0, p1]), 'builder', visitor))",
   );
+  // Multi-line emission (generator 1.67+): castCallbackResult wraps across lines.
+  content = content.replaceAllMapped(
+    RegExp(
+      r"return D4\.castCallbackResult<dynamic>\(\s*D4\.callInterpreterCallback\(visitor!, builderRaw, \[p0, p1\]\),\s*\);",
+      multiLine: true,
+    ),
+    (_) =>
+        "return \$bottomsheet_mgr.NativeBottomSheetScope(controller: p1, child: D4.extractBridgedArg<\$flutter_widgets.Widget>(D4.callInterpreterCallback(visitor!, builderRaw, [p0, p1]), 'builder', visitor));",
+  );
   content = content.replaceAll(
     "return D4.extractBridgedArg<\$flutter_widgets.Widget>(D4.callInterpreterCallback(visitor!, builderRaw, [p0, p1]), 'builder', visitor);",
     "return \$bottomsheet_mgr.NativeBottomSheetScope(controller: p1, child: D4.extractBridgedArg<\$flutter_widgets.Widget>(D4.callInterpreterCallback(visitor!, builderRaw, [p0, p1]), 'builder', visitor));",
