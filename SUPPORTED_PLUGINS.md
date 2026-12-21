@@ -53,7 +53,7 @@ Plugins from other authors, including `crypto`, `dio`, and `riverpod`.
 | crypto | 3.0.8 | Android, iOS |
 | dio | 5.11.1 | Android, iOS |
 | local_auth_kit | 0.2.0 | Android, iOS |
-| native_bottomsheet | 0.1.3 | Android, iOS |
+| native_bottomsheet | 0.1.2 | Android, iOS |
 | quick_actions_kit | 0.1.0 | Android, iOS |
 | riverpod | 3.3.2 | Android, iOS |
 | riverpod_kit | 0.1.0 | Android, iOS |

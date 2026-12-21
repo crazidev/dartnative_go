@@ -37,8 +37,6 @@
 //   • native_bottomsheet
 //   • quick_actions_kit
 
-// ignore_for_file: type=lint
-
 import 'dart:io' show Platform;
 
 import 'package:dartnative/dartnative.dart';
