@@ -120,14 +120,11 @@ env:
   # which stays small and increments monotonically on every workflow run.
   BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
   BUILD_NAME: ${{ inputs.build_name }}
-  # The app depends on this sibling checkout via `path: ../dartnative_bottomsheet`.
-  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
-  NATIVE_BOTTOMSHEET_REF: dev
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The DartNative release this app is built with (`pubspec.lock` and
-  # `dn_plugins.lock` record 1.10.1).
-  DN_RELEASE: "1.10.1"
+  # `dn_plugins.lock` record 1.16.0).
+  DN_RELEASE: "1.16.0"
   # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
   MARKETING_VERSION: ${{ inputs.marketing_version }}
   # Matches `dartnative.compileSdkVersion` and `dartnative.ndkVersion` in the
@@ -214,27 +211,6 @@ jobs:
           # not whatever `main` happens to point at by the time it starts.
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Check out native_bottomsheet path dependency
-        run: |
-          set -euo pipefail
-          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
-          rm -rf "$dest"
-          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
-            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
-
-          expected="$(awk '
-            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
-            pkg == "native_bottomsheet" && /^    version:/ {
-              v = $2; gsub(/"/, "", v); print v; exit
-            }
-          ' pubspec.lock)"
-          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
-          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
-          if [ "$expected" != "$actual" ]; then
-            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
-            exit 1
-          fi
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -277,11 +253,8 @@ jobs:
         run: |
           set -euo pipefail
           sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
-          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
           echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
-          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
           echo "DartNative SDK tarball: $sdk_sha"
-          echo "native_bottomsheet:     $bottomsheet_sha"
 
       # Separate key prefix from `test.yml` so the Android engine artifacts
       # don't bloat the Linux test cache, while still falling back to `test.yml`'s
@@ -310,7 +283,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: dn-gradle-${{ runner.os }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'dn_plugins.lock') }}
+          key: dn-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'dn_plugins.lock') }}
           restore-keys: |
             dn-gradle-${{ runner.os }}-
 
