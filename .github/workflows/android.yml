@@ -121,7 +121,7 @@ env:
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The DartNative release this app is built with (`pubspec.lock` and
   # `dn_plugins.lock` record 1.10.1).
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
   MARKETING_VERSION: ${{ inputs.marketing_version }}
   # Matches `dartnative.compileSdkVersion` and `dartnative.ndkVersion` in the

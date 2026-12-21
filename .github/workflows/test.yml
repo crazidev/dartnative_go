@@ -42,7 +42,7 @@ concurrency:
 env:
   # The release the lockfiles were resolved against. The installer fetches
   # `latest`, so the pin is applied with `dn use` below.
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`;
   # GitHub only checks this repository out, so clone the dependency beside it.
