@@ -31,7 +31,7 @@ end
 podfile_lock_path = File.join(options[:ios_dir], 'Podfile.lock')
 abort("Podfile.lock not found at #{podfile_lock_path}") unless File.exist?(podfile_lock_path)
 
-lock = YAML.safe_load(File.read(podfile_lock_path))
+lock = YAML.safe_load(File.read(podfile_lock_path), permitted_classes: [Symbol])
 trunk_pods = ((lock['SPEC REPOS'] || {})['trunk'] || []).map(&:to_s).uniq.sort
 abort('No trunk pods found in Podfile.lock') if trunk_pods.empty?
 
