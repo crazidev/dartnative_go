@@ -1,0 +1,94 @@
+name: Package Compatibility Check
+
+# Paste one or more pub.dev or dartpub.dev package URLs (e.g.
+# https://pub.dev/packages/uuid or https://dartpub.dev/packages/native_bottomsheet)
+# to fetch them, run their examples/tests on tom_d4rt_ast, and commit the
+# updated results & error logs back to this branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "Package URLs from pub.dev or dartpub.dev (space or comma separated)"
+        required: true
+        type: string
+      mode:
+        description: "What to run inside each fetched package"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - example
+          - test
+          - both
+      timeout_seconds:
+        description: "Per-entry execution timeout in seconds"
+        required: false
+        default: "30"
+        type: string
+      commit_results:
+        description: "Commit updated results.json and COMPATIBILITY.md to this branch"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pkg-compat-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Fetch & run on tom_d4rt_ast
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pkg-compat-pub-${{ runner.os }}-${{ hashFiles('tool/pkg_compat/pubspec.yaml') }}
+          restore-keys: |
+            pkg-compat-pub-${{ runner.os }}-
+
+      - name: Install pkg_compat dependencies
+        working-directory: tool/pkg_compat
+        run: dart pub get
+
+      - name: Run package compatibility check
+        working-directory: tool/pkg_compat
+        env:
+          PACKAGES_INPUT: ${{ inputs.packages }}
+          CHECK_MODE: ${{ inputs.mode }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+        run: |
+          set -euo pipefail
+          dart run bin/check_package.dart \
+            --mode "$CHECK_MODE" \
+            --timeout "$TIMEOUT_SECONDS" \
+            --packages "$PACKAGES_INPUT"
+
+      - name: Commit and push updated results
+        if: ${{ inputs.commit_results }}
+        env:
+          PACKAGES_INPUT: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add tool/pkg_compat/results.json tool/pkg_compat/COMPATIBILITY.md
