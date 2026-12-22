@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T16:47:20.021814Z",
+  "updatedAt": "2026-12-22T16:48:52.864903Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -82,6 +82,28 @@
         }
       ],
       "checkedAt": "2026-12-22T15:58:24.101885Z"
+    },
+    "pub.dev/stop_watch_timer": {
+      "name": "stop_watch_timer",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/stop_watch_timer",
+      "resolvedVersion": "3.2.2",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "platform_or_ffi_dep",
+      "summary": "0/1 passed; platform_or_ffi_dep: Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/runner/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/material.dar...",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/lib/main.dart",
+          "status": "fail",
+          "durationMs": 146,
+          "errorCategory": "platform_or_ffi_dep",
+          "error": "Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/runner/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/material.dart\" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.",
+          "stack": "#0      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:585:11)\n<asynchronous suspension>\n#1      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#2      main (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)\n<asynchronous suspension>\n"
+        }
+      ],
+      "checkedAt": "2026-12-22T16:48:52.115869Z"
     },
     "pub.dev/uuid": {
       "name": "uuid",
