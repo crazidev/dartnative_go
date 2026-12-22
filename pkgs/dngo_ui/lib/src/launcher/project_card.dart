@@ -107,7 +107,8 @@ class _ProjectCardState extends State<ProjectCard> {
   /// Reads `appName` and `iconUrl` from `/manifest.json`.
   Future<void> _fetchBranding() async {
     final url = widget.project.url;
-    final gen = ++_brandGen;
+    _brandGen = _brandGen + 1;
+    final gen = _brandGen;
     final branding = await _readProjectManifest(url);
     if (!mounted || gen != _brandGen) return;
     if (widget.project.url != url || branding == null) return;
@@ -133,7 +134,8 @@ class _ProjectCardState extends State<ProjectCard> {
       _fetchedUrl = url;
       return;
     }
-    final gen = ++_fetchGen;
+    _fetchGen = _fetchGen + 1;
+    final gen = _fetchGen;
     _loadIcon(url, gen);
   }
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "-37b66a3992cdeb41",
+  "fingerprint": "5fa1cb1c371a12d7",
   "modules": [
     "package:dngo_ui/main.dart",
     "package:dngo_ui/src/devtool/host_devtool_button.dart",
@@ -9,9 +9,24 @@
     "package:dngo_ui/src/launcher/launcher_app_bar.dart",
     "package:dngo_ui/src/launcher/project_card.dart",
     "package:dngo_ui/src/launcher/recent_projects_list.dart",
+    "package:dngo_ui/src/learn/basic_examples.dart",
+    "package:dngo_ui/src/learn/learn_screen.dart",
+    "package:dngo_ui/src/learn/learn_widgets.dart",
+    "package:dngo_ui/src/learn/native_bottomsheet_tutorial.dart",
+    "package:dngo_ui/src/learn/plugin_examples.dart",
     "package:dngo_ui/src/theme/host_ui_theme.dart",
     "package:dngo_ui/src/theme/shadcn_theme.dart",
     "package:dngo_ui/src/theme/theme_storage.dart",
-    "package:lucide_kit/lucide_kit.dart"
+    "package:ffi/ffi.dart",
+    "package:ffi/src/allocation.dart",
+    "package:ffi/src/arena.dart",
+    "package:ffi/src/utf16.dart",
+    "package:ffi/src/utf8.dart",
+    "package:lucide_kit/lucide_kit.dart",
+    "package:quick_actions_kit/quick_actions_kit.dart",
+    "package:quick_actions_kit/src/lifecycle_stub.dart",
+    "package:quick_actions_kit/src/platform.dart",
+    "package:quick_actions_kit/src/quick_actions_kit.dart",
+    "package:quick_actions_kit/src/quick_actions_kit_bindings.dart"
   ]
 }

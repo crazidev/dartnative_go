@@ -869,7 +869,7 @@ packages:
     source: hosted
     version: "2.26.1"
   tom_d4rt:
-    dependency: "direct main"
+    dependency: "direct overridden"
     description:
       path: "third_party/tom_d4rt"
       relative: true
@@ -882,13 +882,6 @@ packages:
       relative: true
     source: path
     version: "0.260.0"
-  tom_d4rt_exec:
-    dependency: "direct dev"
-    description:
-      path: "third_party/tom_d4rt_exec"
-      relative: true
-    source: path
-    version: "1.62.0"
   tom_d4rt_generator:
     dependency: "direct dev"
     description:

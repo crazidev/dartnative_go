@@ -6,6 +6,7 @@ import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../devtool/host_devtool_button.dart';
 import '../devtool/host_devtool_sheet.dart';
+import '../learn/learn_screen.dart';
 import '../theme/host_ui_theme.dart';
 import 'launcher_app_bar.dart';
 import 'project_card.dart';
@@ -256,7 +257,7 @@ class _HostLauncherState extends State<HostLauncher> {
             appBar: buildLauncherAppBar(
               context,
               title: switch (currentTab) {
-                1 => "Plugins",
+                1 => "Learn",
                 2 => "Settings",
                 _ => "DartNative Go",
               },
@@ -277,9 +278,9 @@ class _HostLauncherState extends State<HostLauncher> {
                   activeIcon: Icon(CupertinoIcons.house_alt_fill),
                 ),
                 BottomNavigationBarItem(
-                  label: "Plugins",
-                  icon: Icon(CupertinoIcons.app),
-                  activeIcon: Icon(CupertinoIcons.app_fill),
+                  label: "Learn",
+                  icon: Icon(CupertinoIcons.book),
+                  activeIcon: Icon(CupertinoIcons.book_fill),
                 ),
                 BottomNavigationBarItem(
                   label: "Settings",
@@ -398,13 +399,7 @@ class _HostLauncherState extends State<HostLauncher> {
                   ),
                 ),
 
-                Container(
-                  child: Expanded(
-                    child: Center(
-                      child: Text("Coming soon"),
-                    ),
-                  ),
-                ),
+                LearnScreen(themeMode: _theme),
                 SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,

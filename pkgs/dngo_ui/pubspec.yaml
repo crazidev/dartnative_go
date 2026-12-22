@@ -18,6 +18,16 @@ dependencies:
     path: ../../../dartnative_bottomsheet
   # The generated theme persists its appearance via `ThemeStorage`.
   dartnative_shared_preferences: ^1.0.0
+  # Interactive Learn screen plugin examples (all bridged in the host shell).
+  dartnative_camera: ^1.1.0
+  dartnative_media_picker: ^1.1.0
+  dartnative_notifications: ^1.0.0
+  dartnative_share: ^1.0.0
+  dartnative_webview: ^1.0.0
+  dartnative_connectivity: ^1.0.0
+  dartnative_url_launcher: ^1.0.0
+  local_auth_kit: ^0.2.0
+  quick_actions_kit: ^0.1.0
 
 dev_dependencies:
   lints: ^6.0.0
