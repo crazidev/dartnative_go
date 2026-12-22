@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T15:58:25.407664Z",
+  "updatedAt": "2026-12-22T16:47:20.021814Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -40,6 +40,26 @@
         }
       ],
       "checkedAt": "2026-12-22T15:58:22.444255Z"
+    },
+    "pub.dev/maps_toolkit": {
+      "name": "maps_toolkit",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/maps_toolkit",
+      "resolvedVersion": "3.1.0",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/maps_toolkit_example.dart",
+          "status": "pass",
+          "durationMs": 365,
+          "output": "Distance between London and Paris is 343.9342072613252 km."
+        }
+      ],
+      "checkedAt": "2026-12-22T16:47:19.357220Z"
     },
     "pub.dev/petitparser": {
       "name": "petitparser",
