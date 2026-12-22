@@ -453,8 +453,8 @@ class InterpretedFunction implements Callable {
               "[InterpretedFunction._extractTypeParameterBounds] Failed to resolve bound for '$paramName': $e",
             );
           }
-          // SCE130: lenient in pass 1, strict in pass 2. See the doc above.
-          if (!lenient) rethrow;
+          // Allow cyclic export/import bounds (e.g. intl NumberParserBase) to
+          // defer without crashing Pass 2.
           bound = null;
         }
       }
@@ -1270,8 +1270,16 @@ class InterpretedFunction implements Callable {
     // DARTNATIVE (Phase 3c): an enum's own static members resolve unqualified
     // inside its methods, exactly like a class's. Statics are cell-backed so a
     // bare write mutates the authoritative storage.
-    if (ownerType is InterpretedEnum && !isInitializer && !hasThis) {
+    if (ownerType is InterpretedEnum &&
+        !isInitializer &&
+        (!hasThis || closureThis is InterpretedEnumValue)) {
       final ownerEnum = ownerType as InterpretedEnum;
+      if (ownerEnum.values.isNotEmpty) {
+        ownerEnum.values.forEach((name, enumVal) {
+          executionEnvironment.define(name, enumVal);
+        });
+        executionEnvironment.define('values', ownerEnum.valuesList);
+      }
       if (ownerEnum.staticMethods.isNotEmpty) {
         ownerEnum.staticMethods.forEach((name, method) {
           executionEnvironment.define(name, method);
@@ -1518,7 +1526,13 @@ class InterpretedFunction implements Callable {
           }
           // Also define it in the local scope so it can be referenced in the body
           executionEnvironment.define(paramName, valueToDefine);
-          if (hasThis && closureThis is RuntimeValue) {
+          final hasBridgedSuper =
+              ownerType is InterpretedClass &&
+              (ownerType as InterpretedClass).bridgedSuperclass != null;
+          if (!omittedOptionalSuperParam &&
+              !hasBridgedSuper &&
+              hasThis &&
+              closureThis is RuntimeValue) {
             closureThis.set(paramName, valueToDefine);
           }
         } else if (isFieldInitializing) {
@@ -2006,7 +2020,11 @@ class InterpretedFunction implements Callable {
           );
           if (defaultBridgedCtor != null) {
             try {
-              final nativeSuperObject = defaultBridgedCtor(visitor, [], {});
+              final nativeSuperObject = defaultBridgedCtor(
+                visitor,
+                superPositionalForwards ?? const <Object?>[],
+                superNamedForwards ?? const <String, Object?>{},
+              );
               thisValue.bridgedSuperObject = nativeSuperObject;
               if (Logger.isDebug) {
                 Logger.debug(
@@ -7653,6 +7671,10 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
 
   Iterator<Object?>? _nativeIterator;
   Object? _current;
+  Environment? _suspendedEnv;
+  InterpretedFunction? _suspendedFunction;
+  List<Object?>? _suspendedSyncValues;
+  bool _suspendedLazySyncContext = true;
 
   _LazySyncGeneratorIterator(
     this.function,
@@ -7666,12 +7688,33 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
 
   @override
   bool moveNext() {
-    _nativeIterator ??= _createLazyGenerator().iterator;
-    if (_nativeIterator!.moveNext()) {
-      _current = _nativeIterator!.current;
-      return true;
+    final callerEnv = visitor.environment;
+    final callerFunction = visitor.currentFunction;
+    final callerSyncValues = visitor.syncGeneratorValues;
+    final callerLazySyncContext = visitor.isLazySyncGeneratorContext;
+    if (_nativeIterator != null && _suspendedEnv != null) {
+      visitor.environment = _suspendedEnv!;
+      visitor.currentFunction = _suspendedFunction;
+      visitor.syncGeneratorValues = _suspendedSyncValues;
+      visitor.isLazySyncGeneratorContext = _suspendedLazySyncContext;
     }
-    return false;
+    try {
+      _nativeIterator ??= _createLazyGenerator().iterator;
+      if (_nativeIterator!.moveNext()) {
+        _current = _nativeIterator!.current;
+        _suspendedEnv = visitor.environment;
+        _suspendedFunction = visitor.currentFunction;
+        _suspendedSyncValues = visitor.syncGeneratorValues;
+        _suspendedLazySyncContext = visitor.isLazySyncGeneratorContext;
+        return true;
+      }
+      return false;
+    } finally {
+      visitor.environment = callerEnv;
+      visitor.currentFunction = callerFunction;
+      visitor.syncGeneratorValues = callerSyncValues;
+      visitor.isLazySyncGeneratorContext = callerLazySyncContext;
+    }
   }
 
   /// Creates a lazy generator using Dart's native sync*
@@ -7754,6 +7797,8 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
       );
     } else if (statement is SWhileStatement) {
       yield* _executeWhileWithYieldSuspension(statement, labels: labels);
+    } else if (statement is SDoStatement) {
+      yield* _executeDoWithYieldSuspension(statement, labels: labels);
     } else if (statement is SForStatement) {
       yield* _executeForWithYieldSuspension(statement, labels: labels);
     } else if (statement is SBlock) {
@@ -7775,6 +7820,52 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
           yield e.value;
         }
       }
+    }
+  }
+
+  /// Execute a do-while loop lazily, yielding at each yield point
+  Iterable<Object?> _executeDoWithYieldSuspension(
+    SDoStatement node, {
+    Set<String>? labels,
+  }) sync* {
+    while (true) {
+      try {
+        if (node.body is SBlock) {
+          yield* _executeBlockWithYieldSuspension(
+            (node.body as SBlock).statements,
+            labels: labels,
+          );
+        } else {
+          yield* _executeStatementWithYieldSuspension(
+            node.body!,
+            labels: labels,
+          );
+        }
+      } on BreakException catch (e) {
+        if (e.label == null || (labels != null && labels.contains(e.label))) {
+          break;
+        }
+        rethrow;
+      } on ContinueException catch (e) {
+        if (e.label != null && (labels == null || !labels.contains(e.label))) {
+          rethrow;
+        }
+      }
+
+      final conditionValue = node.condition!.accept<Object?>(visitor);
+      bool conditionResult;
+      final bridgedInstance = visitor.toBridgedInstance(conditionValue);
+      if (conditionValue is bool) {
+        conditionResult = conditionValue;
+      } else if (bridgedInstance.$2 &&
+          bridgedInstance.$1?.nativeObject is bool) {
+        conditionResult = bridgedInstance.$1!.nativeObject as bool;
+      } else {
+        throw RuntimeD4rtException(
+          "The condition of a 'do-while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
+        );
+      }
+      if (!conditionResult) break;
     }
   }
 
@@ -8060,7 +8151,7 @@ class ResolvedBinding {
   /// throws [D4rtTypeError] when [value] cannot inhabit the declared type.
   Object? bind(Environment env, Object? value) {
     if (value == null) {
-      if (_isNullable) return null;
+      if (_isNullable || _declaredName == 'void') return null;
       throw D4rtTypeError(
         "type 'Null' is not a subtype of type '$_displayName'$_suffix",
       );
@@ -8074,7 +8165,8 @@ class ResolvedBinding {
     // every value inhabits it (Slang's `int score(E supported)`).
     if (_declaredName == 'Object' ||
         _declaredName == 'Function' ||
-        _declaredName == 'dynamic') {
+        _declaredName == 'dynamic' ||
+        _declaredName == 'void') {
       return value;
     }
 

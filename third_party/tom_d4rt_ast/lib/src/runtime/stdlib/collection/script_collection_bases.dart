@@ -42,8 +42,11 @@ enum _Kind { iterable, list, set, map }
 /// from the by-type registry.
 const Map<String, (_Kind, bool)> _bases = {
   'Iterable': (_Kind.iterable, false),
+  'List': (_Kind.list, false),
   'ListBase': (_Kind.list, false),
+  'Set': (_Kind.set, false),
   'SetBase': (_Kind.set, false),
+  'Map': (_Kind.map, false),
   'MapBase': (_Kind.map, false),
   'UnmodifiableMapBase': (_Kind.map, true),
 };
@@ -58,6 +61,7 @@ class ScriptCollectionBasesCollection {
       typeParameterCount: members.typeParameterCount,
       canBeUsedAsMixin: true,
       isAbstract: true,
+      providesContract: 'List',
       staticMethods: {
         'listToString': (visitor, positional, named, typeArgs) =>
             ListBase.listToString(D4.unwrapAs<List<Object?>>(positional[0])),
@@ -79,6 +83,7 @@ class ScriptCollectionBasesCollection {
       typeParameterCount: members.typeParameterCount,
       canBeUsedAsMixin: true,
       isAbstract: true,
+      providesContract: 'Set',
       staticMethods: {
         'setToString': (visitor, positional, named, typeArgs) =>
             SetBase.setToString(D4.unwrapAs<Set<Object?>>(positional[0])),
@@ -100,6 +105,7 @@ class ScriptCollectionBasesCollection {
       typeParameterCount: members.typeParameterCount,
       canBeUsedAsMixin: true,
       isAbstract: true,
+      providesContract: 'Map',
       staticMethods: {
         'mapToString': (visitor, positional, named, typeArgs) =>
             MapBase.mapToString(
@@ -123,6 +129,7 @@ class ScriptCollectionBasesCollection {
       typeParameterCount: members.typeParameterCount,
       canBeUsedAsMixin: false,
       isAbstract: true,
+      providesContract: 'Map',
       methods: members.methods,
       getters: members.getters,
       setters: members.setters,
@@ -166,7 +173,9 @@ class ScriptCollectionBasesCollection {
     });
     for (final name in _bases.keys) {
       D4.registerInterfaceProxy(name, scriptCollectionProxy);
-      D4.markProxyIsReceiver(name);
+      if (name != 'List' && name != 'Set' && name != 'Map') {
+        D4.markProxyIsReceiver(name);
+      }
     }
   }
 }
@@ -181,16 +190,30 @@ Object scriptCollectionProxy(
   var kind = _Kind.iterable;
   var unmodifiable = false;
   final seen = <InterpretedClass>{};
+  void checkBridgedName(String name) {
+    final base = _bases[name];
+    if (base == null) return;
+    if (base.$1.index > kind.index) kind = base.$1;
+    unmodifiable = unmodifiable || base.$2;
+  }
+
   void walk(InterpretedClass? c) {
     if (c == null || !seen.add(c)) return;
-    for (final bridged in [?c.bridgedSuperclass, ...c.bridgedMixins]) {
-      final base = _bases[bridged.name];
-      if (base == null) continue;
-      if (base.$1.index > kind.index) kind = base.$1;
-      unmodifiable = unmodifiable || base.$2;
+    for (final bridged in [
+      ?c.bridgedSuperclass,
+      ...c.bridgedMixins,
+      ...c.bridgedInterfaces,
+    ]) {
+      checkBridgedName(bridged.name);
+      for (final superName in BridgedClass.transitiveSupertypeNames(
+        bridged.name,
+      )) {
+        checkBridgedName(superName);
+      }
     }
     walk(c.superclass);
     c.mixins.forEach(walk);
+    c.interfaces.forEach(walk);
   }
 
   walk(instance.klass);
@@ -439,6 +462,31 @@ final class _ScriptMap extends MapBase<Object?, Object?> with _Proxy {
   void clear() => _script.has('clear')
       ? _script.call('clear', const [])
       : throw _script.missing('clear');
+
+  @override
+  bool containsKey(Object? key) => _script.has('containsKey')
+      ? _script.call('containsKey', [key]) == true
+      : super.containsKey(key);
+
+  @override
+  bool containsValue(Object? value) => _script.has('containsValue')
+      ? _script.call('containsValue', [value]) == true
+      : super.containsValue(value);
+
+  @override
+  int get length => _script.has('length')
+      ? _script.get('length') as int
+      : super.length;
+
+  @override
+  bool get isEmpty => _script.has('isEmpty')
+      ? _script.get('isEmpty') == true
+      : super.isEmpty;
+
+  @override
+  bool get isNotEmpty => _script.has('isNotEmpty')
+      ? _script.get('isNotEmpty') == true
+      : super.isNotEmpty;
 }
 
 /// `UnmodifiableMapBase`: the SDK's mutators throw, the script gives `[]`

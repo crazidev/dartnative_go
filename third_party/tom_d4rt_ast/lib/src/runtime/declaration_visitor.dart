@@ -125,7 +125,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       FrozenNameMap<InterpretedFunction>(), // constructors
       FrozenNameMap<InterpretedFunction>(), // operators
       // Named parameters
-      isAbstract: node.isAbstract,
+      isAbstract: node.isAbstract || node.isSealed,
       isMixin: node.isMixin, // 'mixin class' declaration
       interfaces: [], // Initially empty
       onClauseTypes: [], // Initially empty

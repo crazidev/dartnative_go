@@ -1687,6 +1687,12 @@ class InterpretedClass implements Callable, RuntimeType {
       return bound == null || isSubtypeOf(bound, value: value);
     }
     if (other is! InterpretedClass && other is! BridgedClass) return false;
+    if (other is BridgedClass &&
+        (other.nativeType == Object ||
+            other.name == 'Object' ||
+            other.name == 'dynamic')) {
+      return true;
+    }
     final visited = HashSet<InterpretedClass>.identity();
     final pending = <InterpretedClass>[this];
     while (pending.isNotEmpty) {

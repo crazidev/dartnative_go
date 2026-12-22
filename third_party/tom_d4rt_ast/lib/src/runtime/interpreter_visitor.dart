@@ -802,19 +802,37 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       final initializerNode = variable.initializer;
-      Object? runInitializer() => ResolvedBinding.fieldValue(
-        list.type,
-        initializerNode?.accept<Object?>(this),
-      );
+      final declEnv = environment;
+      Object? runInitializer() {
+        final prevEnv = environment;
+        environment = declEnv;
+        try {
+          return ResolvedBinding.fieldValue(
+            list.type,
+            initializerNode?.accept<Object?>(this),
+          );
+        } finally {
+          environment = prevEnv;
+        }
+      }
 
       if (registry == null) {
-        environment.define(varName, runInitializer());
+        final cell = VariableCell(
+          varName,
+          initializer: initializerNode == null ? null : runInitializer,
+          initializerNode: initializerNode,
+          isFinal: list.isFinal,
+          isConst: list.isConst,
+          isLate: list.isLate,
+          initialized: initializerNode == null,
+        );
+        environment.defineCell(varName, cell);
         continue;
       }
 
       // Phase 3: the binding lives in a stable cell, so a reload keeps the
       // running program's value unless the initializer itself changed (the
-      // Dart VM hot-reload rule). `late` defers the initializer to the first
+      // Dart VM hot-reload rule). Top-level initializers defer to the first
       // read; `final`/`const` are enforced by the cell.
       final key = DeclarationKey(moduleUri, varName, 'variable');
       final existing = registry.variableCellFor(key);
@@ -826,15 +844,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           isFinal: list.isFinal,
           isConst: list.isConst,
           isLate: list.isLate,
-          initialized: initializerNode == null && !list.isLate,
+          initialized: initializerNode == null,
         );
         registry.registerVariable(key, cell);
         // Install BEFORE running the initializer so a self-referential or
         // re-entrant read observes the cell, never a half-built raw binding.
         environment.defineCell(varName, cell);
-        if (initializerNode != null && !list.isLate) {
-          cell.setFromInitializer(runInitializer());
-        }
         continue;
       }
       // Reload: adopt the new generation's initializer, then decide whether the
@@ -4801,7 +4816,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // extending or mixing in `ListMixin` & co. Without a visitor those
           // helpers were invisible to a method call (`interceptors.add(...)`
           // failed) even though property access resolved them.
-          calleeValue = targetValue.get(methodName, visitor: this);
+          calleeValue = targetValue.getForInvocation(methodName, visitor: this);
           if (Logger.isDebug) {
             Logger.debug(
               "[SMethodInvocation] Found direct instance member '$methodName' on ${targetValue.klass.name}. Type: ${calleeValue?.runtimeType}",
@@ -8447,6 +8462,100 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return targetValue;
   }
 
+  Object? _resolveCascadeTarget(Object? cascadeTarget, SExpression targetExpr) {
+    if (targetExpr is SPropertyAccess) {
+      final base = targetExpr.target != null
+          ? _resolveCascadeTarget(cascadeTarget, targetExpr.target!)
+          : cascadeTarget;
+      if (base == null) return null;
+      final propertyName = targetExpr.propertyName!.name;
+      if (base is InterpretedInstance) {
+        return base.get(propertyName, visitor: this);
+      } else if (base is Map) {
+        return base[propertyName];
+      } else if (toBridgedInstance(base).$2) {
+        final bridgedInstance = toBridgedInstance(base).$1!;
+        final getter = bridgedInstance.bridgedClass.findInstanceGetterAdapter(
+          propertyName,
+        );
+        if (getter != null) {
+          return getter(this, bridgedInstance.nativeObject);
+        }
+        throw RuntimeD4rtException(
+          "Property '$propertyName' not found on ${bridgedInstance.bridgedClass.name} in cascade.",
+        );
+      }
+      throw RuntimeD4rtException(
+        "Cannot access property '$propertyName' on ${base.runtimeType} in cascade.",
+      );
+    } else if (targetExpr is SMethodInvocation) {
+      final base = targetExpr.target != null
+          ? _resolveCascadeTarget(cascadeTarget, targetExpr.target!)
+          : cascadeTarget;
+      if (base == null) return null;
+      final methodName = targetExpr.methodName!.name;
+      final (positionalArgs, namedArgs) = _evaluateArguments(
+        targetExpr.argumentList,
+      );
+      List<RuntimeType>? evaluatedTypeArguments;
+      final typeArgsNode = targetExpr.typeArguments;
+      if (typeArgsNode != null) {
+        evaluatedTypeArguments = typeArgsNode.arguments
+            .map((typeNode) => _resolveTypeAnnotation(typeNode))
+            .toList();
+      }
+      if (base is InterpretedInstance) {
+        final callee = base.getForInvocation(methodName, visitor: this);
+        if (callee is Callable) {
+          return callee.call(
+            this,
+            positionalArgs,
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        }
+        throw RuntimeD4rtException(
+          "Member '$methodName' on interpreted instance is not callable in cascade.",
+        );
+      } else if (toBridgedInstance(base).$2) {
+        final bridgedInstance = toBridgedInstance(base).$1!;
+        final adapter = bridgedInstance.bridgedClass.findInstanceMethodAdapter(
+          methodName,
+        );
+        if (adapter != null) {
+          return adapter(
+            this,
+            bridgedInstance.nativeObject,
+            positionalArgs,
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        }
+        throw RuntimeD4rtException(
+          "Method '$methodName' not found on ${bridgedInstance.bridgedClass.name} in cascade.",
+        );
+      }
+      throw RuntimeD4rtException(
+        "Cannot invoke method '$methodName' on ${base.runtimeType} in cascade.",
+      );
+    } else if (targetExpr is SIndexExpression) {
+      final base = targetExpr.target != null
+          ? _resolveCascadeTarget(cascadeTarget, targetExpr.target!)
+          : cascadeTarget;
+      if (base == null) return null;
+      final indexValue = targetExpr.index!.accept<Object?>(this);
+      if (base is List && indexValue is int) {
+        return base[indexValue];
+      } else if (base is Map) {
+        return base[indexValue];
+      }
+      throw RuntimeD4rtException(
+        "Index access not supported on ${base.runtimeType} in cascade.",
+      );
+    }
+    return targetExpr.accept<Object?>(this);
+  }
+
   void _executeCascadeMethodInvocation(
     Object? targetValue,
     SMethodInvocation node,
@@ -8472,53 +8581,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           .toList();
     }
 
-    // Check if the method invocation has its own target (e.g., ..members.add('Alice'))
-    // In this case, node.target is SPropertyAccess to 'members'
+    // Check if the method invocation has its own target (e.g., ..members.add('Alice')
+    // or ..buffer.asByteData().setUint32(...))
     Object? actualTarget = targetValue;
     if (node.target != null) {
-      // The method has a target (e.g., ..members.add(...)  where members is the target)
-      // We need to evaluate the target, but substitute the cascade target for SCascadeExpression references
-      final nodeTarget = node.target!;
-      if (nodeTarget is SPropertyAccess) {
-        // This is like ..members.add(...) - first get 'members' from cascade target
-        final propertyName = nodeTarget.propertyName!.name;
-        if (targetValue is InterpretedInstance) {
-          actualTarget = targetValue.get(propertyName, visitor: this);
-        } else if (targetValue is Map) {
-          actualTarget = targetValue[propertyName];
-        } else if (toBridgedInstance(targetValue).$2) {
-          final bridgedInstance = toBridgedInstance(targetValue).$1!;
-          final getter = bridgedInstance.bridgedClass.findInstanceGetterAdapter(
-            propertyName,
-          );
-          if (getter != null) {
-            actualTarget = getter(this, bridgedInstance.nativeObject);
-          } else {
-            throw RuntimeD4rtException(
-              "Property '$propertyName' not found on ${bridgedInstance.bridgedClass.name} in cascade.",
-            );
-          }
-        } else {
-          throw RuntimeD4rtException(
-            "Cannot access property '$propertyName' on ${targetValue.runtimeType} in cascade.",
-          );
-        }
-      } else if (nodeTarget is SIndexExpression) {
-        // This is like ..[index].method(...)
-        final indexValue = nodeTarget.index!.accept<Object?>(this);
-        if (targetValue is List && indexValue is int) {
-          actualTarget = targetValue[indexValue];
-        } else if (targetValue is Map) {
-          actualTarget = targetValue[indexValue];
-        } else {
-          throw RuntimeD4rtException(
-            "Index access not supported on ${targetValue.runtimeType} in cascade.",
-          );
-        }
-      } else {
-        // For other target types, evaluate normally
-        actualTarget = nodeTarget.accept<Object?>(this);
-      }
+      actualTarget = _resolveCascadeTarget(targetValue, node.target!);
     }
 
     if (actualTarget == null) {
@@ -9754,6 +9821,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (returnValue == null &&
               declaredType != null &&
               !isNullable &&
+              !(declaredType is TypeParameter && declaredType.bound == null) &&
               declaredType.name != 'void' &&
               declaredType.name != 'dynamic') {
             final declaredTypeName = declaredType.name;
@@ -10266,6 +10334,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // Check if AST node is assignable (SSimpleIdentifier or SPropertyAccess for now)
         if (operandNode is SSimpleIdentifier) {
           final variableName = operandNode.name;
+          InterpretedInstance? thisInstance;
+          bool isInstanceField = false;
+          int fastFieldSlot = -1;
+
+          final looked = environment.lookupForIdentifier(variableName);
+          if (identical(looked, Environment.kImplicitThisHit) ||
+              identical(looked, Environment.kNotFound)) {
+            final potentialThis = Environment.lastSeenThis;
+            if (potentialThis is InterpretedInstance) {
+              thisInstance = potentialThis;
+              isInstanceField = true;
+              final k = potentialThis.klass;
+              final slot = k.fastFieldSlotOf(variableName);
+              if (slot != null) {
+                fastFieldSlot = slot;
+              }
+            }
+          }
+
+          void assignBack(Object? val) {
+            if (isInstanceField && thisInstance != null) {
+              if (fastFieldSlot >= 0) {
+                thisInstance.fastSetSlot(
+                  thisInstance.klass,
+                  fastFieldSlot,
+                  val,
+                );
+              } else {
+                final setter = thisInstance.klass.findInstanceSetter(
+                  variableName,
+                );
+                if (setter != null) {
+                  setter.bind(thisInstance).call(this, [val], {});
+                } else {
+                  thisInstance.set(variableName, val, this);
+                }
+              }
+            } else {
+              environment.assign(variableName, val);
+            }
+          }
+
           // We need the current value (already got it as assignOperand)
           final currentValue = assignOperand;
 
@@ -10273,34 +10383,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             final newValue = operatorType == '++'
                 ? currentValue + 1
                 : currentValue - 1;
-            // Assign the new value back to the variable
-            environment.assign(variableName, newValue);
-            // Return the *new* value
+            assignBack(newValue);
             return newValue;
           } else if (operandValue is InterpretedInstance) {
             // Use custom + operator with literal 1
             final operatorMethod = operandValue.findOperator('+');
             if (operatorMethod != null) {
               try {
-                // For ++x, we create appropriate operand and call x + operand
                 final operand = _createIncrementOperand(
                   currentValue,
                   operatorType == '++',
                 );
-                // Note: For --, we could either call x + (-1) or x - 1
-                // Let's use + with -1 for consistency
                 final newValue = operatorMethod.bind(operandValue).call(this, [
                   operand,
                 ], {});
-                // Assign the new value back to the variable
-                environment.assign(variableName, newValue);
-                // Return the *new* value
+                assignBack(newValue);
                 return newValue;
               } on ReturnException catch (e) {
                 final newValue = e.value;
-                // Assign the new value back to the variable
-                environment.assign(variableName, newValue);
-                // Return the *new* value
+                assignBack(newValue);
                 return newValue;
               } catch (e) {
                 throw RuntimeD4rtException(
@@ -10313,9 +10414,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
           } else {
-            // Requires finding operator +/-, then assigning back.
-            // Complex, skip for now.
-            // Error uses original value type
             throw RuntimeD4rtException(
               "Operand for prefix '${operatorType == '++' ? '++' : '--'}' must be a number, but was ${operandValue?.runtimeType}. Extension support TBD.",
             );
@@ -11296,7 +11394,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         <String, Object?>{},
         FrozenNameMap<InterpretedFunction>(),
         FrozenNameMap<InterpretedFunction>(),
-        isAbstract: node.isAbstract,
+        isAbstract: node.isAbstract || node.isSealed,
         isMixin: node.isMixin,
         interfaces: [],
         onClauseTypes: [],
@@ -11851,10 +11949,26 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 continue;
               }
               klass.staticFields[fieldName] = value;
+              klass.staticCells[fieldName] = VariableCell(
+                fieldName,
+                initialValue: value,
+                initialized: true,
+                isFinal: isFinal,
+                isConst: isConst,
+                isLate: isLate,
+              );
               // Define the evaluated value in the environment so subsequent fields can access it
               staticFieldEvalEnv.define(fieldName, value);
             } else {
               klass.staticFields[fieldName] = null;
+              klass.staticCells[fieldName] = VariableCell(
+                fieldName,
+                initialValue: null,
+                initialized: true,
+                isFinal: isFinal,
+                isConst: isConst,
+                isLate: isLate,
+              );
               staticFieldEvalEnv.define(fieldName, null);
             }
           }
@@ -11975,7 +12089,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     memberType,
                   ),
             );
-        if (!satisfied) {
+        if (!satisfied && klass.findInstanceMethod('noSuchMethod') == null) {
           throw RuntimeD4rtException(
             "Missing concrete implementation for interface $memberType '$requiredName' in class '${klass.name}'.",
           );
@@ -12376,11 +12490,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
           }
         } else if (member is SConstructorDeclaration) {
-          if (member.isFactory) {
-            throw UnimplementedD4rtException(
-              "Factory constructors in enums are not yet supported.",
-            );
-          }
           if (member.redirectedConstructor != null) {
             throw UnimplementedD4rtException(
               "Redirecting constructors in enums are not yet supported.",
@@ -12472,11 +12581,26 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 }
                 enumObj.staticCells[fieldName] = active;
               } else {
-                Object? value;
-                if (initializerNode != null) {
-                  value = initializerNode.accept<Object?>(this);
-                }
-                enumObj.staticFields[fieldName] = value;
+                final declEnv = environment;
+                enumObj.staticCells[fieldName] = VariableCell(
+                  fieldName,
+                  initializer: initializerNode == null
+                      ? null
+                      : () {
+                          final prevEnv = environment;
+                          environment = declEnv;
+                          try {
+                            return initializerNode.accept<Object?>(this);
+                          } finally {
+                            environment = prevEnv;
+                          }
+                        },
+                  initializerNode: initializerNode,
+                  isFinal: member.fields!.isFinal,
+                  isConst: member.fields!.isConst,
+                  isLate: member.fields!.isLate,
+                  initialized: initializerNode == null,
+                );
               }
               if (Logger.isDebug) {
                 Logger.debug(
@@ -12604,7 +12728,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       } else if (constructorFunc == null &&
           constructorInvocation == null &&
-          enumObj.constructors.isNotEmpty) {
+          enumObj.constructors.values.any((c) => !c.isFactory)) {
         // Has constructors, but none called and no default exists implicitly.
         throw RuntimeD4rtException(
           "Enum constant '$enumName.$valueName' must call a constructor if the enum defines any.",
@@ -14395,7 +14519,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             name: 'dynamic',
           ); // Corrected placeholder
         }
-        throw RuntimeD4rtException("Type '$typeName' not found.");
+        // Fallback for typedefs omitted by tom_ast_model
+        return BridgedClass(
+          nativeType: Object,
+          name: 'dynamic',
+        );
       }
     } else if (typeNode is SRecordTypeAnnotation) {
       // DFUB5: resolve record type annotations like `(int, int)` or
@@ -16403,6 +16531,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] SCastPattern: matched successfully");
       }
+    } else if (pattern is SNullCheckPattern) {
+      if (value == null) {
+        throw PatternMatchD4rtException(
+          "Null check pattern failed on null value.",
+        );
+      }
+      _matchAndBind(pattern.pattern, value, environment);
     } else {
       throw UnimplementedD4rtException(
         "Pattern type not yet supported in _matchAndBind: ${pattern.runtimeType}",
@@ -16647,9 +16782,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           }
         } else {
-          // Type genuinely not found or not a recognized core type
-          throw RuntimeD4rtException(
-            "Could not resolve 'on' type '$onTypeName' for extension '${extensionName ?? '<unnamed>'}': Type not found or not a recognized core type.",
+          // Fallback for typedef 'on' types omitted by tom_ast_model (e.g. `extension on Middleware`)
+          onRuntimeType = BridgedClass(
+            nativeType: Function,
+            name: onTypeName,
           );
         }
       } else {

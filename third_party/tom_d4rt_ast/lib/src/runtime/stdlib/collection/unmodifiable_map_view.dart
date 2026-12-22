@@ -104,7 +104,13 @@ Map<String, BridgedConstructorCallable> _mapViewConstructors(
     if (source is Map) {
       return create(source);
     }
-    throw RuntimeD4rtException("Argument to $name() must be a Map.");
+    try {
+      return create(
+        D4.unwrapAs<Map<dynamic, dynamic>>(source, visitor: visitor),
+      );
+    } on D4UnwrapException {
+      throw RuntimeD4rtException("Argument to $name() must be a Map.");
+    }
   },
 };
 

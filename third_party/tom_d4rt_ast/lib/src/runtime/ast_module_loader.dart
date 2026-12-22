@@ -1314,6 +1314,13 @@ class AstModuleLoader implements ModuleContext {
     SCompilationUnit ast,
     Environment exportedEnv,
   ) {
+    final exports = <({
+      String rawUri,
+      Uri resolvedUri,
+      Set<String>? showNames,
+      Set<String>? hideNames,
+    })>[];
+
     for (final directive in ast.directives) {
       if (directive is! SExportDirective) continue;
 
@@ -1336,16 +1343,46 @@ class AstModuleLoader implements ModuleContext {
           hideNames.addAll(combinator.hiddenNames.map((id) => id.name));
         }
       }
+      exports.add((
+        rawUri: exportUriString,
+        resolvedUri: resolvedUri,
+        showNames: showNames,
+        hideNames: hideNames,
+      ));
+    }
 
-      Logger.debug('[AstModuleLoader] Export: $exportUriString → $resolvedUri');
+    // Pre-merge already-loaded export targets (e.g. a barrel that imported a
+    // file and also exports it later in the directive list) so cyclic exports
+    // loaded in the second pass can resolve its types through this barrel.
+    final mergedCached = <Uri>{};
+    for (final exp in exports) {
+      final cached = _moduleCache[exp.resolvedUri];
+      if (cached == null) continue;
+      mergedCached.add(exp.resolvedUri);
+      _mergeFromModule(
+        cached,
+        () => exportedEnv.importEnvironment(
+          cached.exportedEnvironment,
+          show: exp.showNames,
+          hide: exp.hideNames,
+          errorOnConflict: true,
+        ),
+      );
+    }
+
+    for (final exp in exports) {
+      if (mergedCached.contains(exp.resolvedUri)) continue;
+      Logger.debug(
+        '[AstModuleLoader] Export: ${exp.rawUri} → ${exp.resolvedUri}',
+      );
 
       // DFUB13 — see the import branch. Barrels are where owner context matters
       // most: the failing barrel is rarely the file the user was editing.
       final LoadedModule loaded;
       try {
-        loaded = loadModule(resolvedUri);
+        loaded = loadModule(exp.resolvedUri);
       } on D4rtException catch (e) {
-        throw wrapDirectiveError('export', moduleUri, resolvedUri, e);
+        throw wrapDirectiveError('export', moduleUri, exp.resolvedUri, e);
       }
       // Cluster EXPORT (I-MISC-40/41): pass errorOnConflict: true so that a
       // library that re-publishes two different definitions of the same name
@@ -1355,8 +1392,8 @@ class AstModuleLoader implements ModuleContext {
         loaded,
         () => exportedEnv.importEnvironment(
           loaded.exportedEnvironment,
-          show: showNames,
-          hide: hideNames,
+          show: exp.showNames,
+          hide: exp.hideNames,
           errorOnConflict: true,
         ),
       );

@@ -69,6 +69,9 @@ class ConvertStdlib {
     environment.defineBridge(StringConversionConvert.definition);
     environment.defineBridge(ChunkedConversionConvert.definition);
     environment.defineBridge(ClosableStringSinkConvert.definition);
+    environment.defineBridgeAlias('ByteConversionSinkBase', 'ByteConversionSink');
+    environment.defineBridgeAlias('StringConversionSinkBase', 'StringConversionSink');
+    environment.defineBridgeAlias('StringConversionSinkMixin', 'StringConversionSink');
     // Must follow the sink bridges: it declares the edges that let the
     // resolver keep the specific sink over its newly-assignable root.
     ConvertHierarchyConvert.register();

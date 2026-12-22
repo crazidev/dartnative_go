@@ -2,6 +2,16 @@ import 'package:tom_d4rt_ast/runtime.dart';
 import '../cast_views.dart';
 import '../written_collection_writes.dart';
 
+Map<dynamic, dynamic> _asMap(Object? value, InterpreterVisitor visitor) {
+  if (value is Map) return value;
+  return D4.unwrapAs<Map<dynamic, dynamic>>(value, visitor: visitor);
+}
+
+Iterable<dynamic> _asIterable(Object? value, InterpreterVisitor visitor) {
+  if (value is Iterable) return value;
+  return D4.unwrapAs<Iterable<dynamic>>(value, visitor: visitor);
+}
+
 class MapCore {
   static BridgedClass get definition => BridgedClass(
     nativeType: Map,
@@ -19,25 +29,25 @@ class MapCore {
         return <dynamic, dynamic>{};
       },
       'from': (visitor, positionalArgs, namedArgs) {
-        return Map.from(positionalArgs[0] as Map);
+        return Map.from(_asMap(positionalArgs[0], visitor));
       },
       'of': (visitor, positionalArgs, namedArgs) {
-        return Map.of(positionalArgs[0] as Map);
+        return Map.of(_asMap(positionalArgs[0], visitor));
       },
       'unmodifiable': (visitor, positionalArgs, namedArgs) {
-        return Map.unmodifiable(positionalArgs[0] as Map);
+        return Map.unmodifiable(_asMap(positionalArgs[0], visitor));
       },
       // Dart 3.13 (DART313B1): the SDK declares `Map.unmodifiableOf` as a
       // redirect to `Map.unmodifiable`, so delegating to that is exact and
       // keeps it available on older host SDKs.
       'unmodifiableOf': (visitor, positionalArgs, namedArgs) {
-        return Map.unmodifiable(positionalArgs[0] as Map);
+        return Map.unmodifiable(_asMap(positionalArgs[0], visitor));
       },
       'identity': (visitor, positionalArgs, namedArgs) {
         return Map.identity();
       },
       'fromEntries': (visitor, positionalArgs, namedArgs) {
-        final entries = positionalArgs[0] as Iterable;
+        final entries = _asIterable(positionalArgs[0], visitor);
         // Unwrap BridgedInstance<MapEntry> to get native MapEntry objects
         final nativeEntries = entries.map((entry) {
           if (entry is BridgedInstance) {
@@ -65,8 +75,10 @@ class MapCore {
             'Map.castFrom(source) expects one positional argument.',
           );
         }
-        final source = positionalArgs[0];
-        if (source is! Map) {
+        final Map<dynamic, dynamic> source;
+        try {
+          source = _asMap(positionalArgs[0], visitor);
+        } on D4UnwrapException {
           throw RuntimeD4rtException(
             'The argument to Map.castFrom must be a Map.',
           );
@@ -75,26 +87,26 @@ class MapCore {
       },
       'from': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.from', atMost: 1);
-        return Map.from(positionalArgs[0] as Map);
+        return Map.from(_asMap(positionalArgs[0], visitor));
       },
       'of': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.of', atMost: 1);
-        return Map.of(positionalArgs[0] as Map);
+        return Map.of(_asMap(positionalArgs[0], visitor));
       },
       'unmodifiable': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.unmodifiable', atMost: 1);
-        return Map.unmodifiable(positionalArgs[0] as Map);
+        return Map.unmodifiable(_asMap(positionalArgs[0], visitor));
       },
       'unmodifiableOf': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.unmodifiableOf', atMost: 1);
-        return Map.unmodifiable(positionalArgs[0] as Map);
+        return Map.unmodifiable(_asMap(positionalArgs[0], visitor));
       },
       'identity': (visitor, positionalArgs, namedArgs, _) {
         return Map.identity();
       },
       'fromIterable': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.fromIterable', atMost: 1);
-        final iterable = positionalArgs[0] as Iterable;
+        final iterable = _asIterable(positionalArgs[0], visitor);
         final key = namedArgs['key'] as Callable?;
         final value = namedArgs['value'] as Callable?;
 
@@ -157,7 +169,7 @@ class MapCore {
       },
       'addAll': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.addAll', atMost: 1);
-        final other = positionalArgs[0] as Map;
+        final other = _asMap(positionalArgs[0], visitor);
         checkWrittenArgument(target, other, 'other');
         final map = target as Map;
         other.forEach((key, value) {
@@ -168,7 +180,7 @@ class MapCore {
       },
       'addEntries': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Map.addEntries', atMost: 1);
-        final entries = positionalArgs[0] as Iterable;
+        final entries = _asIterable(positionalArgs[0], visitor);
         // Unwrap BridgedInstance<MapEntry> to get native MapEntry objects
         final nativeEntries = entries.map((entry) {
           final native = entry is BridgedInstance ? entry.nativeObject : entry;

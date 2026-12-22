@@ -525,14 +525,6 @@ class AstFastCompiler {
         }
         return true;
       } on _BailoutException {
-        if (loaded && hasMutableOuters) {
-          _writeBackMutableOuters(
-            v,
-            frame,
-            mutableOuterEntries,
-            isLexicalMutable,
-          );
-        }
         return false;
       } catch (_) {
         if (loaded && hasMutableOuters) {
@@ -3547,6 +3539,45 @@ class AstFastCompiler {
           return result;
         } finally {
           bufInUse = prevInUse;
+        }
+      }
+      if (target != null) {
+        final bridged = v.toBridgedInstance(target);
+        if (bridged.$2) {
+          final bi = bridged.$1!;
+          final adapter = bi.bridgedClass.findInstanceMethodAdapter(methodName);
+          if (adapter != null) {
+            final pos = posCount == 0
+                ? posBuf
+                : (bufInUse ? List<Object?>.filled(posCount, null) : posBuf);
+            final named = namedCount == 0
+                ? namedBuf
+                : (bufInUse ? <String, Object?>{} : namedBuf);
+            final prevInUse = bufInUse;
+            bufInUse = true;
+            try {
+              for (var i = 0; i < posCount; i++) {
+                final raw = posFns[i](v, frame, thisVal);
+                pos[i] = raw is BridgedInstance
+                    ? raw.nativeObject
+                    : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+              }
+              for (var i = 0; i < namedCount; i++) {
+                final raw = namedFns[i](v, frame, thisVal);
+                named[namedNames[i]] = raw is BridgedInstance
+                    ? raw.nativeObject
+                    : (raw is BridgedEnumValue ? raw.nativeValue : raw);
+              }
+              final result = adapter(v, bi.nativeObject, pos, named, null);
+              if (unwrapNative) {
+                if (result is BridgedInstance) return result.nativeObject;
+                if (result is BridgedEnumValue) return result.nativeValue;
+              }
+              return result;
+            } finally {
+              bufInUse = prevInUse;
+            }
+          }
         }
       }
       throw const _BailoutException();
