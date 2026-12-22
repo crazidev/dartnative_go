@@ -14,33 +14,33 @@ Google sign-in works on Android and iOS. Sign in with Apple is iOS only.
 | :--- | :--- | :--- |
 | dartnative | 1.0.0 | Android, iOS |
 | dartnative_android | 1.0.0 | Android |
-| dartnative_audio | 1.0.3 | Android, iOS |
-| dartnative_background | 1.0.3 | Android, iOS |
+| dartnative_audio | 1.1.1 | Android, iOS |
+| dartnative_background | 1.0.4 | Android, iOS |
 | dartnative_camera | 1.1.0 | Android, iOS |
-| dartnative_compressor | 1.0.2 | Android, iOS |
+| dartnative_compressor | 1.1.0 | Android, iOS |
 | dartnative_connectivity | 1.0.1 | Android, iOS |
-| dartnative_firebase | 1.0.2 | Android, iOS |
-| dartnative_hive | 2.0.0 | Android, iOS |
+| dartnative_firebase | 1.1.0 | Android, iOS |
+| dartnative_hive | 2.0.1 | Android, iOS |
 | dartnative_image_crop | 1.0.1 | Android, iOS |
 | dartnative_ios | 1.0.0 | iOS |
 | dartnative_live_activities | 0.1.2 | Android, iOS |
-| dartnative_lottie | 1.3.4 | Android, iOS |
+| dartnative_lottie | 1.3.5 | Android, iOS |
 | dartnative_media_picker | 1.2.0 | Android, iOS |
-| dartnative_notifications | 1.1.0 | Android, iOS |
+| dartnative_notifications | 1.2.0 | Android, iOS |
 | dartnative_onnxruntime | 1.6.7 | Android, iOS |
-| dartnative_path_provider | 1.0.0 | Android, iOS |
+| dartnative_path_provider | 1.1.0 | Android, iOS |
 | dartnative_permissions | 1.0.2 | Android, iOS |
-| dartnative_secure_storage | 1.0.0 | Android, iOS |
+| dartnative_secure_storage | 1.1.0 | Android, iOS |
 | dartnative_share | 1.0.4 | Android, iOS |
 | dartnative_shared_preferences | 1.1.1 | Android, iOS |
 | dartnative_skia | 1.0.0 | iOS |
-| dartnative_social_sign_in | 1.0.3 | Android, iOS |
-| dartnative_splash | 1.0.3 | Android, iOS |
-| dartnative_sqlite | 1.0.0 | Android, iOS |
-| dartnative_supertonic_tts | 1.0.3 | Android, iOS |
+| dartnative_social_sign_in | 1.1.1 | Android, iOS |
+| dartnative_splash | 1.0.4 | Android, iOS |
+| dartnative_sqlite | 1.2.0 | Android, iOS |
+| dartnative_supertonic_tts | 1.0.4 | Android, iOS |
 | dartnative_system | 1.0.1 | Android, iOS |
 | dartnative_url_launcher | 1.0.1 | Android, iOS |
-| dartnative_video_player | 1.3.3 | Android, iOS |
+| dartnative_video_player | 1.4.1 | Android, iOS |
 | dartnative_webview | 1.0.1 | Android, iOS |
 
 ## Community

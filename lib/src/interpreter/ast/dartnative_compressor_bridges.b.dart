@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 3 files
-// Generated: 2026-12-04T17:50:04.102023 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-22T00:36:50.499797 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -350,12 +350,23 @@ BridgedClass _createDartNativeCompressorBridge() {
             : (double p0) {
                 D4.callInterpreterCallback(visitor!, onProgressRaw, [p0]);
               };
+        final onCompressionIdGeneratedRaw = named['onCompressionIdGenerated'];
+        final onCompressionIdGenerated = onCompressionIdGeneratedRaw == null
+            ? null
+            : (String p0) {
+                D4.callInterpreterCallback(
+                  visitor!,
+                  onCompressionIdGeneratedRaw,
+                  [p0],
+                );
+              };
         return $dartnative_compressor_2.DartNativeCompressor.compressVideo(
           file,
           outputPath: outputPath,
           quality: quality,
           customBitRate: customBitRate,
           onProgress: onProgress,
+          onCompressionIdGenerated: onCompressionIdGenerated,
         );
       },
       'compressImage': (visitor, positional, named, typeArgs) {
@@ -452,11 +463,16 @@ BridgedClass _createDartNativeCompressorBridge() {
         );
         final quality = D4.getNamedArgWithDefault<int>(named, 'quality', 100);
         final timeMs = D4.getOptionalNamedArg<int?>(named, 'timeMs');
+        final maxDimension = D4.getOptionalNamedArg<int?>(
+          named,
+          'maxDimension',
+        );
         return $dartnative_compressor_2.DartNativeCompressor.getVideoThumbnail(
           file,
           thumbnailPath: thumbnailPath,
           quality: quality,
           timeMs: timeMs,
+          maxDimension: maxDimension,
         );
       },
       'saveToGallery': (visitor, positional, named, typeArgs) {
@@ -489,20 +505,48 @@ BridgedClass _createDartNativeCompressorBridge() {
           compressionId,
         );
       },
+      'cancelVideoCompression': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'cancelVideoCompression');
+        final compressionId = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'compressionId',
+          'cancelVideoCompression',
+        );
+        return $dartnative_compressor_2
+            .DartNativeCompressor.cancelVideoCompression(compressionId);
+      },
+      'cancelAllCompressions': (visitor, positional, named, typeArgs) {
+        return $dartnative_compressor_2
+            .DartNativeCompressor.cancelAllCompressions();
+      },
+      'getActiveCompressions': (visitor, positional, named, typeArgs) {
+        return $dartnative_compressor_2
+            .DartNativeCompressor.getActiveCompressions();
+      },
+      'getLastCompressionId': (visitor, positional, named, typeArgs) {
+        return $dartnative_compressor_2
+            .DartNativeCompressor.getLastCompressionId();
+      },
     },
     staticMethodSignatures: {
       'loadSymbols': 'void loadSymbols()',
       'compressVideo':
-          'Future<File?> compressVideo(File file, {String? outputPath, VideoQuality quality = VideoQuality.p720, int customBitRate = 5, void Function(double)? onProgress})',
+          'Future<File?> compressVideo(File file, {String? outputPath, VideoQuality quality = VideoQuality.p720, int customBitRate = 5, void Function(double)? onProgress, void Function(String compressionId)? onCompressionIdGenerated})',
       'compressImage':
           'Future<File?> compressImage(String filePath, {String? outputPath, int quality = 80, int? maxWidth, int? maxHeight, int? maxDimension, double crop = 1.0, CropAnchor cropAnchor = CropAnchor.center, CropAspectRatio cropAspectRatio = CropAspectRatio.original, double aspectRatioWidth = 1.0, double aspectRatioHeight = 1.0, void Function(double)? onProgress})',
       'getVideoInfo': 'Future<VideoInfo> getVideoInfo(File file)',
       'getImageInfo': 'Future<ImageInfo> getImageInfo(File file)',
       'getVideoThumbnail':
-          'Future<File?> getVideoThumbnail(File file, {String? thumbnailPath, int quality = 100, int? timeMs})',
+          'Future<File?> getVideoThumbnail(File file, {String? thumbnailPath, int quality = 100, int? timeMs, int? maxDimension})',
       'saveToGallery':
           'Future<bool> saveToGallery(File file, {String mediaType = \'image\'})',
       'cancelCompression': 'void cancelCompression(String compressionId)',
+      'cancelVideoCompression':
+          'Future<bool> cancelVideoCompression(String compressionId)',
+      'cancelAllCompressions': 'Future<void> cancelAllCompressions()',
+      'getActiveCompressions': 'List<String> getActiveCompressions()',
+      'getLastCompressionId': 'String? getLastCompressionId()',
     },
   );
 }
@@ -517,6 +561,20 @@ BridgedClass _createCompressorFFIBindingsBridge() {
     name: 'CompressorFFIBindings',
     isAssignable: (v) => v is $dartnative_compressor_1.CompressorFFIBindings,
     constructors: {},
+    getters: {
+      'activeCompressions': (visitor, target) => D4
+          .validateTarget<$dartnative_compressor_1.CompressorFFIBindings>(
+            target,
+            'CompressorFFIBindings',
+          )
+          .activeCompressions,
+      'lastCompressionId': (visitor, target) => D4
+          .validateTarget<$dartnative_compressor_1.CompressorFFIBindings>(
+            target,
+            'CompressorFFIBindings',
+          )
+          .lastCompressionId,
+    },
     methods: {
       'compressVideo': (visitor, target, positional, named, typeArgs) {
         final t = D4
@@ -541,6 +599,7 @@ BridgedClass _createCompressorFFIBindingsBridge() {
           5,
         );
         final progressCallbackRaw = named['progressCallback'];
+        final onCompressionIdGeneratedRaw = named['onCompressionIdGenerated'];
         return t.compressVideo(
           path: path,
           outputPath: outputPath,
@@ -552,6 +611,15 @@ BridgedClass _createCompressorFFIBindingsBridge() {
                   D4.callInterpreterCallback(visitor!, progressCallbackRaw, [
                     p0,
                   ]);
+                },
+          onCompressionIdGenerated: onCompressionIdGeneratedRaw == null
+              ? null
+              : (String p0) {
+                  D4.callInterpreterCallback(
+                    visitor!,
+                    onCompressionIdGeneratedRaw,
+                    [p0],
+                  );
                 },
         );
       },
@@ -649,11 +717,16 @@ BridgedClass _createCompressorFFIBindingsBridge() {
         );
         final quality = D4.getNamedArgWithDefault<int>(named, 'quality', 100);
         final timeMs = D4.getOptionalNamedArg<int?>(named, 'timeMs');
+        final maxDimension = D4.getOptionalNamedArg<int?>(
+          named,
+          'maxDimension',
+        );
         return t.getVideoThumbnail(
           path: path,
           thumbnailPath: thumbnailPath,
           quality: quality,
           timeMs: timeMs,
+          maxDimension: maxDimension,
         );
       },
       'saveToGallery': (visitor, target, positional, named, typeArgs) {
@@ -690,8 +763,7 @@ BridgedClass _createCompressorFFIBindingsBridge() {
           'compressionId',
           'cancelCompression',
         );
-        t.cancelCompression(compressionId);
-        return null;
+        return t.cancelCompression(compressionId);
       },
     },
     staticGetters: {
@@ -705,16 +777,20 @@ BridgedClass _createCompressorFFIBindingsBridge() {
     },
     methodSignatures: {
       'compressVideo':
-          'Future<CompressionResult> compressVideo({required String path, String? outputPath, required String quality, int customBitRate = 5, void Function(double)? progressCallback})',
+          'Future<CompressionResult> compressVideo({required String path, String? outputPath, required String quality, int customBitRate = 5, void Function(double)? progressCallback, void Function(String)? onCompressionIdGenerated})',
       'compressImage':
           'Future<String?> compressImage({required String path, String? outputPath, int quality = 80, int maxWidth = 0, int maxHeight = 0, int maxDimension = 0, int crop = 100, int cropAnchor = 0, int cropAspectRatio = 1, int aspectW = 100, int aspectH = 100})',
       'getVideoInfo': 'Future<String> getVideoInfo(String path)',
       'getImageInfo': 'Future<String> getImageInfo(String path)',
       'getVideoThumbnail':
-          'Future<String?> getVideoThumbnail({required String path, String? thumbnailPath, int quality = 100, int? timeMs})',
+          'Future<String?> getVideoThumbnail({required String path, String? thumbnailPath, int quality = 100, int? timeMs, int? maxDimension})',
       'saveToGallery':
           'Future<bool> saveToGallery(String path, String mediaType)',
-      'cancelCompression': 'void cancelCompression(String compressionId)',
+      'cancelCompression': 'bool cancelCompression(String compressionId)',
+    },
+    getterSignatures: {
+      'activeCompressions': 'List<String> get activeCompressions',
+      'lastCompressionId': 'String? get lastCompressionId',
     },
     staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
     staticGetterSignatures: {'instance': 'CompressorFFIBindings get instance'},

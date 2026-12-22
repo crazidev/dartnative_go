@@ -14,4 +14,4 @@ const String kDartGoRuntimeVersion = '1.0.0';
 /// The DartNative SDK version this DartNative Go release was built against.
 ///
 /// Sourced from `dn_plugins.lock` ("Built with DartNative …").
-const String kDartNativeVersion = '1.10.1';
+const String kDartNativeVersion = '1.16.0';

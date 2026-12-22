@@ -105,7 +105,7 @@ env:
   # `dn_plugins.lock` record 1.10.1, and the plugin versions resolved against
   # it, so CI must not build with whatever `latest` happens to be: that
   # silently re-stamps the app with a newer SDK and can change native output.
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
   MARKETING_VERSION: ${{ inputs.marketing_version }}
 
