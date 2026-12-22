@@ -1,0 +1,16 @@
+name: pkg_compat
+description: Automated Dart package compatibility checker for tom_d4rt_ast / DartNative Go.
+publish_to: none
+
+environment:
+  sdk: ^3.9.0-0
+
+dependencies:
+  path: ^1.9.0
+  tom_ast_generator: ^0.2.17
+  tom_d4rt_ast: any
+  yaml: ^3.1.2
+
+dependency_overrides:
+  tom_d4rt_ast:
+    path: ../../third_party/tom_d4rt_ast
