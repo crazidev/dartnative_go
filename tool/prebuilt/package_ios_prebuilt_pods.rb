@@ -242,7 +242,8 @@ trunk_pods.each do |pod_name|
   end
 
   pod_subspecs.each do |sub|
-    spec_lines << "  s.subspec #{sub.inspect} do |_ss|"
+    spec_lines << "  s.subspec #{sub.inspect} do |ss|"
+    spec_lines << "    ss.preserve_paths = '*.xcframework'"
     spec_lines << '  end'
   end
 
