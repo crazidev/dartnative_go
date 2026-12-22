@@ -7,7 +7,7 @@ Auto-updated by the `Package Compatibility Check` workflow (`tool/pkg_compat/bin
 | Package | Registry | Version | Status | Entries | Error Category | Summary | Checked (UTC) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [characters](https://pub.dev/packages/characters) | `pub.dev` | `1.4.1` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
-| [code_builder](https://pub.dev/packages/code_builder) | `pub.dev` | `4.13.0` | FAIL | `0/1` | `missing_stdlib_or_bridge` | 0/1 passed; missing_stdlib_or_bridge: Bad state: Cannot resolve import "package:dart_style/dart_style.dart" from ../../home/runner/.pub-cache/hosted/pub.dev/code_builder-4.13.0/example/example.dart: Package import "package:dart_style/dar... | `2026-12-22` |
+| [code_builder](https://pub.dev/packages/code_builder) | `pub.dev` | `4.13.0` | FAIL | `0/1` | `parser_gap` | 0/1 passed; parser_gap: FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart: | `2026-12-22` |
 | [cron](https://pub.dev/packages/cron) | `pub.dev` | `0.6.3` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
 | [html_unescape](https://pub.dev/packages/html_unescape) | `pub.dev` | `2.0.0` | PARTIAL | `1/2` | `runtime_error` | 1/2 passed; runtime_error: Runtime Error: 'HtmlUnescape' inherits 'Converter.bind' from the bridged class 'Converter' but has no native object to run it on: 'Converter' has no constructor the interpreter can call, so a script subclass ge... | `2026-12-22` |
 | [logging](https://pub.dev/packages/logging) | `pub.dev` | `1.3.0` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
@@ -25,9 +25,11 @@ Auto-updated by the `Package Compatibility Check` workflow (`tool/pkg_compat/bin
 ## Error Details
 
 ### `pub.dev/code_builder` (`4.13.0`)
-- **example/example.dart** (`fail` / `missing_stdlib_or_bridge`):
+- **example/example.dart** (`fail` / `parser_gap`):
 ```
-Bad state: Cannot resolve import "package:dart_style/dart_style.dart" from ../../home/runner/.pub-cache/hosted/pub.dev/code_builder-4.13.0/example/example.dart: Package import "package:dart_style/dart_style.dart" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.
+FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart:
+  This requires the 'primary-constructors' language feature to be enabled. (offset 1536)
+  This requires the 'primary-constructors' language feature to be enabled. (offset 4216)
 ```
 
 ### `pub.dev/html_unescape` (`2.0.0`)

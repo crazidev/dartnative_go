@@ -333,6 +333,16 @@ $depBlock''';
       };
     }
 
+    if (!usedSmokeFallback) {
+      await _resolveExtraDependencies(
+        sandboxDir: sandboxDir,
+        pkgRootDir: pkgRootDir,
+        spec: spec,
+        entryTargets: entryTargets,
+        baseDepBlock: depBlock.toString(),
+      );
+    }
+
     final entryResults = <Map<String, Object?>>[];
     for (final target in entryTargets) {
       stdout.writeln('  running [${target.kind}] ${target.label} ...');
@@ -439,6 +449,181 @@ Future<List<_EntryTarget>> _discoverEntries(
     }
   }
   return results;
+}
+
+const _sdkOnlyPackages = {
+  'flutter',
+  'flutter_test',
+  'flutter_web_plugins',
+  'flutter_localizations',
+  'flutter_driver',
+  'sky_engine',
+};
+
+/// Scans the package's `example/` (and/or `test/`) Dart files for `package:`
+/// imports that are not yet present in the sandbox's `package_config.json`
+/// (typically `dev_dependencies` like `dart_style` or dependencies listed only
+/// in `example/pubspec.yaml`), adds them to the sandbox `pubspec.yaml`, and
+/// re-runs `dart pub get` so `AstBundler` can bundle them transitively.
+Future<void> _resolveExtraDependencies({
+  required Directory sandboxDir,
+  required Directory pkgRootDir,
+  required PackageSpec spec,
+  required List<_EntryTarget> entryTargets,
+  required String baseDepBlock,
+}) async {
+  final pkgConfigFile =
+      File(p.join(sandboxDir.path, '.dart_tool', 'package_config.json'));
+  if (!await pkgConfigFile.exists()) return;
+
+  final existingNames = <String>{};
+  final cfgJson =
+      jsonDecode(await pkgConfigFile.readAsString()) as Map<String, dynamic>;
+  for (final pkg in cfgJson['packages'] as List<dynamic>) {
+    existingNames.add(pkg['name'] as String);
+  }
+
+  // Collect metadata from example/pubspec.yaml and <pkg>/pubspec.yaml.
+  final depHints = <String, Object?>{};
+  String? examplePkgName;
+  Future<void> readPubspecHints(File pubspecFile, {bool isExample = false}) async {
+    if (!await pubspecFile.exists()) return;
+    try {
+      final doc = loadYaml(await pubspecFile.readAsString());
+      if (doc is! YamlMap) return;
+      if (isExample && doc['name'] is String) {
+        examplePkgName = doc['name'] as String;
+      }
+      for (final section in const ['dependencies', 'dev_dependencies']) {
+        final map = doc[section];
+        if (map is YamlMap) {
+          for (final entry in map.entries) {
+            final key = entry.key.toString();
+            depHints.putIfAbsent(key, () => entry.value);
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore malformed pubspecs in third-party tarballs.
+    }
+  }
+
+  await readPubspecHints(
+    File(p.join(pkgRootDir.path, 'example', 'pubspec.yaml')),
+    isExample: true,
+  );
+  await readPubspecHints(File(p.join(pkgRootDir.path, 'pubspec.yaml')));
+
+  // Scan all Dart files in the active example/ and/or test/ directories.
+  final dirsToScan = <Directory>[];
+  if (entryTargets.any((e) => e.kind == 'example')) {
+    dirsToScan.add(Directory(p.join(pkgRootDir.path, 'example')));
+  }
+  if (entryTargets.any((e) => e.kind == 'test')) {
+    dirsToScan.add(Directory(p.join(pkgRootDir.path, 'test')));
+  }
+
+  final importRe = RegExp(
+    r'''^(?:import|export)\s+['"]package:([a-zA-Z0-9_]+)/''',
+    multiLine: true,
+  );
+  final missingDeps = <String>{};
+  for (final dir in dirsToScan) {
+    if (!await dir.exists()) continue;
+    await for (final entity in dir.list(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final content = await entity.readAsString();
+      for (final m in importRe.allMatches(content)) {
+        final dep = m.group(1)!;
+        if (dep == spec.name ||
+            dep == examplePkgName ||
+            existingNames.contains(dep) ||
+            _sdkOnlyPackages.contains(dep)) {
+          continue;
+        }
+        // Skip SDK-based dependencies (e.g. `sdk: flutter`) declared in pubspec.
+        final hint = depHints[dep];
+        if (hint is YamlMap && hint.containsKey('sdk')) continue;
+        // Skip local path dependencies from example/pubspec.yaml.
+        if (hint is YamlMap && hint.containsKey('path')) continue;
+        missingDeps.add(dep);
+      }
+    }
+  }
+
+  if (missingDeps.isEmpty) return;
+
+  final sortedMissing = missingDeps.toList()..sort();
+  final declaredOnly =
+      sortedMissing.where((d) => depHints.containsKey(d)).toList();
+  stdout.writeln(
+    '  resolving extra example/test dependencies: ${sortedMissing.join(', ')} ...',
+  );
+
+  String buildPubspec(List<String> deps, {required bool useAnyVersions}) {
+    final buf = StringBuffer()
+      ..writeln('name: pkg_compat_sandbox')
+      ..writeln('publish_to: none')
+      ..writeln('environment:')
+      ..writeln('  sdk: ">=3.0.0 <4.0.0"')
+      ..writeln('dependencies:')
+      ..write(baseDepBlock);
+
+    for (final dep in deps) {
+      final hint = depHints[dep];
+      if (!useAnyVersions && hint is YamlMap && hint['hosted'] != null) {
+        buf
+          ..writeln('  $dep:')
+          ..writeln('    hosted: ${hint['hosted']}')
+          ..writeln('    version: ${hint['version'] ?? 'any'}');
+      } else if (!useAnyVersions && hint is String && hint.trim().isNotEmpty) {
+        buf.writeln('  $dep: "$hint"');
+      } else if (hint is YamlMap && hint['hosted'] != null) {
+        buf
+          ..writeln('  $dep:')
+          ..writeln('    hosted: ${hint['hosted']}')
+          ..writeln('    version: any');
+      } else {
+        buf.writeln('  $dep: any');
+      }
+    }
+    return buf.toString();
+  }
+
+  final pubspecFile = File(p.join(sandboxDir.path, 'pubspec.yaml'));
+  final originalPubspec = await pubspecFile.readAsString();
+
+  final attempts = <(List<String>, bool)>[
+    (sortedMissing, false),
+    (sortedMissing, true),
+    if (declaredOnly.isNotEmpty && declaredOnly.length < sortedMissing.length)
+      (declaredOnly, false),
+    if (declaredOnly.isNotEmpty && declaredOnly.length < sortedMissing.length)
+      (declaredOnly, true),
+  ];
+
+  var resolved = false;
+  for (final (deps, useAny) in attempts) {
+    await pubspecFile.writeAsString(buildPubspec(deps, useAnyVersions: useAny));
+    final retry = await Process.run(
+      'dart',
+      ['pub', 'get', '--no-precompile'],
+      workingDirectory: sandboxDir.path,
+    );
+    if (retry.exitCode == 0) {
+      resolved = true;
+      break;
+    }
+  }
+  if (!resolved) {
+    // Restore original resolved sandbox so we don't break the main package.
+    await pubspecFile.writeAsString(originalPubspec);
+    await Process.run(
+      'dart',
+      ['pub', 'get', '--no-precompile'],
+      workingDirectory: sandboxDir.path,
+    );
+  }
 }
 
 Future<Map<String, Object?>> _runEntrySubprocess({
