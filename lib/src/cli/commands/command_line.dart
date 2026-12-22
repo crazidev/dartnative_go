@@ -8,6 +8,7 @@ enum DartGoCommand {
   version,
   prebuild,
   prebuildInit,
+  prebuilt,
   create,
   build,
   use,
@@ -112,6 +113,9 @@ class DartGoCommandLine {
         args.skip(1).toList(),
         _projectDir(args.skip(1), baseDir),
       );
+    }
+    if (first == 'prebuilt') {
+      return _prebuilt(args.skip(1).toList(), baseDir);
     }
     if (first == 'create') {
       return _simple(DartGoCommand.create, args.skip(1).toList(), baseDir);
@@ -273,6 +277,17 @@ class DartGoCommandLine {
     final explicit = _value(args, 'project');
     return _simple(
       DartGoCommand.build,
+      args,
+      explicit != null ? Directory(explicit) : baseDir,
+    );
+  }
+
+  /// `dngo prebuilt <subcommand> …` — positional args are subcommands/archive
+  /// paths, so only an explicit `--project` overrides the working directory.
+  static DartGoCommandLine _prebuilt(List<String> args, Directory baseDir) {
+    final explicit = _value(args, 'project');
+    return _simple(
+      DartGoCommand.prebuilt,
       args,
       explicit != null ? Directory(explicit) : baseDir,
     );

@@ -4,6 +4,7 @@ import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
 import 'package:dartnative_go/src/cli/commands/build_command.dart';
 import 'package:dartnative_go/src/cli/commands/command_line.dart';
 import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
+import 'package:dartnative_go/src/cli/commands/prebuilt_command.dart';
 import 'package:dartnative_go/src/cli/commands/update_command.dart';
 import 'package:dartnative_go/src/cli/commands/use_command.dart';
 import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
@@ -43,6 +44,9 @@ Future<void> main(List<String> args) async {
             ? true
             : null,
       );
+      return;
+    case DartGoCommand.prebuilt:
+      await runPrebuiltCommand(cli);
       return;
     case DartGoCommand.create:
       await DngoProjectCreator(cli.projectDir).run(
@@ -223,6 +227,7 @@ AVAILABLE COMMANDS:
   doctor         Inspect project dependencies and assets for compatibility
   prebuild       Sync Android and iOS projects from dngo.config.dart (use --clean to recreate)
   prebuild:init  Create dngo.config.dart from an existing project
+  prebuilt       Manage precompiled native dependency binaries (status/fetch/build/install/clean)
   create         Run dn create, select supported plugins, and generate config
   build preview  Build a static preview bundle (AST + assets + manifest)
   use            Switch CLI SDK version (reuses cached versions under ~/.dngo/versions)

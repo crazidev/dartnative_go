@@ -38,12 +38,23 @@ env:
 jobs:
   ipa:
     name: Unsigned iPhone IPA
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Select Xcode 26 if installed
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$xcode_app" ]; then
+            echo "Selecting $xcode_app"
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Resolve cache inputs
         id: cache-inputs
@@ -154,6 +165,13 @@ jobs:
       # failure is not tangled with the app build.
       - name: Precache iOS engine artifacts
         run: dn precache --ios
+
+      - name: Fetch prebuilt iOS pods (if available)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          "$HOME/zero/bin/dart" run bin/dngo.dart prebuilt fetch || echo "Prebuilt iOS pods not published for this fingerprint yet; building pods from source."
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app

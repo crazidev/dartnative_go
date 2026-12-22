@@ -30,6 +30,12 @@ dartnative_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
+  prebuilt_pods_helper = File.expand_path('../tool/prebuilt/ios_prebuilt_pods.rb', __dir__)
+  if File.exist?(prebuilt_pods_helper)
+    require prebuilt_pods_helper
+    dngo_install_prebuilt_ios_pods File.dirname(File.realpath(__FILE__))
+  end
+
   dartnative_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 end
 

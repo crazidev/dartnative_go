@@ -140,7 +140,7 @@ jobs:
     # Example, once a branch should build on its pull request:
     #   contains(fromJSON('["feat/phone","release/1.9"]'), github.head_ref)
     if: ${{ !inputs.publish_only && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'pull_request' || contains(fromJSON('["cursor/launch-metadata-splash-bb1d","chore/dartnative-1.10.1-ci","feat/silly-benchmark"]'), github.head_ref)) }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
 
     outputs:
@@ -164,6 +164,17 @@ jobs:
           # A `workflow_run` build must check out the commit the tests ran on,
           # not whatever `main` happens to point at by the time it starts.
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Select Xcode 26 if installed
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$xcode_app" ]; then
+            echo "Selecting $xcode_app"
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
 
       # Cache keys have to be known before the caches are restored. The SDK
       # sha256 is the identity of the published tool tarball.
@@ -381,6 +392,13 @@ jobs:
       # failure is not tangled with the app build.
       - name: Precache iOS engine artifacts
         run: dn precache --ios
+
+      - name: Fetch prebuilt iOS pods (if available)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          "$HOME/zero/bin/dart" run bin/dngo.dart prebuilt fetch || echo "Prebuilt iOS pods not published for this fingerprint yet; building pods from source."
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       # --build-name is the version AppDrop shows. A release passes the tag

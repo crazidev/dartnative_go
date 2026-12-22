@@ -1,0 +1,289 @@
+name: Prebuilt iOS Pods
+
+# Builds precompiled XCFrameworks for all third-party CocoaPods dependencies
+# (Firebase*, GoogleSignIn, lottie-ios, FlexLayout, GCDWebServer, PINCache,
+# Cache, etc.) so `dn run` and `dn build ios` skip compiling 25+ pods from
+# source on clean builds.
+#
+# Job 1 (`build`) compiles all source pods once for both `iphoneos` (arm64)
+# and `iphonesimulator` (arm64 + x86_64), packages them into
+# `dngo-ios-prebuilt-pods-<fingerprint>.tar.gz`, and optionally publishes a
+# GitHub Release (`prebuilt-<fingerprint>`) for `dngo prebuilt fetch`.
+#
+# Job 2 (`verify`) runs on a clean runner with no Pods/DerivedData cache,
+# installs the archive via `dngo prebuilt install`, and confirms both
+# `dn build ios --release --no-codesign` and `dn build ios --simulator --debug`
+# succeed using the prebuilt XCFrameworks.
+
+on:
+  push:
+    branches: [main, chore/native-bottomsheet-hosted]
+    paths:
+      - "dn_plugins.lock"
+      - "pubspec.lock"
+      - "ios/Podfile"
+      - "tool/prebuilt/**"
+      - ".github/workflows/prebuilt-ios.yml"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish or update GitHub Release prebuilt-<fingerprint> for `dngo prebuilt fetch`
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prebuilt-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DN_RELEASE: "1.16.0"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+
+jobs:
+  build:
+    name: Build prebuilt iOS pods (XCFrameworks)
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    outputs:
+      fingerprint: ${{ steps.fp.outputs.fingerprint }}
+      archive_name: ${{ steps.pkg.outputs.archive_name }}
+      artifact_name: ${{ steps.pkg.outputs.artifact_name }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26 if installed
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$xcode_app" ]; then
+            echo "Selecting $xcode_app"
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Resolve prebuilt fingerprint and cache inputs
+        id: fp
+        run: |
+          set -euo pipefail
+          fp="$(ruby tool/prebuilt/ios_prebuilt_pods.rb --fingerprint .)"
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+          echo "Fingerprint: $fp"
+          echo "Xcode:       $xcode"
+
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.fp.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Cache CocoaPods specs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            dn-pods-specs-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Verify Dart and Ruby fingerprints match
+        run: |
+          set -euo pipefail
+          dn pub get
+          dart_fp="$("$HOME/zero/bin/dart" run bin/dngo.dart prebuilt fingerprint)"
+          ruby_fp="${{ steps.fp.outputs.fingerprint }}"
+          echo "Dart fingerprint: $dart_fp"
+          echo "Ruby fingerprint: $ruby_fp"
+          if [ "$dart_fp" != "$ruby_fp" ]; then
+            echo "::error::Fingerprint mismatch between Dart ($dart_fp) and Ruby ($ruby_fp)."
+            exit 1
+          fi
+
+      - name: Build prebuilt iOS pods archive
+        id: pkg
+        env:
+          DNGO_PREBUILT_NO_INSTALL: "1"
+          DNGO_PREBUILT_OUT_DIR: ${{ runner.temp }}/prebuilt-out
+        run: |
+          set -euo pipefail
+          bash tool/prebuilt/build_ios_prebuilt_pods.sh
+          archive_name="dngo-ios-prebuilt-pods-${{ steps.fp.outputs.fingerprint }}.tar.gz"
+          echo "archive_name=$archive_name" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=dngo-ios-prebuilt-pods-${{ steps.fp.outputs.fingerprint }}" >> "$GITHUB_OUTPUT"
+          ls -lh "$DNGO_PREBUILT_OUT_DIR"
+
+      - name: Upload prebuilt archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/prebuilt-out/*.tar.gz
+            ${{ runner.temp }}/prebuilt-out/*.sha256
+          retention-days: 14
+
+      - name: Publish GitHub Release for `dngo prebuilt fetch`
+        if: ${{ github.ref == 'refs/heads/main' || inputs.publish_release == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="prebuilt-${{ steps.fp.outputs.fingerprint }}"
+          archive="${{ runner.temp }}/prebuilt-out/${{ steps.pkg.outputs.archive_name }}"
+          sha="${archive}.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$archive" "$sha" --clobber
+          else
+            gh release create "$tag" "$archive" "$sha" \
+              --title "Prebuilt iOS Pods (${{ steps.fp.outputs.fingerprint }})" \
+              --notes "Precompiled third-party CocoaPods XCFrameworks for DartNative ${DN_RELEASE} (Xcode ${{ steps.fp.outputs.xcode }}). Fetch locally with \`dngo prebuilt fetch\`." \
+              --prerelease
+          fi
+
+  verify:
+    name: Verify clean iOS builds with prebuilt pods
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26 if installed
+        run: |
+          set -euo pipefail
+          xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$xcode_app" ]; then
+            echo "Selecting $xcode_app"
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Download prebuilt iOS pods archive
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/prebuilt-in
+
+      - name: Resolve SDK cache key
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      - name: Fetch Dart dependencies and precache iOS engine
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn precache --ios
+
+      - name: Install prebuilt iOS pods via dngo CLI
+        run: |
+          set -euo pipefail
+          archive="${{ runner.temp }}/prebuilt-in/${{ needs.build.outputs.archive_name }}"
+          expected_sha="$(cut -d' ' -f1 "${archive}.sha256")"
+          "$HOME/zero/bin/dart" run bin/dngo.dart prebuilt install "$archive" --sha256="$expected_sha"
+          "$HOME/zero/bin/dart" run bin/dngo.dart prebuilt status
+
+      - name: Clean build iOS release (device) using prebuilt pods
+        env:
+          DN_USE_PRECOMPILED_MODULES: "1"
+        run: |
+          set -euo pipefail
+          start_ts="$(date +%s)"
+          dn build ios --release --no-codesign --build-number "${GITHUB_RUN_ID}" 2>&1 | tee release-build.log
+          elapsed="$(( $(date +%s) - start_ts ))"
+          echo "Device release build with prebuilt pods finished in ${elapsed}s"
+          grep -q "\[dngo\] Using .* prebuilt iOS pod" release-build.log
+          test -d build/ios/iphoneos/Runner.app
+
+      - name: Clean build iOS debug (simulator) using prebuilt pods
+        env:
+          DN_USE_PRECOMPILED_MODULES: "1"
+        run: |
+          set -euo pipefail
+          start_ts="$(date +%s)"
+          dn build ios --simulator --debug --build-number "${GITHUB_RUN_ID}" 2>&1 | tee sim-build.log
+          elapsed="$(( $(date +%s) - start_ts ))"
+          echo "Simulator debug build with prebuilt pods finished in ${elapsed}s"
+          test -d build/ios/iphonesimulator/Runner.app
