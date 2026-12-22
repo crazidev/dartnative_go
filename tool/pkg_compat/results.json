@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T16:48:52.864903Z",
+  "updatedAt": "2026-12-22T16:55:13.317393Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -20,6 +20,55 @@
         }
       ],
       "checkedAt": "2026-12-22T15:58:20.571777Z"
+    },
+    "pub.dev/cron": {
+      "name": "cron",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/cron",
+      "resolvedVersion": "0.6.3",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 20532,
+          "output": "2026-12-22 16:54:54.017409\n2026-12-22 16:55:00.002745\n2026-12-22 16:55:06.002741\n2026-12-22 16:55:12.002679"
+        }
+      ],
+      "checkedAt": "2026-12-22T16:54:52.550392Z"
+    },
+    "pub.dev/html_unescape": {
+      "name": "html_unescape",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/html_unescape",
+      "resolvedVersion": "2.0.0",
+      "mode": "auto",
+      "status": "partial",
+      "errorCategory": "runtime_error",
+      "summary": "1/2 passed; runtime_error: Runtime Error: 'HtmlUnescape' inherits 'Converter.bind' from the bridged class 'Converter' but has no native object to run it on: 'Converter' has no constructor the interpreter can call, so a script subclass ge...",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 570,
+          "output": "<strong<strong>This \"escaped\" string will be printed normally.</strong>"
+        },
+        {
+          "kind": "example",
+          "file": "example/posix_converter.dart",
+          "status": "fail",
+          "durationMs": 519,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: 'HtmlUnescape' inherits 'Converter.bind' from the bridged class 'Converter' but has no native object to run it on: 'Converter' has no constructor the interpreter can call, so a script subclass gets no native super-object, and no receiver proxy is marked for it (register an interface proxy for 'Converter' and mark it with D4.markProxyIsReceiver).",
+          "stack": "#0      InterpretedInstance._get (package:tom_d4rt_ast/src/runtime/runtime_types.dart:3020:13)\n#1      InterpretedInstance.get (package:tom_d4rt_ast/src/runtime/runtime_types.dart:2462:7)\n#2      asStreamTransformer (package:tom_d4rt_ast/src/runtime/stdlib/stream_transformer_arg.dart:37:24)\n#3      requireStreamTransformer (package:tom_d4rt_ast/src/runtime/stdlib/stream_transformer_arg.dart:57:23)\n#4      StreamAsync.definition.<anonymous closure> (package:tom_d4rt_ast/src/runtime/stdlib/async/stream.dart:234:35)\n#5      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:5127:27)\n#6      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#7      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:4722:34)\n#8      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#9      InterpreterVisitor.visitMethodInvocation (package:..."
+        }
+      ],
+      "checkedAt": "2026-12-22T16:54:44.062666Z"
     },
     "pub.dev/logging": {
       "name": "logging",
@@ -61,6 +110,28 @@
       ],
       "checkedAt": "2026-12-22T16:47:19.357220Z"
     },
+    "pub.dev/math_expressions": {
+      "name": "math_expressions",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/math_expressions",
+      "resolvedVersion": "3.2.1",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "parser_gap",
+      "summary": "0/1 passed; parser_gap: FormatException: Parse errors in package:petitparser/src/core/context.dart:",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "fail",
+          "durationMs": 790,
+          "errorCategory": "parser_gap",
+          "error": "FormatException: Parse errors in package:petitparser/src/core/context.dart:\n  This requires the 'primary-constructors' language feature to be enabled. (offset 253)",
+          "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:745:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:567:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#6      main (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
+        }
+      ],
+      "checkedAt": "2026-12-22T16:54:51.436605Z"
+    },
     "pub.dev/petitparser": {
       "name": "petitparser",
       "registry": "pub.dev",
@@ -82,6 +153,91 @@
         }
       ],
       "checkedAt": "2026-12-22T15:58:24.101885Z"
+    },
+    "pub.dev/platform": {
+      "name": "platform",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/platform",
+      "resolvedVersion": "3.2.0",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/8 passed; runtime_error: Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not f...",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/bin/platform.dart",
+          "status": "fail",
+          "durationMs": 545,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/platform_using_switch.dart",
+          "status": "fail",
+          "durationMs": 571,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake.dart",
+          "status": "fail",
+          "durationMs": 545,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake_nullaware.dart",
+          "status": "fail",
+          "durationMs": 540,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake_pattern_const.dart",
+          "status": "fail",
+          "durationMs": 571,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake_pattern_equals.dart",
+          "status": "fail",
+          "durationMs": 552,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake_pattern_when.dart",
+          "status": "fail",
+          "durationMs": 554,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        },
+        {
+          "kind": "example",
+          "file": "example/bin/tree_shake_shorthand.dart",
+          "status": "fail",
+          "durationMs": 559,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+        }
+      ],
+      "checkedAt": "2026-12-22T16:54:45.580749Z"
     },
     "pub.dev/stop_watch_timer": {
       "name": "stop_watch_timer",
