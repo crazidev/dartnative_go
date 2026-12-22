@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T16:55:13.317393Z",
+  "updatedAt": "2026-12-22T17:01:12.744328Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -238,6 +238,28 @@
         }
       ],
       "checkedAt": "2026-12-22T16:54:45.580749Z"
+    },
+    "pub.dev/pool": {
+      "name": "pool",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/pool",
+      "resolvedVersion": "1.5.3",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: Runtime Error: LateInitializationError: Late variable 'controller' without initializer is accessed before being assigned.",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "fail",
+          "durationMs": 1302,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: LateInitializationError: Late variable 'controller' without initializer is accessed before being assigned.",
+          "stack": "#0      LateVariable.value (package:tom_d4rt_ast/src/runtime/late_variable.dart:58:9)\n#1      Environment.get (package:tom_d4rt_ast/src/runtime/environment.dart:2069:42)\n#2      InterpreterVisitor.visitAssignmentExpression (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:3242:43)\n#3      SAssignmentExpression.accept (package:tom_ast_model/src/ast/ast_expressions.dart:425:15)\n#4      InterpreterVisitor.visitExpressionStatement (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:915:29)\n#5      SExpressionStatement.accept (package:tom_ast_model/src/ast/ast_statements.dart:209:15)\n#6      InterpreterVisitor.executeBlock (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:734:33)\n#7      InterpretedFunction._callImpl (package:tom_d4rt_ast/src/runtime/callable.dart:2512:44)\n#8      InterpretedFunction.call (package:tom_d4rt_ast/src/runtime/callable.dart:2314:14)\n#9      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor...."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:01:11.070870Z"
     },
     "pub.dev/stop_watch_timer": {
       "name": "stop_watch_timer",
