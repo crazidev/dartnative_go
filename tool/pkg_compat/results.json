@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T17:16:37.433526Z",
+  "updatedAt": "2026-12-22T17:24:39.147547Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -35,13 +35,13 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "fail",
-          "durationMs": 4027,
+          "durationMs": 3822,
           "errorCategory": "parser_gap",
           "error": "FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart:\n  This requires the 'primary-constructors' language feature to be enabled. (offset 1536)\n  This requires the 'primary-constructors' language feature to be enabled. (offset 4216)",
           "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:745:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:567:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#6      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
         }
       ],
-      "checkedAt": "2026-12-22T17:16:31.277617Z"
+      "checkedAt": "2026-12-22T17:21:37.864858Z"
     },
     "pub.dev/cron": {
       "name": "cron",
@@ -57,11 +57,102 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "pass",
-          "durationMs": 20532,
-          "output": "2026-12-22 16:54:54.017409\n2026-12-22 16:55:00.002745\n2026-12-22 16:55:06.002741\n2026-12-22 16:55:12.002679"
+          "durationMs": 21275,
+          "output": "2026-12-22 17:24:24.017368\n2026-12-22 17:24:30.004728\n2026-12-22 17:24:36.003241"
         }
       ],
-      "checkedAt": "2026-12-22T16:54:52.550392Z"
+      "checkedAt": "2026-12-22T17:24:17.109946Z"
+    },
+    "pub.dev/decimal": {
+      "name": "decimal",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/decimal",
+      "resolvedVersion": "3.2.7",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/lib/example.dart",
+          "status": "pass",
+          "durationMs": 1370,
+          "output": "<instance of Decimal>"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:20:57.617146Z"
+    },
+    "pub.dev/email_validator": {
+      "name": "email_validator",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/email_validator",
+      "resolvedVersion": "3.0.0",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 868,
+          "output": "Email is valid? yes"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:20:59.640374Z"
+    },
+    "pub.dev/equatable": {
+      "name": "equatable",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/equatable",
+      "resolvedVersion": "3.0.0",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "pass",
+          "durationMs": 2012,
+          "output": "true\ntrue\ntrue\nfalse\ntrue\n<instance of Credentials>\ntrue\ntrue\ntrue\nfalse\ntrue\n<instance of EquatableDateTime>"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:20.506047Z"
+    },
+    "pub.dev/formz": {
+      "name": "formz",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/formz",
+      "resolvedVersion": "0.8.1",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "platform_or_ffi_dep",
+      "summary": "0/2 passed; platform_or_ffi_dep: Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/antigravity/.pub-cache/hosted/pub.dev/formz-0.8.1/example/lib/main.dart: Package import \"package:flutter/material.dart\" is ...",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/lib/main.dart",
+          "status": "fail",
+          "durationMs": 903,
+          "errorCategory": "platform_or_ffi_dep",
+          "error": "Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/antigravity/.pub-cache/hosted/pub.dev/formz-0.8.1/example/lib/main.dart: Package import \"package:flutter/material.dart\" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.",
+          "stack": "#0      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:585:11)\n<asynchronous suspension>\n#1      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#2      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)\n<asynchronous suspension>\n"
+        },
+        {
+          "kind": "example",
+          "file": "example/test/main_test.dart",
+          "status": "fail",
+          "durationMs": 636,
+          "errorCategory": "missing_stdlib_or_bridge",
+          "error": "Bad state: Cannot resolve import \"package:example/main.dart\" from ../../home/antigravity/.pub-cache/hosted/pub.dev/formz-0.8.1/example/test/main_test.dart: Package import \"package:example/main.dart\" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.",
+          "stack": "#0      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:585:11)\n<asynchronous suspension>\n#1      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#2      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)\n<asynchronous suspension>\n"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:20:50.737508Z"
     },
     "pub.dev/html_unescape": {
       "name": "html_unescape",
@@ -77,20 +168,42 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "pass",
-          "durationMs": 570,
+          "durationMs": 1171,
           "output": "<strong<strong>This \"escaped\" string will be printed normally.</strong>"
         },
         {
           "kind": "example",
           "file": "example/posix_converter.dart",
           "status": "fail",
-          "durationMs": 519,
+          "durationMs": 1289,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: 'HtmlUnescape' inherits 'Converter.bind' from the bridged class 'Converter' but has no native object to run it on: 'Converter' has no constructor the interpreter can call, so a script subclass gets no native super-object, and no receiver proxy is marked for it (register an interface proxy for 'Converter' and mark it with D4.markProxyIsReceiver).",
           "stack": "#0      InterpretedInstance._get (package:tom_d4rt_ast/src/runtime/runtime_types.dart:3020:13)\n#1      InterpretedInstance.get (package:tom_d4rt_ast/src/runtime/runtime_types.dart:2462:7)\n#2      asStreamTransformer (package:tom_d4rt_ast/src/runtime/stdlib/stream_transformer_arg.dart:37:24)\n#3      requireStreamTransformer (package:tom_d4rt_ast/src/runtime/stdlib/stream_transformer_arg.dart:57:23)\n#4      StreamAsync.definition.<anonymous closure> (package:tom_d4rt_ast/src/runtime/stdlib/async/stream.dart:234:35)\n#5      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:5127:27)\n#6      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#7      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:4722:34)\n#8      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#9      InterpreterVisitor.visitMethodInvocation (package:..."
         }
       ],
-      "checkedAt": "2026-12-22T16:54:44.062666Z"
+      "checkedAt": "2026-12-22T17:22:03.428655Z"
+    },
+    "pub.dev/intl": {
+      "name": "intl",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/intl",
+      "resolvedVersion": "0.20.3",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: Stack Overflow",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/bin/example.dart",
+          "status": "fail",
+          "durationMs": 4005,
+          "errorCategory": "runtime_error",
+          "error": "Stack Overflow",
+          "stack": "#0      InterpreterVisitor.popCallFrame (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:298:3)\n#1      InterpretedFunction.call (package:tom_d4rt_ast/src/runtime/callable.dart:2325:15)\n#2      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:5994:28)\n#3      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#4      InterpreterVisitor.visitVariableDeclarationList (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:8199:44)\n#5      InterpreterVisitor.executeBlock (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:726:33)\n#6      InterpretedFunction._callImpl (package:tom_d4rt_ast/src/runtime/callable.dart:2512:44)\n#7      InterpretedFunction.call (package:tom_d4rt_ast/src/runtime/callable.dart:2314:14)\n#8      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:5994:28)\n#9      SMethodInvocation.accept (package:tom_ast_model/sr..."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:15.880671Z"
     },
     "pub.dev/logging": {
       "name": "logging",
@@ -126,11 +239,11 @@
           "kind": "example",
           "file": "example/maps_toolkit_example.dart",
           "status": "pass",
-          "durationMs": 365,
+          "durationMs": 1012,
           "output": "Distance between London and Paris is 343.9342072613252 km."
         }
       ],
-      "checkedAt": "2026-12-22T16:47:19.357220Z"
+      "checkedAt": "2026-12-22T17:22:06.937026Z"
     },
     "pub.dev/math_expressions": {
       "name": "math_expressions",
@@ -146,13 +259,76 @@
           "kind": "example",
           "file": "example/main.dart",
           "status": "fail",
-          "durationMs": 790,
+          "durationMs": 2170,
           "errorCategory": "parser_gap",
           "error": "FormatException: Parse errors in package:petitparser/src/core/context.dart:\n  This requires the 'primary-constructors' language feature to be enabled. (offset 253)",
-          "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:745:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:567:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#6      main (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
+          "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:745:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:567:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#6      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
         }
       ],
-      "checkedAt": "2026-12-22T16:54:51.436605Z"
+      "checkedAt": "2026-12-22T17:22:09.014711Z"
+    },
+    "pub.dev/mime": {
+      "name": "mime",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/mime",
+      "resolvedVersion": "2.1.0",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 1343,
+          "output": "text/html\nimage/jpeg\nimage/jpeg"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:13.989247Z"
+    },
+    "pub.dev/mocktail": {
+      "name": "mocktail",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/mocktail",
+      "resolvedVersion": "1.0.5",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: Runtime Error: Failed to load export \"package:test_api/src/backend/remote_exception.dart\" from module \"package:test_api/backend.dart\": Class '_RemoteTestFailure' cannot extend final class 'RemoteException'.",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "fail",
+          "durationMs": 6765,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load export \"package:test_api/src/backend/remote_exception.dart\" from module \"package:test_api/backend.dart\": Class '_RemoteTestFailure' cannot extend final class 'RemoteException'.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:05.318623Z"
+    },
+    "pub.dev/password_strength": {
+      "name": "password_strength",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/password_strength",
+      "resolvedVersion": "0.2.0",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "timeout",
+      "summary": "0/1 passed; timeout: Timed out after 20s (example may run a server or long-lived loop)",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "timeout",
+          "durationMs": 20021,
+          "errorCategory": "timeout",
+          "error": "Timed out after 20s (example may run a server or long-lived loop)"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:20:30.339356Z"
     },
     "pub.dev/petitparser": {
       "name": "petitparser",
@@ -190,76 +366,76 @@
           "kind": "example",
           "file": "example/bin/platform.dart",
           "status": "fail",
-          "durationMs": 545,
+          "durationMs": 1403,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/platform_using_switch.dart",
           "status": "fail",
-          "durationMs": 571,
+          "durationMs": 1295,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake.dart",
           "status": "fail",
-          "durationMs": 545,
+          "durationMs": 1285,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake_nullaware.dart",
           "status": "fail",
-          "durationMs": 540,
+          "durationMs": 1331,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake_pattern_const.dart",
           "status": "fail",
-          "durationMs": 571,
+          "durationMs": 1297,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake_pattern_equals.dart",
           "status": "fail",
-          "durationMs": 552,
+          "durationMs": 1425,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake_pattern_when.dart",
           "status": "fail",
-          "durationMs": 554,
+          "durationMs": 1236,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/bin/tree_shake_shorthand.dart",
           "status": "fail",
-          "durationMs": 559,
+          "durationMs": 1231,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:platform/src/platform_specific/io_native_platform.dart\" from module \"package:platform/src/platform_specific/io_platform.dart\": Superclass 'NativePlatformBase' not found for class 'NativePlatform'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         }
       ],
-      "checkedAt": "2026-12-22T16:54:45.580749Z"
+      "checkedAt": "2026-12-22T17:22:12.025905Z"
     },
     "pub.dev/pool": {
       "name": "pool",
@@ -275,13 +451,13 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "fail",
-          "durationMs": 1302,
+          "durationMs": 2728,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: LateInitializationError: Late variable 'controller' without initializer is accessed before being assigned.",
           "stack": "#0      LateVariable.value (package:tom_d4rt_ast/src/runtime/late_variable.dart:58:9)\n#1      Environment.get (package:tom_d4rt_ast/src/runtime/environment.dart:2069:42)\n#2      InterpreterVisitor.visitAssignmentExpression (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:3242:43)\n#3      SAssignmentExpression.accept (package:tom_ast_model/src/ast/ast_expressions.dart:425:15)\n#4      InterpreterVisitor.visitExpressionStatement (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:915:29)\n#5      SExpressionStatement.accept (package:tom_ast_model/src/ast/ast_statements.dart:209:15)\n#6      InterpreterVisitor.executeBlock (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:734:33)\n#7      InterpretedFunction._callImpl (package:tom_d4rt_ast/src/runtime/callable.dart:2512:44)\n#8      InterpretedFunction.call (package:tom_d4rt_ast/src/runtime/callable.dart:2314:14)\n#9      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor...."
         }
       ],
-      "checkedAt": "2026-12-22T17:01:11.070870Z"
+      "checkedAt": "2026-12-22T17:22:25.922046Z"
     },
     "pub.dev/process_run": {
       "name": "process_run",
@@ -297,157 +473,221 @@
           "kind": "example",
           "file": "example/demo_sync.dart",
           "status": "fail",
-          "durationMs": 1681,
+          "durationMs": 3808,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load export \"package:process_run/src/build_runner.dart\" from module \"package:process_run/cmd_run.dart\": Superclass 'PubRunCmd' not found for class 'PbrCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/my_script.dart",
           "status": "fail",
-          "durationMs": 1674,
+          "durationMs": 3780,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:yaml/src/yaml_node_wrapper.dart\" from module \"package:yaml/src/yaml_node.dart\": Mixin 'UnmodifiableMapMixin' not found during lookup for class 'YamlMapWrapper'. Ensure it's defined (as a mixin or class mixin).",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/env_file_location_new.dart",
           "status": "fail",
-          "durationMs": 1576,
+          "durationMs": 3697,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/env_file_location_old.dart",
           "status": "fail",
-          "durationMs": 1627,
+          "durationMs": 3734,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/get_var_now.dart",
           "status": "fail",
-          "durationMs": 1597,
+          "durationMs": 3654,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/prepend_path_dummy.dart",
           "status": "fail",
-          "durationMs": 1581,
+          "durationMs": 3793,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/set_alias_ll.dart",
           "status": "fail",
-          "durationMs": 1551,
+          "durationMs": 3743,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/set_var_now.dart",
           "status": "fail",
-          "durationMs": 1628,
+          "durationMs": 3714,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/shared_stdin.dart",
           "status": "fail",
-          "durationMs": 1619,
+          "durationMs": 3529,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/shared_stdin_not_used.dart",
           "status": "fail",
-          "durationMs": 1612,
+          "durationMs": 3745,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/shell_common.dart",
           "status": "fail",
-          "durationMs": 1500,
+          "durationMs": 3593,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/shell_info.dart",
           "status": "fail",
-          "durationMs": 1684,
+          "durationMs": 3838,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/shell_info_dump.dart",
           "status": "fail",
-          "durationMs": 1593,
+          "durationMs": 3658,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell/simple_pipe.dart",
           "status": "fail",
-          "durationMs": 1555,
+          "durationMs": 3775,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell_bin.dart",
           "status": "fail",
-          "durationMs": 1562,
+          "durationMs": 3862,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/shell_stdio_lines_grouper.dart",
           "status": "fail",
-          "durationMs": 1623,
+          "durationMs": 3638,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         },
         {
           "kind": "example",
           "file": "example/sudo_example.dart",
           "status": "fail",
-          "durationMs": 1653,
+          "durationMs": 3550,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:process_run/src/shell.dart\" from module \"package:process_run/src/shell_context_common.dart\": Superclass 'ProcessCmd' not found for class '_ProcessCmd'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         }
       ],
-      "checkedAt": "2026-12-22T17:09:25.464554Z"
+      "checkedAt": "2026-12-22T17:22:29.306410Z"
+    },
+    "pub.dev/qr": {
+      "name": "qr",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/qr",
+      "resolvedVersion": "4.0.1",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: Runtime Error: Failed to load import \"dart:js_interop\" from module \"../../home/antigravity/.pub-cache/hosted/pub.dev/qr-4.0.1/example/src/qr_example.dart\": Dart library 'dart:js_interop' is not supported.",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "fail",
+          "durationMs": 3020,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"dart:js_interop\" from module \"../../home/antigravity/.pub-cache/hosted/pub.dev/qr-4.0.1/example/src/qr_example.dart\": Dart library 'dart:js_interop' is not supported.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:20:53.764437Z"
+    },
+    "pub.dev/retry": {
+      "name": "retry",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/retry",
+      "resolvedVersion": "3.1.2",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: type 'Null' is not a subtype of type 'Object' in type cast",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "fail",
+          "durationMs": 1164,
+          "errorCategory": "runtime_error",
+          "error": "type 'Null' is not a subtype of type 'Object' in type cast",
+          "stack": "#0      Stream.drain (dart:async/stream.dart:1482:33)\n#1      StreamAsync.definition.<anonymous closure> (package:tom_d4rt_ast/src/runtime/stdlib/async/stream.dart:543:35)\n#2      BridgedMethodCallable.call.<anonymous closure> (package:tom_d4rt_ast/src/runtime/callable.dart:8548:23)\n#3      D4.withActiveVisitor (package:tom_d4rt_ast/src/runtime/generator/d4.dart:194:16)\n#4      BridgedMethodCallable.call (package:tom_d4rt_ast/src/runtime/callable.dart:8546:17)\n#5      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:5294:52)\n#6      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#7      InterpreterVisitor.visitAwaitExpression (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:15808:46)\n#8      SAwaitExpression.accept (package:tom_ast_model/src/ast/ast_expressions.dart:1035:51)\n#9      InterpreterVisitor.visitExpressionStatement (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:9..."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:03.578371Z"
+    },
+    "pub.dev/shelf": {
+      "name": "shelf",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/shelf",
+      "resolvedVersion": "1.4.3",
+      "mode": "auto",
+      "status": "pass",
+      "errorCategory": null,
+      "summary": "All 1/1 example run(s) passed",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 3644,
+          "output": "Serving at http://localhost:8080"
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:23.162583Z"
     },
     "pub.dev/stop_watch_timer": {
       "name": "stop_watch_timer",
@@ -457,19 +697,69 @@
       "mode": "auto",
       "status": "fail",
       "errorCategory": "platform_or_ffi_dep",
-      "summary": "0/1 passed; platform_or_ffi_dep: Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/runner/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/material.dar...",
+      "summary": "0/1 passed; platform_or_ffi_dep: Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/antigravity/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/materia...",
       "entries": [
         {
           "kind": "example",
           "file": "example/lib/main.dart",
           "status": "fail",
-          "durationMs": 146,
+          "durationMs": 450,
           "errorCategory": "platform_or_ffi_dep",
-          "error": "Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/runner/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/material.dart\" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.",
-          "stack": "#0      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:585:11)\n<asynchronous suspension>\n#1      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#2      main (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)\n<asynchronous suspension>\n"
+          "error": "Bad state: Cannot resolve import \"package:flutter/material.dart\" from ../../home/antigravity/.pub-cache/hosted/pub.dev/stop_watch_timer-3.2.2/example/lib/main.dart: Package import \"package:flutter/material.dart\" is not bridged and not in the same package. Either add it to bridgedLibraries or provide it via explicitSources.",
+          "stack": "#0      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:585:11)\n<asynchronous suspension>\n#1      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#2      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)\n<asynchronous suspension>\n"
         }
       ],
-      "checkedAt": "2026-12-22T16:48:52.115869Z"
+      "checkedAt": "2026-12-22T17:23:40.083880Z"
+    },
+    "pub.dev/synchronized": {
+      "name": "synchronized",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/synchronized",
+      "resolvedVersion": "3.6.1+3",
+      "mode": "auto",
+      "status": "partial",
+      "errorCategory": "runtime_error",
+      "summary": "3/5 passed; runtime_error: Runtime Error: Failed to load import \"dart:js_interop\" from module \"package:web/src/dom/accelerometer.dart\": Dart library 'dart:js_interop' is not supported.",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/browser/main.dart",
+          "status": "fail",
+          "durationMs": 2313,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Failed to load import \"dart:js_interop\" from module \"package:web/src/dom/accelerometer.dart\": Dart library 'dart:js_interop' is not supported.",
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
+        },
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "pass",
+          "durationMs": 1512
+        },
+        {
+          "kind": "example",
+          "file": "example/info_timing.dart",
+          "status": "pass",
+          "durationMs": 789,
+          "output": "isDart2AsyncTiming false"
+        },
+        {
+          "kind": "example",
+          "file": "example/main.dart",
+          "status": "fail",
+          "durationMs": 1897,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Access to Platform requires DangerousPermission. Use d4rt.grant(DangerousPermission.any) to allow Platform access.",
+          "stack": "#0      PlatformIo._checkDangerousPermission (package:tom_d4rt_ast/src/runtime/stdlib/io/platform.dart:103:7)\n#1      PlatformIo.definition.<anonymous closure> (package:tom_d4rt_ast/src/runtime/stdlib/io/platform.dart:73:9)\n#2      InterpreterVisitor.visitPrefixedIdentifier (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:1795:50)\n#3      SPrefixedIdentifier.accept (package:tom_ast_model/src/ast/ast_expressions.dart:129:51)\n#4      InterpreterVisitor.visitBinaryExpression (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:2371:43)\n#5      SBinaryExpression.accept (package:tom_ast_model/src/ast/ast_expressions.dart:190:51)\n#6      InterpreterVisitor.visitIfStatement (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:7229:45)\n#7      SIfStatement.accept (package:tom_ast_model/src/ast/ast_statements.dart:329:51)\n#8      InterpreterVisitor.executeBlock (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:734:33)\n#9      InterpretedFunction._callImpl (pack..."
+        },
+        {
+          "kind": "example",
+          "file": "example/synchronized_example.dart",
+          "status": "pass",
+          "durationMs": 1900
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:27.463381Z"
     },
     "pub.dev/talker": {
       "name": "talker",
@@ -485,13 +775,35 @@
           "kind": "example",
           "file": "example/talker_example.dart",
           "status": "fail",
-          "durationMs": 644,
+          "durationMs": 1599,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load export \"package:talker_logger/src/filter/loglevel_logger_filter.dart\" from module \"package:talker_logger/src/filter/filter.dart\": Interface 'LoggerFilter' not found for class 'LogLevelFilter'. Ensure it's defined.",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         }
       ],
-      "checkedAt": "2026-12-22T17:09:24.310519Z"
+      "checkedAt": "2026-12-22T17:23:42.591216Z"
+    },
+    "pub.dev/timezone": {
+      "name": "timezone",
+      "registry": "pub.dev",
+      "url": "https://pub.dev/packages/timezone",
+      "resolvedVersion": "0.11.2",
+      "mode": "auto",
+      "status": "fail",
+      "errorCategory": "runtime_error",
+      "summary": "0/1 passed; runtime_error: Runtime Error: Method 'initializeTimeZones' not found in imported module 'tz'. Error: Undefined variable: initializeTimeZones",
+      "entries": [
+        {
+          "kind": "example",
+          "file": "example/example.dart",
+          "status": "fail",
+          "durationMs": 1842,
+          "errorCategory": "runtime_error",
+          "error": "Runtime Error: Method 'initializeTimeZones' not found in imported module 'tz'. Error: Undefined variable: initializeTimeZones",
+          "stack": "#0      InterpreterVisitor.visitMethodInvocation (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:4803:11)\n#1      SMethodInvocation.accept (package:tom_ast_model/src/ast/ast_expressions.dart:501:51)\n#2      InterpreterVisitor.visitExpressionStatement (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:915:29)\n#3      SExpressionStatement.accept (package:tom_ast_model/src/ast/ast_statements.dart:209:15)\n#4      InterpreterVisitor.executeBlock (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:734:33)\n#5      InterpretedFunction._callImpl (package:tom_d4rt_ast/src/runtime/callable.dart:2512:44)\n#6      InterpretedFunction.call (package:tom_d4rt_ast/src/runtime/callable.dart:2314:14)\n#7      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2312:45)\n#8      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#9      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/ru..."
+        }
+      ],
+      "checkedAt": "2026-12-22T17:21:01.090848Z"
     },
     "pub.dev/uuid": {
       "name": "uuid",
@@ -527,13 +839,13 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "fail",
-          "durationMs": 1252,
+          "durationMs": 2736,
           "errorCategory": "runtime_error",
           "error": "Runtime Error: Failed to load import \"package:yaml/src/yaml_node_wrapper.dart\" from module \"package:yaml/src/yaml_node.dart\": Mixin 'UnmodifiableMapMixin' not found during lookup for class 'YamlMapWrapper'. Ensure it's defined (as a mixin or class mixin).",
-          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/runner/work/dartnativ..."
+          "stack": "#0      InterpreterVisitor.visitImportDirective (package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart:17285:7)\n#1      SImportDirective.accept (package:tom_ast_model/src/ast/ast_directives.dart:77:51)\n#2      D4rtRunner._executeInEnvironmentInZone (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2212:23)\n#3      D4rtRunner._executeInEnvironment.run (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2072:14)\n#4      D4rtRunner._executeInEnvironment (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:2083:41)\n#5      D4rtRunner._executeBundleInGeneration (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1740:20)\n#6      D4rtRunner.executeBundle (package:tom_d4rt_ast/src/runtime/d4rt_runner.dart:1641:14)\n#7      main.<anonymous closure> (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:41:32)\n#8      _runZoned (dart:async/zone_api.dart:162:18)\n#9      runZoned (dart:async/zone_api.dart:91:10)\n#10     main (file:///home/antigravity/crazidev/dartn..."
         }
       ],
-      "checkedAt": "2026-12-22T17:09:21.006186Z"
+      "checkedAt": "2026-12-22T17:23:44.971276Z"
     }
   }
 }
