@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 8 files
-// Generated: 2026-12-04T17:49:49.523790 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-22T00:36:26.581502 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -804,6 +804,7 @@ BridgedClass _createGoogleSignInAccountBridge() {
           'displayName',
           'GoogleSignInAccount',
         );
+        final photoUrl = D4.getOptionalNamedArg<String?>(named, 'photoUrl');
         final authentication = D4
             .getRequiredNamedArg<
               $dartnative_social_sign_in_4.GoogleSignInAuthentication
@@ -811,6 +812,7 @@ BridgedClass _createGoogleSignInAccountBridge() {
         return $dartnative_social_sign_in_4.GoogleSignInAccount(
           email: email,
           displayName: displayName,
+          photoUrl: photoUrl,
           authentication: authentication,
         );
       },
@@ -828,6 +830,12 @@ BridgedClass _createGoogleSignInAccountBridge() {
             'GoogleSignInAccount',
           )
           .displayName,
+      'photoUrl': (visitor, target) => D4
+          .validateTarget<$dartnative_social_sign_in_4.GoogleSignInAccount>(
+            target,
+            'GoogleSignInAccount',
+          )
+          .photoUrl,
       'authentication': (visitor, target) => D4
           .validateTarget<$dartnative_social_sign_in_4.GoogleSignInAccount>(
             target,
@@ -836,6 +844,14 @@ BridgedClass _createGoogleSignInAccountBridge() {
           .authentication,
     },
     methods: {
+      'clearAuthCache': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_social_sign_in_4.GoogleSignInAccount>(
+              target,
+              'GoogleSignInAccount',
+            );
+        return t.clearAuthCache();
+      },
       'toString': (visitor, target, positional, named, typeArgs) {
         final t = D4
             .validateTarget<$dartnative_social_sign_in_4.GoogleSignInAccount>(
@@ -846,12 +862,16 @@ BridgedClass _createGoogleSignInAccountBridge() {
       },
     },
     constructorSignatures: {
-      '': 'const GoogleSignInAccount({required String email, required String? displayName, required GoogleSignInAuthentication authentication})',
+      '': 'const GoogleSignInAccount({required String email, required String? displayName, String? photoUrl, required GoogleSignInAuthentication authentication})',
     },
-    methodSignatures: {'toString': 'String toString()'},
+    methodSignatures: {
+      'clearAuthCache': 'Future<void> clearAuthCache()',
+      'toString': 'String toString()',
+    },
     getterSignatures: {
       'email': 'String get email',
       'displayName': 'String? get displayName',
+      'photoUrl': 'String? get photoUrl',
       'authentication': 'GoogleSignInAuthentication get authentication',
     },
   );
@@ -882,9 +902,11 @@ BridgedClass _createGoogleSignInExceptionBridge() {
           'canceled',
           false,
         );
+        final code = D4.getOptionalNamedArg<String?>(named, 'code');
         return $dartnative_social_sign_in_3.GoogleSignInException(
           message,
           canceled: canceled,
+          code: code,
         );
       },
     },
@@ -901,6 +923,12 @@ BridgedClass _createGoogleSignInExceptionBridge() {
             'GoogleSignInException',
           )
           .canceled,
+      'code': (visitor, target) => D4
+          .validateTarget<$dartnative_social_sign_in_3.GoogleSignInException>(
+            target,
+            'GoogleSignInException',
+          )
+          .code,
     },
     methods: {
       'toString': (visitor, target, positional, named, typeArgs) {
@@ -913,12 +941,13 @@ BridgedClass _createGoogleSignInExceptionBridge() {
       },
     },
     constructorSignatures: {
-      '': 'const GoogleSignInException(String message, {bool canceled = false})',
+      '': 'const GoogleSignInException(String message, {bool canceled = false, String? code})',
     },
     methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'message': 'String get message',
       'canceled': 'bool get canceled',
+      'code': 'String get code',
     },
   );
 }
@@ -938,8 +967,14 @@ BridgedClass _createGoogleSignInBridge() {
           named,
           'serverClientId',
         );
+        final clientId = D4.getOptionalNamedArg<String?>(named, 'clientId');
+        final scopes = named.containsKey('scopes') && named['scopes'] != null
+            ? D4.coerceList<String>(named['scopes'], 'scopes')
+            : const <String>[];
         return $dartnative_social_sign_in_3.GoogleSignIn(
           serverClientId: serverClientId,
+          clientId: clientId,
+          scopes: scopes,
         );
       },
     },
@@ -950,6 +985,18 @@ BridgedClass _createGoogleSignInBridge() {
             'GoogleSignIn',
           )
           .serverClientId,
+      'clientId': (visitor, target) => D4
+          .validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+            target,
+            'GoogleSignIn',
+          )
+          .clientId,
+      'scopes': (visitor, target) => D4
+          .validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+            target,
+            'GoogleSignIn',
+          )
+          .scopes,
     },
     methods: {
       'signIn': (visitor, target, positional, named, typeArgs) {
@@ -969,13 +1016,108 @@ BridgedClass _createGoogleSignInBridge() {
         );
         return t.signIn(maxAttempts: maxAttempts, retryDelay: retryDelay);
       },
+      'signInSilently': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+          target,
+          'GoogleSignIn',
+        );
+        final suppressErrors = D4.getNamedArgWithDefault<bool>(
+          named,
+          'suppressErrors',
+          true,
+        );
+        final reAuthenticate = D4.getNamedArgWithDefault<bool>(
+          named,
+          'reAuthenticate',
+          false,
+        );
+        return t.signInSilently(
+          suppressErrors: suppressErrors,
+          reAuthenticate: reAuthenticate,
+        );
+      },
+      'requestScopes': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+          target,
+          'GoogleSignIn',
+        );
+        D4.requireMinArgs(positional, 1, 'requestScopes');
+        if (positional.isEmpty) {
+          throw ArgumentError(
+            'requestScopes: Missing required argument "scopes" at position 0',
+          );
+        }
+        final scopes = D4.coerceList<String>(positional[0], 'scopes');
+        return t.requestScopes(scopes);
+      },
+      'canAccessScopes': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+          target,
+          'GoogleSignIn',
+        );
+        D4.requireMinArgs(positional, 1, 'canAccessScopes');
+        if (positional.isEmpty) {
+          throw ArgumentError(
+            'canAccessScopes: Missing required argument "scopes" at position 0',
+          );
+        }
+        final scopes = D4.coerceList<String>(positional[0], 'scopes');
+        final accessToken = D4.getOptionalNamedArg<String?>(
+          named,
+          'accessToken',
+        );
+        return t.canAccessScopes(scopes, accessToken: accessToken);
+      },
+      'signOut': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+          target,
+          'GoogleSignIn',
+        );
+        return t.signOut();
+      },
+      'disconnect': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_social_sign_in_3.GoogleSignIn>(
+          target,
+          'GoogleSignIn',
+        );
+        return t.disconnect();
+      },
     },
-    constructorSignatures: {'': 'const GoogleSignIn({String? serverClientId})'},
+    staticGetters: {
+      'kSignInRequiredError': (visitor) =>
+          $dartnative_social_sign_in_3.GoogleSignIn.kSignInRequiredError,
+      'kSignInCanceledError': (visitor) =>
+          $dartnative_social_sign_in_3.GoogleSignIn.kSignInCanceledError,
+      'kNetworkError': (visitor) =>
+          $dartnative_social_sign_in_3.GoogleSignIn.kNetworkError,
+      'kSignInFailedError': (visitor) =>
+          $dartnative_social_sign_in_3.GoogleSignIn.kSignInFailedError,
+    },
+    constructorSignatures: {
+      '': 'const GoogleSignIn({String? serverClientId, String? clientId, List<String> scopes = const <String>[]})',
+    },
     methodSignatures: {
       'signIn':
           'Future<GoogleSignInAccount?> signIn({int maxAttempts = 2, Duration retryDelay = const Duration(milliseconds: 500)})',
+      'signInSilently':
+          'Future<GoogleSignInAccount?> signInSilently({bool suppressErrors = true, bool reAuthenticate = false})',
+      'requestScopes': 'Future<bool> requestScopes(List<String> scopes)',
+      'canAccessScopes':
+          'Future<bool> canAccessScopes(List<String> scopes, {String? accessToken})',
+      'signOut': 'Future<GoogleSignInAccount?> signOut()',
+      'disconnect': 'Future<GoogleSignInAccount?> disconnect()',
     },
-    getterSignatures: {'serverClientId': 'String? get serverClientId'},
+    getterSignatures: {
+      'serverClientId': 'String? get serverClientId',
+      'clientId': 'String? get clientId',
+      'scopes': 'List<String> get scopes',
+    },
+    staticGetterSignatures: {
+      'kSignInRequiredError': 'String get kSignInRequiredError',
+      'kSignInCanceledError': 'String get kSignInCanceledError',
+      'kNetworkError': 'String get kNetworkError',
+      'kSignInFailedError': 'String get kSignInFailedError',
+    },
   );
 }
 
@@ -1021,6 +1163,10 @@ BridgedClass _createGoogleSignInFFIBindingsBridge() {
         return $dartnative_social_sign_in_5
             .GoogleSignInFFIBindings.readDisplayName();
       },
+      'readPhotoUrl': (visitor, positional, named, typeArgs) {
+        return $dartnative_social_sign_in_5
+            .GoogleSignInFFIBindings.readPhotoUrl();
+      },
       'readError': (visitor, positional, named, typeArgs) {
         return $dartnative_social_sign_in_5.GoogleSignInFFIBindings.readError();
       },
@@ -1030,9 +1176,10 @@ BridgedClass _createGoogleSignInFFIBindingsBridge() {
       'performRequest':
           'Future<int> performRequest({required String serverClientId})',
       'readIdToken': 'String? readIdToken()',
-      'readAccessToken': 'String readAccessToken()',
+      'readAccessToken': 'String? readAccessToken()',
       'readEmail': 'String readEmail()',
       'readDisplayName': 'String? readDisplayName()',
+      'readPhotoUrl': 'String? readPhotoUrl()',
       'readError': 'String readError()',
     },
   );

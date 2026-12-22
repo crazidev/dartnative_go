@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 2 files
-// Generated: 2026-12-04T17:49:47.461864 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-22T00:36:20.690044 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -26,6 +26,7 @@ class DartnativeSecureStorageBridge {
     return [
       _createIOSOptionsBridge(),
       _createAndroidOptionsBridge(),
+      _createSecureStorageExceptionBridge(),
       _createSecureStorageBridge(),
       _createSecureBindingsBridge(),
     ];
@@ -39,6 +40,7 @@ class DartnativeSecureStorageBridge {
     return {
       'IOSOptions': _createIOSOptionsBridge,
       'AndroidOptions': _createAndroidOptionsBridge,
+      'SecureStorageException': _createSecureStorageExceptionBridge,
       'SecureStorage': _createSecureStorageBridge,
       'SecureBindings': _createSecureBindingsBridge,
     };
@@ -51,6 +53,8 @@ class DartnativeSecureStorageBridge {
     return {
       'IOSOptions': $dartnative_secure_storage_2.IOSOptions,
       'AndroidOptions': $dartnative_secure_storage_2.AndroidOptions,
+      'SecureStorageException':
+          $dartnative_secure_storage_2.SecureStorageException,
       'SecureStorage': $dartnative_secure_storage_2.SecureStorage,
       'SecureBindings': $dartnative_secure_storage_1.SecureBindings,
     };
@@ -64,6 +68,8 @@ class DartnativeSecureStorageBridge {
     return {
       'IOSOptions': 'package:dartnative_secure_storage/src/secure_storage.dart',
       'AndroidOptions':
+          'package:dartnative_secure_storage/src/secure_storage.dart',
+      'SecureStorageException':
           'package:dartnative_secure_storage/src/secure_storage.dart',
       'SecureStorage':
           'package:dartnative_secure_storage/src/secure_storage.dart',
@@ -80,7 +86,9 @@ class DartnativeSecureStorageBridge {
   /// ancestors and the interface-proxy supertype walk resolves up the
   /// chain.
   static Map<String, List<String>> classSupertypes() {
-    return {};
+    return {
+      'SecureStorageException': ['Exception'],
+    };
   }
 
   /// Returns a map of type alias names to their target class names.
@@ -104,12 +112,24 @@ class DartnativeSecureStorageBridge {
       '_NoArgDart',
       '_ContainsDart',
       '_ReadAllDart',
+      '_StatusDart',
+      '_IosWriteDart',
+      '_IosReadDart',
+      '_IosDeleteDart',
+      '_IosDeleteAllDart',
+      '_IosContainsDart',
+      '_IosReadAllDart',
     ];
   }
 
   /// Returns all bridged enum definitions.
   static List<BridgedEnumDefinition> bridgedEnums() {
-    return [];
+    return [
+      BridgedEnumDefinition<$dartnative_secure_storage_2.KeychainAccessibility>(
+        name: 'KeychainAccessibility',
+        values: $dartnative_secure_storage_2.KeychainAccessibility.values,
+      ),
+    ];
   }
 
   /// Returns a map of enum names to their canonical source URIs.
@@ -117,7 +137,10 @@ class DartnativeSecureStorageBridge {
   /// Used for deduplication when the same enum is exported through
   /// multiple barrels (e.g., tom_core_kernel and tom_core_server).
   static Map<String, String> enumSourceUris() {
-    return {};
+    return {
+      'KeychainAccessibility':
+          'package:dartnative_secure_storage/src/secure_storage.dart',
+    };
   }
 
   /// Returns all bridged extension definitions.
@@ -200,6 +223,18 @@ class DartnativeSecureStorageBridge {
     // ancestors. Idempotent — safe to call per barrel.
     BridgedClass.registerSupertypes(classSupertypes());
 
+    // Register bridged enums with source URIs for deduplication
+    final enums = bridgedEnums();
+    final enumSources = enumSourceUris();
+    for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
+      interpreter.registerBridgedEnum(
+        enumDef,
+        importPath,
+        sourceUri: enumSources[enumDef.name],
+      );
+    }
+
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
     // Function typedefs carry no source; a sub-package barrel gets none.
@@ -264,6 +299,9 @@ class DartnativeSecureStorageBridge {
   static List<String> subPackageBarrels() {
     return [];
   }
+
+  /// Returns a list of bridged enum names.
+  static List<String> get enumNames => ['KeychainAccessibility'];
 }
 
 // =============================================================================
@@ -277,23 +315,40 @@ BridgedClass _createIOSOptionsBridge() {
     isAssignable: (v) => v is $dartnative_secure_storage_2.IOSOptions,
     constructors: {
       '': (visitor, positional, named) {
-        final accessibility = D4.getOptionalNamedArg<Object?>(
+        final accountName = D4.getOptionalNamedArg<String?>(
           named,
-          'accessibility',
+          'accountName',
         );
+        final groupId = D4.getOptionalNamedArg<String?>(named, 'groupId');
+        final accessibility = D4
+            .getOptionalNamedArg<
+              $dartnative_secure_storage_2.KeychainAccessibility?
+            >(named, 'accessibility');
         final synchronizable = D4.getOptionalNamedArg<bool?>(
           named,
           'synchronizable',
         );
-        final groupId = D4.getOptionalNamedArg<String?>(named, 'groupId');
         return $dartnative_secure_storage_2.IOSOptions(
+          accountName: accountName,
+          groupId: groupId,
           accessibility: accessibility,
           synchronizable: synchronizable,
-          groupId: groupId,
         );
       },
     },
     getters: {
+      'accountName': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.IOSOptions>(
+            target,
+            'IOSOptions',
+          )
+          .accountName,
+      'groupId': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.IOSOptions>(
+            target,
+            'IOSOptions',
+          )
+          .groupId,
       'accessibility': (visitor, target) => D4
           .validateTarget<$dartnative_secure_storage_2.IOSOptions>(
             target,
@@ -306,26 +361,26 @@ BridgedClass _createIOSOptionsBridge() {
             'IOSOptions',
           )
           .synchronizable,
-      'groupId': (visitor, target) => D4
-          .validateTarget<$dartnative_secure_storage_2.IOSOptions>(
-            target,
-            'IOSOptions',
-          )
-          .groupId,
     },
     staticGetters: {
+      'flutterDefaultAccountName': (visitor) =>
+          $dartnative_secure_storage_2.IOSOptions.flutterDefaultAccountName,
       'defaultOptions': (visitor) =>
           $dartnative_secure_storage_2.IOSOptions.defaultOptions,
     },
     constructorSignatures: {
-      '': 'const IOSOptions({Object? accessibility, bool? synchronizable, String? groupId})',
+      '': 'const IOSOptions({String? accountName, String? groupId, KeychainAccessibility? accessibility, bool? synchronizable})',
     },
     getterSignatures: {
-      'accessibility': 'Object? get accessibility',
-      'synchronizable': 'bool? get synchronizable',
+      'accountName': 'String? get accountName',
       'groupId': 'String? get groupId',
+      'accessibility': 'KeychainAccessibility? get accessibility',
+      'synchronizable': 'bool? get synchronizable',
     },
-    staticGetterSignatures: {'defaultOptions': 'IOSOptions get defaultOptions'},
+    staticGetterSignatures: {
+      'flutterDefaultAccountName': 'String get flutterDefaultAccountName',
+      'defaultOptions': 'IOSOptions get defaultOptions',
+    },
   );
 }
 
@@ -383,6 +438,101 @@ BridgedClass _createAndroidOptionsBridge() {
     },
     staticGetterSignatures: {
       'defaultOptions': 'AndroidOptions get defaultOptions',
+    },
+  );
+}
+
+// =============================================================================
+// SecureStorageException Bridge
+// =============================================================================
+
+BridgedClass _createSecureStorageExceptionBridge() {
+  return BridgedClass(
+    nativeType: $dartnative_secure_storage_2.SecureStorageException,
+    name: 'SecureStorageException',
+    isAssignable: (v) =>
+        v is $dartnative_secure_storage_2.SecureStorageException,
+    hierarchyDepth: 1,
+    constructors: {
+      '': (visitor, positional, named) {
+        D4.requireMinArgs(positional, 2, 'SecureStorageException');
+        final operation = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'operation',
+          'SecureStorageException',
+        );
+        final status = D4.getRequiredArg<int>(
+          positional,
+          1,
+          'status',
+          'SecureStorageException',
+        );
+        final message = D4.getOptionalArg<String?>(positional, 2, 'message');
+        return $dartnative_secure_storage_2.SecureStorageException(
+          operation,
+          status,
+          message,
+        );
+      },
+    },
+    getters: {
+      'operation': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.SecureStorageException>(
+            target,
+            'SecureStorageException',
+          )
+          .operation,
+      'status': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.SecureStorageException>(
+            target,
+            'SecureStorageException',
+          )
+          .status,
+      'message': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.SecureStorageException>(
+            target,
+            'SecureStorageException',
+          )
+          .message,
+      'reason': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_2.SecureStorageException>(
+            target,
+            'SecureStorageException',
+          )
+          .reason,
+    },
+    methods: {
+      'toString': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<
+              $dartnative_secure_storage_2.SecureStorageException
+            >(target, 'SecureStorageException');
+        return t.toString();
+      },
+    },
+    staticGetters: {
+      'storeUnavailable': (visitor) =>
+          $dartnative_secure_storage_2.SecureStorageException.storeUnavailable,
+      'operationFailed': (visitor) =>
+          $dartnative_secure_storage_2.SecureStorageException.operationFailed,
+      'bridgeUnavailable': (visitor) =>
+          $dartnative_secure_storage_2.SecureStorageException.bridgeUnavailable,
+    },
+    constructorSignatures: {
+      '': 'const SecureStorageException(String operation, int status, [String? message])',
+    },
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {
+      'operation': 'String get operation',
+      'status': 'int get status',
+      'message': 'String? get message',
+      'reason': 'String get reason',
+    },
+    staticGetterSignatures: {
+      'storeUnavailable': 'int get storeUnavailable',
+      'operationFailed': 'int get operationFailed',
+      'bridgeUnavailable': 'int get bridgeUnavailable',
     },
   );
 }
@@ -617,18 +767,79 @@ BridgedClass _createSecureBindingsBridge() {
             'SecureBindings',
           )
           .readAll,
+      'deleteStatus': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .deleteStatus,
+      'deleteAllStatus': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .deleteAllStatus,
+      'lastError': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .lastError,
+      'iosWrite': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosWrite,
+      'iosRead': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosRead,
+      'iosDelete': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosDelete,
+      'iosDeleteAll': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosDeleteAll,
+      'iosContainsKey': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosContainsKey,
+      'iosReadAll': (visitor, target) => D4
+          .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+            target,
+            'SecureBindings',
+          )
+          .iosReadAll,
     },
     setters: {
       'read': (visitor, target, value) {
         final readRaw = D4.extractBridgedArgOrNull<dynamic>(value, 'read');
         D4
-            .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
-              target,
-              'SecureBindings',
-            )
-            .read = (Pointer<$ffi_1.Utf8> p0, Pointer<$ffi_1.Utf8> p1, int p2) {
-          D4.callInterpreterCallback(visitor!, readRaw, [p0, p1, p2]);
-        };
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .read =
+            ((Pointer<$ffi_1.Utf8> p0, Pointer<Uint8> p1, int p2) {
+                  return D4.callInterpreterCallback(visitor!, readRaw, [
+                        p0,
+                        p1,
+                        p2,
+                      ])
+                      as int;
+                })
+                as int Function(Pointer<$ffi_1.Utf8>, Pointer<Uint8>, int);
       },
       'write': (visitor, target, value) {
         final writeRaw = D4.extractBridgedArgOrNull<dynamic>(value, 'write');
@@ -711,6 +922,263 @@ BridgedClass _createSecureBindingsBridge() {
                 })
                 as int Function(Pointer<$ffi_1.Utf8>, int);
       },
+      'deleteStatus': (visitor, target, value) {
+        final deleteStatusRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'deleteStatus',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .deleteStatus =
+            ((Pointer<$ffi_1.Utf8> p0) {
+                  return D4.callInterpreterCallback(visitor!, deleteStatusRaw, [
+                        p0,
+                      ])
+                      as int;
+                })
+                as int Function(Pointer<$ffi_1.Utf8>);
+      },
+      'deleteAllStatus': (visitor, target, value) {
+        final deleteAllStatusRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'deleteAllStatus',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .deleteAllStatus =
+            (() {
+                  return D4.callInterpreterCallback(
+                        visitor!,
+                        deleteAllStatusRaw,
+                        [],
+                      )
+                      as int;
+                })
+                as int Function();
+      },
+      'lastError': (visitor, target, value) {
+        final lastErrorRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'lastError',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .lastError =
+            ((Pointer<$ffi_1.Utf8> p0, int p1) {
+                  return D4.callInterpreterCallback(visitor!, lastErrorRaw, [
+                        p0,
+                        p1,
+                      ])
+                      as int;
+                })
+                as int Function(Pointer<$ffi_1.Utf8>, int);
+      },
+      'iosWrite': (visitor, target, value) {
+        final iosWriteRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosWrite',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosWrite =
+            ((
+                  Pointer<$ffi_1.Utf8> p0,
+                  Pointer<$ffi_1.Utf8> p1,
+                  Pointer<$ffi_1.Utf8> p2,
+                  Pointer<$ffi_1.Utf8> p3,
+                  int p4,
+                  int p5,
+                ) {
+                  return D4.callInterpreterCallback(visitor!, iosWriteRaw, [
+                        p0,
+                        p1,
+                        p2,
+                        p3,
+                        p4,
+                        p5,
+                      ])
+                      as int;
+                })
+                as int Function(
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  int,
+                  int,
+                );
+      },
+      'iosRead': (visitor, target, value) {
+        final iosReadRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosRead',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosRead =
+            ((
+                  Pointer<$ffi_1.Utf8> p0,
+                  Pointer<Uint8> p1,
+                  int p2,
+                  Pointer<$ffi_1.Utf8> p3,
+                  Pointer<$ffi_1.Utf8> p4,
+                  int p5,
+                  int p6,
+                ) {
+                  return D4.callInterpreterCallback(visitor!, iosReadRaw, [
+                        p0,
+                        p1,
+                        p2,
+                        p3,
+                        p4,
+                        p5,
+                        p6,
+                      ])
+                      as int;
+                })
+                as int Function(
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<Uint8>,
+                  int,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  int,
+                  int,
+                );
+      },
+      'iosDelete': (visitor, target, value) {
+        final iosDeleteRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosDelete',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosDelete =
+            ((
+                  Pointer<$ffi_1.Utf8> p0,
+                  Pointer<$ffi_1.Utf8> p1,
+                  Pointer<$ffi_1.Utf8> p2,
+                ) {
+                  return D4.callInterpreterCallback(visitor!, iosDeleteRaw, [
+                        p0,
+                        p1,
+                        p2,
+                      ])
+                      as int;
+                })
+                as int Function(
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                );
+      },
+      'iosDeleteAll': (visitor, target, value) {
+        final iosDeleteAllRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosDeleteAll',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosDeleteAll =
+            ((Pointer<$ffi_1.Utf8> p0, Pointer<$ffi_1.Utf8> p1) {
+                  return D4.callInterpreterCallback(visitor!, iosDeleteAllRaw, [
+                        p0,
+                        p1,
+                      ])
+                      as int;
+                })
+                as int Function(Pointer<$ffi_1.Utf8>, Pointer<$ffi_1.Utf8>);
+      },
+      'iosContainsKey': (visitor, target, value) {
+        final iosContainsKeyRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosContainsKey',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosContainsKey =
+            ((
+                  Pointer<$ffi_1.Utf8> p0,
+                  Pointer<$ffi_1.Utf8> p1,
+                  Pointer<$ffi_1.Utf8> p2,
+                  int p3,
+                ) {
+                  return D4.callInterpreterCallback(
+                        visitor!,
+                        iosContainsKeyRaw,
+                        [p0, p1, p2, p3],
+                      )
+                      as int;
+                })
+                as int Function(
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  int,
+                );
+      },
+      'iosReadAll': (visitor, target, value) {
+        final iosReadAllRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'iosReadAll',
+        );
+        D4
+                .validateTarget<$dartnative_secure_storage_1.SecureBindings>(
+                  target,
+                  'SecureBindings',
+                )
+                .iosReadAll =
+            ((
+                  Pointer<$ffi_1.Utf8> p0,
+                  int p1,
+                  Pointer<$ffi_1.Utf8> p2,
+                  Pointer<$ffi_1.Utf8> p3,
+                  int p4,
+                  int p5,
+                ) {
+                  return D4.callInterpreterCallback(visitor!, iosReadAllRaw, [
+                        p0,
+                        p1,
+                        p2,
+                        p3,
+                        p4,
+                        p5,
+                      ])
+                      as int;
+                })
+                as int Function(
+                  Pointer<$ffi_1.Utf8>,
+                  int,
+                  Pointer<$ffi_1.Utf8>,
+                  Pointer<$ffi_1.Utf8>,
+                  int,
+                  int,
+                );
+      },
     },
     methods: {
       'setResetOnError': (visitor, target, positional, named, typeArgs) {
@@ -759,6 +1227,15 @@ BridgedClass _createSecureBindingsBridge() {
       'deleteAll': '_NoArgDart get deleteAll',
       'containsKey': '_ContainsDart get containsKey',
       'readAll': '_ReadAllDart get readAll',
+      'deleteStatus': '_ContainsDart get deleteStatus',
+      'deleteAllStatus': '_StatusDart get deleteAllStatus',
+      'lastError': '_ReadAllDart get lastError',
+      'iosWrite': '_IosWriteDart get iosWrite',
+      'iosRead': '_IosReadDart get iosRead',
+      'iosDelete': '_IosDeleteDart get iosDelete',
+      'iosDeleteAll': '_IosDeleteAllDart get iosDeleteAll',
+      'iosContainsKey': '_IosContainsDart get iosContainsKey',
+      'iosReadAll': '_IosReadAllDart get iosReadAll',
     },
     setterSignatures: {
       'read': 'set read(dynamic value)',
@@ -767,6 +1244,15 @@ BridgedClass _createSecureBindingsBridge() {
       'deleteAll': 'set deleteAll(dynamic value)',
       'containsKey': 'set containsKey(dynamic value)',
       'readAll': 'set readAll(dynamic value)',
+      'deleteStatus': 'set deleteStatus(dynamic value)',
+      'deleteAllStatus': 'set deleteAllStatus(dynamic value)',
+      'lastError': 'set lastError(dynamic value)',
+      'iosWrite': 'set iosWrite(dynamic value)',
+      'iosRead': 'set iosRead(dynamic value)',
+      'iosDelete': 'set iosDelete(dynamic value)',
+      'iosDeleteAll': 'set iosDeleteAll(dynamic value)',
+      'iosContainsKey': 'set iosContainsKey(dynamic value)',
+      'iosReadAll': 'set iosReadAll(dynamic value)',
     },
     staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
     staticGetterSignatures: {'instance': 'SecureBindings get instance'},
