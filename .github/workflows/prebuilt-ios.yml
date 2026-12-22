@@ -274,7 +274,13 @@ jobs:
           dn build ios --release --no-codesign --build-number "${GITHUB_RUN_ID}" 2>&1 | tee release-build.log
           elapsed="$(( $(date +%s) - start_ts ))"
           echo "Device release build with prebuilt pods finished in ${elapsed}s"
-          grep -q "\[dngo\] Using .* prebuilt iOS pod" release-build.log
+          prebuilt_count="$(grep -c '\.prebuilt_pods/current/' ios/Podfile.lock || true)"
+          echo "Prebuilt pods mounted in ios/Podfile.lock: ${prebuilt_count}"
+          test "$prebuilt_count" -ge 20
+          grep -q '\.prebuilt_pods/current/lottie-ios' ios/Podfile.lock
+          grep -q '\.prebuilt_pods/current/FlexLayout' ios/Podfile.lock
+          grep -q '\.prebuilt_pods/current/FirebaseCore' ios/Podfile.lock
+          grep -q '\.prebuilt_pods/current/GoogleSignIn' ios/Podfile.lock
           test -d build/ios/iphoneos/Runner.app
 
       - name: Clean build iOS debug (simulator) using prebuilt pods
