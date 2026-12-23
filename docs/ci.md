@@ -650,3 +650,10 @@ The same secrets as the iOS and Android workflows.
 | `ANDROID_KEY_PASSWORD` | Key password. |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Play service account JSON. Required when the release uploads the AAB. |
 
+
+## Firebase push notifications
+
+Add these repository secrets (base64 of the file, e.g. `base64 -w0 google-services.json`):
+
+- `GOOGLE_SERVICES_JSON_BASE64`: Android app `com.beatcodestudio.dngo`
+- `GOOGLE_SERVICE_INFO_PLIST_BASE64`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)

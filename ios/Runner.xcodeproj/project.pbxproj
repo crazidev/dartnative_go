@@ -524,7 +524,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -552,7 +552,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -582,7 +582,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -725,7 +725,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -754,7 +754,7 @@
 					"-weak_framework",
 					AppIntents,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -782,7 +782,7 @@
 					"-Wl,-U,_$s10AppIntents0A6IntentP23allowedExecutionTargetsAA0ceF0VvgZTq",
 					"-Wl,-U,_$s10AppIntents0A6IntentPAAE23allowedExecutionTargetsAA0ceF0VvgZ",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dngo.Widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.beatcodestudio.dartnativego.Widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

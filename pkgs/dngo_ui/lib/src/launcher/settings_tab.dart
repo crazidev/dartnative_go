@@ -4,6 +4,7 @@ import 'package:dngo_api/host_api.dart';
 import '../devtool/agentic_control_section.dart';
 import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
+import 'push_notification_section.dart';
 
 /// Settings tab for [HostLauncher].
 ///
@@ -349,6 +350,8 @@ class HostSettingsTab extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
+
+          PushNotificationSection(theme: theme),
 
           // ── ABOUT ─────────────────────────────────────────────────────────
           _sectionHeader('ABOUT', theme),

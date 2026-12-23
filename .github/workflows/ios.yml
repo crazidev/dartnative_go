@@ -317,6 +317,18 @@ jobs:
           esac
           dn --version
 
+      - name: Write GoogleService-Info.plist
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST_BASE64 is not set; push notifications will not work in this build."
+          else
+            mkdir -p "$(dirname ios/Runner/GoogleService-Info.plist)"
+            printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist
+          fi
+
       # The license key is compiled into the app. Without it a build still
       # succeeds but shows the license screen on device, so release builds
       # refuse to continue. Fork PRs cannot see secrets, so they only warn.
