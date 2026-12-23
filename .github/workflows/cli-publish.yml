@@ -57,7 +57,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
 
 jobs:

@@ -885,12 +885,24 @@ void registerAstAssetAwareBridges(
       'isPlaying': (visitor, target) => D4
           .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
           .isPlaying,
+      'durationMs': (visitor, target) => D4
+          .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
+          .durationMs,
       'duration': (visitor, target) => D4
           .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
           .duration,
+      'positionMs': (visitor, target) => D4
+          .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
+          .positionMs,
       'position': (visitor, target) => D4
           .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
           .position,
+      'isNowPlaying': (visitor, target) => D4
+          .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
+          .isNowPlaying,
+      'remoteCommands': (visitor, target) => D4
+          .validateTarget<dn_audio.AudioPlayer>(target, 'AudioPlayer')
+          .remoteCommands,
     },
     setters: {
       'positionUpdateInterval': (visitor, target, value) =>
@@ -1037,6 +1049,29 @@ void registerAstAssetAwareBridges(
           'setLooping',
         );
         t.setLooping(loop);
+        return null;
+      },
+      'setNowPlaying': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<dn_audio.AudioPlayer>(
+          target,
+          'AudioPlayer',
+        );
+        D4.requireMinArgs(positional, 1, 'setNowPlaying');
+        final info = D4.getRequiredArg<dn_audio.AudioNowPlayingInfo>(
+          positional,
+          0,
+          'info',
+          'setNowPlaying',
+        );
+        t.setNowPlaying(info);
+        return null;
+      },
+      'clearNowPlaying': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<dn_audio.AudioPlayer>(
+          target,
+          'AudioPlayer',
+        );
+        t.clearNowPlaying();
         return null;
       },
       'dispose': (visitor, target, positional, named, typeArgs) {

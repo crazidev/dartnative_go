@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 2 files
-// Generated: 2026-11-16T04:51:27.042619 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-22T00:36:15.755831 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -8,7 +8,7 @@ import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 
-import 'package:dartnative_background/src/options.dart'
+import 'package:dartnative_background/dartnative_background.dart'
     as $dartnative_background_1;
 import 'package:dartnative_background/src/task_manager.dart'
     as $dartnative_background_2;
@@ -21,10 +21,7 @@ class DartnativeBackgroundBridge {
   /// [bridgeClassTypes] for lazy registration (Step #17); this remains
   /// for diagnostics and callers that need the full list.
   static List<BridgedClass> bridgeClasses() {
-    return [
-      _createConstraintsBridge(),
-      _createTaskManagerBridge(),
-    ];
+    return [_createConstraintsBridge(), _createTaskManagerBridge()];
   }
 
   /// Returns deferred factory thunks keyed by class name.
@@ -84,9 +81,7 @@ class DartnativeBackgroundBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'BackgroundTaskHandler',
-    ];
+    return ['BackgroundTaskHandler'];
   }
 
   /// Returns all bridged enum definitions.
@@ -176,8 +171,25 @@ class DartnativeBackgroundBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -185,6 +197,7 @@ class DartnativeBackgroundBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -203,6 +216,7 @@ class DartnativeBackgroundBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -212,7 +226,10 @@ class DartnativeBackgroundBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -662,9 +679,7 @@ BridgedClass _createTaskManagerBridge() {
       'iOSBackgroundProcessingTask': (visitor) =>
           $dartnative_background_2.TaskManager.iOSBackgroundProcessingTask,
     },
-    constructorSignatures: {
-      '': 'factory TaskManager()',
-    },
+    constructorSignatures: {'': 'factory TaskManager()'},
     methodSignatures: {
       'loadSymbols': 'void loadSymbols()',
       'executeTask': 'void executeTask(BackgroundTaskHandler backgroundTask)',
