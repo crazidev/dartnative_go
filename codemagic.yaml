@@ -14,7 +14,16 @@
 #
 # `dn build ios --no-codesign` produces the .app; the "Sign" script then signs
 # the widgets extension and the app with the profiles Codemagic fetched, the
-# same way .github/workflows/ios-appstore.yml does.
+# same way .github/workflows/ios-resign.yml re-signs an existing IPA.
+#
+# Caching: Codemagic keeps one unkeyed cache per workflow (10 GB on team
+# plans, 14-day expiry), so the paths below mirror the keyed caches in
+# ios.yml — DartNative SDK + engine, pub packages, CocoaPods specs and
+# installed pods. The build/ tree itself is deliberately not cached: an
+# unkeyed cache would serve a stale .app after an SDK/Xcode change, and
+# `dn build` recompiles only what changed. When DN_RELEASE is bumped,
+# clear the workflow cache in the Codemagic UI (Caching tab) so no stale
+# engine artifacts survive into the next build.
 
 workflows:
   ios-appstore:
@@ -57,9 +66,24 @@ workflows:
 
     cache:
       cache_paths:
+        # DartNative SDK root: the dn tool plus the engine artifacts it
+        # precaches (~900 MB). `dn use $DN_RELEASE` re-selects the pinned
+        # release on a restored cache, so a hit still lands on DN_RELEASE.
         - $HOME/zero
+        # Resolved pub packages.
         - $HOME/.pub-cache
+        # CocoaPods spec metadata and the sources it downloads.
+        - $HOME/.cocoapods
         - $HOME/Library/Caches/CocoaPods
+        # Swift Package Manager global cache, for any SPM-based pods.
+        - $HOME/Library/Caches/org.swift.swiftpm
+        # Xcode 26+ compilation cache (reused when present on the image).
+        - $HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+        # Installed pods plus the fingerprint `dn build` writes: when the
+        # fingerprint still matches, `dn build` skips `pod install`.
+        - $CM_BUILD_DIR/ios/Pods
+        - $CM_BUILD_DIR/ios/.symlinks
+        - $CM_BUILD_DIR/build/ios/pod_inputs.fingerprint
 
     scripts:
       - name: Install the DartNative SDK
@@ -70,6 +94,17 @@ workflows:
           fi
           export PATH="$HOME/zero/bin:$PATH"
           dn use "$DN_RELEASE"
+          # Fail loudly rather than build with an unintended release (the
+          # tarball is always `latest`, so the pin is applied explicitly).
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'" >&2
+              dn releases >&2
+              exit 1
+              ;;
+          esac
           dn --version
           if [ -n "${DN_LICENSE_KEY:-}" ]; then
             dn config --license-key "$DN_LICENSE_KEY"
@@ -84,7 +119,7 @@ workflows:
             echo "GOOGLE_SERVICE_INFO_PLIST is not set; push will not work" >&2
           else
             case "$GOOGLE_SERVICE_INFO_PLIST" in
-              "<"*) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > ios/Runner/GoogleService-Info.plist ;;
+              "{"*|"<"*) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > ios/Runner/GoogleService-Info.plist ;; # raw JSON / plist
               *) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
             esac
           fi
@@ -93,6 +128,12 @@ workflows:
         script: |
           set -euo pipefail
           export PATH="$HOME/zero/bin:$PATH"
+          # `pod install` is skipped only when Podfile.lock is not older
+          # than Podfile. A fresh checkout (or a restored pod cache) makes
+          # their mtimes arbitrary, so align them like ios.yml does.
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
           dn pub get
           dn precache --ios
 
@@ -116,6 +157,31 @@ workflows:
           test -d "$app"
           identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
           test -n "$identity" || { echo "No signing identity" >&2; exit 1; }
+
+          # App Store Connect requires every orientation on iPad for
+          # multitasking (ITMS-90474). The repo plist and prebuild already
+          # declare all four under ~ipad; patch defensively in case the
+          # build regenerated the plist from a stale template. Runs before
+          # signing so the edit is covered by the signature below.
+          python3 - "$app/Info.plist" <<'PY'
+          import plistlib, sys
+          path = sys.argv[1]
+          with open(path, "rb") as f:
+              data = plistlib.load(f)
+          all_orientations = [
+              "UIInterfaceOrientationPortrait",
+              "UIInterfaceOrientationPortraitUpsideDown",
+              "UIInterfaceOrientationLandscapeLeft",
+              "UIInterfaceOrientationLandscapeRight",
+          ]
+          if "UISupportedInterfaceOrientations" in data:
+              data["UISupportedInterfaceOrientations~ipad"] = all_orientations
+              with open(path, "wb") as f:
+                  plistlib.dump(data, f)
+          ipad = data.get("UISupportedInterfaceOrientations~ipad", [])
+          assert set(ipad) == set(all_orientations), ipad
+          print(f"iPad orientations: {ipad}")
+          PY
 
           prep() { # <profile-path> <prefix>
             security cms -D -i "$1" > "/tmp/$2.plist"
