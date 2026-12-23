@@ -657,3 +657,12 @@ Add these repository secrets (paste the raw file contents, or base64 of it):
 
 - `GOOGLE_SERVICES_JSON`: Android app `com.beatcodestudio.dngo`
 - `GOOGLE_SERVICE_INFO_PLIST`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
+
+### Re-signing an existing IPA (`ios-resign.yml`)
+
+Downloads an IPA from a GitHub Release asset (`source=release`, tag and glob
+configurable) or from an earlier run's artifact (`source=artifact`, `run_id`
+and optional `artifact_name`), rewrites the bundle ids to the ones in the
+provisioning profiles, re-signs it and uploads it to App Store Connect. It uses
+the same secrets as `ios-appstore.yml`. Set `build_number` when the IPA's build
+number was already uploaded.
