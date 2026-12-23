@@ -1,21 +1,26 @@
 name: iOS re-sign & upload
 
-# Re-signs an IPA that ios.yml already built and uploads it to App Store
-# Connect, without rebuilding the app.
+# Re-signs an IPA that ios.yml already built, without rebuilding the app.
+# A full Xcode build is ~20 minutes; this takes a few.
 #
-# Usage: Actions -> "iOS re-sign & upload" -> Run workflow. Leave
-# `source: artifact` and paste the run id of the iOS build into `run_id`
-# (the number at the end of that run's URL, e.g.
-# https://github.com/crazidev/dartnative_go/actions/runs/12345678901).
-# The workflow downloads that run's `dngo-ipa-*` artifact, rewrites the
-# bundle ids to the ones in the provisioning profiles, patches the iPad
-# orientations (ASC requires all four for iPad multitasking, ITMS-90474;
-# IPAs built before that fix do not declare upside-down on iPad), signs
-# with the App Store distribution certificate and uploads the result
-# with altool. A full Xcode build is ~20 minutes; this takes a few.
+# Usage: Actions -> "iOS re-sign & upload" -> Run workflow.
+#   * `run_id` accepts a full Actions run URL, a run id, or a run number
+#     (e.g. https://github.com/crazidev/dartnative_go/actions/runs/12345678901,
+#     12345678901, or 42). The run's `dngo-ipa-*` artifact is downloaded.
+#     `source: release` instead takes an IPA from a GitHub Release.
+#   * `mode: app_store` (default) signs with the App Store profiles and
+#     uploads to App Store Connect with altool, then (with
+#     `submit_to_testflight`) waits for Apple to finish processing and
+#     assigns the build to the internal TestFlight group via the ASC API;
+#     `submit_beta_review` additionally submits it for external beta
+#     review.
+#   * `mode: ad_hoc` signs with the Ad Hoc profiles, attaches the IPA to
+#     the run as an artifact, and uploads nothing to Apple — for direct
+#     installs on registered devices.
 #
-# `source: release` instead downloads an IPA from a GitHub Release
-# (the unsigned asset `release.yml` attaches).
+# Either way the bundle ids are rewritten to the profiles' ids and the
+# iPad orientations are patched to all four (ASC requires them for iPad
+# multitasking, ITMS-90474; IPAs built before that fix omit upside-down).
 #
 # See the secrets list in docs/ci.md ("Re-signing an existing IPA").
 
@@ -31,7 +36,7 @@ on:
           - artifact
           - release
       run_id:
-        description: "Run id of the iOS build (Actions run URL). Required for source=artifact."
+        description: "Previous iOS run: paste its Actions URL, run id, or run number. Required for source=artifact."
         required: false
         type: string
         default: ""
@@ -55,6 +60,24 @@ on:
         required: false
         type: string
         default: ""
+      mode:
+        description: app_store uploads to App Store Connect; ad_hoc only re-signs and attaches the IPA to the run
+        required: true
+        default: app_store
+        type: choice
+        options:
+          - app_store
+          - ad_hoc
+      submit_to_testflight:
+        description: "App Store mode: assign the uploaded build to the internal TestFlight group"
+        required: false
+        default: true
+        type: boolean
+      submit_beta_review:
+        description: "Also submit the build for external TestFlight beta review (requires submit_to_testflight)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -66,70 +89,115 @@ concurrency:
 
 jobs:
   resign:
-    name: Re-sign IPA and upload to App Store Connect
+    name: Re-sign IPA (${{ inputs.mode == 'ad_hoc' && 'ad hoc, no upload' || 'App Store + TestFlight' }})
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     # Job-level so the check step can test the values (`secrets` is not a
     # valid context in `if:`). Empty when a secret is not configured.
     env:
       SOURCE: ${{ inputs.source }}
-      RUN_ID: ${{ inputs.run_id }}
+      RUN_REF: ${{ inputs.run_id }}
       ARTIFACT_NAME: ${{ inputs.artifact_name }}
       RELEASE_TAG: ${{ inputs.tag }}
       IPA_GLOB: ${{ inputs.ipa_glob }}
       BUILD_NUMBER_OVERRIDE: ${{ inputs.build_number }}
+      MODE: ${{ inputs.mode }}
+      SUBMIT_TESTFLIGHT: ${{ inputs.submit_to_testflight }}
+      SUBMIT_BETA_REVIEW: ${{ inputs.submit_beta_review }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       IOS_DISTRIBUTION_CERT_P12: ${{ secrets.IOS_DISTRIBUTION_CERT_P12 }}
       IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
       IOS_APPSTORE_PROFILE_APP: ${{ secrets.IOS_APPSTORE_PROFILE_APP }}
       IOS_APPSTORE_PROFILE_WIDGETS: ${{ secrets.IOS_APPSTORE_PROFILE_WIDGETS }}
+      IOS_ADHOC_PROFILE_APP: ${{ secrets.IOS_ADHOC_PROFILE_APP }}
+      IOS_ADHOC_PROFILE_WIDGETS: ${{ secrets.IOS_ADHOC_PROFILE_WIDGETS }}
       ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
       ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
       ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
 
     steps:
       # Fail in seconds, naming the missing secret, instead of after a
-      # download and a keychain dance.
+      # download and a keychain dance. Which secrets are required depends
+      # on the mode: ad hoc never talks to Apple, so it needs no ASC key.
       - name: Check inputs and secrets
         run: |
           set -euo pipefail
           missing=()
-          for name in IOS_DISTRIBUTION_CERT_P12 IOS_DISTRIBUTION_CERT_PASSWORD \
-                      IOS_APPSTORE_PROFILE_APP IOS_APPSTORE_PROFILE_WIDGETS \
-                      ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8; do
+          required=(IOS_DISTRIBUTION_CERT_P12 IOS_DISTRIBUTION_CERT_PASSWORD)
+          if [ "$MODE" = "ad_hoc" ]; then
+            required+=(IOS_ADHOC_PROFILE_APP IOS_ADHOC_PROFILE_WIDGETS)
+          else
+            required+=(IOS_APPSTORE_PROFILE_APP IOS_APPSTORE_PROFILE_WIDGETS \
+                       ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8)
+          fi
+          for name in "${required[@]}"; do
             if [ -z "${!name:-}" ]; then
               missing+=("$name")
             fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::Missing repository secrets: ${missing[*]} (see docs/ci.md, 'Re-signing an existing IPA')."
+            echo "::error::Missing repository secrets for mode=$MODE: ${missing[*]} (see docs/ci.md, 'Re-signing an existing IPA')."
             exit 1
           fi
 
           case "$SOURCE" in
             artifact)
-              if [ -z "${RUN_ID:-}" ]; then
-                echo "::error::source=artifact needs run_id: paste the run id from the iOS build's Actions URL."
-                exit 1
-              fi
-              if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then
-                echo "::error::run_id '$RUN_ID' is not numeric. Use the id at the end of the run URL, not the run number."
+              if [ -z "${RUN_REF:-}" ]; then
+                echo "::error::source=artifact needs run_id: paste the previous run's Actions URL, run id, or run number."
                 exit 1
               fi
               ;;
             release) ;;
             *) echo "::error::Unknown source '$SOURCE'."; exit 1 ;;
           esac
+          case "$MODE" in
+            app_store|ad_hoc) ;;
+            *) echo "::error::Unknown mode '$MODE'."; exit 1 ;;
+          esac
 
+      # run_id accepts three forms, because the URL is what people copy:
+      # a full run URL, the numeric run id at its end, or the short run
+      # number shown in the runs list. A pasted URL's id is extracted; a
+      # bare number is tried as a run id first and resolved through the
+      # run list as a run number when no such id exists.
       - name: Download the unsigned IPA
         id: download
         run: |
           set -euo pipefail
           mkdir -p downloaded
 
+          resolve_run_id() { # <url|id|number> -> run id on stdout
+            local ref="$1" candidate
+            if [[ "$ref" =~ /runs/([0-9]+) ]]; then
+              candidate="${BASH_REMATCH[1]}"
+            elif [[ "$ref" =~ ^[0-9]+$ ]]; then
+              candidate="$ref"
+            else
+              echo "::error::run_id '$ref' is not a run URL, id, or number (e.g. https://github.com/$REPO/actions/runs/12345678901)." >&2
+              return 1
+            fi
+            if gh api "repos/$REPO/actions/runs/$candidate" --jq .id >/dev/null 2>&1; then
+              echo "$candidate"
+              return 0
+            fi
+            # Not a run id: treat it as a run number and resolve it.
+            local resolved
+            resolved="$(gh api "repos/$REPO/actions/runs?per_page=100" \
+              --jq ".workflow_runs[]|select(.run_number==$candidate)|.id" | head -1)"
+            if [ -n "$resolved" ]; then
+              echo "Resolved run number $candidate to run id $resolved" >&2
+              echo "$resolved"
+              return 0
+            fi
+            echo "::error::No run with id or run number $candidate found in $REPO. Paste the run's full Actions URL instead." >&2
+            return 1
+          }
+
           if [ "$SOURCE" = "artifact" ]; then
+            RUN_ID="$(resolve_run_id "$RUN_REF")"
+            echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
             if [ -n "${ARTIFACT_NAME:-}" ]; then
               id="$(gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
                 --jq ".artifacts[]|select(.expired==false and .name==\"$ARTIFACT_NAME\")|.id" | head -1)"
@@ -138,7 +206,7 @@ jobs:
                 --jq '.artifacts[]|select(.expired==false and ((.name|startswith("dngo-ipa-")) or (.name|startswith("dngo-unsigned-ipa-"))))|.id' | head -1)"
             fi
             if [ -z "${id:-}" ]; then
-              echo "::error::No IPA artifact found on run $RUN_ID (looked for ${ARTIFACT_NAME:-dngo-ipa-*}). Check the run id."
+              echo "::error::No IPA artifact found on run $RUN_ID (looked for ${ARTIFACT_NAME:-dngo-ipa-*}). Is that the iOS build run?"
               exit 1
             fi
             echo "Downloading artifact $id from run $RUN_ID"
@@ -166,7 +234,8 @@ jobs:
 
       # Secrets may be pasted raw (plist/XML, PEM) or base64, matching the
       # Firebase secrets in ios.yml. Binary files (.p12, .mobileprovision
-      # CMS blobs) arrive base64 and fall through to the decoder.
+      # CMS blobs) arrive base64 and fall through to the decoder. The
+      # profile pair is picked by mode: app_store vs ad_hoc.
       - name: Write signing files and import the certificate
         id: profiles
         run: |
@@ -178,11 +247,19 @@ jobs:
             esac
           }
 
+          if [ "$MODE" = "ad_hoc" ]; then
+            app_profile_secret="$IOS_ADHOC_PROFILE_APP"
+            widgets_profile_secret="$IOS_ADHOC_PROFILE_WIDGETS"
+          else
+            app_profile_secret="$IOS_APPSTORE_PROFILE_APP"
+            widgets_profile_secret="$IOS_APPSTORE_PROFILE_WIDGETS"
+          fi
+
           tmp="$RUNNER_TEMP/signing"
           mkdir -p "$tmp"
           write_secret "$tmp/distribution.p12" "$IOS_DISTRIBUTION_CERT_P12"
-          write_secret "$tmp/app.mobileprovision" "$IOS_APPSTORE_PROFILE_APP"
-          write_secret "$tmp/widgets.mobileprovision" "$IOS_APPSTORE_PROFILE_WIDGETS"
+          write_secret "$tmp/app.mobileprovision" "$app_profile_secret"
+          write_secret "$tmp/widgets.mobileprovision" "$widgets_profile_secret"
 
           keychain="$tmp/appstore.keychain-db"
           keychain_password="ios-resign-$GITHUB_RUN_ID"
@@ -212,7 +289,7 @@ jobs:
               "$tmp/$2-profile.plist")"
             app_id="${app_id#*.}" # strip the <TEAMID>. prefix
             if [ -z "$app_id" ] || [[ "$app_id" == *"*"* ]]; then
-              echo "::error::Profile $1 has no concrete application-identifier ('$app_id'). Use an App Store profile for one explicit bundle id, not a wildcard."
+              echo "::error::Profile $1 has no concrete application-identifier ('$app_id'). Use a $MODE profile for one explicit bundle id, not a wildcard."
               exit 1
             fi
             echo "$2_id=$app_id" >> "$GITHUB_OUTPUT"
@@ -358,15 +435,17 @@ jobs:
       - name: Upload signed IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dngo-appstore-${{ github.run_id }}
+          name: dngo-signed-${{ inputs.mode }}-${{ github.run_id }}
           path: ${{ steps.package.outputs.ipa }}
           if-no-files-found: error
           retention-days: 14
 
       # altool finds the key at ~/.private_keys/AuthKey_<id>.p8 by
       # default; writing it there (0600) keeps the upload command to the
-      # documented --apiKey/--apiIssuer pair.
+      # documented --apiKey/--apiIssuer pair. Skipped in ad hoc mode:
+      # nothing is uploaded to Apple there.
       - name: Upload to App Store Connect
+        if: ${{ inputs.mode == 'app_store' }}
         env:
           IPA: ${{ steps.package.outputs.ipa }}
           APP: ${{ steps.patch.outputs.app }}
@@ -385,10 +464,153 @@ jobs:
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
 
+      # altool only uploads; TestFlight assignment needs the ASC API.
+      # The ES256 JWT is signed with openssl (present on the runner) and
+      # the DER signature is converted to the raw R||S form JWT needs —
+      # no extra Python packages. Processing is async, so the build is
+      # polled (matching marketing version + build number) for up to
+      # ~10 minutes before assigning it to the internal beta group.
+      # The uploaded build itself is unaffected if this step fails.
+      - name: Submit build to TestFlight
+        if: ${{ inputs.mode == 'app_store' && inputs.submit_to_testflight }}
+        env:
+          APP: ${{ steps.patch.outputs.app }}
+          APP_BUNDLE_ID: ${{ steps.profiles.outputs.app_id }}
+        run: |
+          set -euo pipefail
+          APP_BUNDLE_ID="$APP_BUNDLE_ID" \
+          MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" \
+          BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" \
+          KEY_PATH="$HOME/.private_keys/AuthKey_$ASC_API_KEY_ID.p8" \
+          SUBMIT_BETA_REVIEW="$SUBMIT_BETA_REVIEW" \
+          python3 - <<'PY'
+          import base64, json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+
+          def b64url(data):
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+          def der_to_raw(der):
+              # SEQUENCE of two INTEGERs (r, s) -> 64-byte R||S.
+              assert der[0] == 0x30
+              i = 1
+              length = der[i]; i += 1
+              if length & 0x80:
+                  n = length & 0x7F
+                  length = int.from_bytes(der[i:i+n], "big"); i += n
+              parts = []
+              for _ in range(2):
+                  assert der[i] == 0x02; i += 1
+                  ln = der[i]; i += 1
+                  if ln & 0x80:
+                      n = ln & 0x7F
+                      ln = int.from_bytes(der[i:i+n], "big"); i += n
+                  parts.append(der[i:i+ln].lstrip(b"\x00").rjust(32, b"\x00"))
+                  i += ln
+              return b"".join(parts)
+
+          now = int(time.time())
+          header = b64url(json.dumps({"alg": "ES256", "kid": os.environ["ASC_API_KEY_ID"], "typ": "JWT"}, separators=(",", ":")).encode())
+          payload = b64url(json.dumps({"iss": os.environ["ASC_API_ISSUER_ID"], "iat": now, "exp": now + 1200}, separators=(",", ":")).encode())
+          unsigned = f"{header}.{payload}".encode()
+          der = subprocess.check_output(
+              ["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_PATH"]],
+              input=unsigned)
+          token = unsigned.decode() + "." + b64url(der_to_raw(der))
+          API = "https://api.appstoreconnect.apple.com/v1"
+
+          def call(method, path, body=None):
+              req = urllib.request.Request(API + path, method=method)
+              req.add_header("Authorization", f"Bearer {token}")
+              req.add_header("Accept", "application/json")
+              data = None
+              if body is not None:
+                  data = json.dumps(body).encode()
+                  req.add_header("Content-Type", "application/vnd.api+json")
+              try:
+                  with urllib.request.urlopen(req, data=data, timeout=60) as resp:
+                      text = resp.read().decode()
+                      return resp.status, (json.loads(text) if text else {})
+              except urllib.error.HTTPError as e:
+                  return e.code, json.loads(e.read().decode() or "{}")
+
+          bundle_id = os.environ["APP_BUNDLE_ID"]
+          marketing = os.environ["MARKETING_VERSION"]
+          build_no = os.environ["BUILD_VERSION"]
+
+          status, apps = call("GET", "/apps?" + urllib.parse.urlencode({"filter[bundleId]": bundle_id}))
+          if status != 200 or not apps.get("data"):
+              print(f"::error::ASC API: no app found for bundle id {bundle_id} (HTTP {status}): {json.dumps(apps)[:400]}")
+              sys.exit(1)
+          app_id = apps["data"][0]["id"]
+          print(f"App {bundle_id}: {app_id}")
+
+          build_id = None
+          for attempt in range(20):
+              status, builds = call("GET", "/builds?" + urllib.parse.urlencode({
+                  "filter[app]": app_id, "filter[version]": build_no,
+                  "include": "preReleaseVersion", "limit": "20"}))
+              if status == 200:
+                  prereleases = {p["id"]: p["attributes"].get("version") for p in builds.get("included", [])
+                                 if p.get("type") == "preReleaseVersions"}
+                  for b in builds.get("data", []):
+                      rel = b.get("relationships", {}).get("preReleaseVersion", {}).get("data", {})
+                      if prereleases.get(rel.get("id")) in (None, marketing) and b["attributes"].get("version") == build_no:
+                          build_id = b["id"]
+                          break
+              if build_id:
+                  break
+              print(f"Build {marketing} ({build_no}) not processed yet (attempt {attempt + 1}/20), waiting 30s...")
+              time.sleep(30)
+          if not build_id:
+              print(f"::error::Build {marketing} build {build_no} never appeared in App Store Connect. The upload succeeded; check TestFlight processing in ASC before re-running.")
+              sys.exit(1)
+          print(f"Build id: {build_id}")
+
+          status, groups = call("GET", f"/apps/{app_id}/betaGroups?" + urllib.parse.urlencode({"filter[isInternalGroup]": "true", "limit": "20"}))
+          internal = [g for g in groups.get("data", []) if g["attributes"].get("isInternalGroup")] if status == 200 else []
+          if not internal:
+              print("::warning::No internal TestFlight group found; create one in ASC (TestFlight > Groups) and assign the build there. Upload itself succeeded.")
+              sys.exit(0)
+          group = internal[0]
+          print(f"Internal group: {group['attributes'].get('name')} ({group['id']})")
+
+          status, resp = call("POST", "/betaGroupBuilds", {
+              "data": {"type": "betaGroupBuilds", "relationships": {
+                  "builds": {"data": [{"type": "builds", "id": build_id}]},
+                  "betaGroups": {"data": [{"type": "betaGroups", "id": group["id"]}]}}}})
+          if status not in (200, 201, 204):
+              print(f"::warning::Assigning the build to the internal group failed (HTTP {status}): {json.dumps(resp)[:400]}. The build is uploaded; assign it in ASC manually.")
+              sys.exit(0)
+          print("Build assigned to the internal TestFlight group.")
+
+          if os.environ.get("SUBMIT_BETA_REVIEW") == "true":
+              status, resp = call("POST", "/betaSubmissions", {
+                  "data": {"type": "betaSubmissions", "relationships": {
+                      "build": {"data": {"type": "builds", "id": build_id}}}}})
+              if status not in (200, 201, 204):
+                  print(f"::error::Submitting for external beta review failed (HTTP {status}): {json.dumps(resp)[:600]}. The build is uploaded and in internal testing; submit it from ASC (TestFlight > External Testing).")
+                  sys.exit(1)
+              print("Submitted for external beta review.")
+          PY
+
+      - name: Summary
+        if: always()
+        env:
+          APP: ${{ steps.patch.outputs.app }}
+          IPA: ${{ steps.package.outputs.ipa }}
+        run: |
           {
-            echo "### App Store Connect"
+            echo "### iOS re-sign & upload"
             echo ""
-            echo "Uploaded \`$(basename "$IPA")\` ($version build $build)."
-            echo ""
-            echo "Processing is async: the build appears in App Store Connect → TestFlight once Apple finishes processing (usually a few minutes)."
+            if [ -n "${IPA:-}" ] && [ -f "${IPA:-}" ]; then
+              version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" 2>/dev/null || echo '?')"
+              build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist" 2>/dev/null || echo '?')"
+              echo "Signed IPA: \`$(basename "$IPA")\` ($version build $build), mode \`$MODE\`."
+            else
+              echo "No signed IPA was produced (mode \`$MODE\`)."
+            fi
+            case "$MODE" in
+              ad_hoc) echo "Ad hoc: nothing was uploaded to Apple. Download the \`dngo-signed-ad_hoc-*\` artifact above and install it on a registered device." ;;
+              app_store) echo "App Store: the build was uploaded to App Store Connect$( [ "$SUBMIT_TESTFLIGHT" = "true" ] && echo ' and submitted to TestFlight internal testing' )." ;;
+            esac
           } >> "$GITHUB_STEP_SUMMARY"

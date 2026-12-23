@@ -672,10 +672,13 @@ Usage: Actions → **iOS re-sign & upload** → Run workflow.
 | Input | Meaning |
 | :--- | :--- |
 | `source` | `artifact` (default) or `release`. |
-| `run_id` | For `artifact`: paste the id from the iOS build's Actions run URL (`…/actions/runs/<id>`). The run's `dngo-ipa-*` artifact is downloaded. |
+| `run_id` | For `artifact`: paste the previous iOS run's Actions URL, its run id, or its run number — all three are accepted and resolved to the run id. The run's `dngo-ipa-*` artifact is downloaded. |
 | `artifact_name` | Optional exact artifact name; empty picks the run's `dngo-ipa-*` artifact. |
 | `tag`, `ipa_glob` | For `release`: the Release tag (empty = latest) and asset pattern (default `*.ipa`). |
 | `build_number` | Overrides `CFBundleVersion`. Set it when that build number was already uploaded, since App Store Connect rejects duplicates. |
+| `mode` | `app_store` (default): sign with the App Store profiles and upload to App Store Connect. `ad_hoc`: sign with the Ad Hoc profiles, attach the IPA to the run as an artifact, upload nothing to Apple. |
+| `submit_to_testflight` | App Store mode only (default on): after `altool` uploads, wait for Apple to finish processing and assign the build to the internal TestFlight group via the ASC API. |
+| `submit_beta_review` | Also submit the build for external TestFlight beta review (default off). |
 
 Before signing it rewrites the bundle ids (app and widgets extension) to the
 ones in the provisioning profiles, and patches
@@ -683,12 +686,18 @@ ones in the provisioning profiles, and patches
 Connect requires them for iPad multitasking (ITMS-90474), and IPAs built
 before that fix omit upside-down on iPad. It then signs nested code first
 (extensions, frameworks, app last) with the entitlements from each profile,
-verifies the signature, keeps the signed IPA as a workflow artifact
-(`dngo-appstore-<run id>`) and uploads it. Upload is async on Apple's side:
-the build appears under TestFlight once processing finishes.
+verifies the signature and keeps the signed IPA as a workflow artifact
+(`dngo-signed-<mode>-<run id>`). In `app_store` mode it uploads with
+`altool`; upload processing is async on Apple's side, so the TestFlight step
+polls the ASC API for the processed build (matching marketing version and
+build number, up to ~10 minutes) and assigns it to the first internal beta
+group. In `ad_hoc` mode nothing is uploaded: download the artifact and
+install the IPA on a device registered in the Ad Hoc profiles.
 
 Secrets (`.p12`/`.mobileprovision`/`.p8` as base64, or raw where a text
-format applies; see the Firebase rows above for the accepted forms):
+format applies; see the Firebase rows above for the accepted forms). The
+ASC rows are required only in `app_store` mode, the Ad Hoc rows only in
+`ad_hoc` mode; the workflow fails fast naming whichever are missing:
 
 | Secret | Used for |
 | :--- | :--- |
@@ -696,6 +705,8 @@ format applies; see the Firebase rows above for the accepted forms):
 | `IOS_DISTRIBUTION_CERT_PASSWORD` | Password of that `.p12`. |
 | `IOS_APPSTORE_PROFILE_APP` | App Store provisioning profile for `com.beatcodestudio.dartnativego` (base64). |
 | `IOS_APPSTORE_PROFILE_WIDGETS` | App Store provisioning profile for `com.beatcodestudio.dartnativego.Widgets` (base64). |
-| `ASC_API_KEY_ID` | App Store Connect API key id. |
-| `ASC_API_ISSUER_ID` | App Store Connect API issuer id. |
-| `ASC_API_KEY_P8` | The API key's `.p8` private key (base64 or raw PEM). |
+| `IOS_ADHOC_PROFILE_APP` | Ad Hoc provisioning profile for `com.beatcodestudio.dartnativego` (base64). Only for `mode=ad_hoc`. |
+| `IOS_ADHOC_PROFILE_WIDGETS` | Ad Hoc provisioning profile for `com.beatcodestudio.dartnativego.Widgets` (base64). Only for `mode=ad_hoc`. |
+| `ASC_API_KEY_ID` | App Store Connect API key id. Only for `mode=app_store`. |
+| `ASC_API_ISSUER_ID` | App Store Connect API issuer id. Only for `mode=app_store`. |
+| `ASC_API_KEY_P8` | The API key's `.p8` private key (base64 or raw PEM). Only for `mode=app_store`. |
