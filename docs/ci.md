@@ -657,3 +657,25 @@ Add these repository secrets (paste the raw file contents, or base64 of it):
 
 - `GOOGLE_SERVICES_JSON`: Android app `com.beatcodestudio.dngo`
 - `GOOGLE_SERVICE_INFO_PLIST`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
+
+## iOS App Store signing and upload (`ios-appstore.yml`)
+
+Manual workflow: builds, signs with your Apple Distribution certificate and the
+provisioning profiles, and uploads to App Store Connect (TestFlight). Choose
+`ad-hoc` to get a signed ad-hoc IPA artifact instead.
+
+Secrets (binary files must be base64: `base64 -i file | pbcopy`):
+
+| Secret | Content |
+| --- | --- |
+| `IOS_DISTRIBUTION_CERT_P12_BASE64` | Apple Distribution certificate + private key (.p12), base64 |
+| `IOS_DISTRIBUTION_CERT_PASSWORD` | .p12 password |
+| `IOS_APPSTORE_PROFILE_APP_BASE64` | App Store profile for `com.beatcodestudio.dartnativego` |
+| `IOS_APPSTORE_PROFILE_WIDGETS_BASE64` | App Store profile for `com.beatcodestudio.dartnativego.Widgets` |
+| `IOS_ADHOC_PROFILE_APP_BASE64` / `IOS_ADHOC_PROFILE_WIDGETS_BASE64` | Ad-hoc profiles (only for `ad-hoc`) |
+| `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect API key ids |
+| `APP_STORE_CONNECT_API_KEY_P8` | Contents of `AuthKey_<id>.p8` (raw or base64) |
+
+The build number defaults to the run number and must be higher than the last
+upload; override it with the `build_number` input. The app record
+`com.beatcodestudio.dartnativego` must already exist in App Store Connect.

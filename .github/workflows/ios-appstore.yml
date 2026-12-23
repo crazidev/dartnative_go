@@ -1,0 +1,408 @@
+name: iOS App Store
+
+# Builds, signs and uploads the iOS app to App Store Connect (TestFlight), or
+# produces a signed ad-hoc IPA. Run it manually:
+#   Actions -> iOS App Store -> Run workflow.
+#
+# `dn build ios --no-codesign` produces the .app, then this workflow signs the
+# widgets extension and the app with the Apple Distribution certificate and
+# the provisioning profiles for the bundle ids, packages the IPA and uploads
+# it with an App Store Connect API key. See docs/ci.md for the secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      distribution:
+        description: Signing profile type
+        required: true
+        default: app-store
+        type: choice
+        options:
+          - app-store
+          - ad-hoc
+      upload:
+        description: Upload to App Store Connect (app-store only)
+        required: false
+        default: true
+        type: boolean
+      build_number:
+        description: CFBundleVersion (defaults to the run number; must be higher than the last upload)
+        required: false
+        type: string
+      marketing_version:
+        description: CFBundleShortVersionString (defaults to the pubspec version)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-appstore-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  DN_RELEASE: "1.10.1"
+  APP_BUNDLE_ID: com.beatcodestudio.dartnativego
+  WIDGETS_BUNDLE_ID: com.beatcodestudio.dartnativego.Widgets
+  DISTRIBUTION: ${{ inputs.distribution }}
+
+jobs:
+  build:
+    name: Build, sign and upload
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # A `workflow_run` build must check out the commit the tests ran on,
+          # not whatever `main` happens to point at by the time it starts.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      # `pubspec.yaml` points native_bottomsheet at `../dartnative_bottomsheet`.
+      # GitHub only checks out this repository, so clone the dependency next to
+      # it, then make sure its version is the one pubspec.lock was resolved
+      # against: a path dependency records only the version, so a drift between
+      # the branch and the lockfile would otherwise surface as a confusing pod
+      # error much later in the build.
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
+            exit 1
+          fi
+
+      # Cache keys have to be known before the caches are restored. The SDK
+      # sha256 is the identity of the published tool tarball; the
+      # native_bottomsheet commit is part of the pod inputs because the repo is
+      # cloned from its default branch rather than pinned.
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+          echo "DartNative SDK tarball: $sdk_sha"
+          echo "native_bottomsheet:     $bottomsheet_sha"
+          echo "Xcode:                  $xcode"
+
+      # `~/zero` is the SDK root: the dn tool, its bundled Dart SDK and the
+      # engine artifacts downloaded on first run (~900 MB). The key includes
+      # the pinned release, so a cache written while on another release is
+      # never reused as if it were this one. An exact hit skips the installer
+      # entirely; a restore-key hit (newer `latest` tarball) still reinstalls
+      # the tool but the installer keeps `bin/cache`, which is the expensive
+      # part, and `dn use` below puts it back on the pinned release.
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      # Resolved package tarballs. A new lockfile only adds to this cache, so
+      # restore-keys let a miss still reuse everything unchanged.
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      # CocoaPods spec metadata, used only when pod install actually runs.
+      - name: Cache CocoaPods specs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            dn-pods-specs-${{ runner.os }}-
+
+      # Installed pods plus the tool's pod fingerprint
+      # (build/ios/pod_inputs.fingerprint, written by `dn build`). When the
+      # fingerprint still matches, `dn build` skips `pod install` entirely.
+      # Every input the fingerprint hashes is in this key, so a stale entry can
+      # only cause a cache miss, never a wrong build.
+      - name: Cache installed pods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+
+      # The whole `build/` tree (not just `build/ios`): compiled pods,
+      # frameworks, .app bundles and intermediate objects, so a rebuild only
+      # recompiles what changed. Exported IPAs/zips are swept out before the
+      # cache is saved (see the cleanup step); the upload artifacts are the
+      # only place they live.
+      #
+      # The key carries the Xcode version: a build directory produced by a
+      # different toolchain is worse than none. `v2` marks the wider path.
+      - name: Cache iOS build products
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-${{ steps.cache-inputs.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-build-v2-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.xcode }}-
+
+      # `pod install` is skipped only when Podfile.lock is not older than
+      # Podfile. A fresh checkout makes their mtimes arbitrary, so align them.
+      - name: Normalize pod timestamps
+        run: |
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
+
+      # A full SDK cache hit needs no installer run at all; a partial hit keeps
+      # the engine cache while the installer swaps in the new tool. Either way
+      # `dn use` finishes the job: the tarball is always `latest`, so the
+      # pinned release is selected explicitly. It exits immediately when that
+      # release is already in use, so a cache hit stays fast.
+      - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+
+          # Fail loudly rather than build with an unintended release.
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
+
+      - name: Write GoogleService-Info.plist
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST is not set; push notifications will not work in this build."
+          else
+            mkdir -p "$(dirname ios/Runner/GoogleService-Info.plist)"
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > ios/Runner/GoogleService-Info.plist ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+            esac
+          fi
+
+      # The license key is compiled into the app. Without it a build still
+      # succeeds but shows the license screen on device, so release builds
+      # refuse to continue. Fork PRs cannot see secrets, so they only warn.
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "::warning::DN_LICENSE_KEY is not set; this PR build carries the free demo token and will show the license screen on device."
+            else
+              echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+              exit 1
+            fi
+          else
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      - name: Fetch dependencies
+        run: dn pub get
+
+      # dartnative_onnxruntime 1.6.7 vendors its own `onnxruntime.xcframework`
+      # (1.6.6 pulled onnxruntime-c/-objc through CocoaPods, which is why the
+      # old workflow pinned mirror archives). No CocoaPods onnxruntime pods are
+      # needed any more.
+      #
+      # The Podfile's post-install hook needs the engine artifacts, and
+      # `dn build` normally precaches them itself; do it explicitly so a pod
+      # failure is not tangled with the app build.
+      - name: Precache iOS engine artifacts
+        run: dn precache --ios
+
+      - name: Build unsigned device app
+        run: |
+          set -euo pipefail
+          args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -n "${{ inputs.marketing_version }}" ]; then
+            args+=(--build-name "${{ inputs.marketing_version }}")
+          fi
+          dn build ios "${args[@]}"
+
+      # The certificate goes into a throwaway keychain; the profiles are
+      # installed where Xcode looks for them. App Store and ad-hoc profiles
+      # are separate secrets, only the pair matching `distribution` is used.
+      - name: Import certificate and profiles
+        env:
+          CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+          APPSTORE_APP: ${{ secrets.IOS_APPSTORE_PROFILE_APP_BASE64 }}
+          APPSTORE_WIDGETS: ${{ secrets.IOS_APPSTORE_PROFILE_WIDGETS_BASE64 }}
+          ADHOC_APP: ${{ secrets.IOS_ADHOC_PROFILE_APP_BASE64 }}
+          ADHOC_WIDGETS: ${{ secrets.IOS_ADHOC_PROFILE_WIDGETS_BASE64 }}
+        run: |
+          set -euo pipefail
+          for v in CERT_P12_BASE64 CERT_PASSWORD; do
+            if [ -z "${!v:-}" ]; then echo "::error::$v secret is not set (see docs/ci.md)."; exit 1; fi
+          done
+          if [ "$DISTRIBUTION" = "ad-hoc" ]; then
+            app_b64="$ADHOC_APP"; widgets_b64="$ADHOC_WIDGETS"
+          else
+            app_b64="$APPSTORE_APP"; widgets_b64="$APPSTORE_WIDGETS"
+          fi
+          if [ -z "${app_b64:-}" ] || [ -z "${widgets_b64:-}" ]; then
+            echo "::error::Missing the $DISTRIBUTION provisioning profile secrets (app and widgets)."; exit 1
+          fi
+
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          kpass="$(uuidgen)"
+          echo "::add-mask::$kpass"
+          security create-keychain -p "$kpass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kpass" "$keychain"
+          printf '%s' "$CERT_P12_BASE64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$kpass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$app_b64" | base64 -d > "$RUNNER_TEMP/app.mobileprovision"
+          printf '%s' "$widgets_b64" | base64 -d > "$RUNNER_TEMP/widgets.mobileprovision"
+          for f in app widgets; do
+            security cms -D -i "$RUNNER_TEMP/$f.mobileprovision" > "$RUNNER_TEMP/$f.plist"
+            uuid="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/$f.plist")"
+            cp "$RUNNER_TEMP/$f.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+            echo "$f profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/$f.plist") ($(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/$f.plist"))"
+          done
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+          if [ -z "$identity" ]; then echo "::error::No code signing identity found in the .p12."; exit 1; fi
+          echo "Signing identity: $identity"
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      # Entitlements come from each provisioning profile, so they always match
+      # what Apple granted (app groups, push, associated domains...). Nested
+      # code is signed first, the app last.
+      - name: Sign the app and widgets extension
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          sign() { # <path> <profile-prefix>
+            local path="$1" prof="$2"
+            /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/$prof.plist" > "$RUNNER_TEMP/$prof.entitlements"
+            cp "$RUNNER_TEMP/$prof.mobileprovision" "$path/embedded.mobileprovision"
+            codesign --force --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" \
+              --entitlements "$RUNNER_TEMP/$prof.entitlements" "$path"
+          }
+          while IFS= read -r -d '' fw; do
+            codesign --force --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$fw"
+          done < <(find "$app" -path '*.appex' -prune -o \( -name '*.framework' -o -name '*.dylib' \) -print0)
+          while IFS= read -r -d '' ext; do
+            echo "Signing extension $ext"
+            while IFS= read -r -d '' fw; do
+              codesign --force --timestamp --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$fw"
+            done < <(find "$ext" \( -name '*.framework' -o -name '*.dylib' \) -print0)
+            sign "$ext" widgets
+          done < <(find "$app" -name '*.appex' -print0)
+          sign "$app" app
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Package signed IPA
+        id: ipa
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          out="build/ios/ipa-signed"
+          rm -rf "$out"; mkdir -p "$out/Payload"
+          cp -R "$app" "$out/Payload/Runner.app"
+          ipa="$out/dngo-$DISTRIBUTION-$BUILD_NUMBER.ipa"
+          (cd "$out" && ditto -c -k --sequesterRsrc --keepParent Payload "$(basename "$ipa")")
+          echo "path=$ipa" >> "$GITHUB_OUTPUT"
+          ls -lh "$ipa"
+
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-signed-${{ inputs.distribution }}-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # App Store Connect API key (Users and Access -> Integrations). altool
+      # looks for AuthKey_<id>.p8 in ~/.private_keys.
+      - name: Upload to App Store Connect
+        if: ${{ inputs.distribution == 'app-store' && inputs.upload }}
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          IPA: ${{ steps.ipa.outputs.path }}
+        run: |
+          set -euo pipefail
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!v:-}" ]; then echo "::error::$v secret is not set (see docs/ci.md)."; exit 1; fi
+          done
+          mkdir -p "$HOME/.private_keys"
+          case "$ASC_KEY_P8" in
+            "-----BEGIN"*) printf '%s\n' "$ASC_KEY_P8" > "$HOME/.private_keys/AuthKey_$ASC_KEY_ID.p8" ;;
+            *) printf '%s' "$ASC_KEY_P8" | base64 -d > "$HOME/.private_keys/AuthKey_$ASC_KEY_ID.p8" ;;
+          esac
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          echo "### App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded build $BUILD_NUMBER. It appears in TestFlight after processing." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/.private_keys"
