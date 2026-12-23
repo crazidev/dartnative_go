@@ -342,7 +342,10 @@ jobs:
             echo "::warning::GOOGLE_SERVICES_JSON_BASE64 is not set; push notifications will not work in this build."
           else
             mkdir -p "$(dirname android/app/google-services.json)"
-            printf '%s' "$FIREBASE_FILE_B64" | base64 -d > android/app/google-services.json
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > android/app/google-services.json ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > android/app/google-services.json ;;
+            esac
           fi
 
       # Compiled into the app. Without it a build still succeeds but shows the

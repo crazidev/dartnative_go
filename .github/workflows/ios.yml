@@ -326,7 +326,10 @@ jobs:
             echo "::warning::GOOGLE_SERVICE_INFO_PLIST_BASE64 is not set; push notifications will not work in this build."
           else
             mkdir -p "$(dirname ios/Runner/GoogleService-Info.plist)"
-            printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > ios/Runner/GoogleService-Info.plist ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+            esac
           fi
 
       # The license key is compiled into the app. Without it a build still

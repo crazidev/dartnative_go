@@ -653,7 +653,7 @@ The same secrets as the iOS and Android workflows.
 
 ## Firebase push notifications
 
-Add these repository secrets (base64 of the file, e.g. `base64 -w0 google-services.json`):
+Add these repository secrets (paste the raw file contents, or base64 of it):
 
 - `GOOGLE_SERVICES_JSON_BASE64`: Android app `com.beatcodestudio.dngo`
 - `GOOGLE_SERVICE_INFO_PLIST_BASE64`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
