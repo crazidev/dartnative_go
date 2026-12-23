@@ -660,9 +660,42 @@ Add these repository secrets (paste the raw file contents, or base64 of it):
 
 ### Re-signing an existing IPA (`ios-resign.yml`)
 
-Downloads an IPA from a GitHub Release asset (`source=release`, tag and glob
-configurable) or from an earlier run's artifact (`source=artifact`, `run_id`
-and optional `artifact_name`), rewrites the bundle ids to the ones in the
-provisioning profiles, re-signs it and uploads it to App Store Connect. It uses
-the same secrets as `ios-appstore.yml`. Set `build_number` when the IPA's build
-number was already uploaded.
+[.github/workflows/ios-resign.yml](../.github/workflows/ios-resign.yml) takes
+an IPA that `ios.yml` already built (or a Release asset), re-signs it with an
+App Store distribution identity and uploads it to App Store Connect with
+`altool` — no rebuild. Compared to the Codemagic workflow in
+[codemagic.yaml](../codemagic.yaml), which builds from source, this path costs
+a few minutes on `macos-latest` instead of a full build.
+
+Usage: Actions → **iOS re-sign & upload** → Run workflow.
+
+| Input | Meaning |
+| :--- | :--- |
+| `source` | `artifact` (default) or `release`. |
+| `run_id` | For `artifact`: paste the id from the iOS build's Actions run URL (`…/actions/runs/<id>`). The run's `dngo-ipa-*` artifact is downloaded. |
+| `artifact_name` | Optional exact artifact name; empty picks the run's `dngo-ipa-*` artifact. |
+| `tag`, `ipa_glob` | For `release`: the Release tag (empty = latest) and asset pattern (default `*.ipa`). |
+| `build_number` | Overrides `CFBundleVersion`. Set it when that build number was already uploaded, since App Store Connect rejects duplicates. |
+
+Before signing it rewrites the bundle ids (app and widgets extension) to the
+ones in the provisioning profiles, and patches
+`UISupportedInterfaceOrientations~ipad` to all four orientations — App Store
+Connect requires them for iPad multitasking (ITMS-90474), and IPAs built
+before that fix omit upside-down on iPad. It then signs nested code first
+(extensions, frameworks, app last) with the entitlements from each profile,
+verifies the signature, keeps the signed IPA as a workflow artifact
+(`dngo-appstore-<run id>`) and uploads it. Upload is async on Apple's side:
+the build appears under TestFlight once processing finishes.
+
+Secrets (`.p12`/`.mobileprovision`/`.p8` as base64, or raw where a text
+format applies; see the Firebase rows above for the accepted forms):
+
+| Secret | Used for |
+| :--- | :--- |
+| `IOS_DISTRIBUTION_CERT_P12` | `Apple Distribution` certificate exported as `.p12` (base64). |
+| `IOS_DISTRIBUTION_CERT_PASSWORD` | Password of that `.p12`. |
+| `IOS_APPSTORE_PROFILE_APP` | App Store provisioning profile for `com.beatcodestudio.dartnativego` (base64). |
+| `IOS_APPSTORE_PROFILE_WIDGETS` | App Store provisioning profile for `com.beatcodestudio.dartnativego.Widgets` (base64). |
+| `ASC_API_KEY_ID` | App Store Connect API key id. |
+| `ASC_API_ISSUER_ID` | App Store Connect API issuer id. |
+| `ASC_API_KEY_P8` | The API key's `.p8` private key (base64 or raw PEM). |
