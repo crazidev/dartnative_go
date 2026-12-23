@@ -319,11 +319,11 @@ jobs:
 
       - name: Write GoogleService-Info.plist
         env:
-          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
         run: |
           set -euo pipefail
           if [ -z "${FIREBASE_FILE_B64:-}" ]; then
-            echo "::warning::GOOGLE_SERVICE_INFO_PLIST_BASE64 is not set; push notifications will not work in this build."
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST is not set; push notifications will not work in this build."
           else
             mkdir -p "$(dirname ios/Runner/GoogleService-Info.plist)"
             case "$FIREBASE_FILE_B64" in

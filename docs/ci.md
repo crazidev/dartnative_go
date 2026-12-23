@@ -655,5 +655,5 @@ The same secrets as the iOS and Android workflows.
 
 Add these repository secrets (paste the raw file contents, or base64 of it):
 
-- `GOOGLE_SERVICES_JSON_BASE64`: Android app `com.beatcodestudio.dngo`
-- `GOOGLE_SERVICE_INFO_PLIST_BASE64`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
+- `GOOGLE_SERVICES_JSON`: Android app `com.beatcodestudio.dngo`
+- `GOOGLE_SERVICE_INFO_PLIST`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
