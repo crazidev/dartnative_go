@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 16 files
-// Generated: 2026-12-04T17:49:54.167663 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-22T00:36:41.201524 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -64,6 +64,7 @@ class DartnativeVideoPlayerBridge {
       _createVideoCacheConfigBridge(),
       _createVideoBufferingConfigBridge(),
       _createVideoEventBridge(),
+      _createVideoPlayerExceptionBridge(),
       _createVideoFFIBindingsBridge(),
       _createAirPlayButtonBridge(),
       _createVideoControlsThemeBridge(),
@@ -91,6 +92,7 @@ class DartnativeVideoPlayerBridge {
       'VideoCacheConfig': _createVideoCacheConfigBridge,
       'VideoBufferingConfig': _createVideoBufferingConfigBridge,
       'VideoEvent': _createVideoEventBridge,
+      'VideoPlayerException': _createVideoPlayerExceptionBridge,
       'VideoFFIBindings': _createVideoFFIBindingsBridge,
       'AirPlayButton': _createAirPlayButtonBridge,
       'VideoControlsTheme': _createVideoControlsThemeBridge,
@@ -119,6 +121,7 @@ class DartnativeVideoPlayerBridge {
       'VideoCacheConfig': $dartnative_video_player_9.VideoCacheConfig,
       'VideoBufferingConfig': $dartnative_video_player_7.VideoBufferingConfig,
       'VideoEvent': $dartnative_video_player_11.VideoEvent,
+      'VideoPlayerException': $dartnative_video_player_11.VideoPlayerException,
       'VideoFFIBindings': $dartnative_video_player_12.VideoFFIBindings,
       'AirPlayButton': $dartnative_video_player_1.AirPlayButton,
       'VideoControlsTheme': $dartnative_video_player_3.VideoControlsTheme,
@@ -155,6 +158,8 @@ class DartnativeVideoPlayerBridge {
       'VideoBufferingConfig':
           'package:dartnative_video_player/src/video_buffering_config.dart',
       'VideoEvent': 'package:dartnative_video_player/src/video_events.dart',
+      'VideoPlayerException':
+          'package:dartnative_video_player/src/video_events.dart',
       'VideoFFIBindings':
           'package:dartnative_video_player/src/video_ffi_bindings.dart',
       'AirPlayButton':
@@ -190,6 +195,7 @@ class DartnativeVideoPlayerBridge {
         'Element',
         'BuildContext',
       ],
+      'VideoPlayerException': ['Exception'],
       'AirPlayButton': ['StatefulWidget', 'Widget'],
       'VideoOverlayControls': ['StatefulWidget', 'Widget'],
       'VideoBottomBarControls': ['StatefulWidget', 'Widget'],
@@ -266,6 +272,9 @@ class DartnativeVideoPlayerBridge {
       'ArrangementPaneCallback',
       'CodePushAttach',
       'ComputeCallback',
+      'NotificationServiceHandler',
+      'ExtensionHandler',
+      'ScreenState',
     ];
   }
 
@@ -932,6 +941,14 @@ class DartnativeVideoPlayerBridge {
           'dnSystemSetting',
           'dnBindingsReady',
           'dnResetAppStack',
+          'dnDebugAppStackObserver',
+          'dnDebugAppNavigatorContext',
+          'dnDebugPopAppStackToFirst',
+          'dnDebugRemountApp',
+          'dnDebugRestoreAppFirstScreen',
+          'dnDebugAppStackAtRest',
+          'dnDebugAppTopRouteName',
+          'dnDebugKeyboardHeight',
           'dnInvokePopScope',
           'dnNestedPageView',
           'dnTestMountApp',
@@ -999,7 +1016,12 @@ class DartnativeVideoPlayerBridge {
       (
         source: 'package:dartnative/dartnative.dart',
         target: 'package:dartnative/src/code_push.dart',
-        show: {'CodePush', 'CodePushResult', 'CodePushStatus'},
+        show: {
+          'CodePush',
+          'CodePushNextStart',
+          'CodePushResult',
+          'CodePushStatus',
+        },
         hide: null,
       ),
       (
@@ -1012,6 +1034,34 @@ class DartnativeVideoPlayerBridge {
         source: 'package:dartnative/dartnative.dart',
         target: 'package:dartnative/src/background.dart',
         show: {'runInBackground', 'compute', 'ComputeCallback'},
+        hide: null,
+      ),
+      (
+        source: 'package:dartnative/dartnative.dart',
+        target: 'package:dartnative/src/notification_service.dart',
+        show: {
+          'runNotificationService',
+          'NotificationRequest',
+          'NotificationContent',
+          'NotificationServiceHandler',
+        },
+        hide: null,
+      ),
+      (
+        source: 'package:dartnative/dartnative.dart',
+        target: 'package:dartnative/src/extension_runner.dart',
+        show: {
+          'runExtension',
+          'ExtensionRequest',
+          'ExtensionHandler',
+          'dnAppExtensionPoint',
+        },
+        hide: null,
+      ),
+      (
+        source: 'package:dartnative/dartnative.dart',
+        target: 'package:dartnative/src/screen_states.dart',
+        show: {'ScreenStates', 'ScreenState'},
         hide: null,
       ),
       (
@@ -1426,6 +1476,11 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
             $dartnative_video_player_13.VideoPlayerViewNativeElement
           >(target, 'VideoPlayerViewNativeElement')
           .stretchAsStackFlowChild,
+      'debugAppliedProps': (visitor, target) => D4
+          .validateTarget<
+            $dartnative_video_player_13.VideoPlayerViewNativeElement
+          >(target, 'VideoPlayerViewNativeElement')
+          .debugAppliedProps,
       'sideSafeInsetWidth': (visitor, target) => D4
           .validateTarget<
             $dartnative_video_player_13.VideoPlayerViewNativeElement
@@ -1693,6 +1748,23 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
         });
         return null;
       },
+      'addUnmountCallback': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<
+              $dartnative_video_player_13.VideoPlayerViewNativeElement
+            >(target, 'VideoPlayerViewNativeElement');
+        D4.requireMinArgs(positional, 1, 'addUnmountCallback');
+        if (positional.isEmpty) {
+          throw ArgumentError(
+            'addUnmountCallback: Missing required argument "callback" at position 0',
+          );
+        }
+        final callbackRaw = positional[0];
+        t.addUnmountCallback(() {
+          D4.callInterpreterCallback(visitor!, callbackRaw, []);
+        });
+        return null;
+      },
       'dependOnInheritedWidgetOfExactType':
           (visitor, target, positional, named, typeArgs) {
             final _interceptor = D4.findBridgedMethodInterceptor(
@@ -1871,6 +1943,7 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
       'findRenderObject': 'RenderObject? findRenderObject()',
       'fillClaimUnder': 'int fillClaimUnder({required bool parentIsRow})',
       'addSubscription': 'void addSubscription(VoidCallback teardown)',
+      'addUnmountCallback': 'void addUnmountCallback(VoidCallback callback)',
       'dependOnInheritedWidgetOfExactType':
           'T? dependOnInheritedWidgetOfExactType()',
       'getInheritedWidgetOfExactType': 'T? getInheritedWidgetOfExactType()',
@@ -1892,6 +1965,7 @@ BridgedClass _createVideoPlayerViewNativeElementBridge() {
     getterSignatures: {
       'viewType': 'int get viewType',
       'stretchAsStackFlowChild': 'bool get stretchAsStackFlowChild',
+      'debugAppliedProps': 'ViewProps? get debugAppliedProps',
       'sideSafeInsetWidth': 'double get sideSafeInsetWidth',
       'isConstraintTransparent': 'bool get isConstraintTransparent',
       'keepsOwnSizeAtRoot': 'bool get keepsOwnSizeAtRoot',
@@ -2266,8 +2340,7 @@ BridgedClass _createVideoPlayerControllerBridge() {
               target,
               'VideoPlayerController',
             );
-        t.initialize();
-        return null;
+        return t.initialize();
       },
       'play': (visitor, target, positional, named, typeArgs) {
         final t = D4
@@ -2711,7 +2784,7 @@ BridgedClass _createVideoPlayerControllerBridge() {
       'setAutoPictureInPicture': 'void setAutoPictureInPicture(bool on)',
       'setNowPlaying': 'void setNowPlaying(NowPlayingInfo info)',
       'clearNowPlaying': 'void clearNowPlaying()',
-      'initialize': 'void initialize()',
+      'initialize': 'Future<void> initialize()',
       'play': 'void play()',
       'pause': 'void pause()',
       'seekTo': 'void seekTo(Duration position)',
@@ -3336,6 +3409,52 @@ BridgedClass _createVideoEventBridge() {
       'command': 'RemoteCommand? get command',
       'positionMs': 'int? get positionMs',
     },
+  );
+}
+
+// =============================================================================
+// VideoPlayerException Bridge
+// =============================================================================
+
+BridgedClass _createVideoPlayerExceptionBridge() {
+  return BridgedClass(
+    nativeType: $dartnative_video_player_11.VideoPlayerException,
+    name: 'VideoPlayerException',
+    isAssignable: (v) => v is $dartnative_video_player_11.VideoPlayerException,
+    hierarchyDepth: 1,
+    constructors: {
+      '': (visitor, positional, named) {
+        D4.requireMinArgs(positional, 1, 'VideoPlayerException');
+        final message = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'message',
+          'VideoPlayerException',
+        );
+        return $dartnative_video_player_11.VideoPlayerException(message);
+      },
+    },
+    getters: {
+      'message': (visitor, target) => D4
+          .validateTarget<$dartnative_video_player_11.VideoPlayerException>(
+            target,
+            'VideoPlayerException',
+          )
+          .message,
+    },
+    methods: {
+      'toString': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_video_player_11.VideoPlayerException>(
+              target,
+              'VideoPlayerException',
+            );
+        return t.toString();
+      },
+    },
+    constructorSignatures: {'': 'const VideoPlayerException(String message)'},
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {'message': 'String get message'},
   );
 }
 
