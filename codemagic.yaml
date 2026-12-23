@@ -1,0 +1,157 @@
+# Codemagic: build, sign and publish the iOS app to App Store Connect (TestFlight).
+#
+# One-time setup in Codemagic (Teams -> your team):
+#   * Integrations -> Developer Portal: add the App Store Connect API key and name
+#     it `dngo_asc` (or change `integrations.app_store_connect` below).
+#   * codemagic.yaml settings -> Code signing identities:
+#       - iOS certificates: upload the Apple Distribution .p12, reference `dngo_distribution`
+#       - iOS provisioning profiles (App Store type), one per bundle id:
+#           `dngo_appstore_app`     -> com.beatcodestudio.dartnativego
+#           `dngo_appstore_widgets` -> com.beatcodestudio.dartnativego.Widgets
+#   * Environment variables -> group `dngo_secrets` (Secret):
+#       DN_LICENSE_KEY            DartNative license key
+#       GOOGLE_SERVICE_INFO_PLIST raw contents of GoogleService-Info.plist
+#
+# `dn build ios --no-codesign` produces the .app; the "Sign" script then signs
+# the widgets extension and the app with the profiles Codemagic fetched, the
+# same way .github/workflows/ios-appstore.yml does.
+
+workflows:
+  ios-appstore:
+    name: iOS App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    integrations:
+      app_store_connect: dngo_asc
+
+    # Shown in the "Start new build" dialog and usable as ${{ inputs.<id> }}.
+    inputs:
+      marketing_version:
+        description: CFBundleShortVersionString (empty = pubspec version)
+        type: string
+        default: ""
+      submit_to_testflight:
+        description: Submit the uploaded build to TestFlight beta review
+        type: boolean
+        default: false
+
+    environment:
+      groups:
+        - dngo_secrets
+      vars:
+        DN_RELEASE: "1.16.0"
+        APP_BUNDLE_ID: com.beatcodestudio.dartnativego
+        MARKETING_VERSION: ${{ inputs.marketing_version }}
+      ios_signing:
+        provisioning_profiles:
+          - profile: dngo_appstore_app
+            environment_variable: APP_PROFILE_PATH
+          - profile: dngo_appstore_widgets
+            environment_variable: WIDGETS_PROFILE_PATH
+        certificates:
+          - certificate: dngo_distribution
+            environment_variable: DIST_CERT_PATH
+
+    triggering:
+      events: []   # manual / API only; add `push` + branch_patterns to automate
+
+    cache:
+      cache_paths:
+        - $HOME/zero
+        - $HOME/.pub-cache
+        - $HOME/Library/Caches/CocoaPods
+
+    scripts:
+      - name: Install the DartNative SDK
+        script: |
+          set -euo pipefail
+          if [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          export PATH="$HOME/zero/bin:$PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          else
+            echo "DN_LICENSE_KEY is not set" >&2; exit 1
+          fi
+
+      - name: Write GoogleService-Info.plist
+        script: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICE_INFO_PLIST:-}" ]; then
+            echo "GOOGLE_SERVICE_INFO_PLIST is not set; push will not work" >&2
+          else
+            case "$GOOGLE_SERVICE_INFO_PLIST" in
+              "<"*) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > ios/Runner/GoogleService-Info.plist ;;
+              *) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+            esac
+          fi
+
+      - name: Fetch dependencies and engine
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          dn pub get
+          dn precache --ios
+
+      - name: Build unsigned app
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -n "${MARKETING_VERSION:-}" ]; then
+            args+=(--build-name "$MARKETING_VERSION")
+          fi
+          dn build ios "${args[@]}"
+
+      # Codemagic already put the certificate in the keychain and the profiles
+      # in ~/Library/MobileDevice/Provisioning Profiles. Entitlements come from
+      # each profile; nested code is signed first, the app last.
+      - name: Sign app and widgets extension, package IPA
+        script: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+          test -n "$identity" || { echo "No signing identity" >&2; exit 1; }
+
+          prep() { # <profile-path> <prefix>
+            security cms -D -i "$1" > "/tmp/$2.plist"
+            /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "/tmp/$2.plist" > "/tmp/$2.entitlements"
+          }
+          sign() { # <bundle-path> <profile-path> <prefix>
+            cp "$2" "$1/embedded.mobileprovision"
+            codesign --force --timestamp --sign "$identity" --entitlements "/tmp/$3.entitlements" "$1"
+          }
+          sign_libs() {
+            find "$1" \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+              while IFS= read -r -d '' f; do codesign --force --timestamp --sign "$identity" "$f"; done
+          }
+          prep "$APP_PROFILE_PATH" app
+          prep "$WIDGETS_PROFILE_PATH" widgets
+
+          find "$app" -path '*.appex' -prune -o \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+            while IFS= read -r -d '' f; do codesign --force --timestamp --sign "$identity" "$f"; done
+          find "$app" -name '*.appex' -print0 |
+            while IFS= read -r -d '' ext; do
+              sign_libs "$ext"
+              sign "$ext" "$WIDGETS_PROFILE_PATH" widgets
+            done
+          sign "$app" "$APP_PROFILE_PATH" app
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+          mkdir -p build/ios/ipa-signed/Payload
+          rm -rf build/ios/ipa-signed/Payload/Runner.app
+          cp -R "$app" build/ios/ipa-signed/Payload/Runner.app
+          (cd build/ios/ipa-signed && ditto -c -k --sequesterRsrc --keepParent Payload dngo.ipa)
+          ls -lh build/ios/ipa-signed/dngo.ipa
+
+    artifacts:
+      - build/ios/ipa-signed/*.ipa
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: ${{ inputs.submit_to_testflight }}
