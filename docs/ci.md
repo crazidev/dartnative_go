@@ -711,7 +711,15 @@ allowlisted fields) and create `pending` `push_commands`; reads of device
 docs (which contain FCM tokens) are server-only via the Admin SDK.
 Deploying needs a Blaze-plan Firebase project (Cloud Functions + FCM
 sending); the app degrades gracefully without it — registration writes
-queue offline and commands stay `pending`.
+queue offline and commands stay `pending`. Offline behavior on the
+device: the FCM token is persisted locally at registration, Firestore's
+write queue is disk-backed (`enablePersistence` in `lib/main.dart`, so
+queued writes survive process death and replay on reconnect), the
+registration reports `synced: false` until the server acknowledges, and
+opening the push page (or an FCM token refresh) re-uploads under the
+same Go token — so a token can never be silently orphaned by a dead
+network, only delayed. Until the write lands, senders cannot resolve
+that Go token yet.
 
 ### Re-signing an existing IPA (`ios-resign.yml`)
 
