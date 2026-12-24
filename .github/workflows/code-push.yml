@@ -6,7 +6,8 @@ name: Code push
 # Two ways to run:
 #   * Manual (workflow_dispatch): choose the branch to check out and patch (or
 #     leave `branch` empty to use the branch you dispatch from — the "Use
-#     workflow from" selector / `--ref`), and the platform (both, ios, android).
+#     workflow from" selector / `--ref`), the platform (both, ios, android), and
+#     the macOS runner used for iOS fixes.
 #   * Push: any push whose commits contain `[patch]` (case-insensitive) patches
 #     the pushed commit on that branch. The keyword can be in any commit of the
 #     push, not only the head commit. A push trigger reads this file from the
@@ -42,6 +43,18 @@ on:
           - both
           - ios
           - android
+      macos_runner:
+        description: macOS runner for iOS fixes (change if macOS runners are queued)
+        required: true
+        default: macos-15-intel
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
+          - macos-15-xlarge
+          - macos-26-xlarge
   push:
     branches:
       - "**"
@@ -173,8 +186,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     # iOS patching needs Xcode (the same as ios.yml); Android patches on Linux.
-    # Pinned to macos-15 because macos-latest runners are scarce.
-    runs-on: ${{ matrix.platform == 'ios' && 'macos-15' || 'ubuntu-latest' }}
+    # Intel Macs are the default because GitHub's arm64 macOS pool is often
+    # capacity-constrained; `dn patch ios` only requires macOS + Xcode, not arm64.
+    # Override with the `macos_runner` input or the MACOS_RUNNER repository variable.
+    runs-on: ${{ matrix.platform == 'ios' && (inputs.macos_runner || vars.MACOS_RUNNER || 'macos-15-intel') || 'ubuntu-latest' }}
     timeout-minutes: 60
 
     strategy:
@@ -221,25 +236,24 @@ jobs:
           echo "native_bottomsheet:     $bottomsheet_sha"
 
       # Separate prefix so this workflow does not evict the build workflows'
-      # cache entries, while still restoring from them on a cold run.
+      # cache entries. Keys include runner.arch so Intel and arm64 macOS caches
+      # never share host binaries or engine artifacts.
       - name: Cache DartNative SDK and engine
         id: sdk-cache
         uses: actions/cache@v4
         with:
           path: ~/zero
-          key: dn-sdk-patch-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          key: dn-sdk-patch-${{ runner.os }}-${{ runner.arch }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
           restore-keys: |
-            dn-sdk-patch-${{ runner.os }}-${{ env.DN_RELEASE }}-
-            dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-
-            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+            dn-sdk-patch-${{ runner.os }}-${{ runner.arch }}-${{ env.DN_RELEASE }}-
 
       - name: Cache pub packages
         uses: actions/cache@v4
         with:
           path: ~/.pub-cache
-          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          key: dn-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
           restore-keys: |
-            dn-pub-${{ runner.os }}-
+            dn-pub-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Java 17
         if: matrix.platform == 'android'
@@ -319,10 +333,10 @@ jobs:
             ios/Pods
             ios/.symlinks
             build/ios/pod_inputs.fingerprint
-          key: dn-patch-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          key: dn-patch-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
           restore-keys: |
-            dn-patch-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-
-            dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+            dn-patch-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache-inputs.outputs.sdk }}-
+            dn-pods-${{ runner.os }}-mirror1-${{ runner.arch }}-${{ steps.cache-inputs.outputs.sdk }}-
 
       - name: Install the DartNative SDK
         env:
@@ -424,6 +438,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           REF: ${{ needs.plan.outputs.ref }}
           REASON: ${{ needs.plan.outputs.reason }}
+          RUNNER_NAME: ${{ runner.name }}
         run: |
           {
             echo "### Code push — $PLATFORM"
@@ -432,6 +447,7 @@ jobs:
             echo "- Ref: \`$REF\`"
             echo "- DartNative release: \`$DN_RELEASE\`"
             echo "- Command: \`dn patch $PLATFORM\`"
+            echo "- Runner: \`$RUNNER_NAME\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Scrub Gradle lockfiles
