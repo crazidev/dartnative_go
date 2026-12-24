@@ -259,8 +259,6 @@ class HostSettingsTab extends StatelessWidget {
               if (!DartGoHost.agenticRemoteControlAvailable)
                 Row(
                   children: [
-                    _groupRowIcon(theme, CupertinoIcons.moon_fill),
-                    const SizedBox(width: 10),
                     Text(
                       'Keep in background',
                       style: TextStyle(
@@ -315,9 +313,8 @@ class HostSettingsTab extends StatelessWidget {
                   ],
                 ),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  _groupRowIcon(theme, CupertinoIcons.wand_stars),
-                  const SizedBox(width: 10),
                   Text(
                     'Shake to Show DevTools',
                     style: TextStyle(
@@ -416,21 +413,6 @@ class HostSettingsTab extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       child: child,
-    );
-  }
-
-  /// Tinted 36px icon tile for the grouped GENERAL rows, matching the
-  /// push-notification entry tile.
-  Widget _groupRowIcon(HostUiThemeData theme, IconData icon) {
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: theme.primary.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Icon(icon, size: 18, color: theme.primary),
     );
   }
 

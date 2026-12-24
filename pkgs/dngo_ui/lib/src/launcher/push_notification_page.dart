@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_firebase/dartnative_firebase.dart';
@@ -55,21 +56,6 @@ class _PushNotificationSettingsEntryState
       onTap: _openSheet,
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: theme.primary.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              CupertinoIcons.bell_fill,
-              size: 18,
-              color: theme.primary,
-            ),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,8 +500,12 @@ class _PushNotificationSheetState extends State<PushNotificationSheet> {
     final theme = widget.theme;
     final accent = _statusColor(theme);
 
+    // Same as HostDevToolSheet: iOS 26 draws a glass sheet background, so
+    // an opaque fill renders as a black panel there.
+    final isIOS26 = Platform.isIOS &&
+        _majorVersion(Platform.operatingSystemVersion) >= 26;
     return Container(
-      color: theme.background,
+      color: !isIOS26 ? theme.background : null,
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
@@ -664,4 +654,10 @@ class _PushNotificationSheetState extends State<PushNotificationSheet> {
       ),
     );
   }
+}
+
+int _majorVersion(String version) {
+  final match = RegExp(r'(\d+)').firstMatch(version);
+  if (match == null) return 0;
+  return int.tryParse(match.group(1)!) ?? 0;
 }
