@@ -1,0 +1,433 @@
+name: Code push
+
+# Sends a DartNative CodePush fix with `dn patch`, without a store release:
+# https://dartnative.com/tutorials/code-push/
+#
+# Two ways to run:
+#   * Manual (workflow_dispatch): choose the branch to check out and patch, and
+#     the platform (both, ios, android).
+#   * Push: any push whose commits contain `[patch]` (case-insensitive) patches
+#     the pushed commit on that branch. The keyword can be in any commit of the
+#     push, not only the head commit. A push trigger reads this file from the
+#     pushed ref, so commits on another branch need this workflow on that branch.
+#
+# Prerequisites:
+#   * `DN_LICENSE_KEY` — the dnk_… key compiled into builds.
+#   * `DN_PUBLISH_TOKEN` — an "Apps (builds and CodePush)" token from
+#     dartpub.dev Settings -> API. `dn` reads it from the environment as its CI
+#     sign-in; do not run `dn login` here (it opens a browser).
+#   * A committed `dn_code_push.yaml` produced by `dn release`, on the ref being
+#     patched (`dn release` also registers the release with the update service).
+#   * `DN_RELEASE` must match the DartNative release that built the store
+#     release: "fix N was built for another framework revision" means a mismatch.
+#     It is kept in step with ios.yml, android.yml and test.yml.
+#
+# See docs/ci.md for the required secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to check out and patch (any branch name)
+        required: true
+        default: main
+        type: string
+      platform:
+        description: Platform to send the fix to
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - ios
+          - android
+  push:
+    branches:
+      - "**"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Fixes replace each other per release, so serialize patches per branch.
+  group: code-push-${{ github.event_name == 'workflow_dispatch' && format('refs/heads/{0}', inputs.branch) || github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The DartNative release the app is built with. `dn` checks that a fix uses
+  # the same framework revision as the release it was made for, so this must
+  # match the release created with `dn release` (and ios.yml / android.yml).
+  DN_RELEASE: "1.16.0"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  # pubspec.yaml points native_bottomsheet at ../dartnative_bottomsheet.
+  NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
+  NATIVE_BOTTOMSHEET_REF: dev
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+
+jobs:
+  plan:
+    name: Decide whether to patch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      ref: ${{ steps.plan.outputs.ref }}
+      platforms: ${{ steps.plan.outputs.platforms }}
+      reason: ${{ steps.plan.outputs.reason }}
+
+    steps:
+      - name: Resolve target ref and platforms
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ inputs.branch || '' }}
+          PLATFORM: ${{ inputs.platform || 'both' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          platforms='["ios","android"]'
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! git check-ref-format --branch "$BRANCH" >/dev/null; then
+              echo "::error::Invalid branch name '$BRANCH'."
+              exit 1
+            fi
+            if ! gh api "repos/$REPO/branches" --paginate --jq '.[].name' | grep -Fxq -- "$BRANCH"; then
+              echo "::error::Branch '$BRANCH' does not exist in $REPO."
+              exit 1
+            fi
+
+            case "$PLATFORM" in
+              both) ;;
+              ios) platforms='["ios"]' ;;
+              android) platforms='["android"]' ;;
+              *) echo "::error::Unknown platform '$PLATFORM'."; exit 1 ;;
+            esac
+
+            run="true"
+            ref="$BRANCH"
+            reason="Manual dispatch on branch $BRANCH ($PLATFORM)"
+          else
+            # Check every commit in the push, not just the head commit. The
+            # compare API covers pushes longer than the event payload's cap.
+            messages="$(python3 - <<'PY' 2>/dev/null || python3 -c '
+          import json, os
+          ev = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          print("\n".join(c.get("message") or "" for c in ev.get("commits") or []))
+          '
+          import json, os, subprocess
+
+          ev = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          repo = os.environ["GITHUB_REPOSITORY"]
+          before = ev.get("before") or ""
+          after = ev.get("after") or os.environ["GITHUB_SHA"]
+
+          if before and set(before) != {"0"}:
+              out = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/compare/{before}...{after}",
+                   "--jq", ".commits[].commit.message"], text=True)
+          else:
+              out = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/commits",
+                   "-f", f"sha={after}", "-f", "per_page=100",
+                   "--jq", ".[].commit.message"], text=True)
+          print(out)
+          PY
+          )"
+
+            run="false"
+            if printf '%s' "$messages" | grep -qi '\[patch\]'; then
+              run="true"
+              reason="Push to ${GITHUB_REF_NAME} contains [patch]"
+            else
+              reason="No [patch] keyword in pushed commits"
+            fi
+            ref="${GITHUB_SHA}"
+          fi
+
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          echo "$reason"
+          {
+            echo "### Code push plan"
+            echo ""
+            echo "- $reason"
+            echo "- Target: \`$ref\`"
+            echo "- Platforms: $platforms"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  patch:
+    name: Patch ${{ matrix.platform }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    # iOS patching needs Xcode (the same as ios.yml); Android patches on Linux.
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.platforms) }}
+
+    steps:
+      - name: Check out the target ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+
+      - name: Check out native_bottomsheet path dependency
+        run: |
+          set -euo pipefail
+          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
+          rm -rf "$dest"
+          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
+            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+
+          expected="$(awk '
+            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
+            pkg == "native_bottomsheet" && /^    version:/ {
+              v = $2; gsub(/"/, "", v); print v; exit
+            }
+          ' pubspec.lock)"
+          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
+          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected. Update NATIVE_BOTTOMSHEET_REF or the lockfile."
+            exit 1
+          fi
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          set -euo pipefail
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          bottomsheet_sha="$(git -C "$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet" rev-parse HEAD)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "bottomsheet=$bottomsheet_sha" >> "$GITHUB_OUTPUT"
+          echo "DartNative SDK tarball: $sdk_sha"
+          echo "native_bottomsheet:     $bottomsheet_sha"
+
+      # Separate prefix so this workflow does not evict the build workflows'
+      # cache entries, while still restoring from them on a cold run.
+      - name: Cache DartNative SDK and engine
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-patch-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-patch-${{ runner.os }}-${{ env.DN_RELEASE }}-
+            dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Set up Java 17
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK platform and NDK
+        if: matrix.platform == 'android'
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$sdk_root"
+          export ANDROID_SDK_ROOT="$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(command -v sdkmanager)"
+          fi
+
+          yes | "$sdkmanager" --licenses >/dev/null || true
+
+          packages=()
+          if [ ! -d "$sdk_root/platforms/android-$ANDROID_COMPILE_SDK" ]; then
+            packages+=("platforms;android-$ANDROID_COMPILE_SDK")
+          fi
+          if [ ! -d "$sdk_root/ndk/$ANDROID_NDK_VERSION" ]; then
+            packages+=("ndk;$ANDROID_NDK_VERSION")
+          fi
+
+          if [ "${#packages[@]}" -gt 0 ]; then
+            echo "Installing Android SDK packages: ${packages[*]}"
+            "$sdkmanager" "${packages[@]}"
+          else
+            echo "Android platform $ANDROID_COMPILE_SDK and NDK $ANDROID_NDK_VERSION are already installed."
+          fi
+
+      - name: Cache Gradle wrapper and dependencies
+        if: matrix.platform == 'android'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: dn-gradle-${{ runner.os }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: |
+            dn-gradle-${{ runner.os }}-
+
+      # The Podfile's post-install hook needs the engine artifacts, and `dn`
+      # skips pod install when Podfile.lock is not older than Podfile.
+      - name: Normalize pod timestamps
+        if: matrix.platform == 'ios'
+        run: |
+          if [ -f ios/Podfile.lock ]; then
+            touch -r ios/Podfile ios/Podfile.lock
+          fi
+
+      - name: Cache CocoaPods specs
+        if: matrix.platform == 'ios'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            dn-pods-specs-${{ runner.os }}-
+
+      - name: Cache installed pods
+        if: matrix.platform == 'ios'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-patch-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-${{ steps.cache-inputs.outputs.bottomsheet }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: |
+            dn-patch-pods-${{ runner.os }}-${{ steps.cache-inputs.outputs.sdk }}-
+            dn-pods-${{ runner.os }}-mirror1-${{ steps.cache-inputs.outputs.sdk }}-
+
+      - name: Install the DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" = "true" ] && [ -x "$HOME/zero/bin/dn" ]; then
+            echo "Using the cached DartNative SDK."
+          else
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+
+          dn use "$DN_RELEASE"
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
+              dn releases
+              exit 1
+              ;;
+          esac
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_LICENSE_KEY:-}" ]; then
+            echo "::error::DN_LICENSE_KEY is not set. Add it as a repository secret (see docs/ci.md)."
+            exit 1
+          fi
+          dn config --license-key "$DN_LICENSE_KEY"
+
+      - name: Write GoogleService-Info.plist
+        if: matrix.platform == 'ios'
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST is not set; push notifications will not work in this build."
+          else
+            mkdir -p ios/Runner
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > ios/Runner/GoogleService-Info.plist ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+            esac
+          fi
+
+      - name: Write google-services.json
+        if: matrix.platform == 'android'
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON is not set; push notifications will not work in this build."
+          else
+            mkdir -p android/app
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > android/app/google-services.json ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > android/app/google-services.json ;;
+            esac
+          fi
+
+      - name: Check CodePush prerequisites
+        env:
+          DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f dn_code_push.yaml ]; then
+            echo "::error::dn_code_push.yaml is missing on this ref. Run 'dn release ios' or 'dn release android' first and commit dn_code_push.yaml."
+            exit 1
+          fi
+          if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
+            echo "::error::DN_PUBLISH_TOKEN is not set. Create an Apps (builds and CodePush) token in dartpub.dev Settings -> API and store it as a repository secret (see docs/ci.md)."
+            exit 1
+          fi
+          echo "::add-mask::$DN_PUBLISH_TOKEN"
+          echo "CodePush configuration and publishing token are present."
+
+      - name: Fetch dependencies and precache engine
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn precache --${{ matrix.platform }}
+
+      - name: Send CodePush fix
+        env:
+          DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
+        run: dn patch ${{ matrix.platform }}
+
+      - name: Summary
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          REF: ${{ needs.plan.outputs.ref }}
+          REASON: ${{ needs.plan.outputs.reason }}
+        run: |
+          {
+            echo "### Code push — $PLATFORM"
+            echo ""
+            echo "- Trigger: $REASON"
+            echo "- Ref: \`$REF\`"
+            echo "- DartNative release: \`$DN_RELEASE\`"
+            echo "- Command: \`dn patch $PLATFORM\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scrub Gradle lockfiles
+        if: always() && matrix.platform == 'android'
+        run: |
+          rm -f ~/.gradle/caches/modules-2/modules-2.lock
+          rm -rf ~/.gradle/caches/*/plugin-resolution
