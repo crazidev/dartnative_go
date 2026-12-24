@@ -716,10 +716,20 @@ device: the FCM token is persisted locally at registration, Firestore's
 write queue is disk-backed (`enablePersistence` in `lib/main.dart`, so
 queued writes survive process death and replay on reconnect), the
 registration reports `synced: false` until the server acknowledges, and
-opening the push page (or an FCM token refresh) re-uploads under the
-same Go token — so a token can never be silently orphaned by a dead
-network, only delayed. Until the write lands, senders cannot resolve
-that Go token yet.
+the app self-heals immediately on open (`_healPushRegistration` in
+`lib/main.dart`: live `getToken()`, falling back to the persisted
+token, plus re-registration on FCM token refresh) — so a token can
+never be silently orphaned by a dead network, only delayed. Until the
+write lands, senders cannot resolve that Go token yet.
+
+Self-healing also covers permission granted by a *previewed guest app*:
+guest and host run in the same process against the same Firebase
+default app and APNs registration, and the guest bridges expose the
+same `FirebaseMessaging.requestPermission()`/`getToken()`. A grant made
+by guest code therefore syncs on the next host launch (live token) or
+immediately if the host push page is opened in the same session.
+(The desktop `dngo start` UI preview has no Firebase config and does
+not register devices — device builds are unaffected.)
 
 ### Re-signing an existing IPA (`ios-resign.yml`)
 

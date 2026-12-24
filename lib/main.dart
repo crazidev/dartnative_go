@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
@@ -5,6 +6,7 @@ import 'package:dartnative_firebase/dartnative_firebase.dart';
 import 'package:dartnative_go/dartnative_plugin_registrant.dart';
 import 'package:dartnative_notifications/dartnative_notifications.dart';
 import 'package:dartnative_path_provider/dartnative_path_provider.dart';
+import 'package:dngo_api/host_api.dart';
 import 'package:firestore_kit/firestore_kit.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
@@ -12,6 +14,57 @@ import 'src/app_shell.dart';
 import 'package:dngo_ui/dngo_ui.dart';
 import 'src/runner/ast_guest_runner.dart';
 import 'src/theme/theme_providers.dart';
+
+/// Re-uploads this device's FCM token to Firestore right away on app
+/// open, without waiting for the push settings page to be visited.
+///
+/// Covers every way permission can have been granted: from host
+/// settings in an earlier session, or from a previewed guest app in
+/// this same process/binary (same Firebase default app, same APNs
+/// registration — a live `getToken()` here returns the token whenever
+/// permission is already granted, on iOS without re-prompting). Falls
+/// back to the locally persisted FCM token when there is no live one.
+/// Also keeps the registration current for the app's lifetime when
+/// FCM rotates the token. Fire-and-forget: failures are logged and
+/// retried next launch / next page open, never blocking startup.
+Future<void> _healPushRegistration() async {
+  try {
+    final registrar = PushDeviceRegistrar(
+      appVersion: DartGoHost.runtimeVersion,
+    );
+    FirebaseMessaging.onTokenRefresh.listen((token) async {
+      try {
+        await registrar.register(
+          fcmToken: token,
+          permissionGranted:
+              await PushDeviceRegistrar.loadPermissionGranted() ?? true,
+        );
+      } catch (e, st) {
+        dnLog('[main] push token refresh registration failed: $e\n$st');
+      }
+    });
+    String? fcmToken;
+    try {
+      fcmToken = await FirebaseMessaging.getToken().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => null,
+      );
+    } catch (_) {
+      fcmToken = null;
+    }
+    if (fcmToken != null && fcmToken.isNotEmpty) {
+      await registrar.register(
+        fcmToken: fcmToken,
+        permissionGranted:
+            await PushDeviceRegistrar.loadPermissionGranted() ?? true,
+      );
+      return;
+    }
+    await registrar.resync();
+  } catch (e, st) {
+    dnLog('[main] push registration heal failed — will retry: $e\n$st');
+  }
+}
 
 /// Product entrypoint: links AST runtime only (`tom_d4rt_ast`).
 /// The Source engine (`package:analyzer`) is not reachable here, keeping ~690k lines out of AOT.
@@ -46,6 +99,10 @@ Future<void> main(List<String> args) async {
     dnLog(
         '[main] Firestore persistence unavailable — writes stay in memory: $e\n$st');
   }
+  // Self-heal the push registration immediately on app open (see
+  // _healPushRegistration). Unawaited so a slow/offline sync never
+  // delays first frame; the disk-backed queue replays regardless.
+  unawaited(_healPushRegistration());
   // Install the notification delegate early so dev-server pushes can show
   // while the app is backgrounded (and taps from a cold start are buffered).
   DartNativeNotifications.setup();

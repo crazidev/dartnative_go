@@ -22,4 +22,18 @@ void main() {
     expect(notifications, greaterThan(setup));
     expect(runApp, greaterThan(setup));
   });
+
+  test('host main self-heals push registration on app open', () {
+    // The heal must run at startup (unawaited) so a permission granted
+    // in an earlier session — or by a previewed guest app — syncs to
+    // Firestore immediately on open, without visiting push settings.
+    final main = File('lib/main.dart').readAsStringSync();
+    expect(main, contains('unawaited(_healPushRegistration())'));
+    expect(main, contains('FirebaseMessaging.onTokenRefresh.listen'));
+    expect(main, contains('registrar.resync()'));
+    expect(
+      main.indexOf('unawaited(_healPushRegistration())'),
+      lessThan(main.indexOf('runApp(')),
+    );
+  });
 }

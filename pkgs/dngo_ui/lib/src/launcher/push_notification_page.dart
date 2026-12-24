@@ -8,10 +8,7 @@ import '../theme/host_ui_theme.dart';
 import 'push_device_registration.dart';
 
 /// Settings list entry that opens [PushNotificationPage].
-///
-/// Shows whether this device already has a Go push token (registered)
-/// so the row reads correctly before the page is ever opened.
-class PushNotificationSettingsEntry extends StatefulWidget {
+class PushNotificationSettingsEntry extends StatelessWidget {
   final HostUiThemeData theme;
   final Function onTap;
 
@@ -22,32 +19,10 @@ class PushNotificationSettingsEntry extends StatefulWidget {
   });
 
   @override
-  State<PushNotificationSettingsEntry> createState() =>
-      _PushNotificationSettingsEntryState();
-}
-
-class _PushNotificationSettingsEntryState
-    extends State<PushNotificationSettingsEntry> {
-  String? _goToken;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadGoToken();
-  }
-
-  Future<void> _loadGoToken() async {
-    final token = await PushDeviceRegistrar.loadGoPushToken();
-    if (!mounted || token == null) return;
-    setState(() => _goToken = token);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final theme = widget.theme;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => widget.onTap(),
+      onTap: () => onTap(),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -85,9 +60,7 @@ class _PushNotificationSettingsEntryState
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    _goToken != null
-                        ? 'Go token ready · send a test push'
-                        : 'Permission, device token & test push',
+                    'Permission, device token & test push',
                     style: TextStyle(
                       fontSize: 13,
                       color: theme.mutedForeground,
