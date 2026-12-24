@@ -90,7 +90,7 @@ concurrency:
 jobs:
   resign:
     name: Re-sign IPA (${{ inputs.mode == 'ad_hoc' && 'ad hoc, no upload' || 'App Store + TestFlight' }})
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     # Job-level so the check step can test the values (`secrets` is not a
