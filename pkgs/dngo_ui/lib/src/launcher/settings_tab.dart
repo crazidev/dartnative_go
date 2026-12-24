@@ -4,6 +4,7 @@ import 'package:dngo_api/host_api.dart';
 import '../devtool/agentic_control_section.dart';
 import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
+import 'host_select_field.dart';
 import 'push_notification_page.dart';
 
 /// Settings tab for [HostLauncher].
@@ -123,11 +124,7 @@ class HostSettingsTab extends StatelessWidget {
               children: [
                 for (var i = 0; i < themeLabels.length; i++) ...[
                   if (i > 0)
-                    Divider(
-                      color: theme.border,
-                      height: 1,
-                      thickness: 1,
-                    ),
+                    Divider(color: theme.border, height: 1, thickness: 1),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onSelectTheme(i),
@@ -138,10 +135,7 @@ class HostSettingsTab extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          _iconTile(
-                            icon: themeIcons[i],
-                            theme: theme,
-                          ),
+                          _iconTile(icon: themeIcons[i], theme: theme),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
@@ -217,29 +211,18 @@ class HostSettingsTab extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Transform.translate(
-                    offset: const Offset(12, 0),
-                    child: DropdownButton<String>(
-                      value: selectedKeepAliveValue,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: theme.foreground,
+                  HostSelectField<String>(
+                    theme: theme,
+                    title: 'Keep Awake',
+                    value: selectedKeepAliveValue,
+                    options: const [
+                      HostSelectOption(value: 'Silent audio', label: 'Sound'),
+                      HostSelectOption(
+                        value: 'Background location',
+                        label: 'Location',
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Silent audio',
-                          child: Text('Sound'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Background location',
-                          child: Text('Location'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) onSelectKeepAliveMode(v);
-                      },
-                    ),
+                    ],
+                    onChanged: onSelectKeepAliveMode,
                   ),
                 ],
               ),
@@ -285,30 +268,19 @@ class HostSettingsTab extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    Transform.translate(
-                      offset: const Offset(12, 0),
-                      child: DropdownButton<String>(
-                        value: _standaloneKeepAliveValue,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: theme.foreground,
+                    HostSelectField<String>(
+                      theme: theme,
+                      title: 'Keep Awake',
+                      value: _standaloneKeepAliveValue,
+                      options: const [
+                        HostSelectOption(value: 'Off', label: 'Off'),
+                        HostSelectOption(value: 'Silent audio', label: 'Sound'),
+                        HostSelectOption(
+                          value: 'Background location',
+                          label: 'Location',
                         ),
-                        items: const [
-                          DropdownMenuItem(value: 'Off', child: Text('Off')),
-                          DropdownMenuItem(
-                            value: 'Silent audio',
-                            child: Text('Sound'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Background location',
-                            child: Text('Location'),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) onSelectKeepAliveMode(v);
-                        },
-                      ),
+                      ],
+                      onChanged: onSelectKeepAliveMode,
                     ),
                   ],
                 ),
@@ -416,20 +388,11 @@ class HostSettingsTab extends StatelessWidget {
     );
   }
 
-  Widget _iconTile({
-    required IconData icon,
-    required HostUiThemeData theme,
-  }) {
+  Widget _iconTile({required IconData icon, required HostUiThemeData theme}) {
     return SizedBox(
       width: 34,
       height: 34,
-      child: Center(
-        child: Icon(
-          icon,
-          size: 25,
-          color: theme.foreground,
-        ),
-      ),
+      child: Center(child: Icon(icon, size: 25, color: theme.foreground)),
     );
   }
 

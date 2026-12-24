@@ -40,10 +40,8 @@ class _PushNotificationSettingsEntryState
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,
-      builder: (ctx, controller) => PushNotificationSheet(
-        controller: controller,
-        theme: widget.theme,
-      ),
+      builder: (ctx, controller) =>
+          PushNotificationSheet(controller: controller, theme: widget.theme),
       onDismissed: () => _sheet = null,
     );
   }
@@ -120,8 +118,7 @@ class PushNotificationSheet extends StatefulWidget {
 
 class _PushNotificationSheetState extends State<PushNotificationSheet> {
   late final PushDeviceRegistrar _registrar;
-  final TextEditingController _targetTokenController =
-      TextEditingController();
+  final TextEditingController _targetTokenController = TextEditingController();
   final TextEditingController _titleController = TextEditingController(
     text: 'Test push',
   );
@@ -418,11 +415,7 @@ class _PushNotificationSheetState extends State<PushNotificationSheet> {
     );
   }
 
-  Widget _secondaryButton(
-    HostUiThemeData theme,
-    String label,
-    Function onTap,
-  ) {
+  Widget _secondaryButton(HostUiThemeData theme, String label, Function onTap) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onTap(),
@@ -512,155 +505,182 @@ class _PushNotificationSheetState extends State<PushNotificationSheet> {
 
     // Same as HostDevToolSheet: iOS 26 draws a glass sheet background, so
     // an opaque fill renders as a black panel there.
-    final isIOS26 = Platform.isIOS &&
-        _majorVersion(Platform.operatingSystemVersion) >= 26;
+    final isIOS26 =
+        Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
     final minHeight = MediaQuery.of(context).size.height * 0.5;
-    return Container(
-      color: !isIOS26 ? theme.background : null,
-      constraints: BoxConstraints(minHeight: minHeight),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Push notifications',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: theme.foreground,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Register this device, copy its tokens, and send a test push by Go push token.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: theme.mutedForeground,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.controller.dismiss(),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: theme.secondary,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: theme.border, width: 1),
-                      ),
-                      child: Icon(
-                        CupertinoIcons.xmark_1,
-                        size: 16,
-                        color: theme.foreground,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // ── Permission status ──
-              _card(theme, [
+    // Native sheets have no Material ancestor; TextField asserts without
+    // one, which left the sheet blank.
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        color: !isIOS26 ? theme.background : null,
+        constraints: BoxConstraints(minHeight: minHeight),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(5),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Push notifications',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: theme.foreground,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Register this device, copy its tokens, and send a test push by Go push token.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: theme.mutedForeground,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      _statusLabel,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: theme.foreground,
+                    const SizedBox(width: 12),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.controller.dismiss(),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: theme.secondary,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: theme.border, width: 1),
+                        ),
+                        child: Icon(
+                          CupertinoIcons.xmark_1,
+                          size: 16,
+                          color: theme.foreground,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  _statusHint,
-                  style: TextStyle(fontSize: 13, color: theme.mutedForeground),
-                ),
                 const SizedBox(height: 16),
-                _primaryButton(theme, 'Request permission', _requestPermission),
-              ]),
-              const SizedBox(height: 14),
-
-              // ── This device ──
-              _card(theme, [
-                _cardHeader(theme, 'THIS DEVICE'),
-                const SizedBox(height: 12),
-                _tokenRow(
-                  theme,
-                  'Go push token',
-                  _goToken ?? 'Not registered yet',
-                  monospace: true,
-                ),
-                const SizedBox(height: 8),
-                _tokenRow(theme, 'FCM token', _fcmTokenLabel, monospace: true),
+                // ── Permission status ──
+                _card(theme, [
+                  Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        _statusLabel,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: theme.foreground,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _statusHint,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.mutedForeground,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _primaryButton(
+                    theme,
+                    'Request permission',
+                    _requestPermission,
+                  ),
+                ]),
                 const SizedBox(height: 14),
-                _secondaryButton(theme, 'Copy Go push token', _copyGoToken),
-                const SizedBox(height: 8),
-                _secondaryButton(theme, 'Copy Firebase push token', _copyToken),
-              ]),
-              const SizedBox(height: 14),
 
-              // ── Send test push ──
-              _card(theme, [
-                _cardHeader(theme, 'SEND TEST PUSH'),
-                const SizedBox(height: 6),
-                Text(
-                  'Paste any device\'s Go push token and queue a push to it.',
-                  style: TextStyle(fontSize: 13, color: theme.mutedForeground),
-                ),
-                const SizedBox(height: 12),
-                _textField(
-                  theme,
-                  _targetTokenController,
-                  'Paste a Go push token',
-                ),
-                const SizedBox(height: 8),
-                _textField(theme, _titleController, 'Title'),
-                const SizedBox(height: 8),
-                _textField(theme, _bodyController, 'Body'),
-                const SizedBox(height: 12),
-                _primaryButton(theme, 'Send push', _sendTestPush),
-              ]),
-              const SizedBox(height: 14),
+                // ── This device ──
+                _card(theme, [
+                  _cardHeader(theme, 'THIS DEVICE'),
+                  const SizedBox(height: 12),
+                  _tokenRow(
+                    theme,
+                    'Go push token',
+                    _goToken ?? 'Not registered yet',
+                    monospace: true,
+                  ),
+                  const SizedBox(height: 8),
+                  _tokenRow(
+                    theme,
+                    'FCM token',
+                    _fcmTokenLabel,
+                    monospace: true,
+                  ),
+                  const SizedBox(height: 14),
+                  _secondaryButton(theme, 'Copy Go push token', _copyGoToken),
+                  const SizedBox(height: 8),
+                  _secondaryButton(
+                    theme,
+                    'Copy Firebase push token',
+                    _copyToken,
+                  ),
+                ]),
+                const SizedBox(height: 14),
 
-              // ── How it works ──
-              _card(theme, [
-                _cardHeader(theme, 'HOW IT WORKS'),
-                const SizedBox(height: 10),
-                Text(
-                  '• Granting permission registers this device in Firestore (push_devices) under a random Go push token, with its FCM token and device details.\n'
-                  '• Sending queues a push_commands document; the sender in functions/ resolves the Go token and delivers via FCM.\n'
-                  '• The same send works over HTTP: POST /sendPushApi with {goPushToken, title, body}.',
-                  style: TextStyle(fontSize: 13, color: theme.mutedForeground),
-                ),
-              ]),
-            ],
+                // ── Send test push ──
+                _card(theme, [
+                  _cardHeader(theme, 'SEND TEST PUSH'),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Paste any device\'s Go push token and queue a push to it.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.mutedForeground,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _textField(
+                    theme,
+                    _targetTokenController,
+                    'Paste a Go push token',
+                  ),
+                  const SizedBox(height: 8),
+                  _textField(theme, _titleController, 'Title'),
+                  const SizedBox(height: 8),
+                  _textField(theme, _bodyController, 'Body'),
+                  const SizedBox(height: 12),
+                  _primaryButton(theme, 'Send push', _sendTestPush),
+                ]),
+                const SizedBox(height: 14),
+
+                // ── How it works ──
+                _card(theme, [
+                  _cardHeader(theme, 'HOW IT WORKS'),
+                  const SizedBox(height: 10),
+                  Text(
+                    '• Granting permission registers this device in Firestore (push_devices) under a random Go push token, with its FCM token and device details.\n'
+                    '• Sending queues a push_commands document; the sender in functions/ resolves the Go token and delivers via FCM.\n'
+                    '• The same send works over HTTP: POST /sendPushApi with {goPushToken, title, body}.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.mutedForeground,
+                    ),
+                  ),
+                ]),
+              ],
+            ),
           ),
         ),
       ),
