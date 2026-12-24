@@ -658,6 +658,61 @@ Add these repository secrets (paste the raw file contents, or base64 of it):
 - `GOOGLE_SERVICES_JSON`: Android app `com.beatcodestudio.dngo`
 - `GOOGLE_SERVICE_INFO_PLIST`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
 
+### Device registration and sending pushes (`firestore_kit` + `functions/`)
+
+The host app talks to Cloud Firestore through the pure-Dart
+[`firestore_kit`](https://dartpub.dev/plugins/firestore_kit) package
+(`FirebaseFirestore.instance` discovers the project from the shipped
+`GoogleService-Info.plist` / `google-services.json`). Flow, implemented in
+`pkgs/dngo_ui/lib/src/launcher/push_device_registration.dart` and surfaced
+in Settings → **Push notifications**:
+
+1. The user grants notification permission (Settings page → *Request
+   permission*). Only then can FCM return a registration token (on iOS the
+   token requires the grant; on Android it does not).
+2. The app generates a random **Go push token** (`dgo_` + 43 base64url
+   chars, 256-bit) once, persists it on device, and uploads one document
+   to `push_devices/<goPushToken>` (the doc id *is* the token):
+
+   | Field | Meaning |
+   | :--- | :--- |
+   | `fcmToken` | FCM registration token |
+   | `goPushToken` | Same token as the doc id, for rules/queries |
+   | `platform`, `operatingSystem`, `osVersion`, `locale`, `hostname` | Device details |
+   | `appVersion` | Host app version |
+   | `permissionGranted` | Whether push permission was granted |
+   | `createdAt`, `updatedAt`, `lastSeenAt` | Server timestamps (`createdAt` only on first registration) |
+
+3. Sending uses the Go token as the address (and credential). The
+   settings page's *Send test push* form — paste a Go token, title, body —
+   writes a `push_commands` document (`status: "pending"`).
+
+Server side ([`functions/`](../functions/src/index.ts), deploy with
+`firebase deploy --only functions,firestore:rules`):
+
+- `onPushCommandCreated` watches `push_commands`, resolves the Go token
+  to the device's FCM token, sends via FCM, and stamps the command
+  `sent`/`failed`. This is the write path for the in-app send page.
+- `sendPushApi` is the same send over HTTP for external callers:
+
+  ```sh
+  curl -X POST https://<region>-<project>.cloudfunctions.net/sendPushApi \
+    -H 'Content-Type: application/json' \
+    -d '{"goPushToken":"dgo_…","title":"Hi","body":"It works"}'
+  # 200 {"ok":true,"messageId":"…"} · 400 validation · 404 unknown token
+  ```
+
+  Possessing the Go push token authorizes pushes to that one device (by
+  design — it is the paste-in credential), so treat it like an API key.
+
+[`firestore.rules`](../firestore.rules) matches this model: a client may
+create/update only its own `push_devices` doc (doc id == `goPushToken`,
+allowlisted fields) and create `pending` `push_commands`; reads of device
+docs (which contain FCM tokens) are server-only via the Admin SDK.
+Deploying needs a Blaze-plan Firebase project (Cloud Functions + FCM
+sending); the app degrades gracefully without it — registration writes
+queue offline and commands stay `pending`.
+
 ### Re-signing an existing IPA (`ios-resign.yml`)
 
 [.github/workflows/ios-resign.yml](../.github/workflows/ios-resign.yml) takes

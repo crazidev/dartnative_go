@@ -4,7 +4,7 @@ import 'package:dngo_api/host_api.dart';
 import '../devtool/agentic_control_section.dart';
 import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
-import 'push_notification_section.dart';
+import 'push_notification_page.dart';
 
 /// Settings tab for [HostLauncher].
 ///
@@ -15,7 +15,7 @@ import 'push_notification_section.dart';
 ///
 /// Callbacks are typed as `Function` rather than nominal function typedefs so
 /// interpreted D4rt closures (`dynamic Function(...)`) are accepted cleanly.
-class HostSettingsTab extends StatelessWidget {
+class HostSettingsTab extends StatefulWidget {
   final int themeIndex;
   final List<String> themeLabels;
   final List<IconData> themeIcons;
@@ -69,14 +69,21 @@ class HostSettingsTab extends StatelessWidget {
     required this.statValues,
   });
 
+  @override
+  State<HostSettingsTab> createState() => _HostSettingsTabState();
+}
+
+class _HostSettingsTabState extends State<HostSettingsTab> {
+  bool _showPushNotifications = false;
+
   bool get _isLocationSelected {
-    final normalized = keepAliveMode.trim().toLowerCase();
+    final normalized = widget.keepAliveMode.trim().toLowerCase();
     return normalized == 'background location' || normalized == 'location';
   }
 
   /// Dropdown value for the standalone keep-alive card, including Off.
   String get _standaloneKeepAliveValue {
-    final normalized = keepAliveMode.trim().toLowerCase();
+    final normalized = widget.keepAliveMode.trim().toLowerCase();
     if (normalized == 'background location' || normalized == 'location') {
       return 'Background location';
     }
@@ -100,6 +107,13 @@ class HostSettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
+
+    if (_showPushNotifications) {
+      return PushNotificationPage(
+        theme: theme,
+        onBack: () => setState(() => _showPushNotifications = false),
+      );
+    }
     final isLocation = _isLocationSelected;
     final selectedKeepAliveValue = isLocation
         ? 'Background location'
@@ -119,7 +133,7 @@ class HostSettingsTab extends StatelessWidget {
             theme: theme,
             child: Column(
               children: [
-                for (var i = 0; i < themeLabels.length; i++) ...[
+                for (var i = 0; i < widget.themeLabels.length; i++) ...[
                   if (i > 0)
                     Divider(
                       color: theme.border,
@@ -128,7 +142,7 @@ class HostSettingsTab extends StatelessWidget {
                     ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelectTheme(i),
+                    onTap: () => widget.onSelectTheme(i),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -137,13 +151,13 @@ class HostSettingsTab extends StatelessWidget {
                       child: Row(
                         children: [
                           _iconTile(
-                            icon: themeIcons[i],
+                            icon: widget.themeIcons[i],
                             theme: theme,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              themeLabels[i],
+                              widget.themeLabels[i],
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w500,
@@ -153,11 +167,11 @@ class HostSettingsTab extends StatelessWidget {
                           ),
                           const SizedBox(width: 10),
                           Icon(
-                            themeIndex == i
+                            widget.themeIndex == i
                                 ? CupertinoIcons.checkmark_circle_fill
                                 : CupertinoIcons.circle,
                             size: 21,
-                            color: themeIndex == i
+                            color: widget.themeIndex == i
                                 ? theme.foreground
                                 : theme.mutedForeground.withOpacity(0.45),
                           ),
@@ -177,17 +191,17 @@ class HostSettingsTab extends StatelessWidget {
           if (DartGoHost.agenticRemoteControlAvailable)
             AgenticControlSection(
               theme: theme,
-              enabled: agenticRemoteControl,
-              onToggleEnabled: (v) => onToggleAgenticRemoteControl(v),
-              allowScreenshot: allowScreenshot,
-              onToggleAllowScreenshot: (v) => onToggleAllowScreenshot(v),
-              allowPushNotification: remoteNotifications,
+              enabled: widget.agenticRemoteControl,
+              onToggleEnabled: (v) => widget.onToggleAgenticRemoteControl(v),
+              allowScreenshot: widget.allowScreenshot,
+              onToggleAllowScreenshot: (v) => widget.onToggleAllowScreenshot(v),
+              allowPushNotification: widget.remoteNotifications,
               onToggleAllowPushNotification: (v) =>
-                  onToggleRemoteNotifications(v),
-              shareLogs: readRuntimeLogs,
-              onToggleShareLogs: (v) => onToggleReadRuntimeLogs(v),
-              agentBanner: agentBanner,
-              onToggleAgentBanner: (v) => onToggleAgentBanner(v),
+                  widget.onToggleRemoteNotifications(v),
+              shareLogs: widget.readRuntimeLogs,
+              onToggleShareLogs: (v) => widget.onToggleReadRuntimeLogs(v),
+              agentBanner: widget.agentBanner,
+              onToggleAgentBanner: (v) => widget.onToggleAgentBanner(v),
               topChild: Row(
                 children: [
                   Text(
@@ -235,7 +249,7 @@ class HostSettingsTab extends StatelessWidget {
                         ),
                       ],
                       onChanged: (v) {
-                        if (v != null) onSelectKeepAliveMode(v);
+                        if (v != null) widget.onSelectKeepAliveMode(v);
                       },
                     ),
                   ),
@@ -300,7 +314,7 @@ class HostSettingsTab extends StatelessWidget {
                           ),
                         ],
                         onChanged: (v) {
-                          if (v != null) onSelectKeepAliveMode(v);
+                          if (v != null) widget.onSelectKeepAliveMode(v);
                         },
                       ),
                     ),
@@ -341,8 +355,8 @@ class HostSettingsTab extends StatelessWidget {
                   ),
                   const Spacer(),
                   Switch(
-                    value: shakeToShowDevtools,
-                    onChanged: (v) => onToggleShakeToShowDevtools(v),
+                    value: widget.shakeToShowDevtools,
+                    onChanged: (v) => widget.onToggleShakeToShowDevtools(v),
                   ),
                 ],
               ),
@@ -351,7 +365,10 @@ class HostSettingsTab extends StatelessWidget {
 
           const SizedBox(height: 24),
 
-          PushNotificationSection(theme: theme),
+          PushNotificationSettingsEntry(
+            theme: theme,
+            onTap: () => setState(() => _showPushNotifications = true),
+          ),
 
           // ── ABOUT ─────────────────────────────────────────────────────────
           _sectionHeader('ABOUT', theme),
@@ -359,14 +376,14 @@ class HostSettingsTab extends StatelessWidget {
           DevToolContainers(
             theme: theme,
             children: [
-              for (var i = 0; i < statLabels.length; i++)
+              for (var i = 0; i < widget.statLabels.length; i++)
                 SizedBox(
                   height: 28,
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
-                          statLabels[i],
+                          widget.statLabels[i],
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
@@ -376,7 +393,7 @@ class HostSettingsTab extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        statValues[i],
+                        widget.statValues[i],
                         style: TextStyle(
                           fontSize: 14,
                           color: theme.mutedForeground,
