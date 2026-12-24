@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_firebase/dartnative_firebase.dart';
 import 'package:dngo_api/host_api.dart';
@@ -142,16 +144,25 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
   String? _token;
   String? _goToken;
   bool? _permissionGranted;
+  StreamSubscription<String>? _tokenRefreshSub;
 
   @override
   void initState() {
     super.initState();
     _registrar = PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
     _loadGoToken();
+    // FCM tokens rotate; keep the Firestore copy (and the locally
+    // persisted one) current instead of only updating on button taps.
+    _tokenRefreshSub = FirebaseMessaging.onTokenRefresh.listen((token) async {
+      if (!mounted) return;
+      setState(() => _token = token);
+      await _register(token, silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _tokenRefreshSub?.cancel();
     _targetTokenController.dispose();
     _titleController.dispose();
     _bodyController.dispose();
@@ -160,23 +171,62 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
 
   Future<void> _loadGoToken() async {
     final token = await PushDeviceRegistrar.loadGoPushToken();
-    if (!mounted || token == null) return;
-    setState(() {
-      _goToken = token;
-      if (_targetTokenController.text.isEmpty) {
-        _targetTokenController.text = token;
+    if (!mounted) return;
+    if (token != null) {
+      setState(() {
+        _goToken = token;
+        if (_targetTokenController.text.isEmpty) {
+          _targetTokenController.text = token;
+        }
+      });
+    }
+    await _resyncOnOpen();
+  }
+
+  /// Heals registrations lost to connectivity/process death: fetch the
+  /// current FCM token (on iOS this succeeds without prompting when
+  /// permission was granted earlier) and re-upload it under the existing
+  /// Go token; fall back to the locally persisted FCM token.
+  Future<void> _resyncOnOpen() async {
+    try {
+      final fcmToken = await FirebaseMessaging.getToken();
+      if (!mounted) return;
+      if (fcmToken != null && fcmToken.isNotEmpty) {
+        setState(() => _token = fcmToken);
+        await _register(fcmToken, silent: true);
+        return;
       }
-    });
+    } catch (_) {
+      // No live token (permission never granted, network down): the
+      // persisted-token resync below is the fallback.
+    }
+    try {
+      final registration = await _registrar.resync();
+      if (!mounted || registration == null) return;
+      setState(() {
+        _goToken = registration.goPushToken;
+        if (_targetTokenController.text.isEmpty) {
+          _targetTokenController.text = registration.goPushToken;
+        }
+      });
+    } catch (_) {}
   }
 
   /// Uploads the FCM token under the device's Go push token. Registration
   /// failures only downgrade the status line — permission/token state
   /// itself stays valid.
-  Future<void> _register(String fcmToken) async {
+  Future<void> _register(
+    String fcmToken, {
+    bool silent = false,
+    String? successStatus,
+  }) async {
     try {
       final registration = await _registrar.register(
         fcmToken: fcmToken,
-        permissionGranted: _permissionGranted ?? false,
+        permissionGranted:
+            _permissionGranted ??
+            await PushDeviceRegistrar.loadPermissionGranted() ??
+            false,
       );
       if (!mounted) return;
       setState(() {
@@ -184,9 +234,14 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
         if (_targetTokenController.text.isEmpty) {
           _targetTokenController.text = registration.goPushToken;
         }
+        if (successStatus != null) {
+          _status = registration.synced
+              ? successStatus
+              : '$successStatus — saved on this device, will sync when online';
+        }
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() => _status = 'Allowed — registration failed: $e');
     }
   }
@@ -204,7 +259,7 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
         _token = token;
       });
       if (granted && token != null && token.isNotEmpty) {
-        await _register(token);
+        await _register(token, successStatus: 'Allowed');
       }
     } catch (e) {
       if (!mounted) return;
@@ -232,7 +287,7 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
       _token = token;
       _status = 'Token copied';
     });
-    await _register(token);
+    await _register(token, successStatus: 'Token copied');
   }
 
   Future<void> _copyGoToken() async {
@@ -292,6 +347,9 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
   String get _statusHint {
     if (_status.startsWith('Error') || _status.contains('failed')) {
       return _status;
+    }
+    if (_status.contains('will sync when online')) {
+      return 'Saved on this device and queued for Firestore — it uploads automatically when the network is back. Until then, senders cannot resolve this Go token yet.';
     }
     if (_permissionGranted == true) {
       return _goToken != null

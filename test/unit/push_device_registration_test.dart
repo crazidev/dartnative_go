@@ -45,7 +45,11 @@ void main() {
         cacheAdapter: MemoryCacheAdapter(),
       );
       await db.disableNetwork();
-      registrar = PushDeviceRegistrar(appVersion: '9.9.9', firestore: db);
+      registrar = PushDeviceRegistrar(
+        appVersion: '9.9.9',
+        firestore: db,
+        syncTimeout: const Duration(milliseconds: 250),
+      );
     });
 
     tearDown(() async {
@@ -96,6 +100,39 @@ void main() {
           .doc(first.goPushToken)
           .get(const GetOptions(source: Source.cache));
       expect(snap.get('fcmToken'), 'fcm-new');
+    });
+
+    test('offline registration queues locally and reports unsynced', () async {
+      final registration = await registrar.register(
+        fcmToken: 'fcm-offline',
+        permissionGranted: true,
+      );
+      // Network is disabled: the write lands in the local cache/queue
+      // but is not server-acknowledged.
+      expect(registration.synced, isFalse);
+      final snap = await db
+          .collection(PushDeviceRegistrar.kPushDevicesCollection)
+          .doc(registration.goPushToken)
+          .get(const GetOptions(source: Source.cache));
+      expect(snap.get('fcmToken'), 'fcm-offline');
+      // The FCM token is persisted locally for a later resync().
+      expect(await PushDeviceRegistrar.loadFcmToken(), 'fcm-offline');
+      expect(await PushDeviceRegistrar.loadPermissionGranted(), isTrue);
+    });
+
+    test('resync re-uploads the persisted token under the same Go token', () async {
+      await registrar.register(
+        fcmToken: 'fcm-first',
+        permissionGranted: true,
+      );
+      final resynced = await registrar.resync();
+      expect(resynced, isNotNull);
+      final snap = await db
+          .collection(PushDeviceRegistrar.kPushDevicesCollection)
+          .doc(resynced!.goPushToken)
+          .get(const GetOptions(source: Source.cache));
+      expect(snap.get('fcmToken'), 'fcm-first');
+      expect(snap.get('permissionGranted'), isTrue);
     });
 
     test('queuePushCommand writes a pending command', () async {

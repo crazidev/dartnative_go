@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_firebase/dartnative_firebase.dart';
 import 'package:dartnative_go/dartnative_plugin_registrant.dart';
 import 'package:dartnative_notifications/dartnative_notifications.dart';
+import 'package:dartnative_path_provider/dartnative_path_provider.dart';
+import 'package:firestore_kit/firestore_kit.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
 import 'src/app_shell.dart';
@@ -26,6 +30,21 @@ Future<void> main(List<String> args) async {
   } catch (e, st) {
     dnLog(
         '[main] Firebase init failed — continuing without Firebase: $e\n$st');
+  }
+  // Persist Firestore's cache and offline write queue on disk. Without a
+  // cache adapter the queue is memory-only: a registration made offline
+  // (push_devices upload) would be lost if the app is killed before the
+  // network returns. With a file adapter it replays on next launch.
+  try {
+    final supportDir = getApplicationSupportDirectory();
+    await FirebaseFirestore.instance.enablePersistence(
+      PersistenceSettings(
+        cacheDirectory: Directory('$supportDir/firestore_kit'),
+      ),
+    );
+  } catch (e, st) {
+    dnLog(
+        '[main] Firestore persistence unavailable — writes stay in memory: $e\n$st');
   }
   // Install the notification delegate early so dev-server pushes can show
   // while the app is backgrounded (and taps from a cold start are buffered).
