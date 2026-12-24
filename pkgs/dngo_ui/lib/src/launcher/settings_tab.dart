@@ -8,14 +8,15 @@ import 'push_notification_page.dart';
 
 /// Settings tab for [HostLauncher].
 ///
-/// Groups Appearance, background keep-alive, shake-to-show DevTools, and
-/// About into elevated cards. Agentic remote control (screenshot, agent
+/// Groups Appearance, a GENERAL card (keep-awake, shake-to-show DevTools,
+/// push notifications), and About into elevated cards. Push opens a
+/// native bottom sheet. Agentic remote control (screenshot, agent
 /// banner, notify, logs) is included only while
 /// [DartGoHost.agenticRemoteControlAvailable] is true.
 ///
 /// Callbacks are typed as `Function` rather than nominal function typedefs so
 /// interpreted D4rt closures (`dynamic Function(...)`) are accepted cleanly.
-class HostSettingsTab extends StatefulWidget {
+class HostSettingsTab extends StatelessWidget {
   final int themeIndex;
   final List<String> themeLabels;
   final List<IconData> themeIcons;
@@ -69,21 +70,14 @@ class HostSettingsTab extends StatefulWidget {
     required this.statValues,
   });
 
-  @override
-  State<HostSettingsTab> createState() => _HostSettingsTabState();
-}
-
-class _HostSettingsTabState extends State<HostSettingsTab> {
-  bool _showPushNotifications = false;
-
   bool get _isLocationSelected {
-    final normalized = widget.keepAliveMode.trim().toLowerCase();
+    final normalized = keepAliveMode.trim().toLowerCase();
     return normalized == 'background location' || normalized == 'location';
   }
 
   /// Dropdown value for the standalone keep-alive card, including Off.
   String get _standaloneKeepAliveValue {
-    final normalized = widget.keepAliveMode.trim().toLowerCase();
+    final normalized = keepAliveMode.trim().toLowerCase();
     if (normalized == 'background location' || normalized == 'location') {
       return 'Background location';
     }
@@ -108,12 +102,6 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
   Widget build(BuildContext context) {
     final theme = context.theme;
 
-    if (_showPushNotifications) {
-      return PushNotificationPage(
-        theme: theme,
-        onBack: () => setState(() => _showPushNotifications = false),
-      );
-    }
     final isLocation = _isLocationSelected;
     final selectedKeepAliveValue = isLocation
         ? 'Background location'
@@ -133,7 +121,7 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
             theme: theme,
             child: Column(
               children: [
-                for (var i = 0; i < widget.themeLabels.length; i++) ...[
+                for (var i = 0; i < themeLabels.length; i++) ...[
                   if (i > 0)
                     Divider(
                       color: theme.border,
@@ -142,7 +130,7 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                     ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.onSelectTheme(i),
+                    onTap: () => onSelectTheme(i),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -151,13 +139,13 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                       child: Row(
                         children: [
                           _iconTile(
-                            icon: widget.themeIcons[i],
+                            icon: themeIcons[i],
                             theme: theme,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              widget.themeLabels[i],
+                              themeLabels[i],
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w500,
@@ -167,11 +155,11 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                           ),
                           const SizedBox(width: 10),
                           Icon(
-                            widget.themeIndex == i
+                            themeIndex == i
                                 ? CupertinoIcons.checkmark_circle_fill
                                 : CupertinoIcons.circle,
                             size: 21,
-                            color: widget.themeIndex == i
+                            color: themeIndex == i
                                 ? theme.foreground
                                 : theme.mutedForeground.withOpacity(0.45),
                           ),
@@ -191,17 +179,17 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
           if (DartGoHost.agenticRemoteControlAvailable)
             AgenticControlSection(
               theme: theme,
-              enabled: widget.agenticRemoteControl,
-              onToggleEnabled: (v) => widget.onToggleAgenticRemoteControl(v),
-              allowScreenshot: widget.allowScreenshot,
-              onToggleAllowScreenshot: (v) => widget.onToggleAllowScreenshot(v),
-              allowPushNotification: widget.remoteNotifications,
+              enabled: agenticRemoteControl,
+              onToggleEnabled: (v) => onToggleAgenticRemoteControl(v),
+              allowScreenshot: allowScreenshot,
+              onToggleAllowScreenshot: (v) => onToggleAllowScreenshot(v),
+              allowPushNotification: remoteNotifications,
               onToggleAllowPushNotification: (v) =>
-                  widget.onToggleRemoteNotifications(v),
-              shareLogs: widget.readRuntimeLogs,
-              onToggleShareLogs: (v) => widget.onToggleReadRuntimeLogs(v),
-              agentBanner: widget.agentBanner,
-              onToggleAgentBanner: (v) => widget.onToggleAgentBanner(v),
+                  onToggleRemoteNotifications(v),
+              shareLogs: readRuntimeLogs,
+              onToggleShareLogs: (v) => onToggleReadRuntimeLogs(v),
+              agentBanner: agentBanner,
+              onToggleAgentBanner: (v) => onToggleAgentBanner(v),
               topChild: Row(
                 children: [
                   Text(
@@ -249,21 +237,30 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                         ),
                       ],
                       onChanged: (v) {
-                        if (v != null) widget.onSelectKeepAliveMode(v);
+                        if (v != null) onSelectKeepAliveMode(v);
                       },
                     ),
                   ),
                 ],
               ),
-            )
-          else ...[
-            _sectionHeader('BACKGROUND', theme),
-            const SizedBox(height: 8),
-            DevToolContainers(
-              theme: theme,
-              children: [
+            ),
+
+          const SizedBox(height: 24),
+
+          // ── GENERAL ───────────────────────────────────────────────────────
+          // Grouped device settings: keep-awake (standalone builds only —
+          // agentic mode carries it as the AgenticControlSection topChild),
+          // shake-to-show DevTools, and push notifications (opens a sheet).
+          _sectionHeader('GENERAL', theme),
+          const SizedBox(height: 8),
+          DevToolContainers(
+            theme: theme,
+            children: [
+              if (!DartGoHost.agenticRemoteControlAvailable)
                 Row(
                   children: [
+                    _groupRowIcon(theme, CupertinoIcons.moon_fill),
+                    const SizedBox(width: 10),
                     Text(
                       'Keep in background',
                       style: TextStyle(
@@ -300,10 +297,7 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                           color: theme.foreground,
                         ),
                         items: const [
-                          DropdownMenuItem(
-                            value: 'Off',
-                            child: Text('Off'),
-                          ),
+                          DropdownMenuItem(value: 'Off', child: Text('Off')),
                           DropdownMenuItem(
                             value: 'Silent audio',
                             child: Text('Sound'),
@@ -314,26 +308,16 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                           ),
                         ],
                         onChanged: (v) {
-                          if (v != null) widget.onSelectKeepAliveMode(v);
+                          if (v != null) onSelectKeepAliveMode(v);
                         },
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
-          ],
-
-          const SizedBox(height: 24),
-
-          // ── DEVTOOLS ──────────────────────────────────────────────────────
-          _sectionHeader('DEVTOOLS', theme),
-          const SizedBox(height: 8),
-          DevToolContainers(
-            theme: theme,
-            children: [
               Row(
                 children: [
+                  _groupRowIcon(theme, CupertinoIcons.wand_stars),
+                  const SizedBox(width: 10),
                   Text(
                     'Shake to Show DevTools',
                     style: TextStyle(
@@ -355,20 +339,16 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                   ),
                   const Spacer(),
                   Switch(
-                    value: widget.shakeToShowDevtools,
-                    onChanged: (v) => widget.onToggleShakeToShowDevtools(v),
+                    value: shakeToShowDevtools,
+                    onChanged: (v) => onToggleShakeToShowDevtools(v),
                   ),
                 ],
               ),
+              PushNotificationSettingsEntry(theme: theme),
             ],
           ),
 
           const SizedBox(height: 24),
-
-          PushNotificationSettingsEntry(
-            theme: theme,
-            onTap: () => setState(() => _showPushNotifications = true),
-          ),
 
           // ── ABOUT ─────────────────────────────────────────────────────────
           _sectionHeader('ABOUT', theme),
@@ -376,14 +356,14 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
           DevToolContainers(
             theme: theme,
             children: [
-              for (var i = 0; i < widget.statLabels.length; i++)
+              for (var i = 0; i < statLabels.length; i++)
                 SizedBox(
                   height: 28,
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
-                          widget.statLabels[i],
+                          statLabels[i],
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
@@ -393,7 +373,7 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        widget.statValues[i],
+                        statValues[i],
                         style: TextStyle(
                           fontSize: 14,
                           color: theme.mutedForeground,
@@ -436,6 +416,21 @@ class _HostSettingsTabState extends State<HostSettingsTab> {
         borderRadius: BorderRadius.circular(18),
       ),
       child: child,
+    );
+  }
+
+  /// Tinted 36px icon tile for the grouped GENERAL rows, matching the
+  /// push-notification entry tile.
+  Widget _groupRowIcon(HostUiThemeData theme, IconData icon) {
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: theme.primary.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 18, color: theme.primary),
     );
   }
 
