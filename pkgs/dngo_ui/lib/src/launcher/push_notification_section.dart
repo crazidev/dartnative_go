@@ -22,11 +22,15 @@ class _PushNotificationSectionState extends State<PushNotificationSection> {
     try {
       final granted = await FirebaseMessaging.requestPermission();
       final token = granted ? await FirebaseMessaging.getToken() : null;
+      if (!mounted) return;
       setState(() {
-        _status = granted ? 'Allowed' : 'Denied';
+        _status = granted
+            ? (token == null ? 'Allowed (no token yet)' : 'Allowed')
+            : 'Denied';
         _token = token;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = 'Error: $e');
     }
   }
@@ -36,14 +40,17 @@ class _PushNotificationSectionState extends State<PushNotificationSection> {
     try {
       token ??= await FirebaseMessaging.getToken();
     } catch (e) {
+      if (!mounted) return;
       setState(() => _status = 'Error: $e');
       return;
     }
     if (token == null || token.isEmpty) {
-      setState(() => _status = 'No token yet — request permission first');
+      if (!mounted) return;
+      setState(() => _status = 'No token available yet');
       return;
     }
     await Clipboard.setData(ClipboardData(text: token));
+    if (!mounted) return;
     setState(() {
       _token = token;
       _status = 'Token copied';
