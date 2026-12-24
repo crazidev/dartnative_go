@@ -514,8 +514,10 @@ class _PushNotificationSheetState extends State<PushNotificationSheet> {
     // an opaque fill renders as a black panel there.
     final isIOS26 = Platform.isIOS &&
         _majorVersion(Platform.operatingSystemVersion) >= 26;
+    final minHeight = MediaQuery.of(context).size.height * 0.5;
     return Container(
       color: !isIOS26 ? theme.background : null,
+      constraints: BoxConstraints(minHeight: minHeight),
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
