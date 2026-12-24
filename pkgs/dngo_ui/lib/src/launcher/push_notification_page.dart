@@ -495,7 +495,7 @@ class _PushNotificationPageState extends State<PushNotificationPage> {
     final accent = _statusColor(theme);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromSTEB(14, 8, 14, 28),
+      padding: const EdgeInsets.only(left: 14, top: 8, right: 14, bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
