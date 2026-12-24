@@ -663,9 +663,13 @@ Add these repository secrets (paste the raw file contents, or base64 of it):
 [.github/workflows/ios-resign.yml](../.github/workflows/ios-resign.yml) takes
 an IPA that `ios.yml` already built (or a Release asset), re-signs it with an
 App Store distribution identity and uploads it to App Store Connect with
-`altool` — no rebuild. Compared to the Codemagic workflow in
-[codemagic.yaml](../codemagic.yaml), which builds from source, this path costs
-a few minutes on `macos-latest` instead of a full build.
+`altool` — no rebuild. Compared to the Codemagic workflows in
+[codemagic.yaml](../codemagic.yaml), which build from source, this path costs
+a few minutes on `macos-latest` instead of a full build. Codemagic has both
+shapes too: `ios-appstore` builds, signs and uploads, while `ios-adhoc`
+signs with Ad Hoc profiles and only keeps the IPA as a build artifact
+(register device UDIDs in the Developer portal first; setup notes are in
+the file).
 
 Usage: Actions → **iOS re-sign & upload** → Run workflow.
 
