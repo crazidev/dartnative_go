@@ -260,7 +260,7 @@ class HostSettingsTab extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      'Keep in background',
+                      'Keep awaken',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w500,
@@ -272,7 +272,7 @@ class HostSettingsTab extends StatelessWidget {
                       size: 16,
                       onTap: () => _showInfo(
                         context,
-                        'Keep in background',
+                        'Keep awaken',
                         'Choose how DartNative Go stays awake when '
                             'backgrounded:\n\n'
                             '• Off: The system may suspend the app.\n\n'

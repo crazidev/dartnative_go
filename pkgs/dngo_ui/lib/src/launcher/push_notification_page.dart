@@ -48,39 +48,49 @@ class _PushNotificationSettingsEntryState
     );
   }
 
+  bool _granted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PushDeviceRegistrar.loadPermissionGranted().then((v) {
+      if (mounted) setState(() => _granted = v == true);
+    });
+  }
+
+  Future<void> _onToggle(bool on) async {
+    if (!on) return; // Permission can only be revoked from system settings.
+    final granted = await FirebaseMessaging.requestPermission();
+    if (mounted) setState(() => _granted = granted == true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _openSheet,
+      onTap: _granted ? _openSheet : null,
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Push notifications',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: theme.foreground,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Permission, device token & test push',
-                  style: TextStyle(fontSize: 13, color: theme.mutedForeground),
-                ),
-              ],
+          Text(
+            'Push notifications',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: theme.foreground,
             ),
           ),
-          Icon(
-            CupertinoIcons.chevron_right,
-            size: 18,
-            color: theme.mutedForeground,
-          ),
+          const Spacer(),
+          Switch(value: _granted, onChanged: _onToggle),
+          if (_granted)
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Icon(
+                CupertinoIcons.chevron_right,
+                size: 18,
+                color: theme.mutedForeground,
+              ),
+            ),
         ],
       ),
     );
