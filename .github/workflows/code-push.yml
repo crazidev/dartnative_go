@@ -4,8 +4,9 @@ name: Code push
 # https://dartnative.com/tutorials/code-push/
 #
 # Two ways to run:
-#   * Manual (workflow_dispatch): choose the branch to check out and patch, and
-#     the platform (both, ios, android).
+#   * Manual (workflow_dispatch): choose the branch to check out and patch (or
+#     leave `branch` empty to use the branch you dispatch from — the "Use
+#     workflow from" selector / `--ref`), and the platform (both, ios, android).
 #   * Push: any push whose commits contain `[patch]` (case-insensitive) patches
 #     the pushed commit on that branch. The keyword can be in any commit of the
 #     push, not only the head commit. A push trigger reads this file from the
@@ -28,9 +29,9 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Branch to check out and patch (any branch name)
-        required: true
-        default: main
+        description: Branch to patch (any branch name); leave empty to use the branch selected in "Use workflow from" / --ref
+        required: false
+        default: ""
         type: string
       platform:
         description: Platform to send the fix to
@@ -50,7 +51,9 @@ permissions:
 
 concurrency:
   # Fixes replace each other per release, so serialize patches per branch.
-  group: code-push-${{ github.event_name == 'workflow_dispatch' && format('refs/heads/{0}', inputs.branch) || github.ref }}
+  # On dispatch, the target is the `branch` input or (when empty) the branch the
+  # workflow was dispatched from; on push, it is the pushed ref.
+  group: code-push-${{ format('refs/heads/{0}', inputs.branch || github.ref_name) }}
   cancel-in-progress: false
 
 env:
@@ -91,7 +94,11 @@ jobs:
           platforms='["ios","android"]'
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if ! git check-ref-format --branch "$BRANCH" >/dev/null; then
+            # Explicit `branch` input wins; when left empty, use the branch the
+            # workflow was dispatched from (UI "Use workflow from" / gh --ref).
+            BRANCH="${BRANCH:-$GITHUB_REF_NAME}"
+            if [[ ! "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+               || ! git check-ref-format --branch "$BRANCH" >/dev/null; then
               echo "::error::Invalid branch name '$BRANCH'."
               exit 1
             fi
