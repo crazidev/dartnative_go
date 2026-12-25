@@ -1578,15 +1578,24 @@ class InterpretedFunction implements Callable {
       }
     }
 
+    final effectiveTypeParameterNames =
+        (typeParameterNames.isEmpty &&
+            isFactory &&
+            ownerType is InterpretedClass &&
+            (ownerType as InterpretedClass).typeParameterNames.isNotEmpty)
+        ? (ownerType as InterpretedClass).typeParameterNames
+        : typeParameterNames;
+
     // Handle type parameters (generics) if provided
     if (typeArguments != null && typeArguments.isNotEmpty) {
-      // Use the stored type parameter names from the declaration
+      // Use the stored type parameter names from the declaration (or enclosing
+      // class for factory constructors).
       for (
         int i = 0;
-        i < typeArguments.length && i < typeParameterNames.length;
+        i < typeArguments.length && i < effectiveTypeParameterNames.length;
         i++
       ) {
-        final paramName = typeParameterNames[i];
+        final paramName = effectiveTypeParameterNames[i];
         final typeArg = typeArguments[i];
 
         // Define the type parameter in the execution environment
@@ -1601,9 +1610,10 @@ class InterpretedFunction implements Callable {
     }
 
     // Also handle declared type parameters without explicit type arguments
-    // (needed for cases where a method has type parameters but no explicit type args are provided)
-    if (typeParameterNames.isNotEmpty) {
-      for (final paramName in typeParameterNames) {
+    // (needed for cases where a method or factory constructor has type
+    // parameters but no explicit type args are provided)
+    if (effectiveTypeParameterNames.isNotEmpty) {
+      for (final paramName in effectiveTypeParameterNames) {
         // Only define if not already defined by type arguments above
         if (!executionEnvironment.isDefinedLocally(paramName)) {
           // Create a placeholder TypeParameter

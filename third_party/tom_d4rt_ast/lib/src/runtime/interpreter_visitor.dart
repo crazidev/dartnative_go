@@ -1265,7 +1265,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       );
 
       if (registry == null) {
-        environment.define(varName, runInitializer());
+        if (initializerNode != null && !list.isConst) {
+          final definingEnv = environment;
+          environment.define(
+            varName,
+            LateVariable(varName, () {
+              final savedEnv = environment;
+              environment = definingEnv;
+              try {
+                return runInitializer();
+              } finally {
+                environment = savedEnv;
+              }
+            }, isFinal: list.isFinal),
+          );
+        } else {
+          environment.define(varName, runInitializer());
+        }
         continue;
       }
 
@@ -11964,6 +11980,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         operandValue = looked;
       }
 
+      final LateVariable? lateOperand = operandValue is LateVariable
+          ? operandValue
+          : null;
+      if (lateOperand != null) {
+        operandValue = lateOperand.value;
+      }
+
       final Object? currentValue;
       if (operandValue is num) {
         currentValue = operandValue;
@@ -11994,6 +12017,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               thisInstance.set(variableName, newValue, this);
             }
           }
+        } else if (lateOperand != null) {
+          lateOperand.assign(newValue);
         } else {
           environment.assign(variableName, newValue);
         }
