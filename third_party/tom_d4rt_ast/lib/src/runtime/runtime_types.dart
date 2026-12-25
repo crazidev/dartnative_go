@@ -648,19 +648,21 @@ class InterpretedClass implements Callable, RuntimeType {
     if (cached != null) return cached;
 
     final local = setters[name];
-    if (local != null) return _setterResolutionCache[name] = local;
+    if (local != null && !local.isAbstract) {
+      return _setterResolutionCache[name] = local;
+    }
 
     // Check applied mixins in reverse order
     for (int i = mixins.length - 1; i >= 0; i--) {
       final mixinSetter = mixins[i].findInstanceSetter(name);
-      if (mixinSetter != null) {
+      if (mixinSetter != null && !mixinSetter.isAbstract) {
         return _setterResolutionCache[name] = mixinSetter;
       }
     }
 
     if (superclass != null) {
       final superSetter = superclass!.findInstanceSetter(name);
-      if (superSetter != null) {
+      if (superSetter != null && !superSetter.isAbstract) {
         return _setterResolutionCache[name] = superSetter;
       }
       return null;
@@ -2285,7 +2287,7 @@ class InterpretedInstance implements RuntimeValue {
         // Validate all elements in the list
         for (int i = 0; i < value.length; i++) {
           if (!_isValueCompatibleWithType(value[i], elementType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add element of type '${_getValueTypeName(value[i])}' at index $i to List<${elementType.name}>",
             );
           }
@@ -2293,7 +2295,7 @@ class InterpretedInstance implements RuntimeValue {
       } else if (fieldName == 'add' || fieldName == 'insert') {
         // Validate single element
         if (!_isValueCompatibleWithType(value, elementType)) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type error: Cannot add element of type '${_getValueTypeName(value)}' to List<${elementType.name}>",
           );
         }
@@ -2312,12 +2314,12 @@ class InterpretedInstance implements RuntimeValue {
       if (value is Map) {
         for (final entry in value.entries) {
           if (!_isValueCompatibleWithType(entry.key, keyType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add key of type '${_getValueTypeName(entry.key)}' to Map<${keyType.name}, ${valueType.name}>",
             );
           }
           if (!_isValueCompatibleWithType(entry.value, valueType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add value of type '${_getValueTypeName(entry.value)}' to Map<${keyType.name}, ${valueType.name}>",
             );
           }
@@ -2336,14 +2338,14 @@ class InterpretedInstance implements RuntimeValue {
       if (fieldName == 'addAll' && value is Iterable) {
         for (final element in value) {
           if (!_isValueCompatibleWithType(element, elementType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add element of type '${_getValueTypeName(element)}' to Set<${elementType.name}>",
             );
           }
         }
       } else if (fieldName == 'add') {
         if (!_isValueCompatibleWithType(value, elementType)) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type error: Cannot add element of type '${_getValueTypeName(value)}' to Set<${elementType.name}>",
           );
         }
@@ -3123,8 +3125,8 @@ class InterpretedInstance implements RuntimeValue {
     InterpretedClass? currentClass = klass;
     while (currentClass != null) {
       final setter = currentClass.findInstanceSetter(name);
-      if (setter != null) {
-        // Found a setter, call it on the original instance ('this')
+      if (setter != null && !setter.isAbstract) {
+        // Found a concrete setter, call it on the original instance ('this')
         setter.bind(this).call(visitor!, [value], {});
         return; // Setter called, assignment done
       }
@@ -3172,6 +3174,18 @@ class InterpretedInstance implements RuntimeValue {
 
       // Move up to the superclass
       currentClass = currentClass.superclass;
+    }
+
+    // No concrete setter found in the hierarchy or bridge. If this instance
+    // does not declare a field of this name and its class defines a custom
+    // noSuchMethod, forward the setter invocation there rather than silently
+    // inserting a synthetic field entry.
+    if (visitor != null &&
+        !_fields.containsKey(name) &&
+        !klass.getInstanceFieldNames().contains(name) &&
+        klass.hasNonTrivialNoSuchMethod) {
+      invokeNoSuchMethod(visitor, Invocation.setter(Symbol('$name='), value));
+      return;
     }
 
     // No setter found in the hierarchy or bridge, assign directly to the field

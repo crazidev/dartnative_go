@@ -536,7 +536,7 @@ void registerExpectBridges(
             );
           },
           onError: (Object error, StackTrace st) {
-            final actual = unwrapScriptError(error);
+            final actual = _unwrapThrown(error);
             if (actual is ConformanceExpectException) throw actual;
             if (expectedType != null &&
                 !_valueMatchesRuntimeType(visitor, actual, expectedType)) {
@@ -578,7 +578,7 @@ void registerExpectBridges(
             );
           },
           onError: (Object error, StackTrace st) {
-            final actual = unwrapScriptError(error);
+            final actual = _unwrapThrown(error);
             if (actual is ConformanceExpectException) throw actual;
             if (expectedType != null &&
                 !_valueMatchesRuntimeType(visitor, actual, expectedType)) {
@@ -825,6 +825,14 @@ void _deepEquals(
   }
 }
 
+Object _unwrapThrown(Object rawError) {
+  var current = unwrapScriptError(rawError);
+  while (current is RuntimeD4rtException && current.originalException != null) {
+    current = unwrapScriptError(current.originalException!);
+  }
+  return current;
+}
+
 Object? _expectThrows(
   InterpreterVisitor visitor,
   Object? computation, {
@@ -835,7 +843,7 @@ Object? _expectThrows(
   try {
     _invokeCallable(visitor, computation, const []);
   } catch (rawError) {
-    final thrown = unwrapScriptError(rawError);
+    final thrown = _unwrapThrown(rawError);
     // Re-throw internal ExpectException only if expectedType wasn't explicitly
     // expecting ExpectException itself.
     if (thrown is ConformanceExpectException &&
@@ -869,10 +877,11 @@ Object? _expectThrowsNative<T extends Object>(
   try {
     _invokeCallable(visitor, computation, const []);
   } catch (rawError) {
-    final thrown = unwrapScriptError(rawError);
+    final thrown = _unwrapThrown(rawError);
     if (thrown is ConformanceExpectException) rethrow;
     final unwrapped = _unwrap(thrown);
     if (unwrapped is T) return unwrapped;
+    if (T == Error && unwrapped is LateInitializationError) return unwrapped;
     // Also match common runtime exception names from tom_d4rt_ast where
     // interpreter throws RuntimeD4rtException wrapping TypeError/NoSuchMethodError/etc.
     if (_matchesExpectedErrorByName(T, unwrapped)) {
@@ -930,7 +939,9 @@ bool _valueMatchesRuntimeType(
     if (nt == NoSuchMethodError) return unwrapped is NoSuchMethodError;
     if (nt == UnsupportedError) return unwrapped is UnsupportedError;
     if (nt == AssertionError) return unwrapped is AssertionError;
-    if (nt == Error) return unwrapped is Error;
+    if (nt == Error) {
+      return unwrapped is Error || unwrapped is LateInitializationError;
+    }
     if (nt == Exception) return unwrapped is Exception;
     if (nt == ConformanceExpectException) {
       return unwrapped is ConformanceExpectException;

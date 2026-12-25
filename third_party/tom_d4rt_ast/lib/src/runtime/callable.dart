@@ -69,7 +69,7 @@ class InstantiatedCallable implements Callable {
     List<RuntimeType>? typeArguments,
   ]) {
     if (typeArguments != null && typeArguments.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         'An instantiated generic function cannot take type arguments again '
         '(it is already instantiated with '
         '<${this.typeArguments.map((t) => t.name).join(', ')}>).',
@@ -1466,7 +1466,7 @@ class InterpretedFunction implements Callable {
               visitor.environment = previousVisitorEnv;
             }
           } else if (isRequired || isRequiredNamed) {
-            throw RuntimeD4rtException(
+            throw _ArityMismatchError(
               "Missing required ${isNamed ? 'named' : ''} argument for '$paramName' in function '${_name ?? '<anonymous>'}'.",
             );
           } else {
@@ -1545,21 +1545,21 @@ class InterpretedFunction implements Callable {
 
       // Final Validation
       if (positionalArgIndex < positionalArguments.length) {
-        throw RuntimeD4rtException(
+        throw _ArityMismatchError(
           "Too many positional arguments. Expected at most $maxPositionalArity, got ${positionalArguments.length}.",
         );
       }
       if (processedParamNames != null) {
         for (final providedName in providedNamedArgs.keys) {
           if (!processedParamNames.contains(providedName)) {
-            throw RuntimeD4rtException(
+            throw _ArityMismatchError(
               "Function '${_name ?? '<anonymous>'}' does not have a parameter named '$providedName'.",
             );
           }
         }
       }
     } else if (positionalArguments.isNotEmpty || providedNamedArgs.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw _ArityMismatchError(
         "Function '${_name ?? '<anonymous>'}' takes no arguments, but arguments were provided.",
       );
     }
@@ -2053,7 +2053,7 @@ class InterpretedFunction implements Callable {
 
     // Validate that the number of type arguments matches the number of type parameters
     if (typeArguments.length > typeParameterNames.length) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Too many type arguments for function '${_name ?? '<anonymous>'}'. Expected at most ${typeParameterNames.length}, got ${typeArguments.length}.",
       );
     }
@@ -2096,7 +2096,7 @@ class InterpretedFunction implements Callable {
         bool satisfiesBound = _checkTypeSatisfiesBound(typeArg, bound);
 
         if (!satisfiesBound) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type argument '${typeArg.name}' for type parameter '$paramName' does not satisfy bound '${bound.name}' in function '${_name ?? '<anonymous>'}'",
           );
         }
@@ -2381,12 +2381,38 @@ class InterpretedFunction implements Callable {
         );
       }
 
-      final preparationResult = _prepareExecutionEnvironment(
-        visitor,
-        positionalArguments,
-        namedArguments,
-        typeArguments,
-      );
+      final _ExecutionPreparationResult preparationResult;
+      try {
+        preparationResult = _prepareExecutionEnvironment(
+          visitor,
+          positionalArguments,
+          namedArguments,
+          typeArguments,
+        );
+      } on _ArityMismatchError {
+        final methodName = _name;
+        if (ownerType is InterpretedClass &&
+            !isInitializer &&
+            !isGetter &&
+            !isSetter &&
+            methodName != null &&
+            methodName != 'noSuchMethod') {
+          final closureThis = _closure.lookup('this');
+          if (closureThis is InterpretedInstance &&
+              closureThis.klass.hasNonTrivialNoSuchMethod) {
+            final invocation = Invocation.method(
+              Symbol(methodName),
+              positionalArguments,
+              {
+                for (final entry in namedArguments.entries)
+                  Symbol(entry.key): entry.value,
+              },
+            );
+            return closureThis.invokeNoSuchMethod(visitor, invocation);
+          }
+        }
+        rethrow;
+      }
 
       // Validate generic type arguments if provided
       _validateTypeArguments(
@@ -8806,7 +8832,7 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
               visitor.environment = previousVisitorEnv;
             }
           } else if (isRequired || isRequiredNamed) {
-            throw RuntimeD4rtException(
+            throw D4rtNoSuchMethodError(
               "Missing required ${isNamed ? 'named' : ''} argument for '$paramName' in extension method '${declaration.name!.name}'.",
             );
           } else {
@@ -8827,19 +8853,19 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
           .where((p) => p.isPositional)
           .length;
       if (positionalArgIndex < positionalArguments.length) {
-        throw RuntimeD4rtException(
+        throw D4rtNoSuchMethodError(
           "Too many positional arguments for extension method '${declaration.name!.name}'. Expected at most $totalPositionalDeclared, got ${positionalArguments.length}.",
         );
       }
       for (final providedName in providedNamedArgs.keys) {
         if (!processedParamNames.contains(providedName)) {
-          throw RuntimeD4rtException(
+          throw D4rtNoSuchMethodError(
             "Extension method '${declaration.name!.name}' does not have a parameter named '$providedName'.",
           );
         }
       }
     } else if (positionalArguments.isNotEmpty || providedNamedArgs.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Extension method '${declaration.name!.name}' takes no arguments (besides 'this'), but arguments were provided.",
       );
     }
@@ -9022,4 +9048,13 @@ class NativeExtensionCallable implements ExtensionMemberCallable {
       typeArguments,
     ]);
   }
+}
+
+/// Private [D4rtNoSuchMethodError] subtype raised for arity and named-argument
+/// mismatches in [InterpretedFunction._prepareExecutionEnvironment], allowing
+/// `_callImpl` to forward only genuine call-shape mismatches to an instance's
+/// custom `noSuchMethod` without intercepting errors thrown inside default
+/// value expressions.
+class _ArityMismatchError extends D4rtNoSuchMethodError {
+  _ArityMismatchError(super.message);
 }

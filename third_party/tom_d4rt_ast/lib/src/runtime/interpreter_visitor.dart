@@ -2589,7 +2589,42 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // `toString`, `hashCode`, and `runtimeType`; these must always
       // resolve. Mirrors the BridgedInstance branch (GEN-075) above and
       // the same fallback in visitPropertyAccess.
-      if (prefixValue != null) {
+      if (prefixValue == null) {
+        switch (memberName) {
+          case 'hashCode':
+            return null.hashCode;
+          case 'runtimeType':
+            return Null;
+          case 'toString':
+            return NativeFunction(
+              (_, pos, named, __) {
+                if (pos.isNotEmpty || named.isNotEmpty) {
+                  throw D4rtNoSuchMethodError(
+                    "Too many arguments to 'Null.toString'.",
+                  );
+                }
+                return 'null';
+              },
+              arity: 0,
+              name: 'toString',
+            );
+          case 'noSuchMethod':
+            return NativeFunction(
+              (_, pos, named, __) {
+                if (pos.length != 1 ||
+                    named.isNotEmpty ||
+                    pos[0] is! Invocation) {
+                  throw D4rtNoSuchMethodError(
+                    "Invalid arguments to 'Null.noSuchMethod'.",
+                  );
+                }
+                return null.noSuchMethod(pos[0] as Invocation);
+              },
+              arity: 1,
+              name: 'noSuchMethod',
+            );
+        }
+      } else {
         switch (memberName) {
           case 'hashCode':
             return prefixValue.hashCode;
@@ -2604,7 +2639,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
 
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Cannot access property '$memberName' on target of type ${prefixValue?.runtimeType}.",
       );
     }
@@ -5094,7 +5129,56 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         if (_chainHasNullAwareSelector(node.target)) {
           return null;
         }
-        throw RuntimeD4rtException(
+        final evaluationResult = _evaluateArgumentsAsync(node.argumentList);
+        if (evaluationResult is AsyncSuspensionRequest) {
+          return evaluationResult;
+        }
+        final (positionalArgs, namedArgs) =
+            evaluationResult as (List<Object?>, Map<String, Object?>);
+        List<RuntimeType>? evaluatedTypeArguments;
+        final typeArgsNode = node.typeArguments;
+        if (typeArgsNode != null) {
+          evaluatedTypeArguments = typeArgsNode.arguments
+              .map((typeNode) => _resolveTypeAnnotation(typeNode))
+              .toList();
+        }
+
+        if (methodName == 'toString' &&
+            positionalArgs.isEmpty &&
+            namedArgs.isEmpty) {
+          return 'null';
+        }
+        if (methodName == 'noSuchMethod' &&
+            positionalArgs.length == 1 &&
+            namedArgs.isEmpty &&
+            positionalArgs[0] is Invocation) {
+          return null.noSuchMethod(positionalArgs[0] as Invocation);
+        }
+        if (methodName == '==' &&
+            positionalArgs.length == 1 &&
+            namedArgs.isEmpty) {
+          return positionalArgs[0] == null;
+        }
+
+        final extensionCallable = environment.findExtensionMember(
+          null,
+          methodName,
+          visitor: this,
+        );
+        if (extensionCallable is ExtensionMemberCallable) {
+          try {
+            return extensionCallable.call(
+              this,
+              [null, ...positionalArgs],
+              namedArgs,
+              evaluatedTypeArguments,
+            );
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+
+        throw D4rtNoSuchMethodError(
           "Cannot invoke method '$methodName' on null. Use '?.' for null-aware method invocation.",
         );
       }
@@ -6765,6 +6849,40 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (_chainHasNullAwareSelector(node.target)) {
         return null;
       }
+      if (propertyName == 'hashCode') {
+        return null.hashCode;
+      }
+      if (propertyName == 'runtimeType') {
+        return Null;
+      }
+      if (propertyName == 'toString') {
+        return NativeFunction(
+          (_, pos, named, __) {
+            if (pos.isNotEmpty || named.isNotEmpty) {
+              throw D4rtNoSuchMethodError(
+                "Too many arguments to 'Null.toString'.",
+              );
+            }
+            return 'null';
+          },
+          arity: 0,
+          name: 'toString',
+        );
+      }
+      if (propertyName == 'noSuchMethod') {
+        return NativeFunction(
+          (_, pos, named, __) {
+            if (pos.length != 1 || named.isNotEmpty || pos[0] is! Invocation) {
+              throw D4rtNoSuchMethodError(
+                "Invalid arguments to 'Null.noSuchMethod'.",
+              );
+            }
+            return null.noSuchMethod(pos[0] as Invocation);
+          },
+          arity: 1,
+          name: 'noSuchMethod',
+        );
+      }
       // G-DOV-10/11 FIX: Try extension lookup on nullable types before throwing
       final extensionMember = environment.findExtensionMember(
         target,
@@ -6772,6 +6890,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         visitor: this,
       );
       if (extensionMember != null) {
+        if (extensionMember is ExtensionMemberCallable &&
+            extensionMember.isGetter) {
+          try {
+            return extensionMember.call(this, [null], const {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
         if (extensionMember is InterpretedFunction &&
             extensionMember.isGetter) {
           // Execute extension getter with 'this' bound to null
@@ -6787,7 +6913,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         return extensionMember;
       }
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Cannot access property '$propertyName' on null. Use '?.' for null-aware access.",
       );
     }
@@ -8798,20 +8924,57 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   Object? visitCascadeExpression(SCascadeExpression node) {
     // 1. Evaluate the target expression ONCE.
     final targetValue = node.target!.accept<Object?>(this);
+    if (targetValue is AsyncSuspensionRequest) {
+      return targetValue;
+    }
 
     // 2. Execute each cascade section ON THE ORIGINAL targetValue.
     for (final section in node.cascadeSections) {
       // We need to manually handle each section type, forcing the target.
       if (section is SMethodInvocation) {
-        _executeCascadeMethodInvocation(targetValue, section);
+        final res = _executeCascadeMethodInvocation(targetValue, section);
+        if (res is AsyncSuspensionRequest) return res;
       } else if (section is SPropertyAccess) {
         // Evaluate property access for potential side effects (getters), but discard result.
-        _executeCascadePropertyAccess(targetValue, section);
+        final res = _executeCascadePropertyAccess(targetValue, section);
+        if (res is AsyncSuspensionRequest) return res;
       } else if (section is SAssignmentExpression) {
         _executeCascadeAssignment(targetValue, section);
       } else if (section is SIndexExpression) {
         // Evaluate index expression for potential side effects (getters?), but discard result.
         _executeCascadeIndexAccess(targetValue, section);
+      } else if (section is SFunctionExpressionInvocation) {
+        // Handle e.g. `obj..getter()(args)` or `fn..()`
+        final fnTarget = section.function != null
+            ? _resolveCascadeTarget(targetValue, section.function!)
+            : targetValue;
+        final evalArgs = _evaluateArgumentsAsync(section.argumentList);
+        if (evalArgs is AsyncSuspensionRequest) return evalArgs;
+        final (posArgs, namedArgs) =
+            evalArgs as (List<Object?>, Map<String, Object?>);
+        List<RuntimeType>? typeArgs;
+        if (section.typeArguments != null) {
+          typeArgs = section.typeArguments!.arguments
+              .map((t) => _resolveTypeAnnotation(t))
+              .toList();
+        }
+        if (fnTarget is Callable) {
+          try {
+            fnTarget.call(this, posArgs, namedArgs, typeArgs);
+          } on ReturnException {
+            // Cascade ignores return value
+          }
+        } else if (fnTarget is Function) {
+          Function.apply(
+            fnTarget,
+            posArgs,
+            namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+          );
+        } else {
+          throw D4rtNoSuchMethodError(
+            "Cannot invoke '${fnTarget?.runtimeType}' in cascade.",
+          );
+        }
       } else {
         // Should not happen with valid cascade sections
         throw UnimplementedD4rtException(
@@ -8824,23 +8987,73 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return targetValue;
   }
 
-  void _executeCascadeMethodInvocation(
+  /// Resolves an intermediate target chain inside a cascade section
+  /// (e.g. `..a.b.c()`, `..[0].foo()`, `..m().n()`).
+  Object? _resolveCascadeTarget(Object? cascadeTarget, SExpression nodeTarget) {
+    if (nodeTarget is SCascadeExpression) {
+      return cascadeTarget;
+    }
+    if (nodeTarget is SPropertyAccess) {
+      final base = nodeTarget.target == null
+          ? cascadeTarget
+          : _resolveCascadeTarget(cascadeTarget, nodeTarget.target!);
+      if (base is AsyncSuspensionRequest) return base;
+      return _executeCascadePropertyAccess(base, nodeTarget);
+    }
+    if (nodeTarget is SIndexExpression) {
+      final base = nodeTarget.target == null
+          ? cascadeTarget
+          : _resolveCascadeTarget(cascadeTarget, nodeTarget.target!);
+      if (base is AsyncSuspensionRequest) return base;
+      return _executeCascadeIndexAccess(base, nodeTarget);
+    }
+    if (nodeTarget is SMethodInvocation) {
+      final base = nodeTarget.target == null
+          ? cascadeTarget
+          : _resolveCascadeTarget(cascadeTarget, nodeTarget.target!);
+      if (base is AsyncSuspensionRequest) return base;
+      return _invokeCascadeMethodOnTarget(base, nodeTarget);
+    }
+    return nodeTarget.accept<Object?>(this);
+  }
+
+  Object? _executeCascadeMethodInvocation(
     Object? targetValue,
     SMethodInvocation node,
   ) {
-    if (targetValue == null) {
-      // Dart's .. operator throws on null, ?.. does nothing.
-      // Since we can't easily distinguish here, we mimic ?.. and do nothing.
-      if (Logger.isDebug) {
-        Logger.debug(
-          "[Cascade] Target is null, skipping method invocation section.",
-        );
-      }
-      return;
+    if (targetValue == null &&
+        (node.operator == '?..' || node.operator == '?.')) {
+      return null;
     }
 
+    // Check if the method invocation has its own target (e.g., ..members.add('Alice'))
+    Object? actualTarget = targetValue;
+    if (node.target != null) {
+      actualTarget = _resolveCascadeTarget(targetValue, node.target!);
+      if (actualTarget is AsyncSuspensionRequest) return actualTarget;
+    }
+
+    final res = _invokeCascadeMethodOnTarget(actualTarget, node);
+    if (res is AsyncSuspensionRequest) return res;
+    return null;
+  }
+
+  Object? _invokeCascadeMethodOnTarget(
+    Object? actualTarget,
+    SMethodInvocation node,
+  ) {
     final methodName = node.methodName!.name;
-    final (positionalArgs, namedArgs) = _evaluateArguments(node.argumentList);
+    final isNullAware = node.operator == '?.' || node.operator == '?..';
+
+    if (actualTarget == null && isNullAware) {
+      return null;
+    }
+
+    final evalResult = _evaluateArgumentsAsync(node.argumentList);
+    if (evalResult is AsyncSuspensionRequest) return evalResult;
+    final (positionalArgs, namedArgs) =
+        evalResult as (List<Object?>, Map<String, Object?>);
+
     List<RuntimeType>? evaluatedTypeArguments;
     final typeArgsNode = node.typeArguments;
     if (typeArgsNode != null) {
@@ -8849,126 +9062,269 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           .toList();
     }
 
-    // Check if the method invocation has its own target (e.g., ..members.add('Alice'))
-    // In this case, node.target is SPropertyAccess to 'members'
-    Object? actualTarget = targetValue;
-    if (node.target != null) {
-      // The method has a target (e.g., ..members.add(...)  where members is the target)
-      // We need to evaluate the target, but substitute the cascade target for SCascadeExpression references
-      final nodeTarget = node.target!;
-      if (nodeTarget is SPropertyAccess) {
-        // This is like ..members.add(...) - first get 'members' from cascade target
-        final propertyName = nodeTarget.propertyName!.name;
-        if (targetValue is InterpretedInstance) {
-          actualTarget = targetValue.get(propertyName, visitor: this);
-        } else if (targetValue is Map) {
-          actualTarget = targetValue[propertyName];
-        } else if (toBridgedInstance(targetValue).$2) {
-          final bridgedInstance = toBridgedInstance(targetValue).$1!;
-          final getter = bridgedInstance.bridgedClass.findInstanceGetterAdapter(
-            propertyName,
-          );
-          if (getter != null) {
-            actualTarget = getter(this, bridgedInstance.nativeObject);
-          } else {
-            throw RuntimeD4rtException(
-              "Property '$propertyName' not found on ${bridgedInstance.bridgedClass.name} in cascade.",
-            );
-          }
-        } else {
-          throw RuntimeD4rtException(
-            "Cannot access property '$propertyName' on ${targetValue.runtimeType} in cascade.",
-          );
-        }
-      } else if (nodeTarget is SIndexExpression) {
-        // This is like ..[index].method(...)
-        final indexValue = nodeTarget.index!.accept<Object?>(this);
-        if (targetValue is List && indexValue is int) {
-          actualTarget = targetValue[indexValue];
-        } else if (targetValue is Map) {
-          actualTarget = targetValue[indexValue];
-        } else {
-          throw RuntimeD4rtException(
-            "Index access not supported on ${targetValue.runtimeType} in cascade.",
-          );
-        }
-      } else {
-        // For other target types, evaluate normally
-        actualTarget = nodeTarget.accept<Object?>(this);
-      }
-    }
-
+    // Handle null target (non-null-aware cascade on null)
     if (actualTarget == null) {
+      if (methodName == 'toString' &&
+          positionalArgs.isEmpty &&
+          namedArgs.isEmpty) {
+        return 'null';
+      }
+      if (methodName == 'noSuchMethod' &&
+          positionalArgs.length == 1 &&
+          namedArgs.isEmpty &&
+          positionalArgs[0] is Invocation) {
+        return null.noSuchMethod(positionalArgs[0] as Invocation);
+      }
+      if (methodName == '==' &&
+          positionalArgs.length == 1 &&
+          namedArgs.isEmpty) {
+        return positionalArgs[0] == null;
+      }
+      final ext = environment.findExtensionMember(
+        null,
+        methodName,
+        visitor: this,
+      );
+      if (ext is ExtensionMemberCallable) {
+        try {
+          return ext.call(
+            this,
+            [null, ...positionalArgs],
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
       if (Logger.isDebug) {
         Logger.debug(
-          "[Cascade] Actual target is null after property resolution, skipping.",
+          "[Cascade] Method '$methodName' called on null target.",
         );
       }
-      return;
+      return null;
     }
 
-    // Resolve and call method ON actualTarget (not the original cascade target)
-    if (actualTarget is InterpretedInstance) {
-      final callee = actualTarget.get(methodName); // Gets bound method
+    // 1. InterpretedInstance (or D4InterpretedProxy wrapping one)
+    final interpreted = _cascadeInterpretedTarget(actualTarget);
+    if (interpreted != null) {
+      Object? callee;
+      try {
+        callee = interpreted.getForInvocation(methodName, visitor: this);
+      } on RuntimeD4rtException {
+        callee = null;
+      }
       if (callee is Callable) {
-        callee.call(this, positionalArgs, namedArgs, evaluatedTypeArguments);
-      } else {
+        try {
+          return callee.call(
+            this,
+            positionalArgs,
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      } else if (callee is Function) {
+        return Function.apply(
+          callee,
+          positionalArgs,
+          namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+        );
+      }
+
+      // Extension method fallback on InterpretedInstance
+      final ext = environment.findExtensionMember(
+        actualTarget,
+        methodName,
+        visitor: this,
+      );
+      if (ext is ExtensionMemberCallable) {
+        try {
+          return ext.call(
+            this,
+            [actualTarget, ...positionalArgs],
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+
+      // noSuchMethod fallback on InterpretedInstance
+      final nsm = interpreted.klass.findInstanceMethod('noSuchMethod');
+      if (nsm != null) {
+        final invocation = Invocation.method(
+          Symbol(methodName),
+          positionalArgs,
+          namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+        );
+        try {
+          return nsm.bind(interpreted).call(this, [invocation], const {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+
+      if (callee != null) {
         throw RuntimeD4rtException(
           "Member '$methodName' on interpreted instance is not callable in cascade.",
         );
       }
-    } else if (toBridgedInstance(actualTarget).$2) {
-      // Use bridged method lookup first
-      final bridgedInstance = toBridgedInstance(actualTarget).$1!;
-      final adapter = bridgedInstance.bridgedClass.findInstanceMethodAdapter(
+      // If proxy target, fall through to bridged dispatch below; otherwise throw.
+      if (identical(interpreted, actualTarget)) {
+        throw D4rtNoSuchMethodError(
+          "Instance of '${interpreted.klass.name}' has no method named '$methodName' in cascade.",
+        );
+      }
+    }
+
+    // 2. BridgedInstance (or native object backed by a BridgedClass)
+    final bridgedPair = toBridgedInstance(actualTarget);
+    if (bridgedPair.$2) {
+      final bridgedInstance = bridgedPair.$1!;
+      final adapter = bridgedInstance.bridgedClass.findReachableMethodAdapter(
         methodName,
+        this,
       );
       if (adapter != null) {
-        adapter(
+        final prevVisitor = D4.pushActiveVisitor(this);
+        try {
+          return wrapNativeReturnValue(
+            adapter(
+              this,
+              bridgedInstance.nativeObject,
+              positionalArgs,
+              namedArgs,
+              evaluatedTypeArguments,
+            ),
+          );
+        } finally {
+          D4.popActiveVisitor(prevVisitor);
+        }
+      }
+
+      // Check bridged getter returning a callable (e.g. `obj..callback()`)
+      final getterAdapter = bridgedInstance.bridgedClass
+          .findReachableGetterAdapter(methodName, this);
+      if (getterAdapter != null) {
+        final getterVal = getterAdapter(this, bridgedInstance.nativeObject);
+        if (getterVal is Callable) {
+          try {
+            return getterVal.call(
+              this,
+              positionalArgs,
+              namedArgs,
+              evaluatedTypeArguments,
+            );
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        } else if (getterVal is Function) {
+          return Function.apply(
+            getterVal,
+            positionalArgs,
+            namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+          );
+        }
+      }
+
+      // Extension method fallback on bridged/native target (e.g. `x..expectStaticType<T>()`)
+      final ext = environment.findExtensionMember(
+        actualTarget,
+        methodName,
+        visitor: this,
+      );
+      if (ext is ExtensionMemberCallable) {
+        try {
+          return ext.call(
+            this,
+            [actualTarget, ...positionalArgs],
+            namedArgs,
+            evaluatedTypeArguments,
+          );
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+
+      // Universal Object.toString() fallback
+      if (methodName == 'toString' &&
+          positionalArgs.isEmpty &&
+          namedArgs.isEmpty) {
+        return bridgedInstance.nativeObject.toString();
+      }
+
+      throw D4rtNoSuchMethodError(
+        "Bridged instance method '$methodName' not found on '${bridgedInstance.bridgedClass.name}' in cascade.",
+      );
+    }
+
+    // 3. Callable `.call(...)` in cascade
+    if (actualTarget is Callable && methodName == 'call') {
+      try {
+        return actualTarget.call(
           this,
-          bridgedInstance.nativeObject,
           positionalArgs,
           namedArgs,
           evaluatedTypeArguments,
         );
-      } else {
-        throw RuntimeD4rtException(
-          "Bridged instance method '$methodName' not found in cascade.",
-        );
+      } on ReturnException catch (e) {
+        return e.value;
       }
-    } else if (actualTarget is List) {
-      // Handle List methods directly for un-bridged lists (from property access)
-      _invokeListMethod(actualTarget, methodName, positionalArgs, namedArgs);
+    }
+
+    // 4. Extension method fallback for non-bridged targets (e.g. records, functions, enums)
+    final ext = environment.findExtensionMember(
+      actualTarget,
+      methodName,
+      visitor: this,
+    );
+    if (ext is ExtensionMemberCallable) {
+      try {
+        return ext.call(
+          this,
+          [actualTarget, ...positionalArgs],
+          namedArgs,
+          evaluatedTypeArguments,
+        );
+      } on ReturnException catch (e) {
+        return e.value;
+      }
+    }
+
+    // 5. Fallback for raw un-bridged collections & Object.toString()
+    if (actualTarget is List) {
+      return _invokeListMethod(
+        actualTarget,
+        methodName,
+        positionalArgs,
+        namedArgs,
+      );
     } else if (actualTarget is Map) {
-      // Handle Map methods directly
-      _invokeMapMethod(actualTarget, methodName, positionalArgs, namedArgs);
-    } else if (actualTarget is Set) {
-      // Handle Set methods directly
-      _invokeSetMethod(actualTarget, methodName, positionalArgs, namedArgs);
-    } else if (toBridgedInstance(actualTarget).$2) {
-      final bridgedInstance = toBridgedInstance(actualTarget).$1!;
-      final adapter = bridgedInstance.bridgedClass.findInstanceMethodAdapter(
+      return _invokeMapMethod(
+        actualTarget,
         methodName,
+        positionalArgs,
+        namedArgs,
       );
-      if (adapter != null) {
-        adapter(
-          this,
-          bridgedInstance.nativeObject,
-          positionalArgs,
-          namedArgs,
-          evaluatedTypeArguments,
-        );
-      } else {
-        throw RuntimeD4rtException(
-          "Bridged instance method '$methodName' not found in cascade.",
-        );
-      }
+    } else if (actualTarget is Set) {
+      return _invokeSetMethod(
+        actualTarget,
+        methodName,
+        positionalArgs,
+        namedArgs,
+      );
+    } else if (methodName == 'toString' &&
+        positionalArgs.isEmpty &&
+        namedArgs.isEmpty) {
+      return actualTarget.toString();
     } else {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Cannot invoke method '$methodName' on ${actualTarget.runtimeType} in cascade.",
       );
     }
-    // Ignore the return value of the method call in a cascade
   }
 
   /// Helper to invoke List methods directly
@@ -9061,7 +9417,34 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     Object? targetValue,
     SPropertyAccess node,
   ) {
-    if (targetValue == null) {
+    final propertyName = node.propertyName!.name;
+    final isNullAware = node.operator == '?.' || node.operator == '?..';
+
+    if (targetValue == null && isNullAware) {
+      return null;
+    }
+
+    Object? actualTarget = targetValue;
+    if (node.target != null) {
+      actualTarget = _resolveCascadeTarget(targetValue, node.target!);
+      if (actualTarget is AsyncSuspensionRequest) return actualTarget;
+    }
+
+    if (actualTarget == null) {
+      if (propertyName == 'hashCode') return null.hashCode;
+      if (propertyName == 'runtimeType') return Null;
+      final ext = environment.findExtensionMember(
+        null,
+        propertyName,
+        visitor: this,
+      );
+      if (ext is ExtensionMemberCallable && ext.isGetter) {
+        try {
+          return ext.call(this, [null], const {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
       if (Logger.isDebug) {
         Logger.debug(
           "[Cascade] Target is null, skipping property access section.",
@@ -9070,48 +9453,102 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return null;
     }
 
-    final propertyName = node.propertyName!.name;
-
     // Cascade target unwrap.
     // Mirror of tom_d4rt/interpreter_visitor.dart::_executeCascadePropertyAccess.
     // See [_cascadeInterpretedTarget] there for the full rationale.
-    final interpreted = _cascadeInterpretedTarget(targetValue);
+    final interpreted = _cascadeInterpretedTarget(actualTarget);
 
-    // Resolve property/getter ON targetValue
+    // Resolve property/getter ON actualTarget
     if (interpreted != null) {
-      final member = interpreted.get(propertyName);
-      if (member is InterpretedFunction && member.isGetter) {
-        return member.call(
-          this,
-          [],
-          {},
-        ); // Call getter, return its value (needed for assignment LHS)
-      } else if (member != null) {
-        return member; // Return field value (needed for assignment LHS)
+      try {
+        return interpreted.getForAccess(propertyName, visitor: this);
+      } on RuntimeD4rtException {
+        final ext = environment.findExtensionMember(
+          actualTarget,
+          propertyName,
+          visitor: this,
+        );
+        if (ext is ExtensionMemberCallable) {
+          if (ext.isGetter) {
+            try {
+              return ext.call(this, [actualTarget], const {});
+            } on ReturnException catch (e) {
+              return e.value;
+            }
+          }
+          return ext;
+        }
+        if (identical(interpreted, actualTarget)) rethrow;
+        // Proxy target: fall through to bridge path on miss.
       }
-      // Fall through to the bridge path on miss.
     }
-    if (toBridgedInstance(targetValue).$2) {
-      final bridgedInstance = toBridgedInstance(targetValue).$1!;
-      final getter = bridgedInstance.bridgedClass.findInstanceGetterAdapter(
+
+    final bridgedPair = toBridgedInstance(actualTarget);
+    if (bridgedPair.$2) {
+      final bridgedInstance = bridgedPair.$1!;
+      final getter = bridgedInstance.bridgedClass.findReachableGetterAdapter(
         propertyName,
+        this,
       );
       if (getter != null) {
-        return getter(this, bridgedInstance.nativeObject);
+        return wrapNativeReturnValue(
+          getter(this, bridgedInstance.nativeObject),
+        );
       }
-      // If no getter, maybe it's a method to be used in assignment? Unlikely.
-      throw RuntimeD4rtException(
-        "Bridged instance property '$propertyName' (getter) not found in cascade.",
+      final method = bridgedInstance.bridgedClass.findReachableMethodAdapter(
+        propertyName,
+        this,
       );
-    } else if (interpreted != null) {
-      // Preserve legacy "return whatever `.get` returns" for pure
-      // InterpretedInstance misses.
-      return interpreted.get(propertyName);
-    } else {
-      throw RuntimeD4rtException(
-        "property '$propertyName' (getter) not found in cascade.",
+      if (method != null) {
+        return BridgedMethodCallable(bridgedInstance, method, propertyName);
+      }
+      final ext = environment.findExtensionMember(
+        actualTarget,
+        propertyName,
+        visitor: this,
+      );
+      if (ext is ExtensionMemberCallable) {
+        if (ext.isGetter) {
+          try {
+            return ext.call(this, [actualTarget], const {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+        return ext;
+      }
+      if (propertyName == 'hashCode') {
+        return bridgedInstance.nativeObject.hashCode;
+      }
+      if (propertyName == 'runtimeType') {
+        return bridgedInstance.nativeObject.runtimeType;
+      }
+      throw D4rtNoSuchMethodError(
+        "Bridged instance property '$propertyName' (getter) not found on '${bridgedInstance.bridgedClass.name}' in cascade.",
       );
     }
+
+    final ext = environment.findExtensionMember(
+      actualTarget,
+      propertyName,
+      visitor: this,
+    );
+    if (ext is ExtensionMemberCallable) {
+      if (ext.isGetter) {
+        try {
+          return ext.call(this, [actualTarget], const {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+      return ext;
+    }
+    if (propertyName == 'hashCode') return actualTarget.hashCode;
+    if (propertyName == 'runtimeType') return actualTarget.runtimeType;
+
+    throw D4rtNoSuchMethodError(
+      "property '$propertyName' (getter) not found on ${actualTarget.runtimeType} in cascade.",
+    );
   }
 
   /// Mirror of tom_d4rt/interpreter_visitor.dart::_cascadeInterpretedTarget.
@@ -10509,7 +10946,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // Fall through
         }
         // Error uses original value type if extension not found/failed
-        throw RuntimeD4rtException(
+        throw D4rtNoSuchMethodError(
           "Operand for unary '-' must be a number or have an operator defined, but was ${operandValue?.runtimeType}.",
         );
 
@@ -10633,7 +11070,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // Fall through
         }
         // Error if neither standard nor extension worked
-        throw RuntimeD4rtException(
+        throw D4rtNoSuchMethodError(
           "Operand for unary '~' must be an int or have an operator defined, but was ${operandValue?.runtimeType}.",
         );
 
@@ -15215,16 +15652,43 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
 
           // Factory constructors should return an instance of the expected type
-          if (result is InterpretedInstance &&
-              result.klass.isSameClassAs(klass)) {
+          // (or any subtype — subclass, implementing class, mixin, or proxy).
+          if (result == null) {
+            return null;
+          } else if (result is InterpretedInstance &&
+              (result.klass.isSameClassAs(klass) ||
+                  result.klass.isSubtypeOf(klass))) {
             return applyInterfaceProxy(result);
+          } else if (result is D4InterpretedProxy) {
+            final inner = result.d4rtInstance;
+            if (inner is InterpretedInstance &&
+                (inner.klass.isSameClassAs(klass) ||
+                    inner.klass.isSubtypeOf(klass))) {
+              return result;
+            }
+            throw RuntimeD4rtException(
+              "Factory constructor '$constructorLookupName' returned an instance of '${result.runtimeType}' but expected '$constructorName'.",
+            );
+          } else if (result is BridgedInstance &&
+              (result.bridgedClass.isSubtypeOf(klass) ||
+                  klass.isSubtypeOf(result.bridgedClass))) {
+            return result;
           } else if (result is InterpretedInstance) {
             throw RuntimeD4rtException(
               "Factory constructor '$constructorLookupName' returned an instance of '${result.klass.name}' but expected '$constructorName'.",
             );
           } else {
+            // Native value returned by a factory constructor whose class
+            // implements/extends a bridged type (e.g. redirecting factory to a
+            // bridged class returning a native object).
+            final bridged = toBridgedInstance(result);
+            if (bridged.$2 &&
+                (bridged.$1!.bridgedClass.isSubtypeOf(klass) ||
+                    klass.isSubtypeOf(bridged.$1!.bridgedClass))) {
+              return result;
+            }
             throw RuntimeD4rtException(
-              "Factory constructor '$constructorLookupName' must return an instance, but returned ${result?.runtimeType}.",
+              "Factory constructor '$constructorLookupName' must return an instance, but returned ${result.runtimeType}.",
             );
           }
         } else {
