@@ -26,35 +26,156 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
     this.moduleUri = '',
   });
 
-  /// Binds a top-level class alias (`typedef <alias> = <Target>;`) in this
-  /// module's environment, so a bare reference to `<alias>` — above all a
-  /// constructor call `<alias>(...)` — resolves to `<Target>`.
+  /// Binds a top-level typedef declaration in this module's environment so that
+  /// references to `<alias>` — in type annotations, `is`/`as` checks, type
+  /// arguments, superclass/mixin/interface clauses, type literals, and
+  /// constructor calls `<alias>(...)` — resolve cleanly.
   ///
-  /// A typedef has no runtime representation, so the declaration pass is the
-  /// only place it can be observed; without this, dio's `MultipartFile`
-  /// constructors fail on `DioMediaType('application', 'octet-stream')`
-  /// (`DioMediaType` is a top-level alias for `http_parser`'s `MediaType`).
+  /// - Function typedefs (`typedef F<T> = R Function(...);` and legacy
+  ///   `typedef R F(A);` where `node.type == null`) are bound to a
+  ///   `BridgedClass(nativeType: Function, name: aliasName)` carrying positional
+  ///   arity metadata so `FunctionRuntimeType.isSubtypeOf` and `is`/`as` checks
+  ///   work while remaining exportable across libraries.
+  /// - Record typedefs (`typedef R = (int, String);`) are bound to a
+  ///   `BridgedClass(nativeType: Record, name: aliasName)`.
+  /// - Named-type aliases (`typedef A = Foo;`, `typedef A = Foo<int>;`,
+  ///   `typedef MyList<T> = List<T>;`, `typedef P = prefix.Foo;`,
+  ///   `typedef T0 = void;`) are bound via a cycle-guarded lazy `GlobalGetter`
+  ///   so forward references, alias chains, and imported targets resolve once
+  ///   declarations and imports are wired.
   @override
   void visitTypedefDeclaration(STypedefDeclaration node) {
     final aliasName = node.name?.name;
     if (aliasName == null || aliasName.isEmpty) return;
-    final type = node.type;
-    if (type is! SNamedType) return; // Function/record typedef, not a rename.
-    if (type.importPrefix != null) return;
-    final args = type.typeArguments;
-    if (args != null && args.arguments.isNotEmpty) return; // Generic alias.
-    final targetName = type.name?.name;
-    if (targetName == null || targetName.isEmpty) return;
 
     // Never shadow an existing binding, and never shadow a real declaration
     // that shares the alias name.
     if (!identical(environment.readBinding(aliasName), Environment.kNotFound)) {
       return;
     }
+
+    final type = node.type;
+
+    // Legacy function typedef (`typedef R F(A);` emits `type == null`) or
+    // modern function typedef (`typedef F<T> = R Function(...);`).
+    if (type == null || type is SGenericFunctionType) {
+      int? requiredPositional;
+      int? maxPositional;
+      if (type is SGenericFunctionType) {
+        var req = 0;
+        var opt = 0;
+        for (final param
+            in type.parameters?.parameters ?? const <SFormalParameter>[]) {
+          if (!param.isNamed) {
+            if (param.isRequired) {
+              req++;
+            } else {
+              opt++;
+            }
+          }
+        }
+        requiredPositional = req;
+        maxPositional = req + opt;
+      }
+      environment.define(
+        aliasName,
+        BridgedClass(
+          nativeType: Function,
+          name: aliasName,
+          typedefRequiredPositional: requiredPositional,
+          typedefMaxPositional: maxPositional,
+          isAssignable: (v) => v is Function || v is NativeFunction,
+        ),
+      );
+      return;
+    }
+
+    // Record typedef (`typedef Pair = (int, String);`).
+    if (type is SRecordTypeAnnotation) {
+      environment.define(
+        aliasName,
+        BridgedClass(
+          nativeType: Record,
+          name: aliasName,
+          isAssignable: (v) => v is Record || v is InterpretedRecord,
+        ),
+      );
+      return;
+    }
+
+    // Named-type alias (`typedef A = Foo;`, `typedef A<T> = Foo<T>;`,
+    // `typedef P = prefix.Foo;`, `typedef T0 = void;`, `typedef Id<X> = X;`).
+    if (type is SNamedType) {
+      final targetName = type.name?.name;
+      if (targetName == null || targetName.isEmpty) return;
+
+      // Type-variable alias (`typedef Id<X> = X;` / `typedef Id<X extends C> = X;`).
+      if (type.importPrefix == null && node.typeParameters != null) {
+        for (final tp in node.typeParameters!.typeParameters) {
+          if (tp.name?.name == targetName) {
+            final bound = tp.bound;
+            if (bound is SNamedType && bound.name?.name != null) {
+              final boundTarget = bound.importPrefix != null
+                  ? '${bound.importPrefix!.name}.${bound.name!.name!}'
+                  : bound.name!.name!;
+              _defineNamedTypedefAlias(aliasName, boundTarget);
+            } else {
+              environment.define(
+                aliasName,
+                BridgedClass(nativeType: Object, name: 'dynamic'),
+              );
+            }
+            return;
+          }
+        }
+      }
+
+      final qualifiedTarget = type.importPrefix != null
+          ? '${type.importPrefix!.name}.$targetName'
+          : targetName;
+      _defineNamedTypedefAlias(aliasName, qualifiedTarget);
+    }
+  }
+
+  void _defineNamedTypedefAlias(String aliasName, String qualifiedTarget) {
+    var resolving = false;
     environment.define(
       aliasName,
-      GlobalGetter(() => environment.lookup(targetName)),
+      GlobalGetter(() {
+        if (resolving) {
+          throw RuntimeD4rtException("Cyclic typedef declaration '$aliasName'.");
+        }
+        resolving = true;
+        try {
+          final resolved = environment.lookup(qualifiedTarget);
+          if (!identical(resolved, Environment.kNotFound)) {
+            return resolved;
+          }
+          return _fallbackSpecialType(qualifiedTarget) ?? Environment.kNotFound;
+        } finally {
+          resolving = false;
+        }
+      }),
     );
+  }
+
+  static RuntimeType? _fallbackSpecialType(String name) {
+    switch (name) {
+      case 'void':
+        return BridgedClass(nativeType: Null, name: 'void');
+      case 'dynamic':
+        return BridgedClass(nativeType: Object, name: 'dynamic');
+      case 'FutureOr':
+        return BridgedClass(nativeType: Object, name: 'FutureOr');
+      case 'Record':
+        return BridgedClass(
+          nativeType: Record,
+          name: 'Record',
+          isAssignable: (v) => v is Record || v is InterpretedRecord,
+        );
+      default:
+        return null;
+    }
   }
 
   @override

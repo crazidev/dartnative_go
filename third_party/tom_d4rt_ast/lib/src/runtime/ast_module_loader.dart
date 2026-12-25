@@ -1143,8 +1143,10 @@ class AstModuleLoader implements ModuleContext {
     // incomplete closure at decl time and must arrive via replay.
     for (final entry in moduleEnv.values.entries) {
       // Private names stay library-local (see the export filter below); only
-      // public placeholders are published for cyclic importers.
-      if (entry.value is RuntimeType && !entry.key.startsWith('_')) {
+      // public type placeholders and typedef aliases are published early for
+      // cyclic importers.
+      if ((entry.value is RuntimeType || entry.value is GlobalGetter) &&
+          !entry.key.startsWith('_')) {
         try {
           exportedEnv.define(entry.key, entry.value);
         } catch (_) {
@@ -1284,6 +1286,9 @@ class AstModuleLoader implements ModuleContext {
             showNames: showNames,
             hideNames: hideNames,
           );
+          if (directive.isDeferred) {
+            filteredEnv.markDeferred(prefix);
+          }
           moduleEnv.definePrefixedImport(prefix, filteredEnv);
         });
       } else {

@@ -38,6 +38,30 @@ const _objectMembers = {
   'noSuchMethod',
 };
 
+/// Subclass of [BoundSuper] that preserves the lexical defining class so
+/// `startLookupClass` begins at `definingClass.superclass` (resolved through
+/// [ClassCell] across hot reloads) rather than `instance.klass`.
+class _LexicalBoundSuper extends BoundSuper {
+  final InterpretedClass _definingClass;
+  final InterpretedClass _initialSuperclass;
+
+  _LexicalBoundSuper(
+    InterpretedInstance instance,
+    this._definingClass,
+    this._initialSuperclass,
+  ) : super(instance, _initialSuperclass);
+
+  @override
+  InterpretedClass get startLookupClass {
+    final liveDefining = _definingClass.classCell?.current ?? _definingClass;
+    final liveSuper = liveDefining.superclass;
+    if (liveSuper != null) {
+      return liveSuper.classCell?.current ?? liveSuper;
+    }
+    return _initialSuperclass.classCell?.current ?? _initialSuperclass;
+  }
+}
+
 /// Comparability of a `==`/`!=` operand that denotes a type.
 ///
 /// A bare type parameter (`T` in `T == String`) evaluates to a
@@ -170,6 +194,245 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   /// Null disables the mechanism (each generation gets fresh functions).
   final DeclarationRegistry? declarationRegistry;
   InterpretedFunction? currentFunction; // Track the function being executed
+
+  /// Internal environment key used to preserve the defining [InterpretedClass]
+  /// across closures created inside instance methods so `super` dispatch works
+  /// inside nested closures (P2.6).
+  static const String _kEnclosingSuperOwnerKey = '__d4rt_super_owner__';
+
+  InterpretedClass? _enclosingSuperOwnerClass() {
+    final fn = currentFunction;
+    if (fn == null) return null;
+    final fnOwner = fn.ownerType;
+    if (fnOwner is InterpretedClass) {
+      final thisVal = environment.lookup('this');
+      if (!identical(thisVal, Environment.kNotFound) &&
+          thisVal is InterpretedInstance) {
+        return fnOwner;
+      }
+      return null;
+    }
+    final captured = environment.lookup(_kEnclosingSuperOwnerKey);
+    if (captured is InterpretedClass) return captured;
+    return null;
+  }
+
+  Environment _closureEnvironmentForSuper() {
+    final superOwner = _enclosingSuperOwnerClass();
+    if (superOwner == null) return environment;
+    final existing = environment.lookup(_kEnclosingSuperOwnerKey);
+    if (identical(existing, superOwner)) return environment;
+    return Environment(enclosing: environment)
+      ..define(_kEnclosingSuperOwnerKey, superOwner);
+  }
+
+  /// Whether [klass] (or a non-Object superclass/mixin/bridge) defines a
+  /// concrete `noSuchMethod` implementation.
+  bool _hasConcreteNoSuchMethod(InterpretedClass klass) {
+    InterpretedClass? current = klass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      if (_findConcreteLocalOrMixinMethod(current, 'noSuchMethod') != null) {
+        return true;
+      }
+      current = current.superclass;
+    }
+    return klass.bridgedNoSuchMethodSource() != null;
+  }
+
+  bool _declaresLocalField(
+    InterpretedClass klass,
+    String name, {
+    bool requireMutable = false,
+  }) {
+    for (final fieldDecl in klass.fieldDeclarations) {
+      if (fieldDecl.isStatic) continue;
+      if (requireMutable && fieldDecl.fields?.isFinal == true) continue;
+      for (final variable in fieldDecl.fields?.variables ?? const []) {
+        if ((variable.name?.name ?? '') == name) return true;
+      }
+    }
+    return false;
+  }
+
+  bool _classOrMixinsDeclareField(
+    InterpretedClass klass,
+    String name, {
+    bool requireMutable = false,
+  }) {
+    final live = klass.classCell?.current ?? klass;
+    if (_declaresLocalField(live, name, requireMutable: requireMutable)) {
+      return true;
+    }
+    for (int i = live.mixins.length - 1; i >= 0; i--) {
+      if (_classOrMixinsDeclareField(
+        live.mixins[i],
+        name,
+        requireMutable: requireMutable,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _superHierarchyDeclaresField(
+    InterpretedClass? startClass,
+    String name, {
+    bool requireMutable = false,
+  }) {
+    InterpretedClass? current = startClass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      if (_classOrMixinsDeclareField(
+        current,
+        name,
+        requireMutable: requireMutable,
+      )) {
+        return true;
+      }
+      current = current.superclass;
+    }
+    return false;
+  }
+
+  InterpretedFunction? _findConcreteLocalOrMixinMethod(
+    InterpretedClass klass,
+    String name,
+  ) {
+    final live = klass.classCell?.current ?? klass;
+    final local = live.methods[name];
+    if (local != null && !local.isAbstract) return local;
+    for (int i = live.mixins.length - 1; i >= 0; i--) {
+      final m = _findConcreteLocalOrMixinMethod(live.mixins[i], name);
+      if (m != null) return m;
+    }
+    return null;
+  }
+
+  InterpretedFunction? _findConcreteLocalOrMixinGetter(
+    InterpretedClass klass,
+    String name,
+  ) {
+    final live = klass.classCell?.current ?? klass;
+    final local = live.getters[name];
+    if (local != null && !local.isAbstract) return local;
+    for (int i = live.mixins.length - 1; i >= 0; i--) {
+      final g = _findConcreteLocalOrMixinGetter(live.mixins[i], name);
+      if (g != null) return g;
+    }
+    return null;
+  }
+
+  InterpretedFunction? _findConcreteLocalOrMixinSetter(
+    InterpretedClass klass,
+    String name,
+  ) {
+    final live = klass.classCell?.current ?? klass;
+    final local = live.setters[name];
+    if (local != null && !local.isAbstract) return local;
+    for (int i = live.mixins.length - 1; i >= 0; i--) {
+      final s = _findConcreteLocalOrMixinSetter(live.mixins[i], name);
+      if (s != null) return s;
+    }
+    return null;
+  }
+
+  InterpretedFunction? _findConcreteLocalOrMixinOperator(
+    InterpretedClass klass,
+    String name,
+  ) {
+    final live = klass.classCell?.current ?? klass;
+    final local = live.operators[name];
+    if (local != null && !local.isAbstract) return local;
+    for (int i = live.mixins.length - 1; i >= 0; i--) {
+      final op = _findConcreteLocalOrMixinOperator(live.mixins[i], name);
+      if (op != null) return op;
+    }
+    return null;
+  }
+
+  InterpretedFunction? _findConcreteSuperMethod(
+    InterpretedClass? startClass,
+    String name,
+  ) {
+    InterpretedClass? current = startClass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      final method = _findConcreteLocalOrMixinMethod(current, name);
+      if (method != null) return method;
+      current = current.superclass;
+    }
+    return null;
+  }
+
+  InterpretedFunction? _findConcreteInstanceSetter(
+    InterpretedClass klass,
+    String name,
+  ) {
+    InterpretedClass? current = klass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      final local = current.setters[name];
+      if (local != null && !local.isAbstract) return local;
+      if (_declaresLocalField(current, name, requireMutable: true)) {
+        return null;
+      }
+      for (int i = current.mixins.length - 1; i >= 0; i--) {
+        final mixin = current.mixins[i].classCell?.current ?? current.mixins[i];
+        final mixinSetter = _findConcreteLocalOrMixinSetter(mixin, name);
+        if (mixinSetter != null) return mixinSetter;
+        if (_classOrMixinsDeclareField(mixin, name, requireMutable: true)) {
+          return null;
+        }
+      }
+      current = current.superclass;
+    }
+    return null;
+  }
+
+  /// Whether [klass] already has a concrete implementation of [name] (of
+  /// [kind] in `{'method', 'getter', 'setter', 'operator'}`) via `Object`, a
+  /// bridged super/mixin, or its own/mixin/superclass declarations.
+  bool _hasConcreteMemberImplementation(
+    InterpretedClass klass,
+    String name,
+    String kind,
+  ) {
+    if (_objectMembers.contains(name) || klass.providesMember(name, this)) {
+      return true;
+    }
+    InterpretedClass? current = klass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      switch (kind) {
+        case 'getter':
+          if (_findConcreteLocalOrMixinGetter(current, name) != null ||
+              _classOrMixinsDeclareField(current, name)) {
+            return true;
+          }
+          break;
+        case 'setter':
+          if (_findConcreteLocalOrMixinSetter(current, name) != null ||
+              _classOrMixinsDeclareField(current, name, requireMutable: true)) {
+            return true;
+          }
+          break;
+        case 'operator':
+          if (_findConcreteLocalOrMixinOperator(current, name) != null) {
+            return true;
+          }
+          break;
+        default:
+          if (_findConcreteLocalOrMixinMethod(current, name) != null) {
+            return true;
+          }
+          break;
+      }
+      current = current.superclass;
+    }
+    return false;
+  }
 
   /// The execution run this visitor serves when the execution has hooks
   /// (GitHub #19). Null for a hook-less run, which is the default.
@@ -3283,7 +3546,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   "[Assignment - implicit this] Checking for direct setter '$variableName' on ${thisInstance.runtimeType}",
                 );
               }
-              final setter = k.findInstanceSetter(
+              final setter = _findConcreteInstanceSetter(
+                k,
                 variableName,
               );
               if (setter != null) {
@@ -3330,6 +3594,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     );
                   }
                 } else {
+                  if (k.hasNonTrivialNoSuchMethod &&
+                      !k.getInstanceFieldNames().contains(variableName) &&
+                      !k.bridgedProvides(variableName, this)) {
+                    thisInstance.invokeNoSuchMethod(
+                      this,
+                      Invocation.setter(Symbol('$variableName='), rhsValue),
+                    );
+                    return rhsValue;
+                  }
                   if (Logger.isDebug) {
                     Logger.debug(
                       "[Assignment - implicit this] No extension setter found for '$variableName'. Falling back to direct field set.",
@@ -3364,6 +3637,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               // 1. Get current value from 'this' (field or getter)
               final currentValue = thisInstance.get(
                 variableName,
+                visitor: this,
               ); // May throw if undefined on instance
 
               // 2. Calculate new value
@@ -3374,11 +3648,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
 
               // 3. Set new value on 'this' (field or setter)
-              final setter = thisInstance.klass.findInstanceSetter(
+              final setter = _findConcreteInstanceSetter(
+                thisInstance.klass,
                 variableName,
               );
               if (setter != null) {
                 setter.bind(thisInstance).call(this, [newValue], {});
+              } else if (thisInstance.klass.hasNonTrivialNoSuchMethod &&
+                  !thisInstance.klass.getInstanceFieldNames().contains(
+                    variableName,
+                  ) &&
+                  !thisInstance.klass.bridgedProvides(variableName, this)) {
+                thisInstance.invokeNoSuchMethod(
+                  this,
+                  Invocation.setter(Symbol('$variableName='), newValue),
+                );
               } else {
                 thisInstance.set(variableName, newValue, this);
               }
@@ -3492,15 +3776,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (targetValue is BoundSuper) {
         // This handles cases like: super.value = expression; or super.value += expression;
         final instance = targetValue.instance;
-        final startClass = targetValue.startLookupClass;
+        final startClass =
+            targetValue.startLookupClass.classCell?.current ??
+            targetValue.startLookupClass;
         InterpretedClass? currentClass = startClass;
         InterpretedFunction? superSetter;
         InterpretedFunction? superGetter;
 
-        // Look for the setter in the superclass hierarchy starting from startClass
+        // Look for a concrete setter in the superclass hierarchy starting from startClass
         BridgedClass? bridgedSetter;
         while (currentClass != null) {
-          final setter = currentClass.findInstanceSetter(propertyName);
+          currentClass = currentClass.classCell?.current ?? currentClass;
+          final setter = _findConcreteLocalOrMixinSetter(
+            currentClass,
+            propertyName,
+          );
           if (setter != null) {
             superSetter = setter;
             break;
@@ -3520,10 +3810,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         Object? currentValue;
         BridgedClass? bridgedGetter;
         if (operatorType != '=') {
-          // First try to find a getter
+          // First try to find a concrete getter
           currentClass = startClass;
           while (currentClass != null) {
-            final getter = currentClass.findInstanceGetter(propertyName);
+            currentClass = currentClass.classCell?.current ?? currentClass;
+            final getter = _findConcreteLocalOrMixinGetter(
+              currentClass,
+              propertyName,
+            );
             if (getter != null) {
               superGetter = getter;
               break;
@@ -3555,15 +3849,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               this,
               bridgedTarget,
             );
-          } else {
-            // Try to get field value directly
+          } else if (_superHierarchyDeclaresField(startClass, propertyName)) {
             try {
-              currentValue = instance.get(propertyName);
+              currentValue = instance.getField(propertyName);
             } catch (e) {
-              throw RuntimeD4rtException(
+              throw D4rtNoSuchMethodError(
                 "Cannot read '$propertyName' from superclass chain of '${instance.klass.name}' for compound 'super' assignment: $e",
               );
             }
+          } else {
+            throw D4rtNoSuchMethodError(
+              "Getter '$propertyName' not found in superclass chain of '${instance.klass.name}' for compound 'super' assignment.",
+            );
           }
         }
 
@@ -3583,16 +3880,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
             bridgedSetter.setters[propertyName]!(this, bridgedTarget, rhsValue);
             return rhsValue;
+          } else if (_superHierarchyDeclaresField(
+            startClass,
+            propertyName,
+            requireMutable: true,
+          )) {
+            // Direct field assignment for a live mutable field in superclass
+            instance.set(propertyName, rhsValue, this);
+            return rhsValue;
           } else {
-            // Try direct field assignment
-            try {
-              instance.set(propertyName, rhsValue);
-              return rhsValue;
-            } catch (e) {
-              throw RuntimeD4rtException(
-                "Setter for '$propertyName' not found in superclass chain of '${instance.klass.name}' for 'super' assignment: $e",
-              );
-            }
+            throw D4rtNoSuchMethodError(
+              "Setter for '$propertyName' not found in superclass chain of '${instance.klass.name}' for 'super' assignment.",
+            );
           }
         } else {
           // Compound assignment: super.value += rhsValue, etc.
@@ -3616,15 +3915,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
             bridgedSetter.setters[propertyName]!(this, bridgedTarget, newValue);
+          } else if (_superHierarchyDeclaresField(
+            startClass,
+            propertyName,
+            requireMutable: true,
+          )) {
+            instance.set(propertyName, newValue, this);
           } else {
-            // Try direct field assignment
-            try {
-              instance.set(propertyName, newValue);
-            } catch (e) {
-              throw RuntimeD4rtException(
-                "Cannot set '$propertyName' in superclass chain of '${instance.klass.name}' for compound 'super' assignment: $e",
-              );
-            }
+            throw D4rtNoSuchMethodError(
+              "Setter for '$propertyName' not found in superclass chain of '${instance.klass.name}' for compound 'super' assignment.",
+            );
           }
 
           return newValue;
@@ -3633,7 +3933,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // This code block was accidentally removed or modified, restore it.
         if (operatorType == '=') {
           // Simple assignment: target.property = rhsValue
-          final setter = targetValue.klass.findInstanceSetter(propertyName);
+          final setter = _findConcreteInstanceSetter(
+            targetValue.klass,
+            propertyName,
+          );
           if (setter != null) {
             setter.bind(targetValue).call(this, [rhsValue], {});
             if (Logger.isDebug) {
@@ -3668,6 +3971,24 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
           }
+          if (!targetValue.klass.getInstanceFieldNames().contains(
+                propertyName,
+              ) &&
+              !targetValue.klass.bridgedProvides(propertyName, this)) {
+            if (targetValue.klass.hasNonTrivialNoSuchMethod) {
+              targetValue.invokeNoSuchMethod(
+                this,
+                Invocation.setter(Symbol('$propertyName='), rhsValue),
+              );
+              return rhsValue;
+            }
+            if (targetValue.klass.bridgedSuperclass == null &&
+                targetValue.klass.inheritedBridgedMixins.isEmpty) {
+              throw D4rtNoSuchMethodError(
+                "Class '${targetValue.klass.name}' has no instance setter '$propertyName='.",
+              );
+            }
+          }
           // No direct or extension setter, assign to field
           if (Logger.isDebug) {
             Logger.debug(
@@ -3681,6 +4002,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // 1. Get current value
           final currentValue = targetValue.get(
             propertyName,
+            visitor: this,
           ); // Use instance.get (handles field/getter)
           // 2. Calculate new value
           Object? newValue = computeCompoundValue(
@@ -3689,9 +4011,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             operatorType,
           );
           // 3. Set new value (via setter or direct field access)
-          final setter = targetValue.klass.findInstanceSetter(propertyName);
+          final setter = _findConcreteInstanceSetter(
+            targetValue.klass,
+            propertyName,
+          );
           if (setter != null) {
             setter.bind(targetValue).call(this, [newValue], {});
+          } else if (targetValue.klass.hasNonTrivialNoSuchMethod &&
+              !targetValue.klass.getInstanceFieldNames().contains(
+                propertyName,
+              ) &&
+              !targetValue.klass.bridgedProvides(propertyName, this)) {
+            targetValue.invokeNoSuchMethod(
+              this,
+              Invocation.setter(Symbol('$propertyName='), newValue),
+            );
           } else {
             // Assign directly to field if no setter (using the instance's set method)
             targetValue.set(propertyName, newValue, this);
@@ -3994,7 +4328,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (target is InterpretedInstance) {
         if (operatorType == '=') {
           // Simple assignment: target.property = rhsValue
-          final setter = target.klass.findInstanceSetter(propertyName);
+          final setter = _findConcreteInstanceSetter(
+            target.klass,
+            propertyName,
+          );
           if (setter != null) {
             setter.bind(target).call(this, [rhsValue], {});
             if (Logger.isDebug) {
@@ -4030,6 +4367,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
           }
 
+          if (!target.klass.getInstanceFieldNames().contains(propertyName) &&
+              !target.klass.bridgedProvides(propertyName, this)) {
+            if (target.klass.hasNonTrivialNoSuchMethod) {
+              target.invokeNoSuchMethod(
+                this,
+                Invocation.setter(Symbol('$propertyName='), rhsValue),
+              );
+              return rhsValue;
+            }
+            if (target.klass.bridgedSuperclass == null &&
+                target.klass.inheritedBridgedMixins.isEmpty) {
+              throw D4rtNoSuchMethodError(
+                "Class '${target.klass.name}' has no instance setter '$propertyName='.",
+              );
+            }
+          }
+
           if (Logger.isDebug) {
             Logger.debug(
               "[Assignment] No direct or extension setter found for SPrefixedIdentifier '$propertyName', assigning to field.",
@@ -4039,15 +4393,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           return rhsValue; // Simple Assignment returns RHS value
         } else {
           // Compound assignment: target.property op= rhsValue
-          final currentValue = target.get(propertyName);
+          final currentValue = target.get(propertyName, visitor: this);
           Object? newValue = computeCompoundValue(
             currentValue,
             rhsValue,
             operatorType,
           );
-          final setter = target.klass.findInstanceSetter(propertyName);
+          final setter = _findConcreteInstanceSetter(
+            target.klass,
+            propertyName,
+          );
           if (setter != null) {
             setter.bind(target).call(this, [newValue], {});
+          } else if (target.klass.hasNonTrivialNoSuchMethod &&
+              !target.klass.getInstanceFieldNames().contains(propertyName) &&
+              !target.klass.bridgedProvides(propertyName, this)) {
+            target.invokeNoSuchMethod(
+              this,
+              Invocation.setter(Symbol('$propertyName='), newValue),
+            );
           } else {
             target.set(propertyName, newValue, this);
           }
@@ -5329,6 +5693,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
       // Handle static method call OR NAMED CONSTRUCTOR call
       else if (targetValue is InterpretedClass) {
+        if (methodName == 'new') {
+          final defaultCtor = targetValue.findConstructor('');
+          if (defaultCtor != null || targetValue.constructors.isEmpty) {
+            if (targetValue.isAbstract && defaultCtor?.isFactory != true) {
+              throw RuntimeD4rtException(
+                "Cannot instantiate abstract class '${targetValue.name}'.",
+              );
+            }
+            calleeValue = targetValue;
+          } else {
+            throw RuntimeD4rtException(
+              "Class '${targetValue.name}' does not have an unnamed constructor.",
+            );
+          }
+        } else {
         // Check for NAMED CONSTRUCTOR first
         final namedConstructor = targetValue.findConstructor(methodName);
         if (namedConstructor != null) {
@@ -5408,6 +5787,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "Class '${targetValue.name}' has no static method or named constructor named '$methodName'.",
             );
           }
+        }
         }
       } else if (targetValue is InterpretedEnum) {
         final staticMethod = targetValue.staticMethods[methodName];
@@ -5728,24 +6108,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       } else if (targetValue is BoundSuper) {
         final instance = targetValue.instance;
         final startClass = targetValue.startLookupClass;
-        InterpretedClass? currentClass = startClass;
-        InterpretedFunction? superMethod;
-
-        // Look for the method in the superclass hierarchy
-        while (currentClass != null) {
-          final method = currentClass.findInstanceMethod(methodName);
-          if (method != null) {
-            superMethod = method;
-            break;
-          }
-          currentClass = currentClass.superclass;
-        }
+        final superMethod = _findConcreteSuperMethod(startClass, methodName);
 
         if (superMethod != null) {
           // Bind the found super method to the original instance ('this')
           calleeValue = superMethod.bind(instance);
         } else {
-          throw RuntimeD4rtException(
+          throw D4rtNoSuchMethodError(
             "Method '$methodName' not found in superclass chain of '${instance.klass.name}'.",
           );
         }
@@ -6718,24 +7087,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           startClass; // Start search from superclass
 
       while (currentClass != null) {
-        // Check instance field in the bound instance's fields
-        // Use the new public getter on the instance to access the field value
-        try {
-          final fieldValue = instance.getField(propertyName);
-          // Field found on the instance, return its value regardless of where we are in the super hierarchy lookup
-          return fieldValue;
-        } on RuntimeD4rtException {
-          // Field doesn't exist directly on the instance, continue searching for getters/methods
+        currentClass = currentClass.classCell?.current ?? currentClass;
+        // Check instance field declared on this superclass or its mixins.
+        // Verifying declaration on the live class avoids reading fields
+        // deleted in a hot reload and preserves subclass getter overrides.
+        if (_classOrMixinsDeclareField(currentClass, propertyName)) {
+          try {
+            return instance.getField(propertyName);
+          } on RuntimeD4rtException {
+            // Field not initialized on instance; continue to getter/method lookup
+          }
         }
 
-        // Check instance getter in the current class in hierarchy
-        final getter = currentClass.findInstanceGetter(propertyName);
+        // Check concrete instance getter on the current class or its mixins
+        final getter = _findConcreteLocalOrMixinGetter(
+          currentClass,
+          propertyName,
+        );
         if (getter != null) {
           // Bind getter to the original instance and call
           return getter.bind(instance).call(this, [], {});
         }
-        // Check instance method (less common for property access, but possible)
-        final method = currentClass.findInstanceMethod(propertyName);
+        // Check concrete instance method on the current class or its mixins
+        final method = _findConcreteLocalOrMixinMethod(
+          currentClass,
+          propertyName,
+        );
         if (method != null) {
           // Bind method to the original instance and return the bound method
           return method.bind(instance);
@@ -9563,19 +9940,22 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       resolveEnvironment,
     );
 
+    final closureEnv = _closureEnvironmentForSuper();
     final freshFunction = InterpretedFunction.declaration(
       node,
-      environment,
+      closureEnv,
       declaredReturnType,
       isNullable,
       declaredReturnTypeApplied: declaredReturnTypeApplied,
     );
-    // Hot reload: resolve the declaration to its stable shell. On a body-only
-    // edit the existing shell is kept and the new body is published into its
-    // cell, so every live reference (timers, stream listeners, other modules'
-    // imports) executes the new code. A signature change retires the shell.
+    // Hot reload: resolve top-level declarations to their stable shell. On a
+    // body-only edit the existing shell is kept and the new body is published
+    // into its cell, so every live reference (timers, stream listeners, other
+    // modules' imports) executes the new code. A signature change retires the
+    // shell. Local function declarations (currentFunction != null) are scoped
+    // closures and must not overwrite top-level registry entries.
     final functionName = node.name!.name;
-    final registry = declarationRegistry;
+    final registry = currentFunction == null ? declarationRegistry : null;
     final function = registry == null
         ? freshFunction
         : registry.stabilizeFunction(
@@ -9589,7 +9969,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   : 'function',
             ),
             freshFunction,
-            home: environment,
+            home: closureEnv,
           );
     // Define the function in the current environment.
     //
@@ -9630,9 +10010,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   // Handle function expressions (anonymous functions)
   @override
   Object? visitFunctionExpression(SFunctionExpression node) {
-    // Create a function object capturing the current environment (closure)
-    // Use the .expression constructor since it might be anonymous
-    final function = InterpretedFunction.expression(node, environment);
+    // Create a function object capturing the current environment (closure),
+    // preserving the enclosing class for `super` expressions inside closures.
+    final function = InterpretedFunction.expression(
+      node,
+      _closureEnvironmentForSuper(),
+    );
     // Return the function object itself as the value of the expression
     return function;
   }
@@ -11159,23 +11542,38 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   @override
   Object? visitSuperExpression(SSuperExpression node) {
-    if (currentFunction == null || currentFunction?.ownerType == null) {
-      // Use ownerType
+    InterpretedClass? definingClass;
+    final fnOwner = currentFunction?.ownerType;
+    if (fnOwner is InterpretedClass) {
+      definingClass = fnOwner;
+    } else if (fnOwner == null) {
+      final capturedOwner = environment.lookup(_kEnclosingSuperOwnerKey);
+      if (capturedOwner is InterpretedClass) {
+        definingClass = capturedOwner;
+      }
+    }
+
+    if (definingClass == null) {
+      if (currentFunction == null || currentFunction?.ownerType == null) {
+        throw RuntimeD4rtException(
+          "'super' can only be used within an instance method.",
+        );
+      }
       throw RuntimeD4rtException(
-        "'super' can only be used within an instance method.",
+        "'super' used outside of a class context (found ${fnOwner.runtimeType}).",
       );
     }
-    final ownerType = currentFunction!.ownerType!; // Use ownerType
-    // Need to ensure ownerType is actually a class for super access
-    if (ownerType is! InterpretedClass) {
-      throw RuntimeD4rtException(
-        "'super' used outside of a class context (found ${ownerType.runtimeType}).",
-      );
-    }
-    final definingClass =
-        ownerType; // Can safely use ownerType as InterpretedClass now
+
+    // Hot reload: resolve to the latest generation of the defining class and
+    // its superclass so closures created in earlier generations see updated or
+    // deleted superclass members.
+    definingClass = definingClass.classCell?.current ?? definingClass;
 
     InterpretedClass? standardSuperclass = definingClass.superclass;
+    if (standardSuperclass != null) {
+      standardSuperclass =
+          standardSuperclass.classCell?.current ?? standardSuperclass;
+    }
     BridgedClass? bridgedSuperclass = definingClass.bridgedSuperclass;
 
     // Step 3 (testlog 20260518-1449): when the class has neither a standard
@@ -11201,9 +11599,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     try {
       final thisInstance = environment.get('this');
       if (thisInstance is InterpretedInstance) {
-        // Pass the correct superclass type to BoundSuper
+        // Pass the defining class and superclass to _LexicalBoundSuper so
+        // super lookup starts at definingClass.superclass (not instance.klass).
         if (standardSuperclass != null) {
-          return BoundSuper(thisInstance, standardSuperclass);
+          return _LexicalBoundSuper(
+            thisInstance,
+            definingClass,
+            standardSuperclass,
+          );
         } else {
           // bridgedSuperclass cannot be null here due to the check above
           return BoundBridgedSuper(thisInstance, bridgedSuperclass!);
@@ -11548,6 +11951,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       );
     }
 
+    final declaredAbstractMembers =
+        <(String, SMethodDeclaration, InterpretedFunction)>[];
+
     for (final member in node.body.members) {
       if (member is SMethodDeclaration) {
         final methodName = member.name!.name;
@@ -11583,27 +11989,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             klass.methods[methodName] = function;
           }
         } else {
-          // Abstract
-          if (!klass.isAbstract) {
-            throw RuntimeD4rtException(
-              "Abstract methods can only be declared in abstract classes. Method '${klass.name}.$methodName'.",
-            );
-          }
+          // Abstract member: validate body immediately, then defer
+          // concrete-class & shadowing checks until all members (including
+          // noSuchMethod and fields) are collected.
           if (member.body is! SEmptyFunctionBody) {
             throw RuntimeD4rtException(
               "Abstract methods cannot have a body. Method '${klass.name}.$methodName'.",
             );
           }
-          if (member.isGetter) {
-            klass.getters[methodName] = function;
-          } else if (member.isSetter) {
-            klass.setters[methodName] = function;
-          } else if (member.isOperator) {
-            // Add abstract operator methods to the operators map
-            klass.operators[methodName] = function;
-          } else {
-            klass.methods[methodName] = function;
-          }
+          declaredAbstractMembers.add((methodName, member, function));
         }
       } else if (member is SConstructorDeclaration) {
         final freshConstructor = InterpretedFunction.constructor(
@@ -11611,7 +12005,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           staticInitEnv,
           klass,
         );
-        final constructorName = member.name?.name ?? '';
+        final rawConstructorName = member.name?.name ?? '';
+        final constructorName =
+            rawConstructorName == 'new' ? '' : rawConstructorName;
         final registry = declarationRegistry;
         final function = registry == null
             ? freshConstructor
@@ -11632,6 +12028,50 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       } else {
         throw StateD4rtException('Unknown member type: ${member.runtimeType}');
+      }
+    }
+
+    // Validate and register abstract instance members now that all concrete
+    // members (including noSuchMethod and instance fields) are known.
+    final hasCustomNoSuchMethod = _hasConcreteNoSuchMethod(klass);
+    for (final (methodName, member, function) in declaredAbstractMembers) {
+      final kind = member.isGetter
+          ? 'getter'
+          : member.isSetter
+          ? 'setter'
+          : member.isOperator
+          ? 'operator'
+          : 'method';
+      final hasConcrete = _hasConcreteMemberImplementation(
+        klass,
+        methodName,
+        kind,
+      );
+      if (hasConcrete) {
+        // An abstract re-declaration of a member already concretely provided
+        // by Object, a superclass, a mixin, or a field only narrows the static
+        // signature and has no runtime override effect. Do not overwrite/shadow
+        // the concrete implementation in the member table.
+        continue;
+      }
+      if (!klass.isAbstract && !hasCustomNoSuchMethod) {
+        throw RuntimeD4rtException(
+          "Abstract methods can only be declared in abstract classes. Method '${klass.name}.$methodName'.",
+        );
+      }
+      if (member.isGetter) {
+        klass.getters[methodName] = function;
+      } else if (member.isSetter) {
+        klass.setters[methodName] = function;
+      } else if (member.isOperator) {
+        // Only record abstract operators on abstract classes; on concrete
+        // classes with noSuchMethod, leaving them out lets operator dispatch
+        // avoid executing an abstract stub.
+        if (klass.isAbstract) {
+          klass.operators[methodName] = function;
+        }
+      } else {
+        klass.methods[methodName] = function;
       }
     }
 
@@ -11889,7 +12329,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // Final Checks (run on the populated klass object)
     // Check for unimplemented abstract members
-    if (!klass.isAbstract) {
+    if (!klass.isAbstract && !hasCustomNoSuchMethod) {
       final inheritedAbstract = klass.getAbstractInheritedMembers(
         subclassModuleUri: klass.moduleUri,
       );
@@ -11899,6 +12339,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final fieldNames = klass
           .getInstanceFieldNames(); // Fields also satisfy abstract getters
       for (final abstractName in inheritedAbstract.keys) {
+        if (klass.providesMember(abstractName, this)) continue;
         // Check if the abstract member is satisfied by a concrete method/getter/setter OR a field
         if (!concreteMembers.containsKey(abstractName) &&
             !fieldNames.contains(abstractName)) {
@@ -11923,7 +12364,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // SDK mixin natively provides its interface's concrete helpers (e.g.
     // `ListMixin.addAll`), so a member covered by such a mixin's contract
     // counts as implemented.
-    if (!klass.isAbstract) {
+    if (!klass.isAbstract && !hasCustomNoSuchMethod) {
       final requiredInterfaceMembers = klass.getAllInterfaceMembers();
       final availableConcreteMembers = klass.getAllConcreteMembers();
       final fieldNames = klass.getInstanceFieldNames();
@@ -11953,8 +12394,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final memberType = requiredEntry.value;
         // `Object` provides these concretely to every class, so Dart never
         // requires re-implementing them — even when an interface re-declares
-        // one (e.g. `QueueList.toString`).
-        if (_objectMembers.contains(requiredName)) continue;
+        // one (e.g. `QueueList.toString`). Bridged superclasses/mixins also
+        // provide their adapted members.
+        if (_objectMembers.contains(requiredName) ||
+            klass.providesMember(requiredName, this)) {
+          continue;
+        }
         // A private (`_`) member is part of the interface only for a class of
         // the same library (ghissues71).
         if (requiredName.startsWith('_') &&
@@ -14616,10 +15061,109 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       // Find and call the constructor (interpreted)
       final constructorLookupName =
-          namedConstructorPart ?? ''; // Use '' for default
+          (namedConstructorPart == null || namedConstructorPart == 'new')
+          ? ''
+          : namedConstructorPart; // Use '' for default
       final constructor = klass.findConstructor(constructorLookupName);
 
       if (constructor == null) {
+        if (constructorLookupName.isEmpty && klass.constructors.isEmpty) {
+          // Implicit default zero-argument generative constructor.
+          if (klass.isAbstract) {
+            throw RuntimeD4rtException(
+              "Cannot instantiate abstract class '$constructorName'.",
+            );
+          }
+
+          final evaluationResult = _evaluateArgumentsAsync(node.argumentList);
+          if (evaluationResult is AsyncSuspensionRequest) {
+            return evaluationResult; // Propagate suspension
+          }
+          final (positionalArgs, namedArgs) =
+              evaluationResult as (List<Object?>, Map<String, Object?>);
+          if (positionalArgs.isNotEmpty || namedArgs.isNotEmpty) {
+            throw RuntimeD4rtException(
+              "Class '$constructorName' does not have an unnamed constructor that accepts arguments.",
+            );
+          }
+
+          List<RuntimeType>? evaluatedTypeArguments;
+          final typeArgsNode = node.constructorName!.type!.typeArguments;
+          if (typeArgsNode != null) {
+            evaluatedTypeArguments = typeArgsNode.arguments
+                .map((typeNode) => _resolveTypeAnnotation(typeNode))
+                .toList();
+          }
+
+          try {
+            final instance = klass.createAndInitializeInstance(
+              this,
+              evaluatedTypeArguments,
+            );
+            // Invoke implicit super() along the superclass chain until an
+            // explicit default generative constructor (which runs its own
+            // super chain) or bridged superclass is reached.
+            InterpretedClass? superCursor = klass.superclass;
+            while (superCursor != null) {
+              final defaultSuperConstructor = superCursor.findConstructor('');
+              if (defaultSuperConstructor != null &&
+                  !defaultSuperConstructor.isFactory) {
+                if (Logger.isDebug) {
+                  Logger.debug(
+                    "[InstanceCreation] Calling implicit super() on '${superCursor.name}' for '$constructorName'",
+                  );
+                }
+                defaultSuperConstructor
+                    .bind(instance)
+                    .call(this, const [], const {});
+                break;
+              }
+              if (superCursor.constructors.isNotEmpty) {
+                throw RuntimeD4rtException(
+                  "Superclass '${superCursor.name}' does not have an unnamed generative constructor for implicit super() call from '${klass.name}'.",
+                );
+              }
+              if (superCursor.bridgedSuperclass != null &&
+                  instance.bridgedSuperObject == null) {
+                final defaultBridgedCtor =
+                    superCursor.bridgedSuperclass!.findConstructorAdapter('');
+                if (defaultBridgedCtor != null) {
+                  try {
+                    instance.bridgedSuperObject =
+                        defaultBridgedCtor(this, const [], const {});
+                  } catch (e) {
+                    Logger.error(
+                      "[InstanceCreation] Error during implicit bridged super() for '$constructorName': $e",
+                    );
+                  }
+                }
+              }
+              superCursor = superCursor.superclass;
+            }
+            if (klass.bridgedSuperclass != null &&
+                instance.bridgedSuperObject == null) {
+              final defaultBridgedCtor =
+                  klass.bridgedSuperclass!.findConstructorAdapter('');
+              if (defaultBridgedCtor != null) {
+                try {
+                  instance.bridgedSuperObject =
+                      defaultBridgedCtor(this, const [], const {});
+                } catch (e) {
+                  Logger.error(
+                    "[InstanceCreation] Error during implicit bridged super() for '$constructorName': $e",
+                  );
+                }
+              }
+            }
+            return applyInterfaceProxy(instance);
+          } on RuntimeD4rtException catch (e) {
+            throw RuntimeD4rtException(
+              "Constructor execution error for '$constructorName.': ${e.message}",
+              originalStackTrace: e.originalStackTrace,
+              originalException: e.originalException,
+            );
+          }
+        }
         throw RuntimeD4rtException(
           "Class '$constructorName' does not have a constructor named '$constructorLookupName'.",
         );
@@ -15292,7 +15836,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     final cName = node.constructorName;
     final typeNode = cName.type;
     final constructorId = cName.name; // Null for default
-    final constructorLookupName = constructorId?.name ?? '';
+    final rawConstructorName = constructorId?.name ?? '';
+    final constructorLookupName =
+        rawConstructorName == 'new' ? '' : rawConstructorName;
 
     // Resolve the class type
     final className = typeNode!.name!.name;
@@ -15311,6 +15857,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         constructorLookupName,
       );
       if (constructorFunction == null) {
+        if (constructorLookupName.isEmpty && classValue.constructors.isEmpty) {
+          return classValue;
+        }
         throw RuntimeD4rtException(
           "Constructor '$constructorLookupName' not found for class '$className'.",
         );
@@ -17157,14 +17706,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       Environment envForPrefix;
-      if (showNames != null || hideNames != null) {
-        // Apply show/hide to the exported environment of the loaded module BEFORE defining it for the prefix
+      if (showNames != null || hideNames != null || node.isDeferred) {
+        // Apply show/hide (or isolate deferred state) on the exported
+        // environment of the loaded module BEFORE defining it for the prefix
         envForPrefix = loadedModule.exportedEnvironment.shallowCopyFiltered(
           showNames: showNames,
           hideNames: hideNames,
         );
       } else {
         envForPrefix = loadedModule.exportedEnvironment;
+      }
+      if (node.isDeferred) {
+        envForPrefix.markDeferred(prefixName);
       }
       environment.definePrefixedImport(prefixName, envForPrefix);
     } else {

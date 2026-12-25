@@ -16,6 +16,7 @@ import 'package:tom_d4rt_ast/src/runtime/environment.dart';
 import 'package:tom_d4rt_ast/src/runtime/exceptions.dart';
 import 'package:tom_d4rt_ast/src/runtime/generator/d4.dart';
 import 'package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart';
+import 'package:tom_d4rt_ast/src/runtime/library_property.dart';
 import 'package:tom_d4rt_ast/src/runtime/module_context.dart';
 import 'package:tom_d4rt_ast/src/runtime/profiler.dart';
 import 'package:tom_d4rt_ast/src/runtime/runtime_types.dart';
@@ -1670,6 +1671,14 @@ class D4rtRunner {
       );
     }
 
+    // Validate structural hot-reload compatibility (type parameters, const
+    // class transitions, enum <-> class) and record type descriptors before
+    // any declarations are mutated.
+    declarationRegistry?.validateAndRecordBundleTypes(
+      bundle.modules,
+      moduleFingerprints: moduleFingerprints,
+    );
+
     // Initialize environment
     final swInit = D4rtProfiler.enabled ? (Stopwatch()..start()) : null;
     InterpretedFunction.clearParentMap();
@@ -1856,6 +1865,16 @@ class D4rtRunner {
     finalizeBridges();
     declarationRegistry?.beginGeneration();
     try {
+      final registry = declarationRegistry;
+
+      // Reject incompatible structural transitions (type parameter changes,
+      // const->non-const, const field removal, enum<->class) before mutating
+      // any live declarations.
+      registry?.validateAndRecordBundleTypes(
+        bundle.modules,
+        moduleFingerprints: moduleFingerprints,
+      );
+
       InterpretedFunction.clearParentMap();
       final executionEnvironment = _globalEnvironment ?? _initEnvironment();
 
@@ -1902,6 +1921,28 @@ class D4rtRunner {
       moduleLoader.currentLibrary = Uri.parse(entryUri);
       // Declaration + interpretation passes only — never invokes `main()`.
       moduleLoader.loadModule(Uri.parse(entryUri));
+
+      if (registry != null) {
+        for (final entry in moduleLoader.moduleCache.entries) {
+          final uriStr = entry.key.toString();
+          if (!registry.wasCacheHitInGeneration(uriStr)) {
+            registry.markModuleRedeclared(uriStr);
+            _syncStabilizedSetterBindings(
+              entry.value.environment,
+              registry,
+              uriStr,
+            );
+          }
+        }
+        if (registry.generation > 1) {
+          _validateReloadedModuleReferences(
+            bundle,
+            moduleLoader,
+            registry: registry,
+          );
+        }
+      }
+
       _componentLoaders.add(moduleLoader);
       _hasExecutedOnce = true;
       // Component-only loads never pass through [_executeInEnvironment],
@@ -2154,10 +2195,14 @@ class D4rtRunner {
     Logger.debug("[_executeInEnvironment] Starting Pass 1: Declaration");
     final swPass1 = D4rtProfiler.enabled ? (Stopwatch()..start()) : null;
     for (final unit in libraryUnits) {
+      final unitUri = unit.uri?.toString() ?? '';
+      if (unitUri.isNotEmpty) {
+        declarationRegistry?.markModuleRedeclared(unitUri);
+      }
       final unitDeclarationVisitor = DeclarationVisitor(
         executionEnvironment,
         declarationRegistry: declarationRegistry,
-        moduleUri: unit.uri?.toString() ?? '',
+        moduleUri: unitUri,
       );
       for (final declaration in unit.ast.declarations) {
         declaration.accept<void>(unitDeclarationVisitor);
@@ -2254,6 +2299,16 @@ class D4rtRunner {
       visitLibraryDeclarations(
         (declaration) => declaration is SFunctionDeclaration,
       );
+      if (declarationRegistry != null) {
+        for (final unit in libraryUnits) {
+          final unitUri = unit.uri?.toString() ?? '';
+          _syncStabilizedSetterBindings(
+            executionEnvironment,
+            declarationRegistry!,
+            unitUri,
+          );
+        }
+      }
       visitLibraryDeclarations(
         (declaration) => declaration is SExtensionDeclaration,
       );
@@ -2585,5 +2640,164 @@ class D4rtRunner {
     }
 
     return interpreterValue;
+  }
+
+  /// Ensures top-level setter bindings in [env] point to Pass-2's stabilized
+  /// [FunctionCell] shells (both `name=` from Pass 1 and bare `name` wrapped as
+  /// [LibraryProperty]) so bare assignments (`foo = v`) invoke the stabilized
+  /// setter shell instead of overwriting the binding with the assigned value.
+  static void _syncStabilizedSetterBindings(
+    Environment env,
+    DeclarationRegistry registry,
+    String moduleUri,
+  ) {
+    final keys = env.values.keys.toList();
+    for (final key in keys) {
+      final value = env.values[key];
+      if (value is! InterpretedFunction || !value.isSetter) continue;
+      if (key.length > 1 && key.endsWith('=')) {
+        if (value.codeCell != null) continue;
+        final baseName = key.substring(0, key.length - 1);
+        final cell = registry.cellFor(
+          DeclarationKey(moduleUri, baseName, 'setter'),
+        );
+        if (cell != null) {
+          env.define(key, cell.shell);
+        }
+      } else {
+        final cell = registry.cellFor(
+          DeclarationKey(moduleUri, key, 'setter'),
+        );
+        final setterFn = cell?.shell ?? value;
+        env.define(key, LibraryProperty(setter: setterFn));
+      }
+    }
+  }
+
+  /// Validates that top-level functions in newly re-declared modules do not
+  /// contain unqualified calls to symbols that are undefined in the module's
+  /// resolved environment (e.g. due to `import ... hide`, `show`, or removed
+  /// imports during hot reload).
+  void _validateReloadedModuleReferences(
+    AstBundle bundle,
+    AstModuleLoader moduleLoader, {
+    required DeclarationRegistry registry,
+  }) {
+    for (final entry in moduleLoader.moduleCache.entries) {
+      final uri = entry.key;
+      final uriStr = uri.toString();
+      if (registry.wasCacheHitInGeneration(uriStr)) continue;
+      final loaded = entry.value;
+      final ast = bundle.modules[uriStr];
+      if (ast == null) continue;
+
+      final envNames = _collectDefinedEnvNames(
+        loaded.environment,
+        skipEnv: _globalEnvironment,
+      );
+      final units = moduleLoader.loadLibraryUnits(uri, ast);
+      for (final unit in units) {
+        for (final decl in unit.ast.declarations) {
+          if (decl is! SFunctionDeclaration) continue;
+          final body = decl.functionExpression?.body;
+          if (body == null) continue;
+          final localCollector = _LocalNameCollector();
+          decl.accept<void>(localCollector);
+          final checker = _UnqualifiedCallChecker(
+            localCollector.names,
+            envNames,
+          );
+          body.accept<void>(checker);
+          final missing = checker.missingMethod;
+          if (missing != null) {
+            throw RuntimeD4rtException("Error: Method not found: '$missing'.");
+          }
+        }
+      }
+    }
+  }
+
+  static Set<String> _collectDefinedEnvNames(
+    Environment startEnv, {
+    Environment? skipEnv,
+  }) {
+    final names = <String>{};
+    Environment? env = startEnv;
+    while (env != null) {
+      // Skip the generation-0 entrypoint environment (which may hold stale
+      // imports from gen 0 that the reloaded module removed or hid), while
+      // still walking up into its enclosing warm parent (dart:core + bridges).
+      if (!(identical(env, skipEnv) && env.enclosing != null)) {
+        names.addAll(env.values.keys);
+        names.addAll(env.cells.keys);
+        names.addAll(env.bridgedClassNames);
+        names.addAll(env.bridgedEnumNames);
+      }
+      env = env.enclosing;
+    }
+    return names;
+  }
+}
+
+class _LocalNameCollector extends GeneralizingSAstVisitor<void> {
+  final Set<String> names = {};
+
+  @override
+  void visitNode(SAstNode node) {
+    if (node is SFormalParameter) {
+      final n = node.name?.name;
+      if (n != null && n.isNotEmpty) names.add(n);
+    } else if (node is SVariableDeclaration) {
+      final n = node.name?.name;
+      if (n != null && n.isNotEmpty) names.add(n);
+    } else if (node is SFunctionDeclaration) {
+      final n = node.name?.name;
+      if (n != null && n.isNotEmpty) names.add(n);
+    } else if (node is SDeclaredIdentifier) {
+      final n = node.identifier?.name;
+      if (n != null && n.isNotEmpty) names.add(n);
+    } else if (node is SCatchClause) {
+      final e = node.exceptionParameter?.name;
+      if (e != null && e.isNotEmpty) names.add(e);
+      final s = node.stackTraceParameter?.name;
+      if (s != null && s.isNotEmpty) names.add(s);
+    } else if (node is SDeclaredVariablePattern) {
+      final n = node.variableName;
+      if (n.isNotEmpty) names.add(n);
+    } else if (node is STypeParameter) {
+      final n = node.name?.name;
+      if (n != null && n.isNotEmpty) names.add(n);
+    }
+    node.visitChildren(this);
+  }
+}
+
+class _UnqualifiedCallChecker extends GeneralizingSAstVisitor<void> {
+  final Set<String> localNames;
+  final Set<String> envNames;
+  String? missingMethod;
+
+  _UnqualifiedCallChecker(this.localNames, this.envNames);
+
+  @override
+  void visitNode(SAstNode node) {
+    if (missingMethod != null) return;
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitMethodInvocation(SMethodInvocation node) {
+    if (missingMethod != null) return;
+    if (node.target == null && node.operator == null) {
+      final name = node.methodName?.name;
+      if (name != null &&
+          name.isNotEmpty &&
+          !localNames.contains(name) &&
+          !envNames.contains(name)) {
+        missingMethod = name;
+        return;
+      }
+    }
+    node.visitChildren(this);
   }
 }
