@@ -305,6 +305,17 @@ class CompiledFunction {
       final e = _outerEntries[i];
       final name = e.key;
       final isMutable = _mutableOuterNames.contains(name);
+      // Do not eagerly read a `late` or uninitialized VariableCell at function
+      // entry: a function that assigns a `late` top-level variable before
+      // reading it would otherwise trip LateInitializationError before its
+      // body even runs.
+      final definingCell = closureEnv
+          .findDefiningEnvironment(name)
+          ?.cellFor(name);
+      if (definingCell != null &&
+          (definingCell.isLate || !definingCell.isInitialized)) {
+        return false;
+      }
 
       // Fast resolution with source classification for caching.
       final looked = closureEnv.lookupForIdentifier(name);

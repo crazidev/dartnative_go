@@ -425,6 +425,7 @@ class VariableCell {
 
   bool _tombstoned = false;
   String? _tombstoneMessage;
+  bool _initializing = false;
 
   /// Generation that last wrote [_value]. Diagnostics only.
   int generation = 0;
@@ -501,8 +502,21 @@ class VariableCell {
     if (!_initialized) {
       final initializer = _initializer;
       if (initializer != null) {
-        _value = initializer();
-        _initialized = true;
+        if (_initializing) {
+          if (isLate) {
+            throw LateInitializationError(
+              "LateInitializationError: Field '$name' has already been initialized.",
+            );
+          }
+          throw StackOverflowError();
+        }
+        _initializing = true;
+        try {
+          _value = initializer();
+          _initialized = true;
+        } finally {
+          _initializing = false;
+        }
         return _value;
       }
       if (isLate) {
@@ -541,8 +555,10 @@ class VariableCell {
 
   /// Adopts the initializer of a new generation without running it.
   ///
-  /// Returns true when the stored value was kept — i.e. the declaration has no
-  /// initializer in either generation, or its canonical (offset-free) form is
+  /// Returns true when the stored value was kept — i.e. the declaration is an
+  /// already-initialized non-`const` variable (Dart VM hot-reload semantics:
+  /// existing static/top-level state is preserved even when the initializer
+  /// expression changes), or its canonical (offset-free) initializer form is
   /// unchanged. Returns false when the cell was reset, in which case the caller
   /// must evaluate the new initializer.
   bool adoptInitializer(
@@ -554,9 +570,10 @@ class VariableCell {
     final same = previousKey != null && nextKey != null
         ? previousKey == nextKey
         : previousKey == null && nextKey == null;
-    _initializer = initializer;
+    _initializer = initializerNode == null ? null : initializer;
     _initializerNode = initializerNode;
     _initializerKey = nextKey;
+    if (!isConst && _initialized) return true;
     if (same) return true;
     _initialized = false;
     _value = null;
@@ -677,6 +694,11 @@ class ClassCell {
   /// Incremented on every publish. Diagnostics only.
   int version = 0;
 
+  /// Records the VM lookup bucket (`@methods`, `@getters`, `@setters`) of
+  /// instance members removed on hot reload, so lookup errors on pre-reload
+  /// instances report the deleted member's original kind.
+  final Map<String, String> deletedMemberBuckets = {};
+
   ClassCell(this.key, InterpretedClass initial) : _current = initial;
 
   InterpretedClass get current {
@@ -710,6 +732,60 @@ class ClassCell {
   @override
   String toString() =>
       'ClassCell($key, version: $version, current: ${_current?.name})';
+}
+
+/// Stable holder for one enum declaration across hot-reload generations.
+///
+/// Tracks all [InterpretedEnum] shells created across generations so that when
+/// a new generation finishes instantiating an enum, every earlier generation's
+/// reference (e.g. a suspended gen-0 `main()` reading `Fruit.Banana.index`)
+/// observes the updated values, indices, and members.
+class EnumCell {
+  final DeclarationKey key;
+  InterpretedEnum _current;
+  final List<InterpretedEnum> _shells = [];
+  int version = 0;
+
+  EnumCell(this.key, InterpretedEnum initial) : _current = initial {
+    _shells.add(initial);
+  }
+
+  InterpretedEnum get current => _current;
+
+  List<InterpretedEnum> get shells => _shells;
+
+  void registerShell(InterpretedEnum shell) {
+    if (!_shells.any((s) => identical(s, shell))) {
+      _shells.add(shell);
+    }
+  }
+
+  void unregisterShell(InterpretedEnum shell) {
+    _shells.removeWhere((s) => identical(s, shell));
+  }
+
+  void publish(InterpretedEnum next) {
+    registerShell(next);
+    if (!identical(next, _current)) {
+      _current = next;
+      version++;
+    }
+    for (final shell in _shells) {
+      if (!identical(shell, next)) {
+        shell.syncFromReload(next);
+      }
+    }
+  }
+
+  void restore(InterpretedEnum previous, int previousVersion) {
+    _current = previous;
+    version = previousVersion;
+    for (final shell in _shells) {
+      if (!identical(shell, previous)) {
+        shell.syncFromReload(previous);
+      }
+    }
+  }
 }
 
 /// One cached module plus the content fingerprint it was built from.
@@ -1319,6 +1395,7 @@ class DeclarationRegistry {
     });
     if (previous != null && !previous.every(memberKeys.contains)) {
       final removedOrChanged = previous.difference(memberKeys);
+      final classCell = _classCells[DeclarationKey(moduleUri, className, 'class')];
       for (final entry in removedOrChanged) {
         final parsed = _parseShapeEntry(moduleUri, className, entry);
         if (parsed == null) continue;
@@ -1326,6 +1403,29 @@ class DeclarationRegistry {
           parsed.key,
           isStatic: parsed.isStatic,
         );
+        if (classCell != null && !parsed.isStatic) {
+          final bucket = switch (parsed.key.kind) {
+            'method' => '@methods',
+            'getter' => '@getters',
+            'setter' => '@setters',
+            _ => null,
+          };
+          if (bucket != null) {
+            final hash = parsed.key.qualifiedName.indexOf('#');
+            if (hash > 0) {
+              final memberName = parsed.key.qualifiedName.substring(hash + 1);
+              final prevBucket = classCell.deletedMemberBuckets[memberName];
+              classCell.deletedMemberBuckets[memberName] = bucket;
+              journalUndo(() {
+                if (prevBucket == null) {
+                  classCell.deletedMemberBuckets.remove(memberName);
+                } else {
+                  classCell.deletedMemberBuckets[memberName] = prevBucket;
+                }
+              });
+            }
+          }
+        }
       }
     }
     _classMemberShapes[classKey] = memberKeys;
@@ -1928,6 +2028,161 @@ class DeclarationRegistry {
     }
   }
 
+  final Map<DeclarationKey, EnumCell> _enumCells = {};
+  final Map<DeclarationKey, InterpretedEnumValue> _liveEnumValues = {};
+  final Map<String, Set<DeclarationKey>> _enumValueKeys = {};
+
+  /// Returns the stable [EnumCell] for [key], registering [shell] so later
+  /// reloads sync this generation's enum shell as well.
+  EnumCell enumCellFor(DeclarationKey key, InterpretedEnum shell) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedClassesInGen.add('${key.moduleUri}#${key.qualifiedName}');
+    }
+    final existing = _enumCells[key];
+    if (existing != null) {
+      existing.registerShell(shell);
+      journalUndo(() => existing.unregisterShell(shell));
+      return existing;
+    }
+    final cell = EnumCell(key, shell);
+    _enumCells[key] = cell;
+    journalUndo(() => _enumCells.remove(key));
+    misses++;
+    return cell;
+  }
+
+  /// Temporarily hides previous `enum-value` cells for [enumName] so Pass 2
+  /// always evaluates the new generation's enum constructors and field
+  /// initializers (even when a constant's index did not change, as in
+  /// `enum_shape_change`). [finalizeReloadedEnums] then merges the newly
+  /// evaluated state back into the preserved [InterpretedEnumValue] objects.
+  void prepareEnumReload(String moduleUri, String enumName) {
+    final enumKey = '$moduleUri#$enumName';
+    final keys = _enumValueKeys[enumKey];
+    if (keys == null || keys.isEmpty) return;
+    for (final key in List<DeclarationKey>.of(keys)) {
+      final cell = _variableCells.remove(key);
+      if (cell != null) {
+        journalUndo(() => _variableCells[key] = cell);
+      }
+    }
+  }
+
+  /// Reconciles every [InterpretedEnum] declared in [env] for [moduleUri]:
+  /// - Preserves existing [InterpretedEnumValue] object identity & `hashCode`
+  ///   while updating `parentEnum`, `index`, and instance `_fields` in place.
+  /// - Marks deleted enum constants as deleted (`index == -1`,
+  ///   `toString() == '<Enum>.Deleted enum value from <Enum>'`).
+  /// - Publishes each reloaded enum to its [EnumCell] so earlier generations'
+  ///   references (e.g. a suspended `main()`) observe the updated values list
+  ///   and indices.
+  void finalizeReloadedEnums(Environment env, String moduleUri) {
+    for (final entry in env.values.entries) {
+      final value = entry.value;
+      if (value is! InterpretedEnum) continue;
+      if (moduleUri.isNotEmpty &&
+          value.moduleUri != null &&
+          value.moduleUri!.isNotEmpty &&
+          value.moduleUri != moduleUri) {
+        continue;
+      }
+      final uri = value.moduleUri ?? moduleUri;
+      _finalizeSingleEnum(uri, value);
+    }
+  }
+
+  void _finalizeSingleEnum(String moduleUri, InterpretedEnum nextEnum) {
+    final enumName = nextEnum.name;
+    final enumKey = '$moduleUri#$enumName';
+    final prevKeys = _enumValueKeys[enumKey] != null
+        ? Set<DeclarationKey>.of(_enumValueKeys[enumKey]!)
+        : <DeclarationKey>{};
+    final nextKeys = <DeclarationKey>{};
+
+    // Snapshot entries because we may replace values in nextEnum.values.
+    final currentEntries = nextEnum.values.entries.toList(growable: false);
+    for (final entry in currentEntries) {
+      final valueName = entry.key;
+      final freshVal = entry.value;
+      final valueKey = DeclarationKey(
+        moduleUri,
+        '$enumName#$valueName',
+        'enum-value',
+      );
+      nextKeys.add(valueKey);
+
+      final preserved = _liveEnumValues[valueKey];
+      if (preserved != null && !identical(preserved, freshVal)) {
+        final oldParent = preserved.parentEnum;
+        final oldIndex = preserved.index;
+        final oldName = preserved.name;
+        final oldFields = Map<String, Object?>.of(preserved.rawFields);
+        journalUndo(() {
+          preserved.restoreState(oldParent, oldName, oldIndex, oldFields);
+        });
+        preserved.adoptReloadedState(
+          nextEnum,
+          freshVal.index,
+          freshVal.rawFields,
+        );
+        nextEnum.replaceEnumValue(valueName, preserved);
+        final cell = _variableCells[valueKey];
+        if (cell != null) {
+          final prevCellVal = cell.rawValue;
+          final prevCellInit = cell.isInitialized;
+          journalUndo(() {
+            cell.restore(value: prevCellVal, initialized: prevCellInit);
+          });
+          cell.setFromInitializer(preserved);
+        } else {
+          final newCell = VariableCell(valueName, initialValue: preserved);
+          _variableCells[valueKey] = newCell;
+          journalUndo(() => _variableCells.remove(valueKey));
+        }
+      } else if (preserved == null) {
+        _liveEnumValues[valueKey] = freshVal;
+        journalUndo(() => _liveEnumValues.remove(valueKey));
+      }
+    }
+
+    // Mark deleted enum constants.
+    for (final oldKey in prevKeys) {
+      if (nextKeys.contains(oldKey)) continue;
+      final deletedVal = _liveEnumValues.remove(oldKey);
+      if (deletedVal != null) {
+        final oldParent = deletedVal.parentEnum;
+        final oldIndex = deletedVal.index;
+        final oldName = deletedVal.name;
+        final oldFields = Map<String, Object?>.of(deletedVal.rawFields);
+        journalUndo(() {
+          deletedVal.restoreState(oldParent, oldName, oldIndex, oldFields);
+          _liveEnumValues[oldKey] = deletedVal;
+        });
+        deletedVal.markDeleted(enumName, nextEnum);
+      }
+    }
+
+    final previousKeySet = _enumValueKeys[enumKey];
+    journalUndo(() {
+      if (previousKeySet == null) {
+        _enumValueKeys.remove(enumKey);
+      } else {
+        _enumValueKeys[enumKey] = previousKeySet;
+      }
+    });
+    _enumValueKeys[enumKey] = nextKeys;
+    nextEnum.invalidateValuesListCache();
+
+    final cell = nextEnum.enumCell;
+    if (cell != null) {
+      final previousEnum = cell.current;
+      final previousVersion = cell.version;
+      journalUndo(() => cell.restore(previousEnum, previousVersion));
+      cell.publish(nextEnum);
+    }
+  }
+
   /// Registered keys. Diagnostics / tests only.
   Iterable<DeclarationKey> get keys => _cells.keys;
 
@@ -1940,6 +2195,9 @@ class DeclarationRegistry {
     _cells.clear();
     _variableCells.clear();
     _classCells.clear();
+    _enumCells.clear();
+    _liveEnumValues.clear();
+    _enumValueKeys.clear();
     _moduleCache.clear();
     _classMemberShapes.clear();
     _classFunctionKeys.clear();

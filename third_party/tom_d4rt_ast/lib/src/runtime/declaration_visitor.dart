@@ -360,6 +360,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
         for (final constant in node.body.constants)
           'const:${constant.name?.name ?? ''}',
       });
+      registry.prepareEnumReload(moduleUri, enumName);
     }
 
     // Create the placeholder enum runtime object, storing only names for now
@@ -371,6 +372,12 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       // captured before a reload is not the same type as the reloaded enum.
       moduleUri: moduleUri.isEmpty ? null : moduleUri,
     );
+    if (registry != null) {
+      enumPlaceholder.enumCell = registry.enumCellFor(
+        DeclarationKey(moduleUri, enumName, 'enum'),
+        enumPlaceholder,
+      );
+    }
 
     // Define the enum type placeholder in the current environment
     environment.define(enumName, enumPlaceholder);

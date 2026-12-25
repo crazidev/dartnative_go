@@ -79,3 +79,37 @@ Highest ROI fixes — small, localized changes in `tom_d4rt_ast` and `AstConvert
    - Lifts `hot_reload` conformance from **33.1% → ~85%+** and overall conformance to **~80%+**.
 3. **Sprint 3+ (Ongoing) — Deep Language Semantics & C++ VM Expansion (`P3.1–P3.5`)**:
    - Tackle `async_nested`/`async*`, full reified generic scoping, `const` canonicalization, implicit `.call` closurization, and expand `d4rt_vm.cpp` tier-up coverage with CI gating every change against `reports/baseline.json`.
+
+---
+
+## 4. Progress & What's Next (`feat/dart-conformance-suite`)
+
+### Completed Milestones
+
+| Milestone | `language` | `hot_reload` | Total | Delta vs Baseline | Key Fixes |
+|---|---:|---:|---:|---:|---|
+| Baseline (`main`) | 1,518 / 4,070 (37.3%) | 50 / 151 (33.1%) | 1,568 / 4,221 (37.15%) | — | Initial conformance harness + baseline |
+| **Wave 1** (`c07933f`) | 2,554 / 4,070 (62.8%) | 95 / 151 (62.9%) | 2,649 / 4,221 (62.8%) | +1,081 | P1.1 implicit ctors, P1.2 `ClassTypeAlias`, P1.3 typedefs, P1.4 abstract/`noSuchMethod`, P1.5 `loadLibrary`, P2.2 tombstoning, P2.3 reload rejection, P2.5a `DotShorthand*`, P2.6 `super` in closures |
+| **Wave 2 Batch 1** (`de61da9`) | 2,647 / 4,070 (65.0%) | 96 / 151 (63.6%) | 2,743 / 4,221 (65.0%) | +1,175 | P2.1 real Dart `Error` types, P2.7 factory return subtypes, bridged cascade dispatch (`68→0`), `null` method dispatch (`44→0`) |
+| **Wave 2 Batch 2** *(current)* | **2,722 / 4,070 (66.9%)** | **123 / 151 (81.5%)** | **2,845 / 4,221 (67.4%)** | **+1,277** | P2.4 lazy field initializers (`fast_function_compiler` + `runtime_types` + `declaration_registry`), enum hot-reload (`EnumCell`, 8/9 fixed), deleted instance member `NoSuchMethodError`, cascade `InterpretedInstance` extensions, `BoundSuper` index ops + linearized mixin `super`, strict `as` / `SCastPattern`, function `.call` tear-off |
+
+- Verification: `dart analyze` **0 issues**, `dart test` **8/8 passed**, **0 genuine regressions** (only 3 pre-existing Wave 1 `baseline.json` artifacts remain).
+
+### What's Next to Fix (Prioritized — 1,376 Remaining Failures)
+
+1. **Nested `await` & `async*` generators (P3.1 — ~75 tests):**
+   - `language/async_nested/` (41 failing: `Synchronous function returned SuspendedState`), `language/async_star/` (24 failing), `language/await/` (9 failing).
+2. **Reified generics, function subtyping & type-parameter scoping (P3.2 — ~250+ tests):**
+   - `language/function_type/` (100/100), `language/function_subtype/` (54/63), `language/generic/` (47/122), `language/nonfunction_type_aliases/` (54/65), `Type '<X>' not found` (48), extension `on` type-param resolution (17).
+3. **Implicit `.call` tear-offs & callable instances (P3.4 — ~45 tests):**
+   - `language/call/` (43 failing: implicit `obj` → `obj.call` closurization and contravariant checks).
+4. **Remaining `Expect.throwsTypeError` / `Expect.throws` & `LateInitializationError` (~75 tests):**
+   - Remaining `language` `late` initializer edge cases (19), field/setter runtime type checks (`field/type_check2_test/01`, `no_such_method/private_setter_test/01`), and `const` immutability/canonicalization (P3.3, ~35 tests).
+5. **Remaining 28 `hot_reload` failures (81.5% → ~95%+):**
+   - Field type-change indirect checks & generic/closure `toString` (6), tear-off & `Type` / `const` identity across reloads (7), async deleted top-level calls (2), remaining misc (`change_instance_format1/2`, `compile_base_class`, `complex_inheritance_change`, `mixin_changed`, `typedef_add_parameter`).
+6. **PR #39 C++ VM Pre-Merge Blockers (Tier 0 — P0.1–P0.4):**
+   - Apply P0.1 (`async` return check), P0.2 (`int?` null return), P0.3 (`iq!` null check), and P0.4 (`g_jit_cache` mutex) on PR #39 before merge.
+7. **Deferred for later:**
+   - `dot_shorthands` (35 tests) and `primary_constructors` (19 tests) — intentionally skipped for now.
+   - Refresh `reports/baseline.json` (`--update-baseline`) and deduplicate explicit `none` multitest IDs in `test_discovery.dart`.
+

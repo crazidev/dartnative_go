@@ -2437,6 +2437,218 @@ class InterpretedInstance implements RuntimeValue {
   ///
   /// Used by [InterpreterVisitor.visitSimpleIdentifier] so an instance member
   /// can shadow a bridged top-level / library declaration of the same name —
+  /// Active field names currently being lazily initialized on this instance
+  /// (after hot reload added new instance fields), used to detect cyclic
+  /// initializers and throw [StackOverflowError].
+  Set<String>? _initializingFields;
+
+  /// Flushes fast-slot values into `_fields` when the instance's class has
+  /// been reloaded to a new generation (`_slotKlass != klass`), so pre-reload
+  /// field values remain visible after reload.
+  void _flushStaleFastSlots(InterpretedClass k) {
+    final prevKlass = _slotKlass;
+    final prevSlots = _slotValues;
+    if (prevKlass != null && prevSlots != null && !identical(prevKlass, k)) {
+      final prevNames = prevKlass.fastFieldNames;
+      final fieldsMap = _fields;
+      for (var i = 0; i < prevNames.length; i++) {
+        fieldsMap[prevNames[i]] = prevSlots[i];
+      }
+      _slotKlass = null;
+      _slotValues = null;
+    }
+  }
+
+  /// Searches [startClass], its mixins, and its superclass chain for an
+  /// instance field declaration named [fieldName].
+  static ({
+    InterpretedClass declClass,
+    SFieldDeclaration fieldDecl,
+    SVariableDeclaration variable,
+  })?
+  _findInstanceFieldDeclaration(InterpretedClass startClass, String fieldName) {
+    InterpretedClass? current = startClass;
+    while (current != null) {
+      for (final fieldDecl in current.fieldDeclarations) {
+        if (fieldDecl.isStatic) continue;
+        for (final variable
+            in fieldDecl.fields?.variables ?? const <SVariableDeclaration>[]) {
+          if (variable.name?.name == fieldName) {
+            return (
+              declClass: current,
+              fieldDecl: fieldDecl,
+              variable: variable,
+            );
+          }
+        }
+      }
+      for (final mixin in current.mixins.reversed) {
+        for (final fieldDecl in mixin.fieldDeclarations) {
+          if (fieldDecl.isStatic) continue;
+          for (final variable
+              in fieldDecl.fields?.variables ??
+                  const <SVariableDeclaration>[]) {
+            if (variable.name?.name == fieldName) {
+              return (
+                declClass: mixin,
+                fieldDecl: fieldDecl,
+                variable: variable,
+              );
+            }
+          }
+        }
+      }
+      current = current.superclass;
+    }
+    return null;
+  }
+
+  /// Validates that an existing field value still satisfies the field's
+  /// declared type after a hot reload changed the field's type (e.g.
+  /// `existing_field_changes_type_no_initializer`).
+  void _checkReloadedFieldType(
+    InterpretedClass k,
+    String name,
+    Object? value,
+  ) {
+    final found = _findInstanceFieldDeclaration(k, name);
+    if (found == null) return;
+    final typeAnnotation = found.fieldDecl.fields?.type;
+    if (typeAnnotation is! SNamedType) return;
+    final typeName = typeAnnotation.name?.name;
+    if (typeName == null ||
+        typeName == 'dynamic' ||
+        typeName == 'Object' ||
+        typeName == 'void') {
+      return;
+    }
+    if (value == null) {
+      if (!typeAnnotation.isNullable) {
+        throw D4rtTypeError(
+          "type 'Null' is not a subtype of type '$typeName' of '$name'",
+        );
+      }
+      return;
+    }
+    // Check primitive / common Dart types directly, then environment lookup.
+    final resolved = found.declClass.classDefinitionEnvironment.lookup(
+      typeName,
+    );
+    if (resolved is RuntimeType) {
+      if (!_isValueCompatibleWithType(value, resolved)) {
+        throw D4rtTypeError(
+          "type '${_getValueTypeName(value)}' is not a subtype of type '$typeName' of '$name'",
+        );
+      }
+    }
+  }
+
+  /// Lazily evaluates the initializer of an instance field added by hot reload
+  /// on an existing pre-reload instance, matching Dart VM P2.4 semantics.
+  (bool, Object?) _tryLazyInitReloadedField(
+    InterpretedClass k,
+    String name,
+    InterpreterVisitor visitor,
+  ) {
+    final found = _findInstanceFieldDeclaration(k, name);
+    if (found == null) return (false, null);
+
+    final declClass = found.declClass;
+    final fieldDecl = found.fieldDecl;
+    final variable = found.variable;
+    final isLate = fieldDecl.fields?.isLate ?? false;
+    final isFinal = fieldDecl.fields?.isFinal ?? false;
+    final declaredDouble = ResolvedBinding.declaresDouble(
+      fieldDecl.fields?.type,
+    );
+
+    // Build evaluation environment rooted in the declaring class's own scope
+    // (including its static members and this instance's type arguments).
+    final fieldInitEnv = Environment(
+      enclosing: declClass.classDefinitionEnvironment,
+    );
+    declClass.staticCells.forEach((sName, cell) {
+      if (cell is VariableCell) fieldInitEnv.defineCell(sName, cell);
+    });
+    declClass.staticFields.forEach((sName, sVal) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sVal);
+      }
+    });
+    declClass.staticGetters.forEach((sName, sGetter) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sGetter);
+      }
+    });
+    declClass.staticMethods.forEach((sName, sMethod) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sMethod);
+      }
+    });
+
+    final effectiveTypeArgs = typeArguments ?? const <RuntimeType>[];
+    for (var i = 0; i < declClass.typeParameterNames.length; i++) {
+      final paramName = declClass.typeParameterNames[i];
+      final selfIndex = k.typeParameterNames.indexOf(paramName);
+      final RuntimeType resolved =
+          (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+          ? effectiveTypeArgs[selfIndex]
+          : TypeParameter(
+              paramName,
+              bound: declClass.typeParameterBounds[paramName],
+            );
+      fieldInitEnv.define(paramName, resolved);
+    }
+
+    if (isLate) {
+      fieldInitEnv.define('this', this);
+      final initExpr = variable.initializer;
+      final lateVar = LateVariable(
+        name,
+        initExpr == null
+            ? null
+            : () {
+                final savedEnv = visitor.environment;
+                try {
+                  visitor.environment = fieldInitEnv;
+                  return initExpr.accept<Object?>(visitor);
+                } finally {
+                  visitor.environment = savedEnv;
+                }
+              },
+        isFinal: isFinal,
+        declaredDouble: declaredDouble,
+      );
+      _fields[name] = lateVar;
+      return (true, lateVar.value);
+    }
+
+    final initExpr = variable.initializer;
+    if (initExpr == null) {
+      _fields[name] = null;
+      return (true, null);
+    }
+
+    final active = _initializingFields ??= <String>{};
+    if (!active.add(name)) {
+      throw StackOverflowError();
+    }
+    final savedEnv = visitor.environment;
+    try {
+      visitor.environment = fieldInitEnv;
+      final rawValue = initExpr.accept<Object?>(visitor);
+      final coerced = ResolvedBinding.fieldValue(
+        fieldDecl.fields?.type,
+        rawValue,
+      );
+      _fields[name] = coerced;
+      return (true, coerced);
+    } finally {
+      visitor.environment = savedEnv;
+      active.remove(name);
+    }
+  }
+
   /// Dart's resolution order is locals → instance members → library. Walks the
   /// mixin/superclass chains (via [InterpretedClass.findInstanceGetter] /
   /// [InterpretedClass.findInstanceMethod]); deliberately ignores statics and
@@ -2447,6 +2659,11 @@ class InterpretedInstance implements RuntimeValue {
       return true;
     }
     if (_fieldsRaw != null && _fieldsRaw!.containsKey(name)) return true;
+    if (k.classCell != null &&
+        k.classCell!.version > 0 &&
+        k.getInstanceFieldNames().contains(name)) {
+      return true;
+    }
     if (klass.findInstanceGetter(name) != null) return true;
     if (klass.findInstanceMethod(name) != null) return true;
     return false;
@@ -2526,6 +2743,8 @@ class InterpretedInstance implements RuntimeValue {
       if (slot != null) {
         return _slotValues![slot];
       }
+    } else if (_slotKlass != null) {
+      _flushStaleFastSlots(k);
     }
 
     // Single-probe field lookup (avoids 3× redundant `_fields.containsKey` probes
@@ -2543,7 +2762,14 @@ class InterpretedInstance implements RuntimeValue {
               "[Instance.get] Found late field '$name', accessing value...",
             );
           }
-          return fieldValue.value;
+          final val = fieldValue.value;
+          if (k.classCell != null && k.classCell!.version > 0) {
+            _checkReloadedFieldType(k, name, val);
+          }
+          return val;
+        }
+        if (k.classCell != null && k.classCell!.version > 0) {
+          _checkReloadedFieldType(k, name, fieldValue);
         }
         if (Logger.isDebug) {
           Logger.debug(
@@ -2551,6 +2777,16 @@ class InterpretedInstance implements RuntimeValue {
           );
         }
         return fieldValue;
+      }
+    } else if (visitor != null &&
+        !(k.getters.isNotEmpty &&
+            k.getters.containsKey(name) &&
+            !k.declaresInstanceField(name))) {
+      // P2.4: lazily initialize an instance field added by hot reload on a
+      // pre-reload instance on first read (with cycle detection).
+      final (initialized, value) = _tryLazyInitReloadedField(k, name, visitor);
+      if (initialized) {
+        return value;
       }
     }
 
@@ -3067,6 +3303,17 @@ class InterpretedInstance implements RuntimeValue {
     }
 
     // If not found anywhere in the hierarchy or bridge
+    if (klass.classCell != null && klass.classCell!.version > 0) {
+      final bucket =
+          klass.classCell!.deletedMemberBuckets[name] ??
+          (answerMissWithNoSuchMethod ? '@getters' : '@methods');
+      throw UndefinedMemberD4rtException(
+        "Undefined property '$name' on ${klass.name}. "
+        "(Lookup failed: $name in $bucket in ${klass.name})",
+        memberName: name,
+        receiver: this,
+      );
+    }
     throw UndefinedMemberD4rtException(
       "Undefined property '$name' on ${klass.name}.",
       memberName: name,
@@ -3120,6 +3367,8 @@ class InterpretedInstance implements RuntimeValue {
         }
         return;
       }
+    } else if (_slotKlass != null) {
+      _flushStaleFastSlots(k);
     }
     // Look for a setter in the current class and superclasses
     InterpretedClass? currentClass = klass;
@@ -3177,15 +3426,24 @@ class InterpretedInstance implements RuntimeValue {
     }
 
     // No concrete setter found in the hierarchy or bridge. If this instance
-    // does not declare a field of this name and its class defines a custom
-    // noSuchMethod, forward the setter invocation there rather than silently
-    // inserting a synthetic field entry.
+    // does not declare a field of this name, forward to custom noSuchMethod or
+    // throw NoSuchMethodError rather than silently inserting a synthetic field.
     if (visitor != null &&
         !_fields.containsKey(name) &&
-        !klass.getInstanceFieldNames().contains(name) &&
-        klass.hasNonTrivialNoSuchMethod) {
-      invokeNoSuchMethod(visitor, Invocation.setter(Symbol('$name='), value));
-      return;
+        !klass.getInstanceFieldNames().contains(name)) {
+      if (klass.hasNonTrivialNoSuchMethod) {
+        invokeNoSuchMethod(visitor, Invocation.setter(Symbol('$name='), value));
+        return;
+      }
+      if (klass.classCell != null &&
+          klass.classCell!.version > 0 &&
+          klass.bridgedSuperclass == null &&
+          klass.bridgedMixins.isEmpty) {
+        throw D4rtNoSuchMethodError(
+          "NoSuchMethodError: Class '${klass.name}' has no instance setter '$name=' "
+          "(Lookup failed: $name in @setters in ${klass.name}).",
+        );
+      }
     }
 
     // No setter found in the hierarchy or bridge, assign directly to the field
@@ -3469,6 +3727,9 @@ class InterpretedEnum implements RuntimeType {
   /// different libraries.
   final String? moduleUri;
 
+  /// Stable cell tracking all generations of this enum across hot reloads.
+  EnumCell? enumCell;
+
   bool isSameEnumAs(InterpretedEnum other) =>
       identical(this, other) ||
       (moduleUri != null && moduleUri == other.moduleUri && name == other.name);
@@ -3477,31 +3738,74 @@ class InterpretedEnum implements RuntimeType {
   final Environment declarationEnvironment;
 
   /// List of enum value names (in declaration order).
-  final List<String> valueNames;
+  List<String> valueNames;
 
-  /// Map of enum value names to their runtime instances (populated in interpretation pass).
-  final Map<String, InterpretedEnumValue> values = {};
+  /// Map of enum value names to their runtime instances (populated in
+  /// interpretation pass; supports lazy forward-reference placeholders for
+  /// mutually recursive enums like `enum A { A1(B.B1) }; enum B { B1(A.A1) };`).
+  late Map<String, InterpretedEnumValue> values = _ForwardingEnumValueMap(this);
 
   /// The list of fully resolved enum value instances for the `values` getter.
   List<InterpretedEnumValue>? _valuesListCache;
 
-  final Map<String, InterpretedFunction> methods =
+  void invalidateValuesListCache() {
+    _valuesListCache = null;
+  }
+
+  /// Directly replaces an enum value entry without triggering placeholder
+  /// merging (used by [DeclarationRegistry] to preserve value identity across
+  /// hot reloads).
+  void replaceEnumValue(String valueName, InterpretedEnumValue preserved) {
+    final map = values;
+    if (map is _ForwardingEnumValueMap) {
+      map.replaceDirect(valueName, preserved);
+    } else {
+      map[valueName] = preserved;
+    }
+    _valuesListCache = null;
+  }
+
+  /// Synchronizes this older generation's enum shell with [next] so code
+  /// still running in an earlier generation (e.g. a suspended `main()`)
+  /// observes reloaded enum values, indices, and members.
+  void syncFromReload(InterpretedEnum next) {
+    valueNames = next.valueNames;
+    values = next.values;
+    _valuesListCache = null;
+    methods = next.methods;
+    getters = next.getters;
+    setters = next.setters;
+    staticMethods = next.staticMethods;
+    staticGetters = next.staticGetters;
+    staticSetters = next.staticSetters;
+    staticFields = next.staticFields;
+    staticCells = next.staticCells;
+    constructors = next.constructors;
+    fieldDeclarations = next.fieldDeclarations;
+    mixins = next.mixins;
+    bridgedMixins = next.bridgedMixins;
+    interfaces = next.interfaces;
+    bridgedInterfaces = next.bridgedInterfaces;
+    declaringVisitor = next.declaringVisitor;
+  }
+
+  Map<String, InterpretedFunction> methods =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> getters =
+  Map<String, InterpretedFunction> getters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> setters =
+  Map<String, InterpretedFunction> setters =
       FrozenNameMap<InterpretedFunction>(); // Though unlikely for enums?
-  final Map<String, InterpretedFunction> staticMethods =
+  Map<String, InterpretedFunction> staticMethods =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> staticGetters =
+  Map<String, InterpretedFunction> staticGetters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> staticSetters =
+  Map<String, InterpretedFunction> staticSetters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, Object?> staticFields = {};
+  Map<String, Object?> staticFields = {};
 
   /// Cell-backed enum statics (Phase 3c); read through [getStaticFieldValue] /
   /// written through [setStaticFieldValue] so a reload keeps their state.
-  final Map<String, VariableCell> staticCells = {};
+  Map<String, VariableCell> staticCells = {};
 
   /// Reads an enum static, preferring cell-backed storage.
   Object? getStaticFieldValue(String name) {
@@ -3522,10 +3826,10 @@ class InterpretedEnum implements RuntimeType {
     staticFields[name] = value;
   }
 
-  final Map<String, InterpretedFunction> constructors =
+  Map<String, InterpretedFunction> constructors =
       FrozenNameMap<InterpretedFunction>();
 
-  final List<SFieldDeclaration> fieldDeclarations = [];
+  List<SFieldDeclaration> fieldDeclarations = [];
 
   // Mixin support - similar to InterpretedClass
   List<InterpretedClass> mixins;
@@ -3606,8 +3910,8 @@ class InterpretedEnum implements RuntimeType {
   }
 
   /// The interpreted and bridged types of the enum's `implements` clause.
-  final List<InterpretedClass> interfaces = [];
-  final List<BridgedClass> bridgedInterfaces = [];
+  List<InterpretedClass> interfaces = [];
+  List<BridgedClass> bridgedInterfaces = [];
 
   /// An enum is a subtype of itself, of `Enum` and `Object`, and of every
   /// mixin it applies and interface it implements, with their supertypes
@@ -3641,15 +3945,94 @@ class InterpretedEnum implements RuntimeType {
   }
 }
 
+/// Backing map for [InterpretedEnum.values] that lazily hands out forward
+/// placeholder [InterpretedEnumValue]s when one enum constant references
+/// another enum declared later in the same library (e.g. `enum_retained_hash`,
+/// `enum_with_set`), then merges the fully-constructed fields into the
+/// placeholder when the referenced enum is instantiated.
+class _ForwardingEnumValueMap extends MapBase<String, InterpretedEnumValue> {
+  final InterpretedEnum _owner;
+  final Map<String, InterpretedEnumValue> _instantiated = {};
+  final Map<String, InterpretedEnumValue> _forwardPlaceholders = {};
+
+  _ForwardingEnumValueMap(this._owner);
+
+  void replaceDirect(String key, InterpretedEnumValue value) {
+    _forwardPlaceholders.remove(key);
+    _instantiated[key] = value;
+  }
+
+  @override
+  bool containsKey(Object? key) => _instantiated.containsKey(key);
+
+  @override
+  InterpretedEnumValue? operator [](Object? key) {
+    final existing = _instantiated[key];
+    if (existing != null) return existing;
+    if (key is String) {
+      final idx = _owner.valueNames.indexOf(key);
+      if (idx >= 0) {
+        return _forwardPlaceholders.putIfAbsent(
+          key,
+          () => InterpretedEnumValue(_owner, key, idx),
+        );
+      }
+    }
+    return null;
+  }
+
+  @override
+  void operator []=(String key, InterpretedEnumValue value) {
+    final placeholder = _forwardPlaceholders.remove(key);
+    if (placeholder != null && !identical(placeholder, value)) {
+      placeholder.adoptReloadedState(_owner, value.index, value.rawFields);
+      _instantiated[key] = placeholder;
+      return;
+    }
+    _instantiated[key] = value;
+  }
+
+  @override
+  void clear() {
+    _instantiated.clear();
+    _forwardPlaceholders.clear();
+  }
+
+  @override
+  Iterable<String> get keys => _instantiated.keys;
+
+  @override
+  InterpretedEnumValue? remove(Object? key) {
+    _forwardPlaceholders.remove(key);
+    return _instantiated.remove(key);
+  }
+}
+
 /// Represents a specific value within an enum at runtime.
 class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
   InterpretedEnum parentEnum;
-  final String name;
-  final int index;
+  String _name;
+  int _index;
   final Map<String, Object?> _fields = {};
 
+  /// Stable hash code computed from `(moduleUri, enumName, initialValueName)`
+  /// so it never changes when [parentEnum] is rebound, [index] shifts, or the
+  /// constant is deleted on hot reload (required by `enum_identity_reload`,
+  /// `enum_retained_hash`, `enum_delete`).
+  late final int _stableHashCode = Object.hash(
+    parentEnum.moduleUri ?? '',
+    parentEnum.name,
+    _name,
+  );
+
+  String get name => _name;
+  int get index => _index;
+  Map<String, Object?> get rawFields => _fields;
+
   // Constructor now needs the parent Enum definition
-  InterpretedEnumValue(this.parentEnum, this.name, this.index);
+  InterpretedEnumValue(this.parentEnum, String name, int index)
+    : _name = name,
+      _index = index;
 
   /// The enum's own `toString` override when the script declares one, and
   /// `EnumName.valueName` otherwise.
@@ -3662,7 +4045,7 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
     target: this,
     method: parentEnum.findInstanceMethod('toString'),
     visitor: parentEnum.declaringVisitor,
-    fallback: () => '${parentEnum.name}.$name',
+    fallback: () => '${parentEnum.name}.$_name',
   );
 
   /// Re-points this preserved value at [next]'s enum generation, keeping its
@@ -3672,16 +4055,57 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
     parentEnum = next;
   }
 
+  /// Updates this preserved enum value in place with the reloaded generation's
+  /// [nextParent], [nextIndex], and [nextFields] while preserving object
+  /// identity and [_stableHashCode].
+  void adoptReloadedState(
+    InterpretedEnum nextParent,
+    int nextIndex,
+    Map<String, Object?> nextFields,
+  ) {
+    parentEnum = nextParent;
+    _index = nextIndex;
+    _fields
+      ..clear()
+      ..addAll(nextFields);
+  }
+
+  /// Marks this enum value as deleted after its constant was removed on hot
+  /// reload (Dart VM semantics: `index == -1`,
+  /// `toString() == '<Enum>.Deleted enum value from <Enum>'`).
+  void markDeleted(String enumName, InterpretedEnum nextParent) {
+    parentEnum = nextParent;
+    _index = -1;
+    _name = 'Deleted enum value from $enumName';
+    _fields.clear();
+  }
+
+  /// Restores previously captured state on generation rollback.
+  void restoreState(
+    InterpretedEnum prevParent,
+    String prevName,
+    int prevIndex,
+    Map<String, Object?> prevFields,
+  ) {
+    parentEnum = prevParent;
+    _name = prevName;
+    _index = prevIndex;
+    _fields
+      ..clear()
+      ..addAll(prevFields);
+  }
+
   @override
-  int get hashCode => Object.hash(parentEnum, index);
+  int get hashCode => _stableHashCode;
 
   @override
   bool operator ==(Object other) {
-    // Enums compare by identity (same enum type and same index)
+    // Enums compare by identity (same enum type, same index, same name)
     return identical(this, other) ||
         (other is InterpretedEnumValue &&
             parentEnum.isSameEnumAs(other.parentEnum) &&
-            index == other.index);
+            _index == other._index &&
+            _name == other._name);
   }
 
   // RuntimeValue Implementation (get/set/valueType)
@@ -3691,24 +4115,28 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
   // Get: Field -> Instance Getter (executed) -> Instance Method (bound)
   @override
   Object? get(String memberName, [InterpreterVisitor? visitor]) {
+    // Handle universal Object properties
+    if (memberName == 'hashCode') return hashCode;
+    if (memberName == 'runtimeType') return parentEnum;
+
     // Handle implicit 'name' property
     if (memberName == 'name') {
       if (Logger.isDebug) {
         Logger.debug(
-          " [EnumValue.get] Accessing implicit property 'name'. Returning: $name",
+          " [EnumValue.get] Accessing implicit property 'name'. Returning: $_name",
         );
       }
-      return name; // Return the stored name of the enum value
+      return _name; // Return the stored name of the enum value
     }
 
     // Handle implicit 'index' property
     if (memberName == 'index') {
       if (Logger.isDebug) {
         Logger.debug(
-          " [EnumValue.get] Accessing implicit property 'index'. Returning: $index",
+          " [EnumValue.get] Accessing implicit property 'index'. Returning: $_index",
         );
       }
-      return index;
+      return _index;
     }
 
     // 1. Check instance fields specific to this enum value

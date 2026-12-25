@@ -1927,6 +1927,7 @@ class D4rtRunner {
           final uriStr = entry.key.toString();
           if (!registry.wasCacheHitInGeneration(uriStr)) {
             registry.markModuleRedeclared(uriStr);
+            registry.finalizeReloadedEnums(entry.value.environment, uriStr);
             _syncStabilizedSetterBindings(
               entry.value.environment,
               registry,
@@ -2265,26 +2266,6 @@ class D4rtRunner {
       // with empty constructor maps. We must populate class members before
       // evaluating top-level variable initializers that may reference them
       // (forward-reference problem: const lists using classes defined later).
-      visitLibraryDeclarations(
-        (declaration) => declaration is SEnumDeclaration,
-      );
-      // Bug-43 / forward-class-reference FIX: a `static const` initializer
-      // can reference another class defined later in source order (e.g.
-      //   class _ComparisonTable {
-      //     static const _rows = [_CompareRow(...), ...];
-      //   }
-      //   class _CompareRow { const _CompareRow({required this.x}); }
-      // ). Previously the interpreter processed class bodies sequentially,
-      // evaluating static field initializers inline, so by the time
-      // _ComparisonTable's static initializers ran _CompareRow's
-      // constructors had not been registered yet and the call failed
-      // with "does not have an unnamed constructor that accepts arguments".
-      //
-      // We now defer every class's static-field initializer block until
-      // ALL class/mixin declarations have been visited, then drain the
-      // queue. Members (constructors/methods/fields) are still registered
-      // during the main class-pass, so forward-referenced constructors are
-      // available when the deferred initializers finally run.
       _visitor!.deferStaticFieldInits = true;
       try {
         visitLibraryDeclarations(
@@ -2292,8 +2273,24 @@ class D4rtRunner {
               declaration is SClassDeclaration ||
               declaration is SMixinDeclaration,
         );
+        // Visit enums after classes/mixins so enum constant arguments can
+        // invoke const constructors of classes declared in the same library
+        // (e.g. `enum_referent_shape_change_add`), while still running before
+        // deferred class static initializers that may reference enum values.
+        visitLibraryDeclarations(
+          (declaration) => declaration is SEnumDeclaration,
+        );
       } finally {
         _visitor!.deferStaticFieldInits = false;
+      }
+      if (declarationRegistry != null) {
+        for (final unit in libraryUnits) {
+          final unitUri = unit.uri?.toString() ?? '';
+          declarationRegistry!.finalizeReloadedEnums(
+            executionEnvironment,
+            unitUri,
+          );
+        }
       }
       _visitor!.runDeferredStaticInitializers();
       visitLibraryDeclarations(
