@@ -1,6 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:tom_d4rt_ast/runtime.dart';
 
+import 'native_vm_ffi_stub.dart'
+    if (dart.library.ffi) 'native_vm_ffi_io.dart';
+
 part 'fast_function_compiler.dart';
+part 'fast_specializer.dart';
+part 'native_vm_compiler.dart';
+part 'native_vm_module_compiler.dart';
 
 /// Compiled expression evaluator operating on a flat slot array [frame].
 typedef FastExprFn =
@@ -86,8 +94,68 @@ class AstFastCompiler {
   static final Expando<_CacheBox<CompiledSingleForList>> _singleForListCache =
       Expando();
   static final Expando<_CacheBox<CompiledFunction>> _fnCache = Expando();
+  static final Expando<_CacheBox<NativeBytecodeFunction>> _nativeBcCache =
+      Expando();
+  static final Expando<_CacheBox<NativeModuleFunction>> _nativeMod0Cache =
+      Expando();
   static final Expando<_CacheBox<CompiledSimpleCtor>> _simpleCtorCache =
       Expando();
+
+  /// Returns a cached native C++ FFI [NativeBytecodeFunction] for [fn]'s
+  /// current [FunctionCode], or `null` if ineligible or FFI library unavailable.
+  static NativeBytecodeFunction? tryGetNativeBytecodeFunction(
+    InterpretedFunction fn,
+  ) {
+    final code = fn.currentCode;
+    var box = _nativeBcCache[code];
+    if (box == null) {
+      box = _CacheBox(_NativeVmCompiler(code).compile());
+      _nativeBcCache[code] = box;
+    }
+    return box.value;
+  }
+
+  // FunctionCodes that already spent their one stale-world eviction (see
+  // [shouldEvictNativeModule]). Keyed by code identity: a hot reload
+  // publishes new FunctionCode objects, which get their own chance.
+  static final Set<FunctionCode> _nmodEvictedOnce = <FunctionCode>{};
+
+  /// Whether a cached native module for [code] should be evicted after a
+  /// runtime bailout, allowing exactly one recompile per FunctionCode.
+  /// A bailout can mean the closed world went stale (e.g. a subclass was
+  /// added by hot reload without this entry's code changing, so its guard
+  /// chain falls through to OP_BAILOUT); recompiling recaptures the world.
+  /// Bounded to once per code so genuinely-bailing modules don't thrash.
+  static bool shouldEvictNativeModule(FunctionCode code) =>
+      _nmodEvictedOnce.add(code);
+
+  /// Drops the cached [NativeModuleFunction] for [fn]'s current code so the
+  /// next lookup recompiles it against the current class hierarchy.
+  static void invalidateNativeModuleFunction0(InterpretedFunction fn) {
+    _nativeMod0Cache[fn.currentCode] = null;
+  }
+
+  /// Returns a cached [NativeModuleFunction] for a 0-arg [InterpretedFunction]
+  /// even when [CompiledFunction] returned `null`.
+  static NativeModuleFunction? tryGetNativeModuleFunction0(
+    InterpretedFunction fn,
+  ) {
+    final code = fn.currentCode;
+    var box = _nativeMod0Cache[code];
+    if (box == null) {
+      box = _CacheBox(
+        _NativeModuleCompiler(
+          entryCode: code,
+          entryEnv: fn.closure,
+          entryOwnerClass: code.ownerType is InterpretedClass
+              ? code.ownerType as InterpretedClass
+              : null,
+        ).compile(),
+      );
+      _nativeMod0Cache[code] = box;
+    }
+    return box.value;
+  }
 
   /// Sentinel returned by [CompiledFunction.tryInvokeExternal] to fall back
   /// to the full interpreter.
@@ -107,7 +175,28 @@ class AstFastCompiler {
     if (compiled == null || compiled.paramCount != 1 || compiled._deoptimized) {
       return null;
     }
+    final dInt1 = compiled.directInt1;
+    if (dInt1 != null) {
+      return (Object? a) {
+        if (a is int) return dInt1(a);
+        return D4.enterInterpreted(v, cb, <Object?>[a], const {});
+      };
+    }
+    final dBool1 = compiled.directBoolInt1;
+    if (dBool1 != null) {
+      return (Object? a) {
+        if (a is int) return dBool1(a);
+        return D4.enterInterpreted(v, cb, <Object?>[a], const {});
+      };
+    }
     final thisVal = cb.boundThis;
+    final dThisInt1 = compiled.directThisInt1;
+    if (dThisInt1 != null && thisVal is InterpretedInstance) {
+      return (Object? a) {
+        if (a is int) return dThisInt1(thisVal, a);
+        return D4.enterInterpreted(v, cb, <Object?>[a], const {});
+      };
+    }
     final env = cb.closure;
     return (Object? a) {
       final prev = identical(D4.activeVisitor, v) ? v : D4.pushActiveVisitor(v);
@@ -134,6 +223,13 @@ class AstFastCompiler {
     final compiled = tryGetCompiledFunction(cb);
     if (compiled == null || compiled.paramCount != 2 || compiled._deoptimized) {
       return null;
+    }
+    final dInt2 = compiled.directInt2;
+    if (dInt2 != null) {
+      return (Object? a, Object? b) {
+        if (a is int && b is int) return dInt2(a, b);
+        return D4.enterInterpreted(v, cb, <Object?>[a, b], const {});
+      };
     }
     final thisVal = cb.boundThis;
     final env = cb.closure;
@@ -333,6 +429,54 @@ class AstFastCompiler {
       }
     }
 
+    final directInt1 = _FastSpecializer.tryCompileDirectInt1(
+      code,
+      paramNames,
+      paramTypeNames,
+      paramNullable,
+      isExprBody,
+      bodyNode,
+    );
+    final directBoolInt1 = directInt1 == null
+        ? _FastSpecializer.tryCompileDirectBoolInt1(
+            code,
+            paramNames,
+            paramTypeNames,
+            paramNullable,
+            isExprBody,
+            bodyNode,
+          )
+        : null;
+    final directInt2 = _FastSpecializer.tryCompileDirectInt2(
+      code,
+      paramNames,
+      paramTypeNames,
+      paramNullable,
+      isExprBody,
+      bodyNode,
+    );
+    final directThis0 = _FastSpecializer.tryCompileDirectThis0(
+      code,
+      paramNames,
+      isExprBody,
+      bodyNode,
+    );
+    final directThisInt1 = (directInt1 == null && directBoolInt1 == null)
+        ? _FastSpecializer.tryCompileDirectThisInt1(
+            code,
+            paramNames,
+            paramTypeNames,
+            paramNullable,
+            isExprBody,
+            bodyNode,
+          )
+        : null;
+
+    final nativeBc = _NativeVmCompiler(
+      code,
+      onlyIfLoopOrRecursive: directInt1 != null || directBoolInt1 != null,
+    ).compile();
+
     return CompiledFunction._(
       paramCount: paramNames.length,
       paramSlots: paramSlots,
@@ -352,6 +496,14 @@ class AstFastCompiler {
       ownerClass: code.ownerType is InterpretedClass
           ? code.ownerType as InterpretedClass
           : null,
+      directInt1: directInt1,
+      directInt2: directInt2,
+      directBoolInt1: directBoolInt1,
+      directThis0: directThis0,
+      directThisInt1: directThisInt1,
+      nativeBc: nativeBc,
+      sourceCode: code,
+      paramNames: paramNames,
     );
   }
 
@@ -3765,6 +3917,45 @@ class AstFastCompiler {
               posFns[1](v, frame, thisVal),
               posFns[2](v, frame, thisVal),
             );
+          }
+        }
+
+        if (simpleCtor != null &&
+            namedCount == 0 &&
+            posCount == simpleCtor.posCount &&
+            simpleCtor.requiredNamedNames.isEmpty) {
+          if (posCount == 2 &&
+              !simpleCtor.posIsDouble[0] &&
+              !simpleCtor.posIsDouble[1]) {
+            final slots = List<Object?>.filled(simpleCtor.fieldCount, null);
+            final a0 = posFns[0](v, frame, thisVal);
+            final a1 = posFns[1](v, frame, thisVal);
+            slots[simpleCtor.posFieldSlots[0]] = a0 is BridgedInstance
+                ? a0.nativeObject
+                : (a0 is BridgedEnumValue ? a0.nativeValue : a0);
+            slots[simpleCtor.posFieldSlots[1]] = a1 is BridgedInstance
+                ? a1.nativeObject
+                : (a1 is BridgedEnumValue ? a1.nativeValue : a1);
+            return InterpretedInstance.fastSlotted(callee, slots);
+          }
+          if (posCount == 3 &&
+              !simpleCtor.posIsDouble[0] &&
+              !simpleCtor.posIsDouble[1] &&
+              !simpleCtor.posIsDouble[2]) {
+            final slots = List<Object?>.filled(simpleCtor.fieldCount, null);
+            final a0 = posFns[0](v, frame, thisVal);
+            final a1 = posFns[1](v, frame, thisVal);
+            final a2 = posFns[2](v, frame, thisVal);
+            slots[simpleCtor.posFieldSlots[0]] = a0 is BridgedInstance
+                ? a0.nativeObject
+                : (a0 is BridgedEnumValue ? a0.nativeValue : a0);
+            slots[simpleCtor.posFieldSlots[1]] = a1 is BridgedInstance
+                ? a1.nativeObject
+                : (a1 is BridgedEnumValue ? a1.nativeValue : a1);
+            slots[simpleCtor.posFieldSlots[2]] = a2 is BridgedInstance
+                ? a2.nativeObject
+                : (a2 is BridgedEnumValue ? a2.nativeValue : a2);
+            return InterpretedInstance.fastSlotted(callee, slots);
           }
         }
 

@@ -88,6 +88,20 @@ class CompiledFunction {
   final int _returnTypeTag;
   final bool _returnIsNullable;
   final InterpretedClass? _ownerClass;
+  final bool _hasDoubleParam;
+  final _DirectInt1Fn? directInt1;
+  final _DirectInt2Fn? directInt2;
+  final _DirectBoolInt1Fn? directBoolInt1;
+  final _DirectThis0Fn? directThis0;
+  final _DirectThisInt1Fn? directThisInt1;
+  final NativeBytecodeFunction? nativeBc;
+  final FunctionCode _sourceCode;
+  final List<String> _paramNames;
+
+  // Lazy closed-world multi-function / OOP native module caches.
+  bool _nativeMod0Attempted = false;
+  NativeModuleFunction? _nativeMod0;
+  Map<Object, NativeModuleFunction?>? _nativeMod1Cache;
 
   // Reusable frame pool indexed by active recursion depth (zero List allocs
   // even for deep recursion like `fib(20)` or `quicksort`!).
@@ -132,7 +146,17 @@ class CompiledFunction {
     required RuntimeType? declaredReturnType,
     required bool returnIsNullable,
     required InterpretedClass? ownerClass,
-  }) : _paramSlots = paramSlots,
+    this.directInt1,
+    this.directInt2,
+    this.directBoolInt1,
+    this.directThis0,
+    this.directThisInt1,
+    this.nativeBc,
+    required FunctionCode sourceCode,
+    required List<String> paramNames,
+  }) : _sourceCode = sourceCode,
+       _paramNames = paramNames,
+       _paramSlots = paramSlots,
        _paramTypeNames = paramTypeNames,
        _paramTypeTags = List<int>.generate(
          paramCount,
@@ -141,6 +165,7 @@ class CompiledFunction {
        ),
        _paramNullable = paramNullable,
        _paramIsDouble = paramIsDouble,
+       _hasDoubleParam = paramIsDouble.any((d) => d),
        _hasParamChecks = paramTypeNames.any((t) => t != null),
        _paramClassCache = List<InterpretedClass?>.filled(paramCount, null),
        _paramClassCacheEnv = List<Environment?>.filled(paramCount, null),
@@ -516,14 +541,47 @@ class CompiledFunction {
     Object? thisVal,
     Environment closureEnv,
   ) {
+    final dThis0 = directThis0;
+    if (dThis0 != null && thisVal is InterpretedInstance) {
+      return dThis0(thisVal);
+    }
+    final nbc = nativeBc;
+    if (nbc != null) return nbc.invoke0(thisVal);
+    if (!_nativeMod0Attempted) {
+      _nativeMod0Attempted = true;
+      _nativeMod0 = _NativeModuleCompiler(
+        entryCode: _sourceCode,
+        entryEnv: closureEnv,
+        entryOwnerClass: _ownerClass,
+      ).compile();
+    }
+    final nmod = _nativeMod0;
+    if (nmod != null) {
+      try {
+        return nmod.invoke0(thisVal);
+      } on _BailoutException {
+        // Possibly a stale closed world (subclass added by hot reload):
+        // drop the cached module once so the next call recompiles it.
+        if (AstFastCompiler.shouldEvictNativeModule(_sourceCode)) {
+          _nativeMod0Attempted = false;
+          _nativeMod0 = null;
+        }
+        rethrow;
+      }
+    }
+    final d = _depth;
     final frame = _acquireFrame();
     try {
       if (_outerEntries.isNotEmpty && !_loadOuters(frame, closureEnv, thisVal)) {
+        _depth = d;
         throw const _BailoutException();
       }
-      return _runBody(v, frame, thisVal);
-    } finally {
-      _releaseFrame();
+      final res = _runBody(v, frame, thisVal);
+      _depth = d;
+      return res;
+    } catch (_) {
+      _depth = d;
+      rethrow;
     }
   }
 
@@ -534,18 +592,63 @@ class CompiledFunction {
     Environment closureEnv,
     Object? a0,
   ) {
+    final nbc = nativeBc;
+    if (nbc != null) return nbc.invoke1(a0);
+    final dInt1 = directInt1;
+    if (dInt1 != null && a0 is int) return dInt1(a0);
+    final dBool1 = directBoolInt1;
+    if (dBool1 != null && a0 is int) return dBool1(a0);
+    final dThis1 = directThisInt1;
+    if (dThis1 != null && thisVal is InterpretedInstance && a0 is int) {
+      return dThis1(thisVal, a0);
+    }
+    if (thisVal == null &&
+        (a0 is InterpretedFunction || a0 is InterpretedInstance) &&
+        NativeVmFfi.isAvailable) {
+      final key = a0 is InterpretedFunction ? a0.currentCode : (a0 as InterpretedInstance).klass;
+      final cache = _nativeMod1Cache ??= <Object, NativeModuleFunction?>{};
+      NativeModuleFunction? mod;
+      if (cache.containsKey(key)) {
+        mod = cache[key];
+      } else if (cache.length < 8) {
+        mod = _NativeModuleCompiler(
+          entryCode: _sourceCode,
+          entryEnv: closureEnv,
+          entryOwnerClass: _ownerClass,
+          boundParamName: _paramNames[0],
+          boundClosureTarget: a0 is InterpretedFunction ? a0 : null,
+          boundReceiverClass: a0 is InterpretedInstance ? a0.klass : null,
+        ).compile();
+        cache[key] = mod;
+      }
+      if (mod != null) {
+        try {
+          return mod.invoke0(null);
+        } on _BailoutException {
+          if (AstFastCompiler.shouldEvictNativeModule(_sourceCode)) {
+            cache.remove(key);
+          }
+          rethrow;
+        }
+      }
+    }
     final v0 = _hasParamChecks ? _checkParam(0, a0, closureEnv) : a0;
+    final d = _depth;
     final frame = _acquireFrame();
     try {
       if (_outerEntries.isNotEmpty && !_loadOuters(frame, closureEnv, thisVal)) {
+        _depth = d;
         throw const _BailoutException();
       }
-      frame[_paramSlots[0]] = (_paramIsDouble[0] && v0 is int)
+      frame[_paramSlots[0]] = (_hasDoubleParam && _paramIsDouble[0] && v0 is int)
           ? v0.toDouble()
           : v0;
-      return _runBody(v, frame, thisVal);
-    } finally {
-      _releaseFrame();
+      final res = _runBody(v, frame, thisVal);
+      _depth = d;
+      return res;
+    } catch (_) {
+      _depth = d;
+      rethrow;
     }
   }
 
@@ -557,22 +660,34 @@ class CompiledFunction {
     Object? a0,
     Object? a1,
   ) {
+    final dInt2 = directInt2;
+    if (dInt2 != null && a0 is int && a1 is int) return dInt2(a0, a1);
     final v0 = _hasParamChecks ? _checkParam(0, a0, closureEnv) : a0;
     final v1 = _hasParamChecks ? _checkParam(1, a1, closureEnv) : a1;
+    final d = _depth;
     final frame = _acquireFrame();
     try {
       if (_outerEntries.isNotEmpty && !_loadOuters(frame, closureEnv, thisVal)) {
+        _depth = d;
         throw const _BailoutException();
       }
-      frame[_paramSlots[0]] = (_paramIsDouble[0] && v0 is int)
-          ? v0.toDouble()
-          : v0;
-      frame[_paramSlots[1]] = (_paramIsDouble[1] && v1 is int)
-          ? v1.toDouble()
-          : v1;
-      return _runBody(v, frame, thisVal);
-    } finally {
-      _releaseFrame();
+      if (_hasDoubleParam) {
+        frame[_paramSlots[0]] = (_paramIsDouble[0] && v0 is int)
+            ? v0.toDouble()
+            : v0;
+        frame[_paramSlots[1]] = (_paramIsDouble[1] && v1 is int)
+            ? v1.toDouble()
+            : v1;
+      } else {
+        frame[_paramSlots[0]] = v0;
+        frame[_paramSlots[1]] = v1;
+      }
+      final res = _runBody(v, frame, thisVal);
+      _depth = d;
+      return res;
+    } catch (_) {
+      _depth = d;
+      rethrow;
     }
   }
 
@@ -585,26 +700,39 @@ class CompiledFunction {
     Object? a1,
     Object? a2,
   ) {
+    final nbc = nativeBc;
+    if (nbc != null) return nbc.invoke3(a0, a1, a2);
     final v0 = _hasParamChecks ? _checkParam(0, a0, closureEnv) : a0;
     final v1 = _hasParamChecks ? _checkParam(1, a1, closureEnv) : a1;
     final v2 = _hasParamChecks ? _checkParam(2, a2, closureEnv) : a2;
+    final d = _depth;
     final frame = _acquireFrame();
     try {
       if (_outerEntries.isNotEmpty && !_loadOuters(frame, closureEnv, thisVal)) {
+        _depth = d;
         throw const _BailoutException();
       }
-      frame[_paramSlots[0]] = (_paramIsDouble[0] && v0 is int)
-          ? v0.toDouble()
-          : v0;
-      frame[_paramSlots[1]] = (_paramIsDouble[1] && v1 is int)
-          ? v1.toDouble()
-          : v1;
-      frame[_paramSlots[2]] = (_paramIsDouble[2] && v2 is int)
-          ? v2.toDouble()
-          : v2;
-      return _runBody(v, frame, thisVal);
-    } finally {
-      _releaseFrame();
+      if (_hasDoubleParam) {
+        frame[_paramSlots[0]] = (_paramIsDouble[0] && v0 is int)
+            ? v0.toDouble()
+            : v0;
+        frame[_paramSlots[1]] = (_paramIsDouble[1] && v1 is int)
+            ? v1.toDouble()
+            : v1;
+        frame[_paramSlots[2]] = (_paramIsDouble[2] && v2 is int)
+            ? v2.toDouble()
+            : v2;
+      } else {
+        frame[_paramSlots[0]] = v0;
+        frame[_paramSlots[1]] = v1;
+        frame[_paramSlots[2]] = v2;
+      }
+      final res = _runBody(v, frame, thisVal);
+      _depth = d;
+      return res;
+    } catch (_) {
+      _depth = d;
+      rethrow;
     }
   }
 
