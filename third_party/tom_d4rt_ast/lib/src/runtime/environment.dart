@@ -176,6 +176,16 @@ class Environment {
   /// Cell-backed bindings (Phase 3), lazily allocated so function/block/loop
   /// frames never allocate or probe a cells map. Deliberately disjoint from
   /// [_values]: a name lives in exactly one of the two maps.
+  Map<String, STypeAnnotation>? _declaredTypeNodes;
+
+  /// Records the declared type annotation for [name] in this frame (used only
+  /// when `InterpreterVisitor.checkedImplicitDowncasts` is enabled).
+  void setDeclaredType(String name, STypeAnnotation type) {
+    (_declaredTypeNodes ??= <String, STypeAnnotation>{})[name] = type;
+  }
+
+  /// Returns the declared type annotation for [name] in this frame, if any.
+  STypeAnnotation? getDeclaredType(String name) => _declaredTypeNodes?[name];
   Map<String, VariableCell>? _cellsRaw;
   Map<String, VariableCell> get _cells =>
       _cellsRaw ?? const <String, VariableCell>{};

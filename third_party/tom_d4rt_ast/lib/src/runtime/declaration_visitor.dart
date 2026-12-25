@@ -56,34 +56,46 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
 
     final type = node.type;
 
-    // Legacy function typedef (`typedef R F(A);` emits `type == null`) or
+    // Legacy function typedef (`typedef R F(A);` emits `type == null` in older
+    // bundles; modern converters desugar it to `SGenericFunctionType`) or
     // modern function typedef (`typedef F<T> = R Function(...);`).
-    if (type == null || type is SGenericFunctionType) {
-      int? requiredPositional;
-      int? maxPositional;
-      if (type is SGenericFunctionType) {
-        var req = 0;
-        var opt = 0;
-        for (final param
-            in type.parameters?.parameters ?? const <SFormalParameter>[]) {
-          if (!param.isNamed) {
-            if (param.isRequired) {
-              req++;
-            } else {
-              opt++;
-            }
+    if (type is SGenericFunctionType) {
+      var req = 0;
+      var opt = 0;
+      for (final param
+          in type.parameters?.parameters ?? const <SFormalParameter>[]) {
+        if (!param.isNamed) {
+          if (param.isRequired) {
+            req++;
+          } else {
+            opt++;
           }
         }
-        requiredPositional = req;
-        maxPositional = req + opt;
       }
+      final typeParamNames = <String>[
+        for (final tp
+            in node.typeParameters?.typeParameters ?? const <STypeParameter>[])
+          if (tp.name?.name case final tpName?) tpName,
+      ];
+      environment.define(
+        aliasName,
+        FunctionTypedefType(
+          name: aliasName,
+          typeParameterNames: typeParamNames,
+          functionType: type,
+          declaringEnvironment: environment,
+          requiredPositional: req,
+          maxPositional: req + opt,
+        ),
+      );
+      return;
+    }
+    if (type == null) {
       environment.define(
         aliasName,
         BridgedClass(
           nativeType: Function,
           name: aliasName,
-          typedefRequiredPositional: requiredPositional,
-          typedefMaxPositional: maxPositional,
           isAssignable: (v) => v is Function || v is NativeFunction,
         ),
       );

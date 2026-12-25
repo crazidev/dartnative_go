@@ -43,11 +43,49 @@ class SafeAstConverter extends AstConverter {
     if (node is analyzer.DotShorthandConstructorInvocation) {
       return _convertDotShorthandConstructorInvocation(node);
     }
+    if (node is analyzer.FunctionTypeAlias) {
+      return _convertFunctionTypeAlias(node);
+    }
     final res = super.convert(node);
     if (res != null && res.runtimeType.toString().contains('Unknown')) {
       print('[AST] Unhandled node: ${node.runtimeType} -> "$node"');
     }
     return res;
+  }
+
+  /// Desugars a legacy function type alias (`typedef R F<T>(params);`) into an
+  /// [STypedefDeclaration] whose `type` is an [SGenericFunctionType], because
+  /// upstream `tom_ast_generator` drops `returnType` and `parameters` (`type: null`).
+  STypedefDeclaration _convertFunctionTypeAlias(
+    analyzer.FunctionTypeAlias node,
+  ) {
+    final metadata = <SAnnotation>[
+      for (final annotation in node.metadata)
+        if (convert(annotation) case final SAnnotation converted) converted,
+    ];
+    final returnType = convert(node.returnType) as STypeAnnotation?;
+    final parameters = convert(node.parameters) as SFormalParameterList?;
+    final fnStart = node.returnType?.offset ?? node.parameters.offset;
+    final fnEnd = node.parameters.end;
+    return STypedefDeclaration(
+      offset: node.offset,
+      length: node.length,
+      name: SSimpleIdentifier(
+        offset: node.name.offset,
+        length: node.name.length,
+        name: node.name.lexeme,
+        inDeclarationContext: true,
+      ),
+      metadata: metadata,
+      typeParameters: convert(node.typeParameters) as STypeParameterList?,
+      type: SGenericFunctionType(
+        offset: fnStart,
+        length: fnEnd - fnStart,
+        returnType: returnType,
+        parameters: parameters,
+        isNullable: false,
+      ),
+    );
   }
 
   /// Desugars a mixin application class (`class C = S with M1, M2 implements I;`)

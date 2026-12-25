@@ -990,11 +990,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  /// Whether assignments to typed local variables and instance fields enforce
+  /// runtime downcast checks (throwing [D4rtTypeError] on mismatch).
+  bool checkedImplicitDowncasts;
+
   InterpreterVisitor({
     required this.globalEnvironment,
     required this.moduleContext, // Accept ModuleContext in the constructor
     Uri? initialLibrary, // Optional URI for the initial source
     this.declarationRegistry,
+    this.checkedImplicitDowncasts = true,
   }) : environment = globalEnvironment {
     if (initialLibrary != null) {
       // Sets the base URI in the ModuleContext for the initial source code.
@@ -1008,6 +1013,91 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
     // Initialize currentAsyncState if it's null and we are in an async context implicitly
     // This might be more complex depending on how top-level async calls are handled
+  }
+
+  /// Checks [value] against [typeNode] when [checkedImplicitDowncasts] is
+  /// enabled, throwing [D4rtTypeError] on mismatch. Uses primitive fast paths
+  /// and delegates complex types (including [FunctionTypedefType] and
+  /// [SGenericFunctionType]) to [_valueHasType].
+  Object? checkAssignmentType(
+    STypeAnnotation? typeNode,
+    Object? value, {
+    String? name,
+  }) {
+    if (!checkedImplicitDowncasts || typeNode == null) return value;
+    if (typeNode is SNamedType && typeNode.importPrefix == null) {
+      final typeName = typeNode.name?.name;
+      if (typeName == 'dynamic' || typeName == 'void') return value;
+      if (typeName == 'Object') {
+        if (value == null && !typeNode.isNullable) {
+          throw D4rtTypeError(
+            "type 'Null' is not a subtype of type 'Object'${name != null ? " of '$name'" : ''}",
+          );
+        }
+        return value;
+      }
+      if (typeName == 'int') {
+        if (value is int || (value == null && typeNode.isNullable)) {
+          return value;
+        }
+        throw D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'int${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
+        );
+      }
+      if (typeName == 'double') {
+        if (value is double || (value == null && typeNode.isNullable)) {
+          return value;
+        }
+        if (value is int) return value.toDouble();
+        throw D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'double${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
+        );
+      }
+      if (typeName == 'num') {
+        if (value is num || (value == null && typeNode.isNullable)) {
+          return value;
+        }
+        throw D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'num${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
+        );
+      }
+      if (typeName == 'String') {
+        if (value is String || (value == null && typeNode.isNullable)) {
+          return value;
+        }
+        throw D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'String${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
+        );
+      }
+      if (typeName == 'bool') {
+        if (value is bool || (value == null && typeNode.isNullable)) {
+          return value;
+        }
+        throw D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'bool${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
+        );
+      }
+    }
+    if (value == null) {
+      if (typeNode.isNullable) return null;
+      throw D4rtTypeError(
+        "type 'Null' is not a subtype of type '$typeNode'${name != null ? " of '$name'" : ''}",
+      );
+    }
+    bool ok;
+    try {
+      ok = _valueHasType(typeNode, value);
+    } on RuntimeD4rtException {
+      return value;
+    } on InternalInterpreterD4rtException {
+      return value;
+    }
+    if (!ok) {
+      throw D4rtTypeError(
+        "type '${value.runtimeType}' is not a subtype of type '$typeNode'${name != null ? " of '$name'" : ''}",
+      );
+    }
+    return value;
   }
 
   @override
@@ -3620,10 +3710,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // Cell-backed binding (Phase 3): check the cell BEFORE reading, because
         // reading an uninitialized `late` cell throws and a plain `x = v`
         // assignment must not read x at all.
+        final declaredType = checkedImplicitDowncasts
+            ? definingEnv.getDeclaredType(variableName)
+            : null;
         final cell = definingEnv.cellFor(variableName);
         if (cell != null) {
           if (operatorType == '=') {
-            return environment.assign(variableName, rhsValue);
+            final checked = checkAssignmentType(
+              declaredType,
+              rhsValue,
+              name: variableName,
+            );
+            return environment.assign(variableName, checked);
           }
           final currentValue = cell.read();
           final newValue = computeCompoundValue(
@@ -3631,15 +3729,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             rhsValue,
             operatorType,
           );
-          return environment.assign(variableName, newValue);
+          final checked = checkAssignmentType(
+            declaredType,
+            newValue,
+            name: variableName,
+          );
+          return environment.assign(variableName, checked);
         }
         // Check if the variable is a LateVariable
         final variableValue = definingEnv.get(variableName);
         if (variableValue is LateVariable) {
           if (operatorType == '=') {
             // Simple assignment to late variable
-            variableValue.assign(rhsValue);
-            return rhsValue;
+            final checked = checkAssignmentType(
+              declaredType,
+              rhsValue,
+              name: variableName,
+            );
+            variableValue.assign(checked);
+            return checked;
           } else {
             // Compound assignment to late variable
             final currentValue =
@@ -3649,15 +3757,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               rhsValue,
               operatorType,
             );
-            variableValue.assign(newValue);
-            return newValue;
+            final checked = checkAssignmentType(
+              declaredType,
+              newValue,
+              name: variableName,
+            );
+            variableValue.assign(checked);
+            return checked;
           }
         } else {
           // Regular variable handling
           if (operatorType == '=') {
+            final checked = checkAssignmentType(
+              declaredType,
+              rhsValue,
+              name: variableName,
+            );
             final assigned = environment.assign(
               variableName,
-              rhsValue,
+              checked,
             ); // Use original assign for lexical
             return assigned;
           } else {
@@ -3670,9 +3788,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               rhsValue,
               operatorType,
             );
+            final checked = checkAssignmentType(
+              declaredType,
+              newValue,
+              name: variableName,
+            );
             final assigned = environment.assign(
               variableName,
-              newValue,
+              checked,
             ); // Assign back to lexical scope
             return assigned;
           }
@@ -3683,6 +3806,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (thisInstance is InterpretedInstance) {
             if (operatorType == '=') {
               final k = thisInstance.klass;
+              if (checkedImplicitDowncasts) {
+                rhsValue = checkAssignmentType(
+                  k.fieldDeclaredTypeOf(variableName),
+                  rhsValue,
+                  name: variableName,
+                );
+              }
               final fastSlot = k.fastFieldSlotOf(variableName);
               if (fastSlot != null) {
                 thisInstance.fastSetSlot(k, fastSlot, rhsValue);
@@ -8798,6 +8928,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final declSlot = variable.declSlot;
         void def(Object? v) {
           environment.define(variableName, v);
+          if (checkedImplicitDowncasts && node.type != null) {
+            environment.setDeclaredType(variableName, node.type!);
+          }
           if (declSlot != null) {
             environment.defineSlot(declSlot, variableName, v);
           }
@@ -15380,6 +15513,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     valueType != null &&
                     valueType.isSubtypeOf(bound, value: expressionValue);
               }
+            } else if (targetType is FunctionTypedefType) {
+              final typeArgNodes = typeNode.typeArguments?.arguments;
+              final resolvedArgs = <RuntimeType>[
+                if (typeArgNodes != null)
+                  for (final argNode in typeArgNodes)
+                    _resolveTypeAnnotation(argNode),
+              ];
+              final fnType = targetType.resolveWithArgs(
+                resolvedArgs,
+                resolver: (node, env) => _resolveTypeAnnotationWithEnvironment(
+                  node,
+                  env,
+                  preserveTypeArguments: true,
+                ),
+              );
+              final valueType = environment.getRuntimeType(expressionValue);
+              result =
+                  valueType != null &&
+                  valueType.isSubtypeOf(fnType, value: expressionValue);
             } else if (targetType is RuntimeType) {
               // Typedefs / structural RuntimeTypes (FunctionRuntimeType,
               // RecordRuntimeType, AppliedRuntimeType, NamedRuntimeType).
@@ -15641,6 +15793,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     SAstNode? typeNode,
     Environment env, {
     bool isAsync = false,
+    bool preserveTypeArguments = false,
   }) {
     if (typeNode == null) {
       return BridgedClass(nativeType: dynamic, name: 'dynamic');
@@ -15686,7 +15839,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
       try {
         final resolved = env.get(typeName);
+        if (resolved is FunctionTypedefType) {
+          final typeArgNodes = typeNode.typeArguments?.arguments;
+          final resolvedArgs = <RuntimeType>[
+            if (typeArgNodes != null)
+              for (final argNode in typeArgNodes)
+                _resolveTypeAnnotationWithEnvironment(
+                  argNode,
+                  env,
+                  preserveTypeArguments: true,
+                ),
+          ];
+          return resolved.resolveWithArgs(
+            resolvedArgs,
+            resolver: (node, e) => _resolveTypeAnnotationWithEnvironment(
+              node,
+              e,
+              preserveTypeArguments: true,
+            ),
+          );
+        }
         if (resolved is RuntimeType) {
+          if (preserveTypeArguments &&
+              (resolved is BridgedClass || resolved is InterpretedClass)) {
+            final typeArgNodes = typeNode.typeArguments?.arguments;
+            if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+              final resolvedArgs = <RuntimeType>[];
+              for (final argNode in typeArgNodes) {
+                try {
+                  resolvedArgs.add(
+                    _resolveTypeAnnotationWithEnvironment(
+                      argNode,
+                      env,
+                      preserveTypeArguments: true,
+                    ),
+                  );
+                } catch (_) {
+                  resolvedArgs.add(const NamedRuntimeType('dynamic'));
+                }
+              }
+              return AppliedRuntimeType(resolved, resolvedArgs);
+            }
+          }
           if (Logger.isDebug) {
             Logger.debug(
               "[ResolveType]   Resolved to RuntimeType: ${resolved.name}",
@@ -15753,6 +15947,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         typeNode.returnType,
         typeNode.parameters,
         env,
+        typeParameters: typeNode.typeParameters,
       );
     } else {
       Logger.error(
@@ -15771,18 +15966,47 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   FunctionRuntimeType _functionRuntimeTypeFromParts(
     SAstNode? returnTypeNode,
     SFormalParameterList? parameters,
-    Environment env,
-  ) {
+    Environment env, {
+    STypeParameterList? typeParameters,
+  }) {
+    final effectiveEnv =
+        (typeParameters != null && typeParameters.typeParameters.isNotEmpty)
+        ? Environment(enclosing: env)
+        : env;
+    if (typeParameters != null) {
+      for (final tp in typeParameters.typeParameters) {
+        final tpName = tp.name?.name;
+        if (tpName != null && tpName.isNotEmpty) {
+          RuntimeType? bound;
+          if (tp.bound != null) {
+            try {
+              bound = _resolveTypeAnnotationWithEnvironment(
+                tp.bound,
+                effectiveEnv,
+                preserveTypeArguments: true,
+              );
+            } catch (_) {
+              bound = null;
+            }
+          }
+          effectiveEnv.define(tpName, TypeParameter(tpName, bound: bound));
+        }
+      }
+    }
     final returnType = _resolveTypeAnnotationWithEnvironment(
       returnTypeNode,
-      env,
+      effectiveEnv,
+      preserveTypeArguments: true,
     );
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
     final named = <String, RuntimeType>{};
     if (parameters != null) {
       for (final param in parameters.parameters) {
-        final paramType = _resolveFormalParameterRuntimeType(param, env);
+        final paramType = _resolveFormalParameterRuntimeType(
+          param,
+          effectiveEnv,
+        );
         if (param.isNamed) {
           named[_formalParameterName(param) ?? ''] = paramType;
         } else if (param.isOptional) {
@@ -15816,7 +16040,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return const NamedRuntimeType('dynamic');
     }
     try {
-      return _resolveTypeAnnotationWithEnvironment(typeNode, env);
+      return _resolveTypeAnnotationWithEnvironment(
+        typeNode,
+        env,
+        preserveTypeArguments: true,
+      );
     } catch (_) {
       return const NamedRuntimeType('dynamic');
     }

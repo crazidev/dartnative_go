@@ -399,10 +399,18 @@ class D4rtRunner {
   /// migrated runners, participation in the process-global caches.
   D4rtRunner({
     this.reuseAcrossRuns = true,
+    this.checkedImplicitDowncasts = true,
     this.declarationRegistry,
     this.onModuleLoadProfile,
     this.onFunctionProfile,
   });
+
+  /// Whether assignments to typed local variables and instance fields enforce
+  /// runtime downcast checks (throwing [TypeError] on mismatch).
+  ///
+  /// Defaults to `true` for Dart VM conformance. Set to `false` to skip these
+  /// checks for maximum interpreter throughput.
+  bool checkedImplicitDowncasts;
 
   /// Whether the cross-run bridge caches are reused between `executeBundle*`
   /// calls. See the constructor. `false` forces a fresh warm parent and fresh
@@ -1955,7 +1963,9 @@ class D4rtRunner {
         globalEnvironment: executionEnvironment,
         moduleContext: moduleLoader,
         declarationRegistry: declarationRegistry,
+        checkedImplicitDowncasts: checkedImplicitDowncasts,
       );
+      _visitor!.checkedImplicitDowncasts = checkedImplicitDowncasts;
       _visitor!.clearConstCaches();
       declarationRegistry?.commitGeneration();
       Logger.debug(
@@ -2222,6 +2232,7 @@ class D4rtRunner {
       globalEnvironment: executionEnvironment,
       moduleContext: moduleContext,
       declarationRegistry: declarationRegistry,
+      checkedImplicitDowncasts: checkedImplicitDowncasts,
     );
 
     // S1 (perf plan_3 §9.1): populate the static-resolution side-table before

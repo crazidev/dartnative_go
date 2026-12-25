@@ -112,6 +112,7 @@ class FunctionCode {
   final RuntimeType? ownerType;
   final RuntimeType? declaredReturnType;
   final AppliedRuntimeType? declaredReturnTypeApplied;
+  final STypeAnnotation? returnTypeNode;
   final List<String> typeParameterNames;
   final Map<String, RuntimeType?> typeParameterBounds;
 
@@ -142,6 +143,7 @@ class FunctionCode {
     required this.ownerType,
     required this.declaredReturnType,
     required this.declaredReturnTypeApplied,
+    this.returnTypeNode,
     required this.typeParameterNames,
     required this.typeParameterBounds,
   });

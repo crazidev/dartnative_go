@@ -108,6 +108,38 @@ class InterpretedClass implements Callable, RuntimeType {
   };
   Set<String>? _doubleFieldNames;
 
+  Map<String, STypeAnnotation>? _fieldDeclaredTypes;
+
+  /// Returns the declared type annotation for instance field [name] on this
+  /// class (searching superclasses and mixins), cached lazily.
+  STypeAnnotation? fieldDeclaredTypeOf(String name) {
+    var cache = _fieldDeclaredTypes;
+    if (cache == null) {
+      cache = <String, STypeAnnotation>{};
+      _collectFieldDeclaredTypes(cache);
+      _fieldDeclaredTypes = cache;
+    }
+    return cache[name];
+  }
+
+  void _collectFieldDeclaredTypes(Map<String, STypeAnnotation> out) {
+    superclass?._collectFieldDeclaredTypes(out);
+    for (final mixin in mixins) {
+      mixin._collectFieldDeclaredTypes(out);
+    }
+    for (final declaration in fieldDeclarations) {
+      if (declaration.isStatic) continue;
+      final type = declaration.fields?.type;
+      if (type == null) continue;
+      for (final variable in declaration.fields?.variables ?? const []) {
+        final fieldName = variable.name?.name;
+        if (fieldName != null) {
+          out[fieldName] = type;
+        }
+      }
+    }
+  }
+
   // Dense hidden-class field-slot layout for O(1) array-backed field access.
   // Eligible fields are non-static, non-late instance fields on classes with
   // no generic type parameters, no bridged superclass, and no getter/setter
@@ -3360,6 +3392,13 @@ class InterpretedInstance implements RuntimeValue {
     if (identical(_slotKlass, k)) {
       final slot = k.fastFieldSlotOf(name);
       if (slot != null) {
+        if (visitor != null && visitor.checkedImplicitDowncasts) {
+          value = visitor.checkAssignmentType(
+            k.fieldDeclaredTypeOf(name),
+            value,
+            name: name,
+          );
+        }
         if (value is int && k.fastFieldIsDouble[slot]) {
           _slotValues![slot] = value.toDouble();
         } else {
@@ -3457,6 +3496,14 @@ class InterpretedInstance implements RuntimeValue {
     // formals and initializer-list entries land here too.
     if (value is int && klass.doubleFieldNames.contains(name)) {
       value = ResolvedBinding.widen('double', value);
+    }
+
+    if (visitor != null && visitor.checkedImplicitDowncasts) {
+      value = visitor.checkAssignmentType(
+        klass.fieldDeclaredTypeOf(name),
+        value,
+        name: name,
+      );
     }
 
     // Check if it's a late variable
@@ -4897,4 +4944,106 @@ Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
     return null;
   }
   return null;
+}
+
+/// Runtime representation of a function typedef declaration
+/// (`typedef F<T> = R Function(...);` or desugared legacy `typedef R F<T>(...);`).
+///
+/// Preserves the typedef's type parameter names, [SGenericFunctionType] AST, and
+/// declaring [Environment] so usages like `f is F1<int>` vs `f is F1<bool>` can
+/// instantiate the typedef with concrete type arguments and perform structural
+/// [FunctionRuntimeType] subtype checks.
+class FunctionTypedefType implements RuntimeType {
+  @override
+  final String name;
+  final List<String> typeParameterNames;
+  final SGenericFunctionType functionType;
+  final Environment declaringEnvironment;
+  final int requiredPositional;
+  final int maxPositional;
+
+  FunctionTypedefType({
+    required this.name,
+    required this.typeParameterNames,
+    required this.functionType,
+    required this.declaringEnvironment,
+    required this.requiredPositional,
+    required this.maxPositional,
+  });
+
+  /// Instantiates this typedef's function signature with [typeArgs], binding
+  /// any missing type arguments to `dynamic`.
+  FunctionRuntimeType resolveWithArgs(
+    List<RuntimeType> typeArgs, {
+    required RuntimeType Function(SAstNode?, Environment) resolver,
+  }) {
+    final innerTps = functionType.typeParameters?.typeParameters;
+    final env = (typeParameterNames.isEmpty &&
+            (innerTps == null || innerTps.isEmpty))
+        ? declaringEnvironment
+        : Environment(enclosing: declaringEnvironment);
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final arg = i < typeArgs.length
+          ? typeArgs[i]
+          : const NamedRuntimeType('dynamic');
+      env.define(typeParameterNames[i], arg);
+    }
+    RuntimeType safeResolve(SAstNode? node) {
+      if (node == null) return const NamedRuntimeType('dynamic');
+      try {
+        return resolver(node, env);
+      } catch (_) {
+        return const NamedRuntimeType('dynamic');
+      }
+    }
+
+    if (innerTps != null) {
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name;
+        if (tpName != null && tpName.isNotEmpty) {
+          final bound = tp.bound != null ? safeResolve(tp.bound) : null;
+          env.define(tpName, TypeParameter(tpName, bound: bound));
+        }
+      }
+    }
+
+    final returnType = safeResolve(functionType.returnType);
+    final positional = <RuntimeType>[];
+    final optionalPositional = <RuntimeType>[];
+    final named = <String, RuntimeType>{};
+    for (final param
+        in functionType.parameters?.parameters ?? const <SFormalParameter>[]) {
+      final paramType =
+          param is SRegularFormalParameter && param.functionTypedSuffix != null
+          ? const NamedRuntimeType('dynamic')
+          : safeResolve(param.type);
+      if (param.isNamed) {
+        named[param.name?.name ?? ''] = paramType;
+      } else if (param.isOptionalPositional) {
+        optionalPositional.add(paramType);
+      } else {
+        positional.add(paramType);
+      }
+    }
+    return FunctionRuntimeType(
+      returnType: returnType,
+      positionalParameterTypes: positional,
+      optionalPositionalParameterTypes: optionalPositional,
+      namedParameterTypes: named,
+    );
+  }
+
+  @override
+  bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    if (isTopTypeName(other.name) || other.name == 'Function') return true;
+    if (other is BridgedClass && other.nativeType == Function) {
+      final req = other.typedefRequiredPositional;
+      if (req == null) return true;
+      return requiredPositional <= req && req <= maxPositional;
+    }
+    return name == other.name;
+  }
+
+  @override
+  String toString() => name;
 }

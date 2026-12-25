@@ -131,25 +131,23 @@ class FunctionRuntimeType implements RuntimeType {
   final List<RuntimeType> positionalParameterTypes;
   final List<RuntimeType> optionalPositionalParameterTypes;
   final Map<String, RuntimeType> namedParameterTypes;
+  final bool _isUntyped;
 
   const FunctionRuntimeType({
     required this.returnType,
     this.positionalParameterTypes = const [],
     this.optionalPositionalParameterTypes = const [],
     this.namedParameterTypes = const {},
-  });
+    bool isUntyped = false,
+  }) : _isUntyped = isUntyped;
 
   /// A function type with no declared shape — used as the default for callables
   /// whose parameter/return annotations could not be resolved. It matches any
   /// other function type.
-  factory FunctionRuntimeType.untyped() =>
-      const FunctionRuntimeType(returnType: NamedRuntimeType('dynamic'));
-
-  bool get _isUntyped =>
-      _isWildcardTypeName(returnType.name) &&
-      positionalParameterTypes.isEmpty &&
-      optionalPositionalParameterTypes.isEmpty &&
-      namedParameterTypes.isEmpty;
+  factory FunctionRuntimeType.untyped() => const FunctionRuntimeType(
+    returnType: NamedRuntimeType('dynamic'),
+    isUntyped: true,
+  );
 
   @override
   String get name {
@@ -170,16 +168,24 @@ class FunctionRuntimeType implements RuntimeType {
       if (_isUntyped || other._isUntyped) return true;
       // Return type is covariant.
       if (!_runtimeTypeCompatible(returnType, other.returnType)) return false;
-      // Required positional parameters must line up 1:1 (contravariant).
-      if (positionalParameterTypes.length !=
-          other.positionalParameterTypes.length) {
+      // Positional parameters (contravariant):
+      // sub can require at most as many positional args as sup requires, and
+      // must accept at least as many total positional args as sup allows.
+      final subReq = positionalParameterTypes.length;
+      final subTotal = subReq + optionalPositionalParameterTypes.length;
+      final supReq = other.positionalParameterTypes.length;
+      final supTotal = supReq + other.optionalPositionalParameterTypes.length;
+      if (subReq > supReq || subTotal < supTotal) {
         return false;
       }
-      for (var i = 0; i < positionalParameterTypes.length; i++) {
-        if (!_runtimeTypeCompatible(
-          other.positionalParameterTypes[i],
-          positionalParameterTypes[i],
-        )) {
+      RuntimeType subPosAt(int i) => i < subReq
+          ? positionalParameterTypes[i]
+          : optionalPositionalParameterTypes[i - subReq];
+      RuntimeType supPosAt(int i) => i < supReq
+          ? other.positionalParameterTypes[i]
+          : other.optionalPositionalParameterTypes[i - supReq];
+      for (var i = 0; i < supTotal; i++) {
+        if (!_runtimeTypeCompatible(supPosAt(i), subPosAt(i))) {
           return false;
         }
       }
