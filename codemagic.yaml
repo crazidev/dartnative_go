@@ -163,6 +163,12 @@ workflows:
           set -euo pipefail
           app="build/ios/iphoneos/Runner.app"
           test -d "$app"
+          if [ -f ios/Runner/GoogleService-Info.plist ]; then
+            cp ios/Runner/GoogleService-Info.plist "$app/GoogleService-Info.plist"
+            echo "Bundled GoogleService-Info.plist into $app"
+          else
+            echo "WARNING: ios/Runner/GoogleService-Info.plist missing — Firebase/Firestore will not initialize" >&2
+          fi
           identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
           test -n "$identity" || { echo "No signing identity" >&2; exit 1; }
 
@@ -368,6 +374,12 @@ workflows:
           set -euo pipefail
           app="build/ios/iphoneos/Runner.app"
           test -d "$app"
+          if [ -f ios/Runner/GoogleService-Info.plist ]; then
+            cp ios/Runner/GoogleService-Info.plist "$app/GoogleService-Info.plist"
+            echo "Bundled GoogleService-Info.plist into $app"
+          else
+            echo "WARNING: ios/Runner/GoogleService-Info.plist missing — Firebase/Firestore will not initialize" >&2
+          fi
           identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
           test -n "$identity" || { echo "No signing identity" >&2; exit 1; }
 

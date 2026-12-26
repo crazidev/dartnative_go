@@ -406,6 +406,52 @@ class _PushNotificationSettingsPageState
     });
   }
 
+  Future<void> _testFirebase() async {
+    _log('=== Firebase diagnostic test started ===');
+    // 1. Firebase Core
+    try {
+      await Firebase.initializeApp();
+      _log('Firebase Core: initialized OK');
+    } catch (e) {
+      _log('Firebase Core: $e');
+    }
+
+    // 2. Firebase Crashlytics (non-fatal test event — dartnative_firebase ships
+    // Core + Crashlytics + Messaging; Analytics is not in dartnative_firebase).
+    try {
+      final enabled =
+          FirebaseCrashlytics.instance.isCrashlyticsCollectionEnabled;
+      await FirebaseCrashlytics.instance.log(
+        'dngo_ui push screen Firebase diagnostic test',
+      );
+      await FirebaseCrashlytics.instance.recordError(
+        'dngo_firebase_test_event',
+        StackTrace.current,
+        reason: 'Manual Firebase test from Push Notification screen',
+        fatal: false,
+      );
+      _log(
+        'Firebase Crashlytics: test event recorded (collectionEnabled=$enabled)',
+      );
+    } catch (e) {
+      _log('Firebase Crashlytics error: $e');
+    }
+
+    // 3. Firestore write test via host bridge
+    final liveToken = await _tryGetFcmToken();
+    final fcmToWrite = (liveToken != null && liveToken.isNotEmpty)
+        ? liveToken
+        : _kMockFcmToken;
+    final reg = await _register(
+      fcmToWrite,
+      permissionGranted: _isPermissionGranted || _enabled,
+      silent: false,
+    );
+    _log(
+      '=== Firebase test finished (firestoreSynced=${reg?.synced ?? false}) ===',
+    );
+  }
+
   Future<String?> _tryGetFcmToken() async {
     try {
       final token = await FirebaseMessaging.getToken().timeout(
@@ -531,6 +577,16 @@ class _PushNotificationSettingsPageState
                 variant: ButtonVariant.prominentGlass,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 onPressed: _copyGoPushToken,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: Button(
+                title: 'Test Firebase & Firestore',
+                variant: ButtonVariant.glass,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: _testFirebase,
               ),
             ),
             const SizedBox(height: 12),
