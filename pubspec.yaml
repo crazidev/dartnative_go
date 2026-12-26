@@ -52,6 +52,10 @@ dependencies:
   firestore_kit:
     hosted: https://dartpub.dev
     version: ^0.2.1
+  # Pure-Dart analytics, funnels, screen views, and categorized error tracking.
+  telling_kit:
+    hosted: https://dartpub.dev
+    version: ^1.0.4
   dartnative_video_player: ^1.3.0
   dartnative_audio: ^1.0.0
   dartnative_permissions: ^1.0.0

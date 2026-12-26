@@ -19,6 +19,7 @@
 #   * Environment variables -> group `dngo_secrets` (Secret):
 #       DN_LICENSE_KEY            DartNative license key
 #       GOOGLE_SERVICE_INFO_PLIST raw contents of GoogleService-Info.plist
+#       TELLING_API_KEY           Telling project API key (optional)
 #
 # `dn build ios --no-codesign` produces the .app; the "Sign" script then signs
 # the widgets extension and the app with the profiles Codemagic fetched, the
@@ -152,6 +153,12 @@ workflows:
           args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
           if [ -n "${MARKETING_VERSION:-}" ]; then
             args+=(--build-name "$MARKETING_VERSION")
+          fi
+          if [ -n "${TELLING_API_KEY:-}" ]; then
+            args+=(--dart-define="TELLING_API_KEY=$TELLING_API_KEY")
+          fi
+          if [ -n "${TELLING_BASE_URL:-}" ]; then
+            args+=(--dart-define="TELLING_BASE_URL=$TELLING_BASE_URL")
           fi
           dn build ios "${args[@]}"
 
@@ -363,6 +370,12 @@ workflows:
           args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
           if [ -n "${MARKETING_VERSION:-}" ]; then
             args+=(--build-name "$MARKETING_VERSION")
+          fi
+          if [ -n "${TELLING_API_KEY:-}" ]; then
+            args+=(--dart-define="TELLING_API_KEY=$TELLING_API_KEY")
+          fi
+          if [ -n "${TELLING_BASE_URL:-}" ]; then
+            args+=(--dart-define="TELLING_BASE_URL=$TELLING_BASE_URL")
           fi
           dn build ios "${args[@]}"
 

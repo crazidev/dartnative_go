@@ -17,6 +17,8 @@ import 'src/app_shell.dart';
 import 'src/push/push_device_registration.dart';
 import 'src/runner/ast_guest_runner.dart';
 import 'src/runner/crashlytics_reporter.dart';
+import 'src/telemetry/error_classifier.dart';
+import 'src/telemetry/telemetry_service.dart';
 import 'src/theme/theme_providers.dart';
 
 /// Re-uploads this device's FCM token to Firestore right away on app
@@ -74,6 +76,8 @@ Future<void> _healPushRegistration() async {
 /// The Source engine (`package:analyzer`) is not reachable here, keeping ~690k lines out of AOT.
 Future<void> main(List<String> args) async {
   DartNativePluginRegistrant.registerAll();
+  // Arm Telling's isolate error listener before anything else can throw.
+  TelemetryService.armCrashCapture();
   // Firebase must be initialized and the FCM delegate installed before
   // requestPermission()/getToken() are callable: the plugin stores those
   // callbacks in late fields that setup() assigns, so touching them first
@@ -103,9 +107,10 @@ Future<void> main(List<String> args) async {
   } catch (e, st) {
     dnLog(
         '[main] Firestore persistence unavailable — writes stay in memory: $e\n$st');
-    CrashlyticsReporter.recordAppError(
+    TelemetryService.recordError(
       e,
       st,
+      origin: ErrorOrigin.hostFirebase,
       reason: 'Firestore persistence init failed',
     );
   }
@@ -120,6 +125,24 @@ Future<void> main(List<String> args) async {
   final ThemePreference theme = await ThemeStorage.loadPreference();
   ThemeController.applyNativeAppearance(theme);
 
+  // Initialize Telling analytics & crash reporting (no-op when TELLING_API_KEY
+  // is not defined at build time). Set the persisted Go push token as userId
+  // before any funnel starts so session steps stay tied to the same device.
+  String? persistedUserId;
+  try {
+    persistedUserId = await PushDeviceRegistrar.loadGoPushToken();
+  } catch (_) {}
+  unawaited(
+    TelemetryService.init(
+      userId: persistedUserId,
+      userProperties: <String, dynamic>{
+        'runtime_version': DartGoHost.runtimeVersion,
+        'theme': theme.name,
+        'runtime_mode': 'ast',
+      },
+    ),
+  );
+
   runZonedGuarded(
     () {
       runApp(
@@ -130,12 +153,7 @@ Future<void> main(List<String> args) async {
     },
     (error, stack) {
       dnLog('[main] uncaught error: $error\n$stack');
-      CrashlyticsReporter.recordAppError(
-        error,
-        stack,
-        reason: 'Uncaught preview app error',
-        fatal: true,
-      );
+      TelemetryService.handleZoneError(error, stack);
     },
   );
 }

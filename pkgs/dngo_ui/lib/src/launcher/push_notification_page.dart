@@ -126,6 +126,7 @@ class _PushNotificationSettingsPageState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    DartGoHost.trackScreenView('settings_push_notification');
     _registrar = PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
     // Start immediately with the last known value while refreshing async.
     _permissionStatus = _lastKnownStatus;
@@ -397,6 +398,12 @@ class _PushNotificationSettingsPageState
     await Clipboard.setData(ClipboardData(text: token));
     _lastKnownGoToken = token;
     _log('Copied Go push token to clipboard: $token');
+    DartGoHost.trackEvent(
+      'push_token_copied',
+      properties: <String, dynamic>{
+        'firestore_synced': registration?.synced ?? false,
+      },
+    );
     if (!mounted) return;
     setState(() {
       _goToken = token;

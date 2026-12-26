@@ -1,5 +1,7 @@
 import 'package:dartnative_firebase/dartnative_firebase.dart';
 
+import '../telemetry/error_classifier.dart';
+
 /// Safe wrapper around [FirebaseCrashlytics] for the preview app and
 /// interpreter.
 ///
@@ -23,6 +25,31 @@ class CrashlyticsReporter {
     }
   }
 
+  /// Reports a [ClassifiedError] with structured category/domain tags matching
+  /// Telling's error taxonomy.
+  static void recordClassifiedError(
+    Object error,
+    StackTrace? stack, {
+    required ClassifiedError classified,
+    bool fatal = false,
+  }) {
+    if (!_enabled) return;
+    try {
+      final tag = classified.isInterpreterError ? 'Interpreter' : 'PreviewApp';
+      FirebaseCrashlytics.instance.log(
+        '[$tag][${classified.category.wireName}] ${classified.defaultReason}: '
+        '${classified.cleanMessage}',
+      );
+      FirebaseCrashlytics.instance.recordError(
+        error,
+        stack ?? StackTrace.current,
+        reason: '${classified.category.wireName}: ${classified.defaultReason}',
+        information: classified.toCrashlyticsInformation(),
+        fatal: fatal,
+      );
+    } catch (_) {}
+  }
+
   /// Reports an interpreter / guest runtime error as a non-fatal Crashlytics
   /// event with project and runtime context.
   static void recordInterpreterError(
@@ -34,24 +61,16 @@ class CrashlyticsReporter {
     String reason = 'Interpreter guest error',
   }) {
     if (!_enabled) return;
-    try {
-      final info = <Object>[
-        if (appName != null && appName.isNotEmpty) 'appName: $appName',
-        if (serverUrl != null && serverUrl.isNotEmpty) 'serverUrl: $serverUrl',
-        if (runtimeMode != null && runtimeMode.isNotEmpty)
-          'runtimeMode: $runtimeMode',
-      ];
-      FirebaseCrashlytics.instance.log(
-        '[Interpreter] $reason (${appName ?? "unknown"}): $error',
-      );
-      FirebaseCrashlytics.instance.recordError(
-        error,
-        stack ?? StackTrace.current,
-        reason: reason,
-        information: info,
-        fatal: false,
-      );
-    } catch (_) {}
+    final classified = ErrorClassifier.classify(
+      error,
+      stack,
+      origin: ErrorOrigin.guestBanner,
+      appName: appName,
+      serverUrl: serverUrl,
+      runtimeMode: runtimeMode,
+      reason: reason,
+    );
+    recordClassifiedError(error, stack, classified: classified, fatal: false);
   }
 
   /// Reports a preview-app shell error (uncaught zone error, startup/sync

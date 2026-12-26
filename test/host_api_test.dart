@@ -346,6 +346,12 @@ class _FakeHost implements DartGoHostBinding {
   }) async => 'cmd_1';
 
   @override
+  void trackScreenView(String screenName, {String? previousScreen}) {}
+
+  @override
+  void trackEvent(String name, {Map<String, dynamic>? properties}) {}
+
+  @override
   void addListener(void Function() listener) {
     listeners.add(listener);
   }

@@ -856,6 +856,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.2.0"
+  telling_kit:
+    dependency: "direct main"
+    description:
+      name: telling_kit
+      sha256: "12b80b15d13a19cb67d40b4b4c4ba4386a057eb6503bfebbad805898c6853e1e"
+      url: "https://dartpub.dev"
+    source: hosted
+    version: "1.0.4"
   term_glyph:
     dependency: "direct main"
     description:

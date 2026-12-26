@@ -29,7 +29,6 @@ import 'preview/preview_route.dart';
 import 'runner/app_cache.dart';
 import 'runner/asset_cache_controller.dart';
 import 'runner/bundle_loader.dart';
-import 'runner/crashlytics_reporter.dart';
 import 'runner/guest_error_format.dart';
 import 'runner/guest_runner.dart';
 import 'runner/icon_font_manager.dart';
@@ -40,6 +39,8 @@ import 'runner/native_bottomsheet_manager.dart';
 import 'runner/rich_notification.dart';
 import 'runner/runtime_mode.dart';
 import 'runner/screenshot_capturer.dart';
+import 'telemetry/error_classifier.dart';
+import 'telemetry/telemetry_service.dart';
 import 'theme/theme_providers.dart';
 import 'widgets/guest_error_banner.dart';
 import 'widgets/agent_working_banner.dart';
@@ -871,9 +872,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _errorStackTrace = formatted.stack;
     _guestBlankBuild = blank;
     _blankBuildNeedsRemount = needsRemount;
-    CrashlyticsReporter.recordInterpreterError(
+    TelemetryService.recordError(
       error,
       stack,
+      origin: blank ? ErrorOrigin.guestBlankBuild : ErrorOrigin.guestBanner,
       appName: _activeBundle?.appName,
       serverUrl: _activeBundle?.serverUrl,
       runtimeMode: runtimeModeFromBool(_useAst).label,
@@ -931,9 +933,10 @@ class _DartNativeGoState extends State<DartNativeGo> {
   void _failGuestLoad(Object error, StackTrace? stack) {
     if (_guestLoadFailed) return;
     _guestLoadFailed = true;
-    CrashlyticsReporter.recordInterpreterError(
+    TelemetryService.recordError(
       error,
       stack,
+      origin: ErrorOrigin.guestLoad,
       appName: _activeBundle?.appName,
       serverUrl: _activeBundle?.serverUrl,
       runtimeMode: runtimeModeFromBool(_useAst).label,
@@ -1019,6 +1022,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
   /// Opens the full-screen error view from the floating banner (opt-in).
   void _openErrorDetails() {
     if (!mounted || _errorMessage == null || _errorViewExpanded) return;
+    TelemetryService.trackScreenView('guest_error_fullscreen');
     setState(() => _errorViewExpanded = true);
   }
 
@@ -1521,6 +1525,17 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _scanner.pause();
     final serverUrl = BundleLoader.normalizeUrl(rawUrl);
     final launchSw = Stopwatch()..start();
+    TelemetryService.trackFunnel(
+      funnelName: 'preview_launch',
+      stepName: 'url_submitted',
+      step: 1,
+      properties: <String, dynamic>{
+        if (fallbackAppName != null && fallbackAppName.isNotEmpty)
+          'guest_app_name': fallbackAppName,
+        if (ErrorClassifier.sanitizeServerHost(serverUrl) != null)
+          'server_host': ErrorClassifier.sanitizeServerHost(serverUrl),
+      },
+    );
     // A fresh launch supersedes any in-flight reload/restart — and any
     // earlier launch still awaiting its fetch.
     _reloadSeq++;
@@ -1756,9 +1771,76 @@ class _DartNativeGoState extends State<DartNativeGo> {
           'mount': mountMs,
         },
       );
+      final runtimeLabel = runtimeModeFromBool(_useAst).label;
+      TelemetryService.trackFunnel(
+        funnelName: 'preview_launch',
+        stepName: 'bundle_loaded',
+        step: 2,
+        properties: <String, dynamic>{
+          'guest_app_name': bundle.appName,
+          'runtime_mode': runtimeLabel,
+          'duration_ms': bundleFetchMs,
+          if (bundle.astBytes != null) 'bundle_bytes': bundle.astBytes!.length,
+          if (moduleCount > 0) 'module_count': moduleCount,
+        },
+      );
+      TelemetryService.trackFunnel(
+        funnelName: 'preview_launch',
+        stepName: 'first_frame_rendered',
+        step: 3,
+        properties: <String, dynamic>{
+          'guest_app_name': bundle.appName,
+          'runtime_mode': runtimeLabel,
+          'total_duration_ms': totalLaunchMs,
+        },
+      );
+      TelemetryService.trackPerformance(
+        'guest_bundle_fetch',
+        durationMs: bundleFetchMs,
+        properties: <String, dynamic>{
+          'guest_app_name': bundle.appName,
+          'runtime_mode': runtimeLabel,
+          if (bundle.astBytes != null) 'bundle_bytes': bundle.astBytes!.length,
+        },
+      );
+      TelemetryService.trackPerformance(
+        'guest_ast_evaluate',
+        durationMs: evaluationMs,
+        properties: <String, dynamic>{
+          'guest_app_name': bundle.appName,
+          'runtime_mode': runtimeLabel,
+          if (moduleCount > 0) 'module_count': moduleCount,
+        },
+      );
+      TelemetryService.trackScreenView('guest_preview');
+      TelemetryService.trackEvent(
+        'project_launched',
+        properties: <String, dynamic>{
+          'guest_app_name': bundle.appName,
+          'runtime_mode': runtimeLabel,
+          'total_duration_ms': totalLaunchMs,
+        },
+      );
     } catch (e, stack) {
       final err = e.toString();
       DartGoLogger.error('Interpreter Error: $err', null, stack);
+      final classified = TelemetryService.recordError(
+        e,
+        stack,
+        origin: ErrorOrigin.guestLoad,
+        appName: _activeBundle?.appName ?? fallbackAppName,
+        serverUrl: serverUrl,
+        runtimeMode: runtimeModeFromBool(_useAst).label,
+        reason: 'Project launch failed',
+      );
+      TelemetryService.trackEvent(
+        'project_launch_failed',
+        properties: <String, dynamic>{
+          'error_category': classified.category.wireName,
+          'is_interpreter_error': classified.isInterpreterError,
+          'runtime_mode': runtimeModeFromBool(_useAst).label,
+        },
+      );
       if (!mounted || launchSeq != _reloadSeq) return;
       _recordStartupError(err, stack);
     }
@@ -1909,9 +1991,35 @@ class _DartNativeGoState extends State<DartNativeGo> {
         totalMs: totalMs,
         timings: reloadTimings,
       );
+      TelemetryService.trackPerformance(
+        'guest_hot_reload',
+        durationMs: totalMs,
+        properties: <String, dynamic>{
+          'guest_app_name': _activeBundle?.appName,
+          'runtime_mode': runtimeModeFromBool(_useAst).label,
+          'success': true,
+        },
+      );
+      TelemetryService.trackEvent(
+        'project_reloaded',
+        properties: <String, dynamic>{
+          'guest_app_name': _activeBundle?.appName,
+          'runtime_mode': runtimeModeFromBool(_useAst).label,
+          'duration_ms': totalMs,
+        },
+      );
     } catch (e, stack) {
       final err = 'Hot Reload Error: $e';
       DartGoLogger.error(err, null, stack);
+      TelemetryService.recordError(
+        e,
+        stack,
+        origin: ErrorOrigin.guestReload,
+        appName: _activeBundle?.appName,
+        serverUrl: _activeBundle?.serverUrl,
+        runtimeMode: runtimeModeFromBool(_useAst).label,
+        reason: 'Hot reload failed',
+      );
       if (!mounted || seq != _reloadSeq) return;
       // A failed RELOAD must not take down the working tree: the interpreter
       // rolled its generation back, so record the error for the on-device
@@ -2027,9 +2135,35 @@ class _DartNativeGoState extends State<DartNativeGo> {
         totalMs: totalMs,
         timings: restartTimings,
       );
+      TelemetryService.trackPerformance(
+        'guest_hot_restart',
+        durationMs: totalMs,
+        properties: <String, dynamic>{
+          'guest_app_name': _activeBundle?.appName,
+          'runtime_mode': runtimeModeFromBool(_useAst).label,
+          'success': true,
+        },
+      );
+      TelemetryService.trackEvent(
+        'project_restarted',
+        properties: <String, dynamic>{
+          'guest_app_name': _activeBundle?.appName,
+          'runtime_mode': runtimeModeFromBool(_useAst).label,
+          'duration_ms': totalMs,
+        },
+      );
     } catch (e, stack) {
       final err = 'Hot Restart Error: $e';
       DartGoLogger.error(err, null, stack);
+      TelemetryService.recordError(
+        e,
+        stack,
+        origin: ErrorOrigin.guestReload,
+        appName: _activeBundle?.appName,
+        serverUrl: _activeBundle?.serverUrl,
+        runtimeMode: runtimeModeFromBool(_useAst).label,
+        reason: 'Hot restart failed',
+      );
       if (!mounted || seq != _restartSeq) return;
       // `_isAppMounted` is still false, so the route shows the full-screen
       // error view with its Retry/Home actions rather than a broken tree.

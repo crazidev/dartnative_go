@@ -2,6 +2,7 @@ import 'package:dngo_api/host_api.dart';
 
 import '../client/project_model.dart' as host;
 import '../push/push_device_registration.dart';
+import '../telemetry/telemetry_service.dart';
 
 /// Adapts shell callbacks to [DartGoHostBinding].
 ///
@@ -359,6 +360,16 @@ class ShellHostBinding implements DartGoHostBinding {
     title: title,
     body: body,
   );
+
+  @override
+  void trackScreenView(String screenName, {String? previousScreen}) {
+    TelemetryService.trackScreenView(screenName, previousScreen: previousScreen);
+  }
+
+  @override
+  void trackEvent(String name, {Map<String, dynamic>? properties}) {
+    TelemetryService.trackEvent(name, properties: properties);
+  }
 
   @override
   void addListener(void Function() listener) {

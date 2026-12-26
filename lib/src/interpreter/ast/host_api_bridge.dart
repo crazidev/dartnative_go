@@ -151,6 +151,31 @@ ast.BridgedClass _hostClass() {
           body: body,
         );
       },
+      'trackScreenView': (visitor, positional, named, typeArgs) {
+        final screenName = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['screenName']?.toString() ?? '';
+        final previousScreen = positional.length > 1
+            ? positional[1]?.toString()
+            : named['previousScreen']?.toString();
+        DartGoHost.trackScreenView(screenName, previousScreen: previousScreen);
+        return null;
+      },
+      'trackEvent': (visitor, positional, named, typeArgs) {
+        final name = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['name']?.toString() ?? '';
+        final rawProps = positional.length > 1
+            ? positional[1]
+            : named['properties'];
+        final properties = rawProps is Map
+            ? Map<String, dynamic>.from(
+                rawProps.map((k, v) => MapEntry(k.toString(), v)),
+              )
+            : null;
+        DartGoHost.trackEvent(name, properties: properties);
+        return null;
+      },
       'addListener': (visitor, positional, named, typeArgs) {
         final callback = positional.isEmpty ? null : positional.first;
         if (callback == null) return null;
@@ -244,6 +269,10 @@ ast.BridgedClass _hostClass() {
       'resyncPushDevice': 'Future<DartGoPushRegistration?> resyncPushDevice()',
       'queuePushCommand':
           'Future<String> queuePushCommand({required String goPushToken, required String title, required String body})',
+      'trackScreenView':
+          'void trackScreenView(String screenName, {String? previousScreen})',
+      'trackEvent':
+          'void trackEvent(String name, {Map<String, dynamic>? properties})',
       'addListener': 'void addListener(void Function() listener)',
       'removeListener': 'void removeListener(void Function() listener)',
     },

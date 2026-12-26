@@ -295,6 +295,12 @@ abstract class DartGoHostBinding {
     required String body,
   });
 
+  /// Records an explicit screen view for host telemetry.
+  void trackScreenView(String screenName, {String? previousScreen});
+
+  /// Tracks a custom analytics event for host telemetry.
+  void trackEvent(String name, {Map<String, dynamic>? properties});
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -501,6 +507,14 @@ class DartGoHost {
     title: title,
     body: body,
   );
+
+  static void trackScreenView(String screenName, {String? previousScreen}) {
+    _binding?.trackScreenView(screenName, previousScreen: previousScreen);
+  }
+
+  static void trackEvent(String name, {Map<String, dynamic>? properties}) {
+    _binding?.trackEvent(name, properties: properties);
+  }
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

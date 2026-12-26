@@ -396,6 +396,11 @@ class _HostLauncherState extends State<HostLauncher>
                     currentTab = value;
                   },
                 );
+                DartGoHost.trackScreenView(switch (value) {
+                  1 => 'launcher_plugins',
+                  2 => 'launcher_settings',
+                  _ => 'launcher_home',
+                });
               },
               items: [
                 BottomNavigationBarItem(
