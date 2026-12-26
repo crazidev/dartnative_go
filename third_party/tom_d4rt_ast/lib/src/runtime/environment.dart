@@ -2904,6 +2904,22 @@ class Environment {
     if (value is InterpretedFunction) {
       return value.callableRuntimeType;
     }
+    if (value is InstantiatedCallable) {
+      final target = value.target;
+      if (target is InterpretedFunction) {
+        final fnType = target.callableRuntimeType;
+        if (fnType is FunctionRuntimeType) {
+          return FunctionRuntimeType(
+            returnType: fnType.returnType,
+            positionalParameterTypes: fnType.positionalParameterTypes,
+            optionalPositionalParameterTypes:
+                fnType.optionalPositionalParameterTypes,
+            namedParameterTypes: fnType.namedParameterTypes,
+            typeParameterCount: 0,
+          );
+        }
+      }
+    }
     // DFUB5: derive a structural record type from the record's live field
     // values so `is RecordType` and record return-type validation see the real
     // shape (positional arity + named keys + per-field types).

@@ -1093,6 +1093,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return value;
     }
     if (!ok) {
+      if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+        final instantiated = _maybeInstantiateGenericCallable(typeNode, value);
+        if (!identical(instantiated, value)) return instantiated;
+      }
       if (value is InterpretedInstance) {
         final callMethod = value.klass.findInstanceMethod('call');
         if (callMethod != null && !callMethod.isAbstract) {
@@ -1111,6 +1115,38 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       );
     }
     return value;
+  }
+
+  /// Implicitly instantiates a generic [InterpretedFunction] with `dynamic`
+  /// type arguments when assigned to a non-generic function type (e.g.
+  /// `Fun f = genericFn;`).
+  Object? _maybeInstantiateGenericCallable(
+    STypeAnnotation typeNode,
+    InterpretedFunction fn,
+  ) {
+    if (fn.typeParameterNames.isEmpty) return fn;
+    RuntimeType? target;
+    try {
+      target = _resolveTypeAnnotationWithEnvironment(
+        typeNode,
+        environment,
+        preserveTypeArguments: true,
+      );
+    } catch (_) {
+      return fn;
+    }
+    if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
+      final typeArgs = List<RuntimeType>.filled(
+        fn.typeParameterNames.length,
+        const NamedRuntimeType('dynamic'),
+      );
+      final instantiated = InstantiatedCallable(fn, typeArgs);
+      final instType = environment.getRuntimeType(instantiated);
+      if (instType != null && instType.isSubtypeOf(target, value: instantiated)) {
+        return instantiated;
+      }
+    }
+    return fn;
   }
 
   @override
@@ -9020,6 +9056,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               // Sync initializer: Use the computed value (applying declared-type
               // coercions like `double` widening and empty `{}` -> Set).
               initValue = ResolvedBinding.fieldValue(node.type, result);
+              if (node.type != null &&
+                  initValue is InterpretedFunction &&
+                  initValue.typeParameterNames.isNotEmpty) {
+                initValue = _maybeInstantiateGenericCallable(
+                  node.type!,
+                  initValue,
+                );
+              }
               if (node.isConst && !_constLocalCache.containsKey(variable)) {
                 if (initValue != null &&
                     _isPureConstExpression(
