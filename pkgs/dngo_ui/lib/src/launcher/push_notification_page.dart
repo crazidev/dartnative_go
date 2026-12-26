@@ -452,6 +452,20 @@ class _PushNotificationSettingsPageState
     );
   }
 
+  /// Temporary test helper — triggers a native fatal crash via Crashlytics so
+  /// fatal crash reporting can be verified in the Firebase Console.
+  Future<void> _testFatalCrash() async {
+    _log('Triggering fatal test crash via FirebaseCrashlytics...');
+    try {
+      await FirebaseCrashlytics.instance.log(
+        'Manual fatal crash test from Push Notification screen',
+      );
+      FirebaseCrashlytics.instance.crash();
+    } catch (e) {
+      _log('FirebaseCrashlytics.crash() failed: $e');
+    }
+  }
+
   Future<String?> _tryGetFcmToken() async {
     try {
       final token = await FirebaseMessaging.getToken().timeout(
@@ -587,6 +601,16 @@ class _PushNotificationSettingsPageState
                 variant: ButtonVariant.glass,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 onPressed: _testFirebase,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: Button(
+                title: 'Test Fatal Crash',
+                variant: ButtonVariant.glass,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: _testFatalCrash,
               ),
             ),
             const SizedBox(height: 12),
