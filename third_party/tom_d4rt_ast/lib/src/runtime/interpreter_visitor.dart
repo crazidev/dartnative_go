@@ -4645,6 +4645,41 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           targetValue.set(propertyName, newValue, this);
           return newValue;
         }
+      } else if (targetValue is ExtensionOverrideValue) {
+        final setter = targetValue.extension.findSetter(propertyName);
+        if (setter == null) {
+          throw RuntimeD4rtException(
+            "The extension '${targetValue.extensionName}' does not declare a setter '$propertyName'.",
+          );
+        }
+        if (operatorType == '=') {
+          setter.call(
+            this,
+            [targetValue.receiver, rhsValue],
+            const {},
+            targetValue.typeArguments,
+          );
+          return rhsValue;
+        }
+        final getter = targetValue.member(propertyName);
+        final currentValue = getter.call(
+          this,
+          [targetValue.receiver],
+          const {},
+          targetValue.typeArguments,
+        );
+        final newValue = computeCompoundValue(
+          currentValue,
+          rhsValue,
+          operatorType,
+        );
+        setter.call(
+          this,
+          [targetValue.receiver, newValue],
+          const {},
+          targetValue.typeArguments,
+        );
+        return newValue;
       } else {
         throw RuntimeD4rtException(
           "Assignment target must be an instance, class, or super property, got ${targetValue?.runtimeType}.",
@@ -6239,6 +6274,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           }
         }
+      } else if (targetValue is ExtensionOverrideValue) {
+        final member = targetValue.member(methodName);
+        calleeValue = BoundExtensionCallable(targetValue.receiver, member);
       } else if (targetValue is InterpretedExtension) {
         // Static method call on extension
         final extension = targetValue;
@@ -6940,6 +6978,36 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // e.g. `calc(5)` where calc's extension type declares `int call(int x)`.
       // Without this the callee falls through to the `return calleeValue`
       // no-op below and the call silently yields the instance itself.
+      if (calleeValue is InterpretedExtension) {
+        final args = node.argumentList?.arguments ?? const <SArgument>[];
+        if (args.length != 1) {
+          throw RuntimeD4rtException(
+            "Extension override '${calleeValue.name ?? '<unnamed>'}' expects exactly 1 argument, got ${args.length}.",
+          );
+        }
+        final argExpr = args.first as SExpression;
+        final receiver = argExpr.accept<Object?>(this);
+        List<RuntimeType>? evaluatedTypeArguments;
+        final typeArgsNode = node.typeArguments;
+        if (typeArgsNode != null) {
+          evaluatedTypeArguments = typeArgsNode.arguments
+              .map(
+                (typeNode) => _resolveTypeAnnotationWithEnvironment(
+                  typeNode,
+                  environment,
+                  preserveTypeArguments: true,
+                ),
+              )
+              .toList();
+        }
+        return ExtensionOverrideValue(
+          calleeValue,
+          receiver,
+          argExpr,
+          evaluatedTypeArguments,
+        );
+      }
+
       if (calleeValue is InterpretedExtensionTypeInstance) {
         final callMethod = calleeValue.extensionType.methods['call'];
         if (callMethod != null) {
@@ -7369,6 +7437,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           "${e.message} (accessing property via SPropertyAccess '$propertyName')",
         );
       }
+    } else if (target is ExtensionOverrideValue) {
+      final member = target.member(propertyName);
+      if (member.isGetter) {
+        return member.call(
+          this,
+          [target.receiver],
+          const {},
+          target.typeArguments,
+        );
+      }
+      return BoundExtensionCallable(target.receiver, member);
     } else if (target is InterpretedExtensionTypeInstance) {
       // DFUB4: property access on an extension-type instance (e.g. chained
       // `Value(5).double().val`). get() resolves the representation field,
@@ -11784,6 +11863,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
             // Return the *new* value for prefix operators
             return newValue;
+          } else if (targetValue is ExtensionOverrideValue) {
+            final getter = targetValue.member(propertyName);
+            final currentValue = getter.call(
+              this,
+              [targetValue.receiver],
+              const {},
+              targetValue.typeArguments,
+            );
+            final setter = targetValue.extension.findSetter(propertyName);
+            if (setter == null) {
+              throw RuntimeD4rtException(
+                "The extension '${targetValue.extensionName}' does not declare a setter '$propertyName'.",
+              );
+            }
+            final newValue = computeCompoundValue(
+              currentValue,
+              1,
+              operatorType == '++' ? '+=' : '-=',
+            );
+            setter.call(
+              this,
+              [targetValue.receiver, newValue],
+              const {},
+              targetValue.typeArguments,
+            );
+            return newValue;
           } else if (targetValue is InterpretedExtension) {
             // Handle static field/getter increment/decrement on extension (prefix)
             final extension = targetValue;
@@ -12346,6 +12451,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
 
         // Return the *original* value for postfix operators
+        return originalValue;
+      } else if (targetValue is ExtensionOverrideValue) {
+        final getter = targetValue.member(propertyName);
+        final originalValue = getter.call(
+          this,
+          [targetValue.receiver],
+          const {},
+          targetValue.typeArguments,
+        );
+        final setter = targetValue.extension.findSetter(propertyName);
+        if (setter == null) {
+          throw RuntimeD4rtException(
+            "The extension '${targetValue.extensionName}' does not declare a setter '$propertyName'.",
+          );
+        }
+        final newValue = computeCompoundValue(
+          originalValue,
+          1,
+          operatorType == '++' ? '+=' : '-=',
+        );
+        setter.call(
+          this,
+          [targetValue.receiver, newValue],
+          const {},
+          targetValue.typeArguments,
+        );
         return originalValue;
       } else if (targetValue is InterpretedExtension) {
         // Handle static field/getter increment/decrement on extension
