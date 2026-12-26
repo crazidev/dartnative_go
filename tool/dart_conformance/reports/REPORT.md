@@ -2,89 +2,53 @@
 
 - **Upstream `dart-lang/sdk` commit:** `39251cc9a906`
 - **Host Dart SDK:** `3.14.0`
-- **Run duration:** `80.8s`
-- **Generated (UTC):** `2026-12-26T09:00:44.955928Z`
+- **Run duration:** `97.8s`
+- **Generated (UTC):** `2026-12-26T09:15:35.076612Z`
 
 ## Summary
 
 | Suite | Executed | Pass | Pass % | Compile Fail | Expect Fail | Runtime Fail | Reload Fail | Timeout | Skipped (Static / Unsup) |
 |-------|---------:|-----:|-------:|-------------:|------------:|-------------:|------------:|--------:|-------------------------:|
-| `language` | 3733 | 2789 | **74.7%** | 5 | 525 | 407 | 0 | 7 | 4123 (3592 / 531) |
+| `language` | 3733 | 2808 | **75.2%** | 5 | 509 | 404 | 0 | 7 | 4123 (3592 / 531) |
 | `hot_reload` | 151 | 124 | **82.1%** | 0 | 23 | 3 | 1 | 0 | 21 (0 / 21) |
-| **Total** | **3884** | **2913** | **75.0%** | 5 | 548 | 410 | 1 | 7 | 4144 (3592 / 552) |
+| **Total** | **3884** | **2932** | **75.5%** | 5 | 532 | 407 | 1 | 7 | 4144 (3592 / 552) |
 
 ## Baseline Diff
 
-- **Regressions (pass → fail):** 2
-- **Improvements (fail → pass):** 117
+- **Regressions (pass → fail):** 0
+- **Improvements (fail → pass):** 19
 - **Added:** 0
 - **Removed:** 0
 
-### Regressions
-
-- `hot_reload/tear_off_generic_super_getter` (`failRuntime`): Too many type arguments for function '<X>'. Expected at most 0, got 1.
-- `language/typedef/aliased_type_literal_instantiation_test` (`failExpect`): ExpectException: Expect.identical(expected: <<class C>>, actual: <C<int>>) fails.
-
 ### Improvements
 
-- `hot_reload/compile_base_class`
-- `language/async_nested/async_nested01_test`
-- `language/async_nested/async_nested02_test`
-- `language/async_nested/async_nested03_test`
-- `language/async_nested/async_nested04_test`
-- `language/async_nested/async_nested05_test`
-- `language/async_nested/async_nested06_test`
-- `language/async_nested/async_nested07_test`
-- `language/async_nested/async_nested08_test`
-- `language/async_nested/async_nested09_test`
-- `language/async_nested/async_nested10_test`
-- `language/async_nested/async_nested11_test`
-- `language/async_nested/async_nested12_test`
-- `language/async_nested/async_nested13_test`
-- `language/async_nested/async_nested14_test`
-- `language/async_nested/async_nested15_test`
-- `language/async_nested/async_nested16_test`
-- `language/async_nested/async_nested17_test`
-- `language/async_nested/async_nested18_test`
-- `language/async_nested/async_nested19_test`
-- `language/async_nested/async_nested20_test`
-- `language/async_nested/async_nested21_test`
-- `language/async_nested/async_nested22_test`
-- `language/async_nested/async_nested23_test`
-- `language/async_nested/async_nested24_test`
-- `language/async_nested/async_nested25_test`
-- `language/async_nested/async_nested26_test`
-- `language/async_nested/async_nested27_test`
-- `language/async_nested/async_nested28_test`
-- `language/async_nested/async_nested29_test`
-- `language/async_nested/async_nested30_test`
-- `language/async_nested/async_nested31_test`
-- `language/async_nested/async_nested32_test`
-- `language/async_nested/async_nested33_test`
-- `language/async_nested/async_nested34_test`
-- `language/async_nested/async_nested35_test`
-- `language/async_nested/async_nested36_test`
-- `language/async_nested/async_nested37_test`
-- `language/async_nested/async_nested38_test`
-- `language/async_nested/async_nested39_test`
-- `language/async_nested/async_nested40_test`
-- `language/async_nested/async_nested41_test`
-- `language/control_flow_collections/if_await_test`
-- `language/covariant/subtyping_with_mixin_test`
-- `language/dot_shorthands/equality/equality_member_test`
-- `language/dot_shorthands/equality/equality_selector_chain_test`
-- `language/dot_shorthands/feature_enabled_test`
-- `language/extension_methods/static_extension_deferred_double_import_test`
-- `language/extension_methods/static_extension_inference_test`
-- `language/extension_methods/static_extension_internal_resolution_0_test`
+- `language/function/type_alias2_test`
+- `language/function/type_alias4_test`
+- `language/function_subtype/bound_closure1_test`
+- `language/function_subtype/bound_closure2_test`
+- `language/function_subtype/cast0_test`
+- `language/function_subtype/cast3_test`
+- `language/function_subtype/local1_test`
+- `language/function_subtype/named1_test`
+- `language/function_subtype/named2_test`
+- `language/function_subtype/not0_test`
+- `language/function_subtype/optional1_test`
+- `language/function_subtype/optional2_test`
+- `language/generic_methods/named_parameters_test`
+- `language/generic_methods/optional_parameters_test`
+- `language/record_literal_test`
+- `language/records/simple/literals_and_field_access_test`
+- `language/records/type_inference_named_field_order_test`
+- `language/regress/regress31596_super_runtime_3_test`
+- `language/unsorted/fuzzy_arrows_test/03`
 
 ## Top Failure Clusters
 
 | # | Count | Failure Signature | Sample Tests |
 |--:|------:|-------------------|--------------|
-| 1 | 68 | `[language:failExpect] ExpectException: Expect.isTrue(false) fails.` | `language/async/await_type_check_test`, `language/await/null_aware_test`, `language/bool/has_environment_test` |
-| 2 | 46 | `[language:failExpect] ExpectException: Expect.isFalse(true) fails.` | `language/async/congruence_top_level_test`, `language/call/method_implicit_tear_off_test/02`, `language/call/method_implicit_tear_off_test/04` |
-| 3 | 24 | `[language:failExpect] ExpectException: Expect.throws(did not throw) fails.` | `language/call/implicit_tearoff_exceptions_test`, `language/call/method_must_not_be_field_test/03`, `language/call/method_must_not_be_getter_test/03` |
+| 1 | 63 | `[language:failExpect] ExpectException: Expect.isTrue(false) fails.` | `language/async/await_type_check_test`, `language/await/null_aware_test`, `language/bool/has_environment_test` |
+| 2 | 41 | `[language:failExpect] ExpectException: Expect.isFalse(true) fails.` | `language/async/congruence_top_level_test`, `language/call/method_implicit_tear_off_test/02`, `language/call/method_implicit_tear_off_test/04` |
+| 3 | 23 | `[language:failExpect] ExpectException: Expect.throws(did not throw) fails.` | `language/call/implicit_tearoff_exceptions_test`, `language/call/method_must_not_be_field_test/03`, `language/call/method_must_not_be_getter_test/03` |
 | 4 | 21 | `[language:failExpect] ExpectException: Expect.throwsTypeError(did not throw) fails.` | `language/control_flow_collections/for_runtime_error_test`, `language/covariant/field_test`, `language/function/apply_generic2_test` |
 | 5 | 20 | `[language:failExpect] ExpectException: Expect.equals(expected: <Instance of '<X>'>, actual: <Instance of '<X>'>) fails.` | `language/nonfunction_type_aliases/infer_aliased_instance_creation_01_test`, `language/nonfunction_type_aliases/infer_aliased_instance_creation_03_test`, `language/nonfunction_type_aliases/infer_aliased_instance_creation_04_test` |
 | 6 | 19 | `[language:failRuntime] type '<X>' is not a subtype of type '<X>' of '<X>'` | `language/call/method_implicit_tear_off_test/03`, `language/function/type_this_parameter_test`, `language/nnbd/static_errors/not_assigned_local_initializer_test/none` |
@@ -92,150 +56,150 @@
 | 8 | 13 | `[language:failRuntime] Runtime Error: Undefined variable: runZoned (not bridged: zones intercept the control flow, scheduling and error handling the interpreter...` | `language/async/await_test/none`, `language/async/await_test/02`, `language/async/await_test/03` |
 | 9 | 12 | `[language:failRuntime] Runtime Error: Class '<X>' has no static method or named constructor named '<X>'.` | `language/call/method_implicit_invoke_static_test/09`, `language/call/method_implicit_invoke_static_test/10`, `language/call/method_implicit_invoke_static_test/11` |
 | 10 | 10 | `[language:failRuntime] Runtime Error: Undefined variable: T` | `language/call/implicit_tearoff_contravariant_check_test`, `language/closure/partial_instantiation_eager_bounds_check_test`, `language/closure/tearoff_bounds_instantiation_test` |
-| 11 | 9 | `[language:failExpect] ExpectException: Expect.throwsNoSuchMethodError(did not throw) fails.` | `language/closure/closure3_test`, `language/external_abstract_fields/external_fields_test`, `language/mixin/extends_field_test` |
-| 12 | 9 | `[language:failExpect] ExpectException: Expect.equals(expected: <false>, actual: <true>) fails.` | `language/function/type_parameter2_test`, `language/function/type_parameter_test`, `language/generic/instanceof_test` |
+| 11 | 9 | `[language:failExpect] ExpectException: Expect.equals(expected: <false>, actual: <true>) fails.` | `language/function/type_parameter2_test`, `language/function/type_parameter_test`, `language/generic/instanceof_test` |
+| 12 | 9 | `[language:failExpect] ExpectException: Expect.throwsNoSuchMethodError(did not throw) fails.` | `language/closure/closure3_test`, `language/external_abstract_fields/external_fields_test`, `language/mixin/extends_field_test` |
 | 13 | 8 | `[language:failRuntime] Runtime Error: Assigning to undefined variable '<X>'.` | `language/async_star/cancel_and_throw_in_finally_test`, `language/async_star/throw_in_catch_test`, `language/control_flow_collections/for_variable_test` |
 | 14 | 8 | `[language:failExpect] ExpectException: Expect.isTrue(false, '<X>') fails.` | `language/compile_time_constant/compile_time_constant10_test/none`, `language/const/inference_test`, `language/function_subtype/call0_test` |
-| 15 | 8 | `[language:failExpect] ExpectException: Expect.equals(expected: <false>, actual: <true>), '<X>' fails.` | `language/function_subtype/bound_closure2_test`, `language/function_subtype/bound_closure5_test`, `language/function_subtype/bound_closure5a_test` |
-| 16 | 8 | `[language:failExpect] ExpectException: Expect.isFalse(true, '<X>') fails.` | `language/function_subtype/bound_closure1_test`, `language/function_subtype/bound_closure3_test`, `language/function_subtype/bound_closure4_test` |
-| 17 | 7 | `[language:failRuntime] NoSuchMethodError: Class '<X>' has no instance method '<X>'.` | `language/await/await_with_no_context_test`, `language/constructor/explicit_instantiation_syntax_test/none`, `language/constructor/explicit_instantiation_syntax_test/17` |
-| 18 | 7 | `[language:failExpect] ExpectException: Expect.equals(expected: <1>, actual: <0>) fails.` | `language/await/started_immediately_test`, `language/class_modifiers/base/base_mixin_typedef_with_test`, `language/loop/for_variable_capture_test` |
-| 19 | 7 | `[language:failRuntime] Runtime Error: Failed to load import "file:///home/antigravity/crazidev/dartnative_go/tool/dart_conformance/.sdk_cache/tests/language/cla...` | `language/class_modifiers/base/base_class_implement_test`, `language/class_modifiers/base/base_class_typedef_outside_of_library_test`, `language/class_modifiers/base/base_class_typedef_test` |
-| 20 | 7 | `[language:failExpect] ExpectException: Expect.equals(expected: <true>, actual: <false>) fails.` | `language/const/ct_const_test`, `language/const/map4_test`, `language/function/local3_test` |
-| 21 | 7 | `[language:failRuntime] Runtime Error: Constructor execution error for '<X>': Redirecting factory target '<X>' has no constructor named '<X>'.` | `language/constructor/default_class_implicit_constructor_test`, `language/malbounded/redirecting_factory_test/none`, `language/malbounded/redirecting_factory_test/01` |
-| 22 | 7 | `[language:failRuntime] Runtime Error: Undefined property or method '<X>' on InterpretedExtensionType.` | `language/dot_shorthands/equality/equality_ctor_test`, `language/dot_shorthands/member/static_method_test`, `language/dot_shorthands/simple/null_aware_element_test` |
-| 23 | 6 | `[language:failExpect] ExpectException: Expect.equals(expected: <Instance of '<X>'>, actual: <T>) fails.` | `language/await_type_test`, `language/generic/field_mixin2_test`, `language/generic/field_mixin5_test` |
-| 24 | 6 | `[language:failRuntime] Runtime Error: Attempted to call something that is not a function and has no '<X>' extension method. Got type: InterpretedInstance` | `language/call/argument_inference_test`, `language/call/implicit_tearoff_local_assignment_test`, `language/regress/regress21793_runtime_test` |
-| 25 | 6 | `[language:failRuntime] Runtime Error: Positional fields must come before named fields in record literal.` | `language/record_literal_test`, `language/records/simple/dynamic_field_access_2_test`, `language/records/simple/equals_and_hashcode_test` |
+| 15 | 7 | `[language:failRuntime] NoSuchMethodError: Class '<X>' has no instance method '<X>'.` | `language/await/await_with_no_context_test`, `language/constructor/explicit_instantiation_syntax_test/none`, `language/constructor/explicit_instantiation_syntax_test/17` |
+| 16 | 7 | `[language:failRuntime] Runtime Error: Failed to load import "file:///home/antigravity/crazidev/dartnative_go/tool/dart_conformance/.sdk_cache/tests/language/cla...` | `language/class_modifiers/base/base_class_implement_test`, `language/class_modifiers/base/base_class_typedef_outside_of_library_test`, `language/class_modifiers/base/base_class_typedef_test` |
+| 17 | 7 | `[language:failRuntime] Runtime Error: Undefined property or method '<X>' on InterpretedExtensionType.` | `language/dot_shorthands/equality/equality_ctor_test`, `language/dot_shorthands/member/static_method_test`, `language/dot_shorthands/simple/null_aware_element_test` |
+| 18 | 7 | `[language:failExpect] ExpectException: Expect.equals(expected: <true>, actual: <false>) fails.` | `language/const/ct_const_test`, `language/const/map4_test`, `language/function/local3_test` |
+| 19 | 7 | `[language:failExpect] ExpectException: Expect.equals(expected: <1>, actual: <0>) fails.` | `language/await/started_immediately_test`, `language/class_modifiers/base/base_mixin_typedef_with_test`, `language/loop/for_variable_capture_test` |
+| 20 | 7 | `[language:failRuntime] Runtime Error: Constructor execution error for '<X>': Redirecting factory target '<X>' has no constructor named '<X>'.` | `language/constructor/default_class_implicit_constructor_test`, `language/malbounded/redirecting_factory_test/none`, `language/malbounded/redirecting_factory_test/01` |
+| 21 | 6 | `[language:failExpect] ExpectException: Expect.equals(expected: <Instance of '<X>'>, actual: <T>) fails.` | `language/await_type_test`, `language/generic/field_mixin2_test`, `language/generic/field_mixin5_test` |
+| 22 | 6 | `[language:failRuntime] Runtime Error: Attempted to call something that is not a function and has no '<X>' extension method. Got type: InterpretedInstance` | `language/call/argument_inference_test`, `language/call/implicit_tearoff_local_assignment_test`, `language/regress/regress21793_runtime_test` |
+| 23 | 6 | `[language:failExpect] ExpectException: Expect.identical(expected: <<instance of C>>, actual: <<instance of C>>) fails.` | `language/implicit_creation/implicit_const_context_constructor_named_test`, `language/implicit_creation/implicit_const_context_constructor_test`, `language/implicit_creation/implicit_const_context_not_test/none` |
+| 24 | 6 | `[language:failExpect] ExpectException: Expect.isFalse(true, '<X>') fails.` | `language/function_subtype/bound_closure3_test`, `language/function_subtype/bound_closure4_test`, `language/function_subtype/function_subtype2_test` |
+| 25 | 6 | `[language:failExpect] ExpectException: Expect.equals(expected: <Instance of '<X>'>, actual: <X>) fails.` | `language/nonfunction_type_aliases/infer_aliased_factory_invocation_01_test`, `language/nonfunction_type_aliases/infer_aliased_factory_invocation_03_test`, `language/nonfunction_type_aliases/infer_aliased_factory_invocation_04_test` |
 
 ## Hot Reload Suite Breakdown (124/151 passing)
 
 <details><summary>Passing hot_reload tests (124)</summary>
 
-- `hot_reload/add_library_imports` (260ms)
-- `hot_reload/add_new_static_field` (473ms)
-- `hot_reload/bad_class` (32ms)
-- `hot_reload/call_deleted_class_factory_constructor` (79ms)
-- `hot_reload/call_deleted_class_factory_constructor_arity_change` (19ms)
-- `hot_reload/call_deleted_class_factory_constructor_class_deleted` (17ms)
-- `hot_reload/call_deleted_class_function` (19ms)
-- `hot_reload/call_deleted_class_function_arity_change` (8ms)
-- `hot_reload/call_deleted_class_function_evaluation_order` (39ms)
-- `hot_reload/call_deleted_class_generative_constructor` (123ms)
-- `hot_reload/call_deleted_class_generative_constructor_arity_change` (19ms)
-- `hot_reload/call_deleted_class_generative_constructor_class_deleted` (8ms)
-- `hot_reload/call_deleted_class_getter` (9ms)
-- `hot_reload/call_deleted_class_setter` (11ms)
-- `hot_reload/call_deleted_class_setter_evaluation_order` (6ms)
-- `hot_reload/call_deleted_instance_getter_vm` (9ms)
-- `hot_reload/call_deleted_instance_method_vm` (16ms)
-- `hot_reload/call_deleted_instance_setter_vm` (17ms)
-- `hot_reload/call_deleted_super_field_getter` (9ms)
-- `hot_reload/call_deleted_super_field_setter` (8ms)
+- `hot_reload/add_library_imports` (193ms)
+- `hot_reload/add_new_static_field` (214ms)
+- `hot_reload/bad_class` (47ms)
+- `hot_reload/call_deleted_class_factory_constructor` (46ms)
+- `hot_reload/call_deleted_class_factory_constructor_arity_change` (2497ms)
+- `hot_reload/call_deleted_class_factory_constructor_class_deleted` (23ms)
+- `hot_reload/call_deleted_class_function` (18ms)
+- `hot_reload/call_deleted_class_function_arity_change` (25ms)
+- `hot_reload/call_deleted_class_function_evaluation_order` (16ms)
+- `hot_reload/call_deleted_class_generative_constructor` (16ms)
+- `hot_reload/call_deleted_class_generative_constructor_arity_change` (18ms)
+- `hot_reload/call_deleted_class_generative_constructor_class_deleted` (9ms)
+- `hot_reload/call_deleted_class_getter` (27ms)
+- `hot_reload/call_deleted_class_setter` (42ms)
+- `hot_reload/call_deleted_class_setter_evaluation_order` (27ms)
+- `hot_reload/call_deleted_instance_getter_vm` (52ms)
+- `hot_reload/call_deleted_instance_method_vm` (41ms)
+- `hot_reload/call_deleted_instance_setter_vm` (18ms)
+- `hot_reload/call_deleted_super_field_getter` (44ms)
+- `hot_reload/call_deleted_super_field_setter` (49ms)
 - `hot_reload/call_deleted_super_function` (19ms)
-- `hot_reload/call_deleted_super_function_arity_change` (24ms)
-- `hot_reload/call_deleted_super_getter` (22ms)
-- `hot_reload/call_deleted_super_setter` (118ms)
-- `hot_reload/call_deleted_top_level_add_type_arguments` (12ms)
-- `hot_reload/call_deleted_top_level_function` (9ms)
-- `hot_reload/call_deleted_top_level_function_arity_change` (14ms)
-- `hot_reload/call_deleted_top_level_function_evaluation_order` (11ms)
-- `hot_reload/call_deleted_top_level_function_library_deleted` (8ms)
-- `hot_reload/call_deleted_top_level_getter` (10ms)
-- `hot_reload/call_deleted_top_level_missing_passing_type_arguments` (18ms)
-- `hot_reload/call_deleted_top_level_remove_type_arguments` (13ms)
-- `hot_reload/call_deleted_top_level_setter` (10ms)
-- `hot_reload/call_deleted_top_level_setter_evaluation_order` (17ms)
-- `hot_reload/call_instance_getter_return_change_vm` (23ms)
-- `hot_reload/call_instance_method_return_change_vm` (5ms)
-- `hot_reload/change_instance_format0` (51ms)
-- `hot_reload/change_instance_format1` (111ms)
-- `hot_reload/change_instance_format3` (10ms)
-- `hot_reload/change_instance_format4` (12ms)
-- `hot_reload/change_instance_format5_vm` (4ms)
-- `hot_reload/change_instance_format6` (3ms)
-- `hot_reload/change_instance_format7` (2ms)
-- `hot_reload/change_instance_format8` (7ms)
-- `hot_reload/change_instance_format9` (24ms)
-- `hot_reload/change_mixin_member_body` (31ms)
-- `hot_reload/class_added` (12ms)
-- `hot_reload/class_field_added` (8ms)
-- `hot_reload/class_field_removed` (7ms)
-- `hot_reload/class_removed` (19ms)
-- `hot_reload/compile_base_class` (40ms)
-- `hot_reload/compile_generics` (244ms)
-- `hot_reload/const_field_update` (14ms)
-- `hot_reload/const_to_non_const_class` (8ms)
-- `hot_reload/const_to_non_const_class_empty` (8ms)
-- `hot_reload/constructor_changed` (22ms)
-- `hot_reload/cross_module_super` (9ms)
-- `hot_reload/delete_static_field` (15ms)
-- `hot_reload/dynamic_call_deleted_instance_getter` (31ms)
-- `hot_reload/dynamic_call_instance_getter_return_change` (23ms)
-- `hot_reload/enum_addition` (63ms)
-- `hot_reload/enum_delete` (16ms)
-- `hot_reload/enum_equality` (5ms)
-- `hot_reload/enum_identical` (3ms)
-- `hot_reload/enum_identity_reload` (65ms)
-- `hot_reload/enum_in_main_library_modified` (178ms)
-- `hot_reload/enum_reorder_identical` (5ms)
-- `hot_reload/enum_retained_hash` (35ms)
-- `hot_reload/enum_shape_change` (6ms)
-- `hot_reload/enum_shape_change_add` (8ms)
-- `hot_reload/enum_shape_change_remove` (4ms)
-- `hot_reload/enum_to_not_enum` (4ms)
-- `hot_reload/enum_values_to_string` (6ms)
-- `hot_reload/enum_with_set` (15ms)
-- `hot_reload/existing_field_changes_type` (8ms)
-- `hot_reload/existing_field_changes_type_no_initializer` (19ms)
-- `hot_reload/function_replacement` (4ms)
-- `hot_reload/general_test` (70ms)
-- `hot_reload/implicit_constructor_changed` (16ms)
-- `hot_reload/imported_mixin_function` (41ms)
-- `hot_reload/library_hide` (265ms)
-- `hot_reload/library_import_added` (20ms)
-- `hot_reload/library_import_removed` (8ms)
-- `hot_reload/library_show` (19ms)
-- `hot_reload/main_only` (12ms)
-- `hot_reload/not_enum_to_enum` (6ms)
+- `hot_reload/call_deleted_super_function_arity_change` (1458ms)
+- `hot_reload/call_deleted_super_getter` (50ms)
+- `hot_reload/call_deleted_super_setter` (43ms)
+- `hot_reload/call_deleted_top_level_add_type_arguments` (49ms)
+- `hot_reload/call_deleted_top_level_function` (36ms)
+- `hot_reload/call_deleted_top_level_function_arity_change` (95ms)
+- `hot_reload/call_deleted_top_level_function_evaluation_order` (97ms)
+- `hot_reload/call_deleted_top_level_function_library_deleted` (24ms)
+- `hot_reload/call_deleted_top_level_getter` (23ms)
+- `hot_reload/call_deleted_top_level_missing_passing_type_arguments` (22ms)
+- `hot_reload/call_deleted_top_level_remove_type_arguments` (37ms)
+- `hot_reload/call_deleted_top_level_setter` (31ms)
+- `hot_reload/call_deleted_top_level_setter_evaluation_order` (22ms)
+- `hot_reload/call_instance_getter_return_change_vm` (22ms)
+- `hot_reload/call_instance_method_return_change_vm` (29ms)
+- `hot_reload/change_instance_format0` (26ms)
+- `hot_reload/change_instance_format1` (56ms)
+- `hot_reload/change_instance_format3` (40ms)
+- `hot_reload/change_instance_format4` (31ms)
+- `hot_reload/change_instance_format5_vm` (13ms)
+- `hot_reload/change_instance_format6` (38ms)
+- `hot_reload/change_instance_format7` (31ms)
+- `hot_reload/change_instance_format8` (31ms)
+- `hot_reload/change_instance_format9` (35ms)
+- `hot_reload/change_mixin_member_body` (174ms)
+- `hot_reload/class_added` (47ms)
+- `hot_reload/class_field_added` (70ms)
+- `hot_reload/class_field_removed` (107ms)
+- `hot_reload/class_removed` (87ms)
+- `hot_reload/compile_base_class` (43ms)
+- `hot_reload/compile_generics` (51ms)
+- `hot_reload/const_field_update` (40ms)
+- `hot_reload/const_to_non_const_class` (40ms)
+- `hot_reload/const_to_non_const_class_empty` (24ms)
+- `hot_reload/constructor_changed` (57ms)
+- `hot_reload/cross_module_super` (83ms)
+- `hot_reload/delete_static_field` (58ms)
+- `hot_reload/dynamic_call_deleted_instance_getter` (107ms)
+- `hot_reload/dynamic_call_instance_getter_return_change` (56ms)
+- `hot_reload/enum_addition` (188ms)
+- `hot_reload/enum_delete` (157ms)
+- `hot_reload/enum_equality` (17ms)
+- `hot_reload/enum_identical` (6ms)
+- `hot_reload/enum_identity_reload` (12ms)
+- `hot_reload/enum_in_main_library_modified` (38ms)
+- `hot_reload/enum_reorder_identical` (56ms)
+- `hot_reload/enum_retained_hash` (85ms)
+- `hot_reload/enum_shape_change` (32ms)
+- `hot_reload/enum_shape_change_add` (23ms)
+- `hot_reload/enum_shape_change_remove` (23ms)
+- `hot_reload/enum_to_not_enum` (1486ms)
+- `hot_reload/enum_values_to_string` (86ms)
+- `hot_reload/enum_with_set` (43ms)
+- `hot_reload/existing_field_changes_type` (131ms)
+- `hot_reload/existing_field_changes_type_no_initializer` (32ms)
+- `hot_reload/function_replacement` (7ms)
+- `hot_reload/general_test` (75ms)
+- `hot_reload/implicit_constructor_changed` (31ms)
+- `hot_reload/imported_mixin_function` (16ms)
+- `hot_reload/library_hide` (75ms)
+- `hot_reload/library_import_added` (64ms)
+- `hot_reload/library_import_removed` (39ms)
+- `hot_reload/library_show` (43ms)
+- `hot_reload/main_only` (67ms)
+- `hot_reload/not_enum_to_enum` (9ms)
 - `hot_reload/not_typedef_to_typedef` (35ms)
-- `hot_reload/patch_static_initializer_with_closure` (16ms)
-- `hot_reload/run_new_field_initializers` (4ms)
-- `hot_reload/run_new_field_initializers_cyclic_initialization` (6ms)
-- `hot_reload/run_new_field_initializers_lazy` (6ms)
-- `hot_reload/run_new_field_initializers_lazy_const` (7ms)
-- `hot_reload/run_new_field_initializers_lazy_transitive` (13ms)
-- `hot_reload/run_new_field_initializers_reference_static_field` (11ms)
-- `hot_reload/run_new_field_initializers_super_class` (12ms)
-- `hot_reload/run_new_field_initializers_syntax_error` (18ms)
-- `hot_reload/run_new_field_initializers_syntax_error2` (9ms)
+- `hot_reload/patch_static_initializer_with_closure` (45ms)
+- `hot_reload/run_new_field_initializers` (18ms)
+- `hot_reload/run_new_field_initializers_cyclic_initialization` (30ms)
+- `hot_reload/run_new_field_initializers_lazy` (39ms)
+- `hot_reload/run_new_field_initializers_lazy_const` (37ms)
+- `hot_reload/run_new_field_initializers_lazy_transitive` (51ms)
+- `hot_reload/run_new_field_initializers_reference_static_field` (27ms)
+- `hot_reload/run_new_field_initializers_super_class` (70ms)
+- `hot_reload/run_new_field_initializers_syntax_error` (46ms)
+- `hot_reload/run_new_field_initializers_syntax_error2` (12ms)
 - `hot_reload/run_new_field_initializers_throws` (28ms)
-- `hot_reload/saved_closure` (15ms)
-- `hot_reload/shape_change_const_add_slot` (142ms)
-- `hot_reload/shape_change_const_remove_slot` (11ms)
-- `hot_reload/shape_change_mutual_reference` (7ms)
-- `hot_reload/shape_change_retains_hash` (5ms)
-- `hot_reload/shape_change_retains_hash_const` (10ms)
-- `hot_reload/simple_const_field_update` (10ms)
-- `hot_reload/static_field_initial_value_does_not_change` (5ms)
-- `hot_reload/static_target_arity_change` (8ms)
+- `hot_reload/saved_closure` (30ms)
+- `hot_reload/shape_change_const_add_slot` (45ms)
+- `hot_reload/shape_change_const_remove_slot` (43ms)
+- `hot_reload/shape_change_mutual_reference` (18ms)
+- `hot_reload/shape_change_retains_hash` (51ms)
+- `hot_reload/shape_change_retains_hash_const` (26ms)
+- `hot_reload/simple_const_field_update` (8ms)
+- `hot_reload/static_field_initial_value_does_not_change` (25ms)
+- `hot_reload/static_target_arity_change` (16ms)
 - `hot_reload/static_tear_off_retains_hash` (9ms)
-- `hot_reload/static_value_preserved` (4ms)
-- `hot_reload/super_call_regress_59628` (10ms)
-- `hot_reload/super_class_changed` (3ms)
-- `hot_reload/super_getter_rebound_to_method` (7ms)
-- `hot_reload/tear_off_add_arguments` (7ms)
-- `hot_reload/tear_off_add_arguments2` (15ms)
-- `hot_reload/tear_off_add_arguments3` (10ms)
-- `hot_reload/tear_off_library_identity` (5ms)
-- `hot_reload/tear_off_remove` (10ms)
-- `hot_reload/tear_off_super_getter` (94ms)
-- `hot_reload/timer_test` (411ms)
-- `hot_reload/top_level_field_added` (94ms)
-- `hot_reload/top_level_parse_error` (98ms)
-- `hot_reload/type_identity_parameter` (5ms)
-- `hot_reload/typedef_add_parameter` (93ms)
-- `hot_reload/typedef_to_not_typedef` (6ms)
+- `hot_reload/static_value_preserved` (7ms)
+- `hot_reload/super_call_regress_59628` (12ms)
+- `hot_reload/super_class_changed` (7ms)
+- `hot_reload/super_getter_rebound_to_method` (10ms)
+- `hot_reload/tear_off_add_arguments` (13ms)
+- `hot_reload/tear_off_add_arguments2` (38ms)
+- `hot_reload/tear_off_add_arguments3` (13ms)
+- `hot_reload/tear_off_library_identity` (29ms)
+- `hot_reload/tear_off_remove` (28ms)
+- `hot_reload/tear_off_super_getter` (29ms)
+- `hot_reload/timer_test` (423ms)
+- `hot_reload/top_level_field_added` (12ms)
+- `hot_reload/top_level_parse_error` (14ms)
+- `hot_reload/type_identity_parameter` (3055ms)
+- `hot_reload/typedef_add_parameter` (19ms)
+- `hot_reload/typedef_to_not_typedef` (11ms)
 
 </details>
 
@@ -318,11 +282,11 @@
 | `factory` | 7 | 6 | 85.7% | 1 | 33 |
 | `field` | 28 | 22 | 78.6% | 6 | 20 |
 | `final` | 8 | 7 | 87.5% | 1 | 11 |
-| `function` | 35 | 20 | 57.1% | 15 | 74 |
-| `function_subtype` | 63 | 21 | 33.3% | 42 | 0 |
+| `function` | 35 | 22 | 62.9% | 13 | 74 |
+| `function_subtype` | 63 | 31 | 49.2% | 32 | 0 |
 | `function_type` | 100 | 100 | 100.0% | 0 | 0 |
 | `generic` | 122 | 82 | 67.2% | 40 | 43 |
-| `generic_methods` | 43 | 26 | 60.5% | 17 | 7 |
+| `generic_methods` | 43 | 28 | 65.1% | 15 | 7 |
 | `getter` | 13 | 8 | 61.5% | 5 | 12 |
 | `identifier` | 18 | 15 | 83.3% | 3 | 132 |
 | `identity` | 11 | 11 | 100.0% | 0 | 4 |
@@ -382,15 +346,15 @@
 | `private_named_parameters` | 6 | 1 | 16.7% | 5 | 8 |
 | `promotion_chain_intersection_join` | 4 | 4 | 100.0% | 0 | 2 |
 | `propagate` | 8 | 7 | 87.5% | 1 | 0 |
-| `records` | 24 | 6 | 25.0% | 18 | 2 |
+| `records` | 24 | 8 | 33.3% | 16 | 2 |
 | `redirecting` | 12 | 5 | 41.7% | 7 | 8 |
 | `reg_exp` | 4 | 4 | 100.0% | 0 | 0 |
-| `regress` | 265 | 212 | 80.0% | 53 | 93 |
+| `regress` | 265 | 213 | 80.4% | 52 | 93 |
 | `remove_old_function_syntax` | 0 | 0 | 0.0% | 0 | 4 |
 | `resolution` | 3 | 3 | 100.0% | 0 | 0 |
 | `return` | 3 | 3 | 100.0% | 0 | 1 |
 | `rewrite` | 16 | 16 | 100.0% | 0 | 1 |
-| `root` | 10 | 3 | 30.0% | 7 | 6 |
+| `root` | 10 | 4 | 40.0% | 6 | 6 |
 | `scaling` | 1 | 1 | 100.0% | 0 | 0 |
 | `script` | 1 | 1 | 100.0% | 0 | 2 |
 | `sealed_class` | 7 | 5 | 71.4% | 2 | 9 |
@@ -417,7 +381,7 @@
 | `type_promotion` | 22 | 18 | 81.8% | 4 | 7 |
 | `type_variable` | 23 | 17 | 73.9% | 6 | 23 |
 | `typedef` | 7 | 5 | 71.4% | 2 | 17 |
-| `unsorted` | 151 | 123 | 81.5% | 28 | 234 |
+| `unsorted` | 151 | 124 | 82.1% | 27 | 234 |
 | `value_class` | 2 | 0 | 0.0% | 2 | 2 |
 | `variable` | 30 | 27 | 90.0% | 3 | 29 |
 | `variance` | 0 | 0 | 0.0% | 0 | 58 |

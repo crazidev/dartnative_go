@@ -62,6 +62,25 @@ bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
   return sub.isSubtypeOf(sup);
 }
 
+/// Contravariant parameter compatibility for [FunctionRuntimeType.isSubtypeOf].
+/// Unlike [_runtimeTypeCompatible], a top type (`Object`, `dynamic`, `void`,
+/// `Object?`) on the left side (`sub`) is NOT a wildcard: `int Function(bool)`
+/// is not a subtype of `int Function(Object)` or `int Function(dynamic)`.
+bool _functionParamCompatible(RuntimeType sub, RuntimeType sup) {
+  if (_isWildcardTypeName(sup.name)) return true;
+  if (_isWildcardTypeName(sub.name)) return false;
+  if (sup is NullableRuntimeType) {
+    if (sub.name == 'Null') return true;
+    return _functionParamCompatible(
+      sub is NullableRuntimeType ? sub.inner : sub,
+      sup.inner,
+    );
+  }
+  if (sub is NullableRuntimeType) return sub.isSubtypeOf(sup);
+  if (sub.name == sup.name) return true;
+  return sub.isSubtypeOf(sup);
+}
+
 /// A type written with `?` where the type is part of a structural type — a
 /// record field such as the `int?` of `(String, int?)`.
 ///
@@ -193,7 +212,7 @@ class FunctionRuntimeType implements RuntimeType {
           ? other.positionalParameterTypes[i]
           : other.optionalPositionalParameterTypes[i - supReq];
       for (var i = 0; i < supTotal; i++) {
-        if (!_runtimeTypeCompatible(supPosAt(i), subPosAt(i))) {
+        if (!_functionParamCompatible(supPosAt(i), subPosAt(i))) {
           return false;
         }
       }
@@ -202,7 +221,7 @@ class FunctionRuntimeType implements RuntimeType {
       for (final entry in other.namedParameterTypes.entries) {
         final mine = namedParameterTypes[entry.key];
         if (mine == null) return false;
-        if (!_runtimeTypeCompatible(entry.value, mine)) return false;
+        if (!_functionParamCompatible(entry.value, mine)) return false;
       }
       return true;
     }

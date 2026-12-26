@@ -18438,13 +18438,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         named[name] = value;
       } else {
-        // Positional field: expression
-        if (named.isNotEmpty) {
-          // As per Dart spec, positional fields must come before named fields
-          throw RuntimeD4rtException(
-            "Positional fields must come before named fields in record literal.",
-          );
-        }
+        // Positional field: expression (Dart 3 allows interleaving with named fields)
         positional.add(field.accept<Object?>(this));
       }
     }

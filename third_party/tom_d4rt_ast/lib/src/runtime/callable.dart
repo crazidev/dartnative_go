@@ -1142,21 +1142,74 @@ class InterpretedFunction implements Callable {
         }
       }
     }
+    final covariantPositional = <int>{};
+    final covariantNamed = <String>{};
+    final methodName = _name;
+    if (self is InterpretedInstance &&
+        methodName != null &&
+        methodName.isNotEmpty) {
+      final visited = <InterpretedClass>{};
+      void collectCovariant(InterpretedClass klass) {
+        if (!visited.add(klass)) return;
+        final m = klass.methods[methodName];
+        final mParams = m?._parameters?.parameters;
+        if (mParams != null) {
+          Set<String>? klassTps;
+          if (klass.typeParameterNames.isNotEmpty) {
+            klassTps = klass.typeParameterNames.toSet();
+            if (m != null && m.typeParameterNames.isNotEmpty) {
+              klassTps.removeAll(m.typeParameterNames);
+            }
+            if (klassTps.isEmpty) klassTps = null;
+          }
+          var posIdx = 0;
+          for (final mp in mParams) {
+            final isCov = mp.isCovariant ||
+                (klassTps != null && _mentionsAnyTypeParam(mp.type, klassTps));
+            if (mp.isNamed) {
+              if (isCov && mp.name?.name != null) {
+                covariantNamed.add(mp.name!.name);
+              }
+            } else {
+              if (isCov) covariantPositional.add(posIdx);
+              posIdx++;
+            }
+          }
+        }
+        if (klass.superclass != null) collectCovariant(klass.superclass!);
+        for (final mx in klass.mixins) {
+          collectCovariant(mx);
+        }
+        for (final iface in klass.interfaces) {
+          collectCovariant(iface);
+        }
+      }
+      collectCovariant(self.klass);
+    }
     if (params != null) {
+      var posIdx = 0;
       for (final param in params) {
+        final paramName = param.name?.name ?? '';
+        final isInheritedCovariant = param.isNamed
+            ? covariantNamed.contains(paramName)
+            : covariantPositional.contains(posIdx);
         final RuntimeType paramType;
-        if (covariantClassTypeParams != null &&
-            _mentionsAnyTypeParam(param.type, covariantClassTypeParams)) {
+        if (param.isCovariant ||
+            isInheritedCovariant ||
+            (covariantClassTypeParams != null &&
+                _mentionsAnyTypeParam(param.type, covariantClassTypeParams))) {
           paramType = const NamedRuntimeType('Object?');
         } else {
           paramType = _paramRuntimeType(param, typeEnv);
         }
         if (param.isNamed) {
-          named[param.name?.name ?? ''] = paramType;
+          named[paramName] = paramType;
         } else if (param.isOptionalPositional) {
           optionalPositional.add(paramType);
+          posIdx++;
         } else {
           positional.add(paramType);
+          posIdx++;
         }
       }
     }
