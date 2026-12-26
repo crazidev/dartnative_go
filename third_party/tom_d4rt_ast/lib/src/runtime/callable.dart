@@ -8365,7 +8365,13 @@ class ResolvedBinding {
   /// throws [D4rtTypeError] when [value] cannot inhabit the declared type.
   Object? bind(Environment env, Object? value) {
     if (value == null) {
-      if (_isNullable) return null;
+      if (_isNullable ||
+          _declaredName == 'Null' ||
+          _declaredName == 'dynamic' ||
+          _declaredName == 'void' ||
+          _declaredName == 'Object?') {
+        return null;
+      }
       throw D4rtTypeError(
         "type 'Null' is not a subtype of type '$_displayName'$_suffix",
       );
