@@ -96,6 +96,7 @@ dartnative:
     # `dn config --no-enable-lldb-debugging` setting for this project.
     # enable-lldb-debugging: true
   assets:
+    - dn_code_push.yaml
     - assets/dn-logo.png
     - assets/keepalive_silence.wav
 

@@ -239,14 +239,14 @@ workflows:
         script: |
           set -euo pipefail
           if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
-            if [ -d build/ios/iphoneos/Runner.app.dSYM ]; then
+            if [ -d build/ios/Release-iphoneos/Runner.app.dSYM ]; then
               ios/Pods/FirebaseCrashlytics/upload-symbols \
                 -gsp ios/Runner/GoogleService-Info.plist \
                 -p ios \
-                build/ios/iphoneos/Runner.app.dSYM
-              echo "Uploaded Runner.app.dSYM to Firebase Crashlytics"
+                build/ios/Release-iphoneos/Runner.app.dSYM
+              echo "Uploaded Release-iphoneos/Runner.app.dSYM to Firebase Crashlytics"
             else
-              echo "WARNING: build/ios/iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+              echo "WARNING: build/ios/Release-iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
             fi
           fi
 
@@ -471,14 +471,14 @@ workflows:
         script: |
           set -euo pipefail
           if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
-            if [ -d build/ios/iphoneos/Runner.app.dSYM ]; then
+            if [ -d build/ios/Release-iphoneos/Runner.app.dSYM ]; then
               ios/Pods/FirebaseCrashlytics/upload-symbols \
                 -gsp ios/Runner/GoogleService-Info.plist \
                 -p ios \
-                build/ios/iphoneos/Runner.app.dSYM
-              echo "Uploaded Runner.app.dSYM to Firebase Crashlytics"
+                build/ios/Release-iphoneos/Runner.app.dSYM
+              echo "Uploaded Release-iphoneos/Runner.app.dSYM to Firebase Crashlytics"
             else
-              echo "WARNING: build/ios/iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+              echo "WARNING: build/ios/Release-iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
             fi
           fi
 
