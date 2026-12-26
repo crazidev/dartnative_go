@@ -615,6 +615,7 @@ class InterpretedFunction implements Callable {
         positionalParameterTypes: positional,
         optionalPositionalParameterTypes: optionalPositional,
         namedParameterTypes: named,
+        typeParameterCount: tps?.length ?? 0,
       );
     } else {
       throw RuntimeD4rtException(
@@ -1046,6 +1047,7 @@ class InterpretedFunction implements Callable {
           for (final e in type.namedParameterTypes.entries)
             e.key: _substituteTypeParams(e.value, subst),
         },
+        typeParameterCount: type.typeParameterCount,
       );
     }
     if (type is RecordRuntimeType) {
@@ -1139,6 +1141,7 @@ class InterpretedFunction implements Callable {
       positionalParameterTypes: positional,
       optionalPositionalParameterTypes: optionalPositional,
       namedParameterTypes: named,
+      typeParameterCount: typeParameterNames.length,
     );
   }
 

@@ -16129,6 +16129,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       positionalParameterTypes: positional,
       optionalPositionalParameterTypes: optionalPositional,
       namedParameterTypes: named,
+      typeParameterCount: typeParameters?.typeParameters.length ?? 0,
     );
   }
 

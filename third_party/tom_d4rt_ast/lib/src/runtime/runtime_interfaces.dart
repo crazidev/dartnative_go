@@ -131,6 +131,7 @@ class FunctionRuntimeType implements RuntimeType {
   final List<RuntimeType> positionalParameterTypes;
   final List<RuntimeType> optionalPositionalParameterTypes;
   final Map<String, RuntimeType> namedParameterTypes;
+  final int typeParameterCount;
   final bool _isUntyped;
 
   const FunctionRuntimeType({
@@ -138,6 +139,7 @@ class FunctionRuntimeType implements RuntimeType {
     this.positionalParameterTypes = const [],
     this.optionalPositionalParameterTypes = const [],
     this.namedParameterTypes = const {},
+    this.typeParameterCount = 0,
     bool isUntyped = false,
   }) : _isUntyped = isUntyped;
 
@@ -158,7 +160,10 @@ class FunctionRuntimeType implements RuntimeType {
       if (namedParameterTypes.isNotEmpty)
         '{${namedParameterTypes.entries.map((e) => '${e.value.name} ${e.key}').join(', ')}}',
     ];
-    return '${returnType.name} Function(${params.join(', ')})';
+    final tps = typeParameterCount > 0
+        ? '<${List.generate(typeParameterCount, (i) => 'T$i').join(', ')}>'
+        : '';
+    return '${returnType.name} Function$tps(${params.join(', ')})';
   }
 
   @override
@@ -166,6 +171,9 @@ class FunctionRuntimeType implements RuntimeType {
     if (other is FunctionRuntimeType) {
       // An untyped function type matches any function and vice-versa.
       if (_isUntyped || other._isUntyped) return true;
+      // Generic vs non-generic (and differing type-parameter arities) are
+      // never subtypes of each other in Dart.
+      if (typeParameterCount != other.typeParameterCount) return false;
       // Return type is covariant.
       if (!_runtimeTypeCompatible(returnType, other.returnType)) return false;
       // Positional parameters (contravariant):

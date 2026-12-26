@@ -5030,6 +5030,7 @@ class FunctionTypedefType implements RuntimeType {
       positionalParameterTypes: positional,
       optionalPositionalParameterTypes: optionalPositional,
       namedParameterTypes: named,
+      typeParameterCount: innerTps?.length ?? 0,
     );
   }
 
