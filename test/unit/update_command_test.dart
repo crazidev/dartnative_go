@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/commands/command_line.dart';
-import 'package:dartnative_go/src/cli/commands/update_command.dart';
-import 'package:dartnative_go/src/cli/commands/use_command.dart';
+import 'package:dngo/src/cli/commands/command_line.dart';
+import 'package:dngo/src/cli/commands/update_command.dart';
+import 'package:dngo/src/cli/commands/use_command.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:dartnative_go/src/client/agent_control_storage.dart';
-import 'package:dartnative_go/src/client/keep_alive_storage.dart';
-import 'package:dartnative_go/src/runner/screenshot_capturer.dart';
+import 'package:dngo/src/client/agent_control_storage.dart';
+import 'package:dngo/src/client/keep_alive_storage.dart';
+import 'package:dngo/src/runner/screenshot_capturer.dart';
 import 'package:test/test.dart';
 
 void main() {

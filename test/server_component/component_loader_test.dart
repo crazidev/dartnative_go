@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/widgets/server_component_loader.dart';
+import 'package:dngo/src/widgets/server_component_loader.dart';
 import 'package:test/test.dart';
 
 import '../test_lab/server_component_harness.dart';

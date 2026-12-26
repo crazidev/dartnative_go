@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/interpreter/ast/ast_widget_proxies.dart';
+import 'package:dngo/src/interpreter/ast/ast_widget_proxies.dart';
 import 'package:test/test.dart';
 
 import '../test_lab/server_component_harness.dart';

@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/server/screenshot_service.dart';
-import 'package:dartnative_go/src/cli/server/server.dart';
+import 'package:dngo/src/cli/server/screenshot_service.dart';
+import 'package:dngo/src/cli/server/server.dart';
 import 'package:test/test.dart';
 
 /// Exercises the remote-control surface an agent uses over a LAN IP or a

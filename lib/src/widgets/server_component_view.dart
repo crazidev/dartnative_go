@@ -38,7 +38,7 @@ Widget? mountServerComponent({
 ///
 /// NOTE ON NAMING: this view is deliberately NOT called `ServerComponent`.
 /// That name belongs to the guest-side *annotation*
-/// (`package:dartnative_go/server.dart`) — const build-time metadata the
+/// (`package:dngo/server.dart`) — const build-time metadata the
 /// bundler scans for. An annotation can only ever carry data (`id`,
 /// `version`): closures aren't const and a framework dependency would poison
 /// guest bundles. Everything behavioral — fetching, fallbacks, loading and

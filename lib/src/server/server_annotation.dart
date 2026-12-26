@@ -7,7 +7,7 @@
 ///
 /// ## Usage
 /// ```dart
-/// import 'package:dartnative_go/server.dart';
+/// import 'package:dngo/server.dart';
 ///
 /// @ServerComponent(id: 'profile_card')
 /// class ProfileCard extends StatelessWidget {

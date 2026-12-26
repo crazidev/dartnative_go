@@ -29,6 +29,7 @@ export 'features.dart';
 const Set<String> kDartGoHostApiUris = {
   'package:dngo_api/host_api.dart',
   'package:dngo_api/dngo_api.dart',
+  'package:dngo/host_api.dart',
   'package:dartnative_go/host_api.dart',
 };
 

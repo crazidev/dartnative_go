@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/runner/guest_error_format.dart';
-import 'package:dartnative_go/src/runner/logger.dart';
+import 'package:dngo/src/runner/guest_error_format.dart';
+import 'package:dngo/src/runner/logger.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -60,7 +60,7 @@ void main() {
         '#0      _PluginsScreenState.build '
         '(package:example/plugins/plugins_screen.dart:75:38)\n'
         '#1      InterpretedStateProxy.build '
-        '(package:dartnative_go/src/interpreter/widget_proxies.dart:212:5)',
+        '(package:dngo/src/interpreter/widget_proxies.dart:212:5)',
       );
 
       expect(frames, hasLength(2));

@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/client/devtool_visibility_storage.dart';
+import 'package:dngo/src/client/devtool_visibility_storage.dart';
 import 'package:test/test.dart';
 
 void main() {

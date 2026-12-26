@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/server/server.dart';
+import 'package:dngo/src/cli/server/server.dart';
 import 'package:test/test.dart';
 
 /// The product default leaves agentic remote control off. Keep-alive and

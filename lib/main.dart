@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_firebase/dartnative_firebase.dart';
-import 'package:dartnative_go/dartnative_plugin_registrant.dart';
+import 'package:dngo/dartnative_plugin_registrant.dart';
 import 'package:dartnative_notifications/dartnative_notifications.dart';
 import 'package:dartnative_path_provider/dartnative_path_provider.dart';
 import 'package:dngo_api/host_api.dart';

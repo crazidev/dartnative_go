@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/client/error_display_storage.dart';
+import 'package:dngo/src/client/error_display_storage.dart';
 import 'package:test/test.dart';
 
 void main() {

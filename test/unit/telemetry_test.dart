@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/telemetry/error_classifier.dart';
-import 'package:dartnative_go/src/telemetry/telemetry_service.dart';
+import 'package:dngo/src/telemetry/error_classifier.dart';
+import 'package:dngo/src/telemetry/telemetry_service.dart';
 import 'package:telling_kit/telling_kit.dart';
 import 'package:test/test.dart';
 
@@ -40,7 +40,7 @@ void main() {
           'Argument Error: Text expects at least 1 argument(s), got 0',
         ),
         StackTrace.fromString(
-          '#0 _createTextBridge (package:dartnative_go/src/interpreter/ast/text_bridges.b.dart:12)',
+          '#0 _createTextBridge (package:dngo/src/interpreter/ast/text_bridges.b.dart:12)',
         ),
         origin: ErrorOrigin.guestBanner,
         appName: 'DemoApp',
@@ -66,7 +66,7 @@ void main() {
           'provide /guest.ast.',
         ),
         StackTrace.fromString(
-          '#0 AstGuestRunner.evaluateBundle (package:dartnative_go/src/runner/ast_guest_runner.dart:86)',
+          '#0 AstGuestRunner.evaluateBundle (package:dngo/src/runner/ast_guest_runner.dart:86)',
         ),
         origin: ErrorOrigin.guestLoad,
         runtimeMode: 'AST',

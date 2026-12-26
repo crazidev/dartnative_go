@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
 import 'package:test/test.dart';
 
 /// Pub workspaces keep a single `.dart_tool/package_config.json` at the

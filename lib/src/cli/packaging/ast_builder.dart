@@ -130,9 +130,9 @@ const kAstBridgedLibraries = {
   // Host `ServerComponentView` for guest code. The URI resolves at runtime
   // to the bridge registered by AstInterpreterRunner — never bundled (the
   // real file pulls in the host runner + framework, which must not leak into
-  // guest bundles). Contrast package:dartnative_go/server.dart (the
+  // guest bundles). Contrast package:dngo/server.dart (the
   // dependency-free annotation), which IS bundled via explicitSources.
-  'package:dartnative_go/server_component.dart',
+  'package:dngo/server_component.dart',
   // Host API (`DartGoHost`). Bridged so a guest UI — including
   // `pkgs/dngo_ui` under `dngo start` — calls the shell instead
   // of a bundled copy whose binding static is empty.
@@ -547,10 +547,10 @@ Map<String, String> resolvePackageSources(
         continue;
       }
       // Skip the server-component host package itself: guest code imports
-      // `package:dartnative_go/server.dart` for the annotation, which is
+      // `package:dngo/server.dart` for the annotation, which is
       // provided implicitly (and minimally) via [serverAnnotationSources].
       // Reading its whole lib/ here would slow every build for no benefit.
-      if (name == 'dartnative_go') {
+      if (name == 'dngo' || name == 'dartnative_go') {
         continue;
       }
       // Skip dev and analyzer tool packages

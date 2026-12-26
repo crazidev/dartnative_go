@@ -10,11 +10,11 @@ import '../../widgets/server_component_view.dart';
 /// At runtime this bridge supplies it, so guest code writes:
 ///
 /// ```dart
-/// import 'package:dartnative_go/server_component.dart';
+/// import 'package:dngo/server_component.dart';
 ///
 /// ServerComponentView(componentId: 'demo_card', props: {'userId': 7})
 /// ```
-const kServerComponentBridgeUri = 'package:dartnative_go/server_component.dart';
+const kServerComponentBridgeUri = 'package:dngo/server_component.dart';
 
 /// Registers the host [ServerComponentView] as a bridged widget on the
 /// analyzer-free runtime, so interpreted guest code can mount server

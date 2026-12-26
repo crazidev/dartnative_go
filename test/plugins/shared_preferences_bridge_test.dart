@@ -26,7 +26,7 @@
 library;
 
 import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart';
-import 'package:dartnative_go/src/interpreter/ast/dartnative_shared_preferences_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/dartnative_shared_preferences_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 

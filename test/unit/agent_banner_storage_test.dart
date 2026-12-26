@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/client/agent_banner_storage.dart';
+import 'package:dngo/src/client/agent_banner_storage.dart';
 import 'package:test/test.dart';
 
 void main() {

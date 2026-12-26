@@ -31,9 +31,9 @@ import 'package:dartnative/plugin.dart';
 import 'package:native_bottomsheet/src/sheet_native_bindings.dart';
 import 'package:test/test.dart';
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
-import 'package:dartnative_go/src/interpreter/ast/native_bottomsheet_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/native_bottomsheet_bridges.b.dart'
     as ast_bridges;
-import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart';
+import 'package:dngo/src/runner/native_bottomsheet_manager.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../test_lab/fixtures/riverpod_fixture.dart';

@@ -5,7 +5,7 @@
 /// complements):
 ///
 /// ```dart
-/// import 'package:dartnative_go/server.dart';
+/// import 'package:dngo/server.dart';
 ///
 /// @IconFont(family: 'WeatherIcons', fontPackage: 'weather_icons')
 /// abstract final class WeatherIcons {
@@ -17,7 +17,7 @@
 /// package in the bundle — including external ones whose sources guest-code
 /// regex scans never see — and serves each family's font bytes on demand
 /// (`GET /fonts/<family>.ttf`) instead of shipping every font. The
-/// annotation is dependency-free: `package:dartnative_go/server.dart` is
+/// annotation is dependency-free: `package:dngo/server.dart` is
 /// injected into builds implicitly, so guests and icon packages need no
 /// extra setup beyond the import.
 ///

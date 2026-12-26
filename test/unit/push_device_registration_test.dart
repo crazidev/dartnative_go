@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:dartnative_go/src/push/push_device_registration.dart';
+import 'package:dngo/src/push/push_device_registration.dart';
 import 'package:firestore_kit/firestore_kit.dart';
 import 'package:test/test.dart';
 

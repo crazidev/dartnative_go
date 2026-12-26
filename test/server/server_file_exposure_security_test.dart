@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/server/http_support.dart';
-import 'package:dartnative_go/src/cli/server/server.dart';
+import 'package:dngo/src/cli/server/http_support.dart';
+import 'package:dngo/src/cli/server/server.dart';
 import 'package:test/test.dart';
 
 /// Verifies that `DartGoServer` cannot expose source code, secrets, dotfiles,

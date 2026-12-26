@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/server/screenshot_service.dart';
+import 'package:dngo/src/cli/server/screenshot_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

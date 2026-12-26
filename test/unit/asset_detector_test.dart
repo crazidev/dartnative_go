@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
+import 'package:dngo/src/cli/diagnostics/asset_detector.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -29,7 +29,7 @@
 library;
 
 import 'package:dartnative_notifications/dartnative_notifications.dart';
-import 'package:dartnative_go/src/interpreter/ast/dartnative_notifications_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/dartnative_notifications_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 

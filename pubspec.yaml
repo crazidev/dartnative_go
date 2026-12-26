@@ -1,4 +1,4 @@
-name: dartnative_go
+name: dngo
 description: "A new DartNative project."
 publish_to: "none"
 version: 1.0.0+1

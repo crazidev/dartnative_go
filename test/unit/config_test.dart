@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/prebuild/config.dart';
-import 'package:dartnative_go/src/prebuild/project_creator.dart';
+import 'package:dngo/src/prebuild/config.dart';
+import 'package:dngo/src/prebuild/project_creator.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 

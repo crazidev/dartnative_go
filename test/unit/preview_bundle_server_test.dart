@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/preview_bundle_templates.dart';
-import 'package:dartnative_go/src/cli/server/preview_bundle_server.dart';
+import 'package:dngo/src/cli/packaging/preview_bundle_templates.dart';
+import 'package:dngo/src/cli/server/preview_bundle_server.dart';
 import 'package:test/test.dart';
 
 /// Builds a minimal preview directory (no AST compile needed).

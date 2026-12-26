@@ -233,6 +233,7 @@ void _rewriteImportsInDir(Directory dir) {
       final prefix = match.group(1)!;
       final pkg = match.group(2)!;
       switch (pkg) {
+        case 'dngo':
         case 'dartnative_go':
           return '${prefix}package:dngo/';
         case 'dngo_api':
