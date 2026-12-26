@@ -1085,12 +1085,24 @@ class InterpretedFunction implements Callable {
   RuntimeType get callableRuntimeType {
     final cached = _cachedCallableRuntimeType;
     if (cached != null) return cached;
+    final Environment typeEnv;
+    if (typeParameterNames.isNotEmpty) {
+      typeEnv = Environment(enclosing: _closure);
+      for (final tpName in typeParameterNames) {
+        typeEnv.define(
+          tpName,
+          TypeParameter(tpName, bound: typeParameterBounds[tpName]),
+        );
+      }
+    } else {
+      typeEnv = _closure;
+    }
     final rawReturnTypeNode = currentCode.returnTypeNode;
     var returnType =
         declaredReturnTypeApplied ??
         declaredReturnType ??
         (rawReturnTypeNode != null
-            ? _tryResolveTypeAnnotation(rawReturnTypeNode, _closure)
+            ? _tryResolveTypeAnnotation(rawReturnTypeNode, typeEnv)
             : const NamedRuntimeType('dynamic'));
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
@@ -1125,7 +1137,7 @@ class InterpretedFunction implements Callable {
             _mentionsAnyTypeParam(param.type, covariantClassTypeParams)) {
           paramType = const NamedRuntimeType('Object?');
         } else {
-          paramType = _paramRuntimeType(param, _closure);
+          paramType = _paramRuntimeType(param, typeEnv);
         }
         if (param.isNamed) {
           named[param.name?.name ?? ''] = paramType;
