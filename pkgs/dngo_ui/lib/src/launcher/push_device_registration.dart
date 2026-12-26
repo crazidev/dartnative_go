@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart';
 import 'package:dngo_api/host_api.dart';
 
 /// UI-side view of a push device registration returned by [DartGoHost] (or
@@ -29,19 +30,25 @@ class PushDeviceRegistration {
 /// The real Firestore push engine lives in the host shell and is exposed via
 /// [DartGoHost]. When `dngo_ui` runs standalone (no host binding) or is
 /// previewed inside an older prebuilt shell that does not yet bridge the push
-/// methods, each call transparently falls back to in-memory mock data so the UI
-/// stays interactive without requiring a native rebuild.
+/// methods, each call transparently falls back to SharedPreferences-backed
+/// local storage so the Go push token stays stable across screen visits and
+/// restarts without requiring a native rebuild.
 class PushDeviceRegistrar {
   final String appVersion;
+
+  static const String kGoPushTokenKey = 'dartnative_go_go_push_token';
+  static const String kPermissionGrantedKey =
+      'dartnative_go_push_permission_granted';
 
   static final RegExp _goPushTokenPattern =
       RegExp(r'^dgo_[A-Za-z0-9_-]{43}$');
 
-  // Standalone / older-shell mock state.
-  static String? _mockGoPushToken;
-  static String? _mockFcmToken;
-  static bool? _mockPermissionGranted;
-  static bool _mockTokenIsNew = true;
+  // Local cache + SharedPreferences fallback for standalone / older shells.
+  static SharedPreferences? _prefs;
+  static String? _cachedGoPushToken;
+  static String? _cachedFcmToken;
+  static bool? _cachedPermissionGranted;
+  static bool _tokenIsNew = true;
   static int _mockCommandCounter = 0;
 
   PushDeviceRegistrar({this.appVersion = ''});
@@ -55,13 +62,52 @@ class PushDeviceRegistrar {
   static bool isValidGoPushToken(String? token) =>
       token != null && _goPushTokenPattern.hasMatch(token);
 
-  static String _ensureMockGoToken() {
-    final existing = _mockGoPushToken;
+  static Future<String?> _readPrefsGoToken() async {
+    if (_cachedGoPushToken != null) return _cachedGoPushToken;
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      final saved = prefs.getString(kGoPushTokenKey);
+      if (isValidGoPushToken(saved)) {
+        _cachedGoPushToken = saved;
+        _tokenIsNew = false;
+        return saved;
+      }
+    } catch (_) {}
+    return _cachedGoPushToken;
+  }
+
+  static Future<String> _loadOrCreateLocalGoToken() async {
+    final existing = await _readPrefsGoToken();
     if (existing != null) return existing;
     final token = generateGoPushToken();
-    _mockGoPushToken = token;
-    _mockTokenIsNew = true;
+    _cachedGoPushToken = token;
+    _tokenIsNew = true;
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      await prefs.setString(kGoPushTokenKey, token);
+    } catch (_) {}
     return token;
+  }
+
+  static Future<bool?> _readPrefsPermissionGranted() async {
+    if (_cachedPermissionGranted != null) return _cachedPermissionGranted;
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      final saved = prefs.getBool(kPermissionGrantedKey);
+      if (saved != null) {
+        _cachedPermissionGranted = saved;
+        return saved;
+      }
+    } catch (_) {}
+    return _cachedPermissionGranted;
+  }
+
+  static Future<void> _savePrefsPermissionGranted(bool granted) async {
+    _cachedPermissionGranted = granted;
+    try {
+      final prefs = _prefs ??= await SharedPreferences.getInstance();
+      await prefs.setBool(kPermissionGrantedKey, granted);
+    } catch (_) {}
   }
 
   static PushDeviceRegistration _unwrapRegistration(dynamic raw) {
@@ -74,18 +120,25 @@ class PushDeviceRegistrar {
 
   static Future<String?> loadGoPushToken() async {
     try {
-      return await DartGoHost.loadGoPushToken();
-    } catch (_) {
-      return _mockGoPushToken ?? _ensureMockGoToken();
-    }
+      final hostToken = await DartGoHost.loadGoPushToken();
+      if (isValidGoPushToken(hostToken)) {
+        _cachedGoPushToken = hostToken;
+        _tokenIsNew = false;
+        return hostToken;
+      }
+    } catch (_) {}
+    return _readPrefsGoToken();
   }
 
   static Future<bool?> loadPermissionGranted() async {
     try {
-      return await DartGoHost.loadPushPermissionGranted();
-    } catch (_) {
-      return _mockPermissionGranted ?? true;
-    }
+      final hostGranted = await DartGoHost.loadPushPermissionGranted();
+      if (hostGranted != null) {
+        _cachedPermissionGranted = hostGranted;
+        return hostGranted;
+      }
+    } catch (_) {}
+    return _readPrefsPermissionGranted();
   }
 
   Future<PushDeviceRegistration> register({
@@ -96,32 +149,38 @@ class PushDeviceRegistrar {
       '[PushDeviceRegistrar] register() called '
       '(permissionGranted=$permissionGranted, fcmToken=${fcmToken.length} chars)',
     );
+    await _savePrefsPermissionGranted(permissionGranted);
     try {
       final dynamic raw = await DartGoHost.registerPushDevice(
         fcmToken: fcmToken,
         permissionGranted: permissionGranted,
       );
       final reg = _unwrapRegistration(raw);
+      _cachedGoPushToken = reg.goPushToken;
+      _tokenIsNew = false;
+      try {
+        final prefs = _prefs ??= await SharedPreferences.getInstance();
+        await prefs.setString(kGoPushTokenKey, reg.goPushToken);
+      } catch (_) {}
       print(
         '[PushDeviceRegistrar] Firestore write via host succeeded: '
         'doc=push_devices/${reg.goPushToken} isNew=${reg.isNewToken} synced=${reg.synced}',
       );
       return reg;
     } catch (e) {
-      _mockFcmToken = fcmToken;
-      _mockPermissionGranted = permissionGranted;
-      final token = _ensureMockGoToken();
-      final isNew = _mockTokenIsNew;
-      _mockTokenIsNew = false;
+      _cachedFcmToken = fcmToken;
+      final token = await _loadOrCreateLocalGoToken();
+      final isNew = _tokenIsNew;
+      _tokenIsNew = false;
       print(
         '[PushDeviceRegistrar] Host bridge unavailable ($e) — '
-        'mock Firestore write: doc=push_devices/$token '
+        'local SharedPreferences fallback: doc=push_devices/$token '
         'fcmToken=$fcmToken permissionGranted=$permissionGranted isNew=$isNew',
       );
       return PushDeviceRegistration(
         goPushToken: token,
         isNewToken: isNew,
-        synced: true,
+        synced: false,
       );
     }
   }
@@ -130,14 +189,16 @@ class PushDeviceRegistrar {
     try {
       final dynamic raw = await DartGoHost.resyncPushDevice();
       if (raw == null) return null;
-      return _unwrapRegistration(raw);
+      final reg = _unwrapRegistration(raw);
+      _cachedGoPushToken = reg.goPushToken;
+      return reg;
     } catch (_) {
-      final token = _mockGoPushToken;
-      if (token == null || _mockFcmToken == null) return null;
+      final token = await _readPrefsGoToken();
+      if (token == null || _cachedFcmToken == null) return null;
       return PushDeviceRegistration(
         goPushToken: token,
         isNewToken: false,
-        synced: true,
+        synced: false,
       );
     }
   }
@@ -164,10 +225,11 @@ class PushDeviceRegistrar {
   }
 
   static void resetMockForTesting([String? initialToken]) {
-    _mockGoPushToken = initialToken;
-    _mockFcmToken = null;
-    _mockPermissionGranted = null;
-    _mockTokenIsNew = initialToken == null;
+    _cachedGoPushToken = initialToken;
+    _cachedFcmToken = null;
+    _cachedPermissionGranted = null;
+    _tokenIsNew = initialToken == null;
+    _prefs = null;
     _mockCommandCounter = 0;
   }
 }

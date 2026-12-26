@@ -58,14 +58,10 @@ class PushNotificationSettingsEntry extends StatelessWidget {
 /// Full-screen Push Notification settings page matching the Keep Awake and
 /// Shake to Show DevTools settings pages.
 ///
-/// Checks OS notification permission on entry (and when returning from system
-/// Settings), requests permission when the user toggles the switch on (the
-/// switch is disabled once enabled since permission can only be revoked in
-/// system Settings), prompts to open platform notification settings when
-/// permission has been denied, and provides Liquid Glass buttons to copy the
-/// device's Go push token (`dgo_…`) — also exercising Firestore registration
-/// with a mock FCM token when APNs is not yet configured — and send a push
-/// notification (coming soon), while keeping live logs.
+/// Immediately displays the last known permission state while refreshing OS
+/// permission in the background, updates immediately when returning from system
+/// Settings (and triggers the token/Firestore registration hook), disables the
+/// switch once enabled, and persists the `dgo_…` token in SharedPreferences.
 class PushNotificationSettingsPage extends StatefulWidget {
   final HostUiThemeData theme;
 
@@ -84,10 +80,15 @@ class _PushNotificationSettingsPageState
   /// configured on iOS.
   static const String _kMockFcmToken = 'mock_fcm_token_apns_pending';
 
+  // Keep the last known state across page visits so reopening the screen
+  // renders immediately without flashing or waiting on async checks.
+  static PermissionStatus _lastKnownStatus = PermissionStatus.denied;
+  static bool _lastKnownEnabled = false;
+  static String? _lastKnownGoToken;
+
   late final PushDeviceRegistrar _registrar;
-  PermissionStatus _permissionStatus = PermissionStatus.denied;
-  bool _enabled = false;
-  bool _checkingPermission = true;
+  late PermissionStatus _permissionStatus;
+  late bool _enabled;
   bool _requesting = false;
   String? _statusMessage;
   String? _goToken;
@@ -126,7 +127,14 @@ class _PushNotificationSettingsPageState
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _registrar = PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
-    _checkPermissionOnEnter();
+    // Start immediately with the last known value while refreshing async.
+    _permissionStatus = _lastKnownStatus;
+    _enabled = _lastKnownEnabled;
+    _goToken = _lastKnownGoToken;
+
+    _loadPersistedCache();
+    _refreshPermissionStatus();
+
     _tokenRefreshSub = FirebaseMessaging.onTokenRefresh.listen((token) async {
       if (!mounted) return;
       _log('FCM token refreshed (${token.length} chars)');
@@ -146,59 +154,75 @@ class _PushNotificationSettingsPageState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _log('App resumed — re-checking push permission');
-      _checkPermissionOnEnter();
+      _log('App resumed from settings — checking permission');
+      _refreshPermissionStatus(fromResume: true);
     }
   }
 
-  Future<void> _checkPermissionOnEnter() async {
-    _log('Checking push notification permission…');
-    PermissionStatus status = PermissionStatus.denied;
-    String? savedGoToken;
-    String? liveToken;
-
+  /// Hydrates cached token + last permission value from SharedPreferences
+  /// immediately on first open after cold launch.
+  Future<void> _loadPersistedCache() async {
     try {
-      savedGoToken = await PushDeviceRegistrar.loadGoPushToken();
-      if (savedGoToken != null) {
-        _log('Loaded Go push token: $savedGoToken');
-      }
-    } catch (e) {
-      _log('loadGoPushToken error: $e');
-    }
+      final savedToken = await PushDeviceRegistrar.loadGoPushToken();
+      final savedGranted = await PushDeviceRegistrar.loadPermissionGranted();
+      if (!mounted) return;
+      setState(() {
+        if (savedToken != null && savedToken.isNotEmpty) {
+          _goToken = savedToken;
+          _lastKnownGoToken = savedToken;
+        }
+        if (savedGranted == true && !_enabled) {
+          _enabled = true;
+          _lastKnownEnabled = true;
+          _permissionStatus = PermissionStatus.granted;
+          _lastKnownStatus = PermissionStatus.granted;
+        }
+      });
+    } catch (_) {}
+  }
 
+  /// Fast OS permission check — updates the UI immediately without waiting on
+  /// FCM token network calls, then triggers the registration hook in the
+  /// background when permission is granted.
+  Future<void> _refreshPermissionStatus({bool fromResume = false}) async {
+    final wasGranted = _enabled;
+    PermissionStatus status = _permissionStatus;
     try {
       status = await Permission.notification.status;
-      _log('OS permission status: $status');
     } catch (e) {
-      _log('Permission.notification.status unavailable ($e), checking cache');
-      try {
-        final saved = await PushDeviceRegistrar.loadPermissionGranted();
-        if (saved == true) status = PermissionStatus.granted;
-      } catch (_) {}
+      _log('Permission.notification.status error: $e');
+      return;
     }
 
     final granted =
         status == PermissionStatus.granted ||
         status == PermissionStatus.provisional;
 
-    if (granted) {
-      liveToken = await _tryGetFcmToken();
-    }
+    _lastKnownStatus = status;
+    _lastKnownEnabled = granted;
 
     if (!mounted) return;
     setState(() {
       _permissionStatus = status;
-      _goToken = savedGoToken ?? _goToken;
       _enabled = granted;
-      _checkingPermission = false;
+      if (fromResume && granted && !wasGranted) {
+        _statusMessage = 'Push notifications enabled';
+      }
     });
+    _log('OS permission status: $status (enabled=$granted)');
 
     if (granted) {
-      final tokenToUse = (liveToken != null && liveToken.isNotEmpty)
-          ? liveToken
-          : _kMockFcmToken;
-      await _register(tokenToUse, permissionGranted: true, silent: true);
+      // Never block UI rendering on FCM/Firestore — run hook asynchronously.
+      unawaited(_syncRegistrationInBackground(silent: !(fromResume && !wasGranted)));
     }
+  }
+
+  Future<void> _syncRegistrationInBackground({bool silent = true}) async {
+    final liveToken = await _tryGetFcmToken();
+    final tokenToUse = (liveToken != null && liveToken.isNotEmpty)
+        ? liveToken
+        : _kMockFcmToken;
+    await _register(tokenToUse, permissionGranted: true, silent: silent);
   }
 
   Future<PushDeviceRegistration?> _register(
@@ -216,8 +240,9 @@ class _PushNotificationSettingsPageState
         fcmToken: fcmToken,
         permissionGranted: permissionGranted,
       );
+      _lastKnownGoToken = registration.goPushToken;
       _log(
-        'Firestore write complete: doc=push_devices/${registration.goPushToken} '
+        'Firestore write result: doc=push_devices/${registration.goPushToken} '
         '(isNew=${registration.isNewToken}, synced=${registration.synced})',
       );
       if (!mounted) return registration;
@@ -226,10 +251,10 @@ class _PushNotificationSettingsPageState
         if (!silent) {
           if (registration.synced) {
             _statusMessage = isMock
-                ? 'Added to Firestore (mock FCM token)'
+                ? 'Registered in Firestore (mock FCM token)'
                 : 'Push notifications enabled';
           } else {
-            _statusMessage = 'Saved on device — will sync when online';
+            _statusMessage = 'Saved locally (rebuild app for live Firestore)';
           }
         }
       });
@@ -261,8 +286,7 @@ class _PushNotificationSettingsPageState
   }
 
   Future<void> _onToggleEnabled(bool value) async {
-    // Once enabled, push notifications cannot be muted in-app — only revoked
-    // from system Settings.
+    // Once enabled, push notifications cannot be turned off in-app.
     if (!value || _enabled || _requesting) return;
 
     _log('Switch toggled ON — checking OS status');
@@ -273,6 +297,8 @@ class _PushNotificationSettingsPageState
 
     if (currentStatus == PermissionStatus.permanentlyDenied ||
         currentStatus == PermissionStatus.restricted) {
+      _lastKnownStatus = currentStatus;
+      _lastKnownEnabled = false;
       _log('Permission is $currentStatus');
       if (!mounted) return;
       setState(() {
@@ -286,17 +312,15 @@ class _PushNotificationSettingsPageState
 
     if (currentStatus == PermissionStatus.granted ||
         currentStatus == PermissionStatus.provisional) {
+      _lastKnownStatus = currentStatus;
+      _lastKnownEnabled = true;
       _log('Permission already $currentStatus');
       if (!mounted) return;
       setState(() {
         _permissionStatus = currentStatus;
         _enabled = true;
       });
-      final token = await _tryGetFcmToken();
-      await _register(
-        (token != null && token.isNotEmpty) ? token : _kMockFcmToken,
-        permissionGranted: true,
-      );
+      unawaited(_syncRegistrationInBackground(silent: false));
       return;
     }
 
@@ -309,13 +333,15 @@ class _PushNotificationSettingsPageState
     try {
       final granted = await FirebaseMessaging.requestPermission();
       _log('FirebaseMessaging.requestPermission() => $granted');
-      final token = granted ? await _tryGetFcmToken() : null;
       PermissionStatus nextStatus = granted
           ? PermissionStatus.granted
           : PermissionStatus.permanentlyDenied;
       try {
         nextStatus = await Permission.notification.status;
       } catch (_) {}
+
+      _lastKnownStatus = nextStatus;
+      _lastKnownEnabled = granted;
 
       if (!mounted) return;
       setState(() {
@@ -328,10 +354,7 @@ class _PushNotificationSettingsPageState
       });
 
       if (granted) {
-        await _register(
-          (token != null && token.isNotEmpty) ? token : _kMockFcmToken,
-          permissionGranted: true,
-        );
+        unawaited(_syncRegistrationInBackground(silent: false));
       } else {
         await _showEnableInSettingsDialog();
       }
@@ -347,7 +370,7 @@ class _PushNotificationSettingsPageState
   }
 
   Future<void> _copyGoPushToken() async {
-    _log('Copy Push Token tapped — running Firestore registration test');
+    _log('Copy Push Token tapped — writing to Firestore');
     final liveToken = await _tryGetFcmToken();
     final fcmToWrite = (liveToken != null && liveToken.isNotEmpty)
         ? liveToken
@@ -372,20 +395,21 @@ class _PushNotificationSettingsPageState
     }
 
     await Clipboard.setData(ClipboardData(text: token));
+    _lastKnownGoToken = token;
     _log('Copied Go push token to clipboard: $token');
     if (!mounted) return;
     setState(() {
       _goToken = token;
-      _statusMessage = registration != null
-          ? 'Push token copied & written to Firestore'
-          : 'Push token copied';
+      _statusMessage = (registration?.synced ?? false)
+          ? 'Push token copied & synced to Firestore'
+          : 'Push token copied (saved locally)';
     });
   }
 
   Future<String?> _tryGetFcmToken() async {
     try {
       final token = await FirebaseMessaging.getToken().timeout(
-        const Duration(seconds: 3),
+        const Duration(seconds: 2),
         onTimeout: () => null,
       );
       if (token != null && token.isNotEmpty) {
@@ -475,13 +499,11 @@ class _PushNotificationSettingsPageState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _checkingPermission
-                        ? 'Checking push notification permission…'
-                        : (_isPermissionDenied
-                              ? 'Push Notification permission is denied. Toggle on to open device settings and enable notifications.'
-                              : (_isPermissionGranted
-                                    ? 'Push notifications are enabled. To turn them off, update your device notification settings.'
-                                    : 'Toggle on above to request Push Notification permission for DartNative Go.')),
+                    _isPermissionDenied
+                        ? 'Push Notification permission is denied. Toggle on to open device settings and enable notifications.'
+                        : (_isPermissionGranted || _enabled
+                              ? 'Push notifications are enabled. To turn them off, update your device notification settings.'
+                              : 'Toggle on above to request Push Notification permission for DartNative Go.'),
                     style: TextStyle(
                       fontSize: 13,
                       color: theme.mutedForeground,

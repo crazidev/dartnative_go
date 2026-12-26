@@ -207,6 +207,10 @@ class PushDeviceRegistrar {
       'lastSeenAt': now,
       if (isNew) 'createdAt': now,
     };
+    print(
+      '[PushDeviceRegistrar] writing push_devices/$goPushToken '
+      'to project=${_firestore.projectId} (isNew=$isNew)',
+    );
     await _firestore
         .collection(kPushDevicesCollection)
         .doc(goPushToken)
@@ -220,7 +224,12 @@ class PushDeviceRegistrar {
     var synced = true;
     try {
       await _firestore.waitForPendingWrites(timeout: syncTimeout);
+      print('[PushDeviceRegistrar] Firestore acked push_devices/$goPushToken');
     } on FirebaseFirestoreException catch (e) {
+      print(
+        '[PushDeviceRegistrar] waitForPendingWrites error: '
+        'code=${e.code} message=${e.message}',
+      );
       if (e.code != 'deadline-exceeded') rethrow;
       synced = false;
     }
