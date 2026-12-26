@@ -1093,6 +1093,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return value;
     }
     if (!ok) {
+      if (value is InterpretedInstance) {
+        final callMethod = value.klass.findInstanceMethod('call');
+        if (callMethod != null && !callMethod.isAbstract) {
+          final tornOff = callMethod.bind(value);
+          bool tornOk = false;
+          try {
+            tornOk = _valueHasType(typeNode, tornOff);
+          } catch (_) {
+            tornOk = false;
+          }
+          if (tornOk) return tornOff;
+        }
+      }
       throw D4rtTypeError(
         "type '${value.runtimeType}' is not a subtype of type '$typeNode'${name != null ? " of '$name'" : ''}",
       );

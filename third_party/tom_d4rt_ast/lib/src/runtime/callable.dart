@@ -8405,6 +8405,38 @@ class ResolvedBinding {
       return _checkTypeArguments(env, value);
     }
 
+    // Implicit `.call` tear-off: in Dart, an instance with a concrete `call`
+    // method (never a getter or field) implicitly tears off `.call` in a
+    // function-typed context (parameters, setters, constructors).
+    if (value is InterpretedInstance &&
+        (_declaredType is FunctionRuntimeType ||
+            _declaredType is FunctionTypedefType ||
+            (_declaredType is BridgedClass &&
+                (_declaredType as BridgedClass).nativeType == Function))) {
+      final callMethod = value.klass.findInstanceMethod('call');
+      if (callMethod != null && !callMethod.isAbstract) {
+        final tornOff = callMethod.bind(value);
+        final tornType = env.getRuntimeType(tornOff);
+        if (tornType != null) {
+          final target = _declaredType is FunctionTypedefType
+              ? (_declaredType as FunctionTypedefType).resolveWithArgs(
+                  const [],
+                  resolver: (n, e) => n == null
+                      ? const NamedRuntimeType('dynamic')
+                      : InterpretedFunction._resolveTypeAnnotationDynamic(
+                          n,
+                          e,
+                          preserveTypeArguments: true,
+                        ),
+                )
+              : _declaredType;
+          if (tornType.isSubtypeOf(target, value: tornOff)) {
+            return tornOff;
+          }
+        }
+      }
+    }
+
     // SCD119: the value may be a NATIVE PROXY standing in for an interpreted
     // instance. A script class that extends a bridged class is handed to
     // Flutter as a registered [D4InterpretedProxy] — `_InterpretedThemeExtension`
