@@ -13737,10 +13737,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         } else if (member is SFieldDeclaration) {
           if (member.isStatic) {
+            final fieldEnv = environment;
             for (final variable in member.fields!.variables) {
-              mixinClass.staticFields[variable.name!.name] = variable
-                  .initializer
-                  ?.accept<Object?>(this);
+              final fieldName = variable.name!.name;
+              final initializer = variable.initializer;
+              if (initializer != null) {
+                mixinClass.staticFields[fieldName] = LateVariable(
+                  fieldName,
+                  () {
+                    final savedEnv = environment;
+                    environment = fieldEnv;
+                    try {
+                      return initializer.accept<Object?>(this);
+                    } finally {
+                      environment = savedEnv;
+                    }
+                  },
+                  isFinal: member.fields!.isFinal || member.fields!.isConst,
+                );
+              } else {
+                mixinClass.staticFields[fieldName] = null;
+              }
             }
           } else {
             mixinClass.fieldDeclarations.add(member);
