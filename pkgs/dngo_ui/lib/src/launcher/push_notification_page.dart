@@ -1,695 +1,568 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative_firebase/dartnative_firebase.dart';
+import 'package:dartnative_permissions/dartnative_permissions.dart';
 import 'package:dngo_api/host_api.dart';
-import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../theme/host_ui_theme.dart';
 import 'push_device_registration.dart';
 
-/// Settings row that opens [PushNotificationSheet] in a native bottom
-/// sheet (via `showBottomSheet` from native_bottomsheet, the same
-/// presentation the DevTools sheet uses).
-class PushNotificationSettingsEntry extends StatefulWidget {
+/// Settings row in General that navigates to [PushNotificationSettingsPage].
+class PushNotificationSettingsEntry extends StatelessWidget {
   final HostUiThemeData theme;
 
   const PushNotificationSettingsEntry({super.key, required this.theme});
 
   @override
-  State<PushNotificationSettingsEntry> createState() =>
-      _PushNotificationSettingsEntryState();
-}
-
-class _PushNotificationSettingsEntryState
-    extends State<PushNotificationSettingsEntry> {
-  DNSheetController? _sheet;
-
-  @override
-  void dispose() {
-    _sheet?.dismiss();
-    super.dispose();
-  }
-
-  void _openSheet() {
-    if (_sheet != null) return;
-    _sheet = showBottomSheet(
-      context,
-      detents: const [DNSheetDetent.medium, DNSheetDetent.large],
-      initialDetent: DNSheetDetent.medium,
-      showGrabber: true,
-      cornerRadius: 30,
-      builder: (ctx, controller) =>
-          PushNotificationSheet(controller: controller, theme: widget.theme),
-      onDismissed: () => _sheet = null,
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        Navigator.of(context).push(
+          PageRoute(
+            builder: (_) => PushNotificationSettingsPage(theme: theme),
+          ),
+        );
+      },
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Push Notification',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: theme.foreground,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 17,
+                color: theme.mutedForeground,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
+}
 
-  bool _granted = false;
+/// Full-screen Push Notification settings page matching the Keep Awake and
+/// Shake to Show DevTools settings pages.
+///
+/// Checks OS notification permission on entry (and when returning from system
+/// Settings), requests permission when the user toggles the switch on (the
+/// switch is disabled once enabled since permission can only be revoked in
+/// system Settings), prompts to open platform notification settings when
+/// permission has been denied, and provides Liquid Glass buttons to copy the
+/// device's Go push token (`dgo_…`) — also exercising Firestore registration
+/// with a mock FCM token when APNs is not yet configured — and send a push
+/// notification (coming soon), while keeping live logs.
+class PushNotificationSettingsPage extends StatefulWidget {
+  final HostUiThemeData theme;
+
+  const PushNotificationSettingsPage({super.key, required this.theme});
+
+  @override
+  State<PushNotificationSettingsPage> createState() =>
+      _PushNotificationSettingsPageState();
+}
+
+class _PushNotificationSettingsPageState
+    extends State<PushNotificationSettingsPage>
+    with WidgetsBindingObserver {
+  /// Fallback mock FCM token used when OS notification permission is granted
+  /// (or when testing Firestore on Copy Push Token) and APNs is not yet
+  /// configured on iOS.
+  static const String _kMockFcmToken = 'mock_fcm_token_apns_pending';
+
+  late final PushDeviceRegistrar _registrar;
+  PermissionStatus _permissionStatus = PermissionStatus.denied;
+  bool _enabled = false;
+  bool _checkingPermission = true;
+  bool _requesting = false;
+  String? _statusMessage;
+  String? _goToken;
+  final List<String> _logs = [];
+  StreamSubscription<String>? _tokenRefreshSub;
+
+  bool get _isPermissionGranted =>
+      _permissionStatus == PermissionStatus.granted ||
+      _permissionStatus == PermissionStatus.provisional;
+
+  bool get _isPermissionDenied =>
+      _permissionStatus == PermissionStatus.permanentlyDenied ||
+      _permissionStatus == PermissionStatus.restricted;
+
+  void _log(String message) {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    final line = '[$hh:$mm:$ss] $message';
+    print('[PushNotification] $message');
+    if (mounted) {
+      setState(() {
+        _logs.insert(0, line);
+        if (_logs.length > 30) {
+          _logs.removeRange(30, _logs.length);
+        }
+      });
+    } else {
+      _logs.insert(0, line);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    PushDeviceRegistrar.loadPermissionGranted().then((v) {
-      if (mounted) setState(() => _granted = v == true);
+    WidgetsBinding.instance.addObserver(this);
+    _registrar = PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
+    _checkPermissionOnEnter();
+    _tokenRefreshSub = FirebaseMessaging.onTokenRefresh.listen((token) async {
+      if (!mounted) return;
+      _log('FCM token refreshed (${token.length} chars)');
+      if (_enabled) {
+        await _register(token, permissionGranted: true, silent: true);
+      }
     });
   }
 
-  Future<void> _onToggle(bool on) async {
-    if (!on) return; // Permission can only be revoked from system settings.
-    final granted = await FirebaseMessaging.requestPermission();
-    if (mounted) setState(() => _granted = granted == true);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tokenRefreshSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _log('App resumed — re-checking push permission');
+      _checkPermissionOnEnter();
+    }
+  }
+
+  Future<void> _checkPermissionOnEnter() async {
+    _log('Checking push notification permission…');
+    PermissionStatus status = PermissionStatus.denied;
+    String? savedGoToken;
+    String? liveToken;
+
+    try {
+      savedGoToken = await PushDeviceRegistrar.loadGoPushToken();
+      if (savedGoToken != null) {
+        _log('Loaded Go push token: $savedGoToken');
+      }
+    } catch (e) {
+      _log('loadGoPushToken error: $e');
+    }
+
+    try {
+      status = await Permission.notification.status;
+      _log('OS permission status: $status');
+    } catch (e) {
+      _log('Permission.notification.status unavailable ($e), checking cache');
+      try {
+        final saved = await PushDeviceRegistrar.loadPermissionGranted();
+        if (saved == true) status = PermissionStatus.granted;
+      } catch (_) {}
+    }
+
+    final granted =
+        status == PermissionStatus.granted ||
+        status == PermissionStatus.provisional;
+
+    if (granted) {
+      liveToken = await _tryGetFcmToken();
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _permissionStatus = status;
+      _goToken = savedGoToken ?? _goToken;
+      _enabled = granted;
+      _checkingPermission = false;
+    });
+
+    if (granted) {
+      final tokenToUse = (liveToken != null && liveToken.isNotEmpty)
+          ? liveToken
+          : _kMockFcmToken;
+      await _register(tokenToUse, permissionGranted: true, silent: true);
+    }
+  }
+
+  Future<PushDeviceRegistration?> _register(
+    String fcmToken, {
+    required bool permissionGranted,
+    bool silent = false,
+  }) async {
+    final isMock = fcmToken == _kMockFcmToken;
+    _log(
+      'Writing push_devices to Firestore '
+      '(fcm=${isMock ? "mock_apns_pending" : "live"}, granted=$permissionGranted)…',
+    );
+    try {
+      final registration = await _registrar.register(
+        fcmToken: fcmToken,
+        permissionGranted: permissionGranted,
+      );
+      _log(
+        'Firestore write complete: doc=push_devices/${registration.goPushToken} '
+        '(isNew=${registration.isNewToken}, synced=${registration.synced})',
+      );
+      if (!mounted) return registration;
+      setState(() {
+        _goToken = registration.goPushToken;
+        if (!silent) {
+          if (registration.synced) {
+            _statusMessage = isMock
+                ? 'Added to Firestore (mock FCM token)'
+                : 'Push notifications enabled';
+          } else {
+            _statusMessage = 'Saved on device — will sync when online';
+          }
+        }
+      });
+      return registration;
+    } catch (e) {
+      _log('Firestore registration failed: $e');
+      if (!mounted || silent) return null;
+      setState(() => _statusMessage = 'Registration failed: $e');
+      return null;
+    }
+  }
+
+  Future<void> _showEnableInSettingsDialog() async {
+    if (!mounted) return;
+    _log('Showing Open Settings dialog (permission denied)');
+    final choice = await showAlert(
+      context: context,
+      title: 'Enable Push Notification',
+      message:
+          'Notifications are currently disabled for DartNative Go. Please enable them in your device notification settings.',
+      actions: const ['Cancel', 'Open Settings'],
+    );
+    if (choice == 1) {
+      _log('Opening platform notification settings');
+      openAppSettings();
+    } else {
+      _log('User cancelled Open Settings dialog');
+    }
+  }
+
+  Future<void> _onToggleEnabled(bool value) async {
+    // Once enabled, push notifications cannot be muted in-app — only revoked
+    // from system Settings.
+    if (!value || _enabled || _requesting) return;
+
+    _log('Switch toggled ON — checking OS status');
+    PermissionStatus currentStatus = _permissionStatus;
+    try {
+      currentStatus = await Permission.notification.status;
+    } catch (_) {}
+
+    if (currentStatus == PermissionStatus.permanentlyDenied ||
+        currentStatus == PermissionStatus.restricted) {
+      _log('Permission is $currentStatus');
+      if (!mounted) return;
+      setState(() {
+        _permissionStatus = currentStatus;
+        _enabled = false;
+        _statusMessage = 'Permission denied — enable in device settings';
+      });
+      await _showEnableInSettingsDialog();
+      return;
+    }
+
+    if (currentStatus == PermissionStatus.granted ||
+        currentStatus == PermissionStatus.provisional) {
+      _log('Permission already $currentStatus');
+      if (!mounted) return;
+      setState(() {
+        _permissionStatus = currentStatus;
+        _enabled = true;
+      });
+      final token = await _tryGetFcmToken();
+      await _register(
+        (token != null && token.isNotEmpty) ? token : _kMockFcmToken,
+        permissionGranted: true,
+      );
+      return;
+    }
+
+    // Not yet granted: request permission now.
+    _log('Requesting FirebaseMessaging permission…');
+    setState(() {
+      _requesting = true;
+      _statusMessage = null;
+    });
+    try {
+      final granted = await FirebaseMessaging.requestPermission();
+      _log('FirebaseMessaging.requestPermission() => $granted');
+      final token = granted ? await _tryGetFcmToken() : null;
+      PermissionStatus nextStatus = granted
+          ? PermissionStatus.granted
+          : PermissionStatus.permanentlyDenied;
+      try {
+        nextStatus = await Permission.notification.status;
+      } catch (_) {}
+
+      if (!mounted) return;
+      setState(() {
+        _permissionStatus = nextStatus;
+        _enabled = granted;
+        _requesting = false;
+        if (!granted) {
+          _statusMessage = 'Permission denied — enable in device settings';
+        }
+      });
+
+      if (granted) {
+        await _register(
+          (token != null && token.isNotEmpty) ? token : _kMockFcmToken,
+          permissionGranted: true,
+        );
+      } else {
+        await _showEnableInSettingsDialog();
+      }
+    } catch (e) {
+      _log('requestPermission error: $e');
+      if (!mounted) return;
+      setState(() {
+        _enabled = false;
+        _requesting = false;
+        _statusMessage = 'Error: $e';
+      });
+    }
+  }
+
+  Future<void> _copyGoPushToken() async {
+    _log('Copy Push Token tapped — running Firestore registration test');
+    final liveToken = await _tryGetFcmToken();
+    final fcmToWrite = (liveToken != null && liveToken.isNotEmpty)
+        ? liveToken
+        : _kMockFcmToken;
+    final registration = await _register(
+      fcmToWrite,
+      permissionGranted: _isPermissionGranted || _enabled,
+      silent: true,
+    );
+
+    var token = registration?.goPushToken ?? _goToken;
+    if (token == null || token.isEmpty) {
+      try {
+        token = await PushDeviceRegistrar.loadGoPushToken();
+      } catch (_) {}
+    }
+    if (token == null || token.isEmpty) {
+      _log('No Go push token available to copy');
+      if (!mounted) return;
+      setState(() => _statusMessage = 'No push token available');
+      return;
+    }
+
+    await Clipboard.setData(ClipboardData(text: token));
+    _log('Copied Go push token to clipboard: $token');
+    if (!mounted) return;
+    setState(() {
+      _goToken = token;
+      _statusMessage = registration != null
+          ? 'Push token copied & written to Firestore'
+          : 'Push token copied';
+    });
+  }
+
+  Future<String?> _tryGetFcmToken() async {
+    try {
+      final token = await FirebaseMessaging.getToken().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => null,
+      );
+      if (token != null && token.isNotEmpty) {
+        _log('Fetched live FCM token (${token.length} chars)');
+      } else {
+        _log('No live FCM token (APNs not configured) — using mock token');
+      }
+      return token;
+    } catch (e) {
+      _log('FirebaseMessaging.getToken() failed ($e) — using mock token');
+      return null;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _granted ? _openSheet : null,
-      child: Row(
-        children: [
-          Text(
-            'Push notifications',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              color: theme.foreground,
-            ),
-          ),
-          const Spacer(),
-          Switch(value: _granted, onChanged: _onToggle),
-          if (_granted)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Icon(
-                CupertinoIcons.chevron_right,
-                size: 18,
-                color: theme.mutedForeground,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
 
-/// Push-notification content presented in a native bottom sheet.
-///
-/// Shows the live permission status with a prominent request button,
-/// this device's Go/FCM tokens (with copy actions; registration in
-/// Firestore happens automatically once permission is granted), and a
-/// send-test-push form that queues a `push_commands` document for the
-/// sender in `functions/` — the same fields its HTTP API accepts.
-class PushNotificationSheet extends StatefulWidget {
-  final DNSheetController controller;
-  final HostUiThemeData theme;
-
-  const PushNotificationSheet({
-    super.key,
-    required this.controller,
-    required this.theme,
-  });
-
-  @override
-  State<PushNotificationSheet> createState() => _PushNotificationSheetState();
-}
-
-class _PushNotificationSheetState extends State<PushNotificationSheet> {
-  late final PushDeviceRegistrar _registrar;
-  final TextEditingController _targetTokenController = TextEditingController();
-  final TextEditingController _titleController = TextEditingController(
-    text: 'Test push',
-  );
-  final TextEditingController _bodyController = TextEditingController(
-    text: 'Hello from DartNative Go',
-  );
-
-  String _status = 'Not requested';
-  String? _token;
-  String? _goToken;
-  bool? _permissionGranted;
-  StreamSubscription<String>? _tokenRefreshSub;
-
-  @override
-  void initState() {
-    super.initState();
-    _registrar = PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
-    _loadGoToken();
-    // FCM tokens rotate; keep the Firestore copy (and the locally
-    // persisted one) current instead of only updating on button taps.
-    _tokenRefreshSub = FirebaseMessaging.onTokenRefresh.listen((token) async {
-      if (!mounted) return;
-      setState(() => _token = token);
-      await _register(token, silent: true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _tokenRefreshSub?.cancel();
-    _targetTokenController.dispose();
-    _titleController.dispose();
-    _bodyController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadGoToken() async {
-    final token = await PushDeviceRegistrar.loadGoPushToken();
-    if (!mounted) return;
-    if (token != null) {
-      setState(() {
-        _goToken = token;
-        if (_targetTokenController.text.isEmpty) {
-          _targetTokenController.text = token;
-        }
-      });
-    }
-    await _resyncOnOpen();
-  }
-
-  /// Heals registrations lost to connectivity/process death: fetch the
-  /// current FCM token (on iOS this succeeds without prompting when
-  /// permission was granted earlier) and re-upload it under the existing
-  /// Go token; fall back to the locally persisted FCM token.
-  Future<void> _resyncOnOpen() async {
-    try {
-      final fcmToken = await FirebaseMessaging.getToken();
-      if (!mounted) return;
-      if (fcmToken != null && fcmToken.isNotEmpty) {
-        setState(() => _token = fcmToken);
-        await _register(fcmToken, silent: true);
-        return;
-      }
-    } catch (_) {
-      // No live token (permission never granted, network down): the
-      // persisted-token resync below is the fallback.
-    }
-    try {
-      final registration = await _registrar.resync();
-      if (!mounted || registration == null) return;
-      setState(() {
-        _goToken = registration.goPushToken;
-        if (_targetTokenController.text.isEmpty) {
-          _targetTokenController.text = registration.goPushToken;
-        }
-      });
-    } catch (_) {}
-  }
-
-  /// Uploads the FCM token under the device's Go push token. Registration
-  /// failures only downgrade the status line — permission/token state
-  /// itself stays valid.
-  Future<void> _register(
-    String fcmToken, {
-    bool silent = false,
-    String? successStatus,
-  }) async {
-    try {
-      final registration = await _registrar.register(
-        fcmToken: fcmToken,
-        permissionGranted:
-            _permissionGranted ??
-            await PushDeviceRegistrar.loadPermissionGranted() ??
-            false,
-      );
-      if (!mounted) return;
-      setState(() {
-        _goToken = registration.goPushToken;
-        if (_targetTokenController.text.isEmpty) {
-          _targetTokenController.text = registration.goPushToken;
-        }
-        if (successStatus != null) {
-          _status = registration.synced
-              ? successStatus
-              : '$successStatus — saved on this device, will sync when online';
-        }
-      });
-    } catch (e) {
-      if (!mounted || silent) return;
-      setState(() => _status = 'Allowed — registration failed: $e');
-    }
-  }
-
-  Future<void> _requestPermission() async {
-    try {
-      final granted = await FirebaseMessaging.requestPermission();
-      final token = granted ? await FirebaseMessaging.getToken() : null;
-      if (!mounted) return;
-      setState(() {
-        _permissionGranted = granted;
-        _status = granted
-            ? (token == null ? 'Allowed (no token yet)' : 'Allowed')
-            : 'Denied';
-        _token = token;
-      });
-      if (granted && token != null && token.isNotEmpty) {
-        await _register(token, successStatus: 'Allowed');
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = 'Error: $e');
-    }
-  }
-
-  Future<void> _copyToken() async {
-    String? token = _token;
-    try {
-      token ??= await FirebaseMessaging.getToken();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = 'Error: $e');
-      return;
-    }
-    if (token == null || token.isEmpty) {
-      if (!mounted) return;
-      setState(() => _status = 'No token available yet');
-      return;
-    }
-    await Clipboard.setData(ClipboardData(text: token));
-    if (!mounted) return;
-    setState(() {
-      _token = token;
-      _status = 'Token copied';
-    });
-    await _register(token, successStatus: 'Token copied');
-  }
-
-  Future<void> _copyGoToken() async {
-    final token = _goToken;
-    if (token == null || token.isEmpty) {
-      setState(
-        () => _status = 'No Go push token yet — request permission first',
-      );
-      return;
-    }
-    await Clipboard.setData(ClipboardData(text: token));
-    if (!mounted) return;
-    setState(() => _status = 'Go push token copied');
-  }
-
-  Future<void> _sendTestPush() async {
-    final goToken = _targetTokenController.text.trim();
-    if (!PushDeviceRegistrar.isValidGoPushToken(goToken)) {
-      setState(() => _status = 'Paste a valid Go push token first');
-      return;
-    }
-    final title = _titleController.text.trim().isEmpty
-        ? 'Test push'
-        : _titleController.text.trim();
-    final body = _bodyController.text.trim().isEmpty
-        ? 'Hello from DartNative Go'
-        : _bodyController.text.trim();
-    try {
-      final commandId = await _registrar.queuePushCommand(
-        goPushToken: goToken,
-        title: title,
-        body: body,
-      );
-      if (!mounted) return;
-      setState(() => _status = 'Push queued ($commandId) — sending…');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _status = 'Send failed: $e');
-    }
-  }
-
-  // ── status presentation ─────────────────────────────────────────────────
-
-  bool get _hasError =>
-      _status.startsWith('Error') ||
-      _status.contains('failed') ||
-      _status.startsWith('Send failed');
-
-  String get _statusLabel {
-    if (_hasError) return 'Something went wrong';
-    if (_permissionGranted == true) return 'Permission granted';
-    if (_permissionGranted == false) return 'Permission denied';
-    if (_goToken != null) return 'Registered on this device';
-    return 'Permission not requested';
-  }
-
-  String get _statusHint {
-    if (_status.startsWith('Error') || _status.contains('failed')) {
-      return _status;
-    }
-    if (_status.contains('will sync when online')) {
-      return 'Saved on this device and queued for Firestore — it uploads automatically when the network is back. Until then, senders cannot resolve this Go token yet.';
-    }
-    if (_permissionGranted == true) {
-      return _goToken != null
-          ? 'This device is registered in Firestore and can receive pushes addressed by its Go push token.'
-          : 'Push is allowed. Request again to finish registering this device.';
-    }
-    if (_permissionGranted == false) {
-      return 'Notifications are off for DartNative Go. Re-enable them in your device Settings → Notifications, then request again.';
-    }
-    return 'On iOS a push token is only issued after you allow notifications — request permission to register this device.';
-  }
-
-  Color _statusColor(HostUiThemeData theme) {
-    if (_hasError || _permissionGranted == false) return theme.destructive;
-    if (_permissionGranted == true || _goToken != null) {
-      return const Color(0xFF16A34A);
-    }
-    return theme.mutedForeground;
-  }
-
-  String get _fcmTokenLabel {
-    final token = _token;
-    if (token == null || token.isEmpty) return 'No token yet';
-    if (token.length <= 28) return token;
-    return '${token.substring(0, 18)}…${token.substring(token.length - 8)}';
-  }
-
-  // ── building blocks ─────────────────────────────────────────────────────
-
-  Widget _card(HostUiThemeData theme, List<Widget> children) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.secondary,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: theme.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
-  }
-
-  Widget _cardHeader(HostUiThemeData theme, String label) {
-    return Text(
-      label,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.8,
-        color: theme.mutedForeground,
-      ),
-    );
-  }
-
-  Widget _primaryButton(HostUiThemeData theme, String label, Function onTap) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onTap(),
-      child: Container(
-        height: 52,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: theme.primary,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          label,
+    return Scaffold(
+      backgroundColor: theme.background,
+      appBar: AppBar(
+        title: Text(
+          'Push Notification',
           style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: theme.primaryForeground,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _secondaryButton(HostUiThemeData theme, String label, Function onTap) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onTap(),
-      child: Container(
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: theme.foreground.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
+            fontSize: 17,
             fontWeight: FontWeight.w600,
             color: theme.foreground,
           ),
         ),
+        backgroundColor: theme.background,
       ),
-    );
-  }
-
-  Widget _tokenRow(
-    HostUiThemeData theme,
-    String label,
-    String value, {
-    bool monospace = false,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 92,
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 13, color: theme.mutedForeground),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: monospace ? 12 : 13,
-              color: theme.foreground,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _textField(
-    HostUiThemeData theme,
-    TextEditingController controller,
-    String hint,
-  ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.input,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: theme.border, width: 1),
-      ),
-      child: TextField(
-        controller: controller,
-        style: TextStyle(fontSize: 13, color: theme.foreground),
-        cursorColor: theme.primary,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: TextStyle(fontSize: 13, color: theme.mutedForeground),
-          filled: false,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 10,
-          ),
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = widget.theme;
-    final accent = _statusColor(theme);
-
-    // Same as HostDevToolSheet: iOS 26 draws a glass sheet background, so
-    // an opaque fill renders as a black panel there.
-    final isIOS26 =
-        Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
-    final minHeight = MediaQuery.of(context).size.height * 0.5;
-    // Native sheets have no Material ancestor; TextField asserts without
-    // one, which left the sheet blank.
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        color: !isIOS26 ? theme.background : null,
-        constraints: BoxConstraints(minHeight: minHeight),
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Push notifications',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: theme.foreground,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Register this device, copy its tokens, and send a test push by Go push token.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: theme.mutedForeground,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.controller.dismiss(),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: theme.secondary,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: theme.border, width: 1),
-                        ),
-                        child: Icon(
-                          CupertinoIcons.xmark_1,
-                          size: 16,
-                          color: theme.foreground,
-                        ),
-                      ),
-                    ),
-                  ],
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text(
+                'PUSH NOTIFICATION',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  color: theme.mutedForeground,
                 ),
-                const SizedBox(height: 16),
-                // ── Permission status ──
-                _card(theme, [
-                  Row(
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.secondary,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 58),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
                     children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(5),
+                      Expanded(
+                        child: Text(
+                          'Push Notification',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: theme.foreground,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        _statusLabel,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: theme.foreground,
-                        ),
+                      Switch(
+                        value: _enabled,
+                        onChanged: _enabled ? null : _onToggleEnabled,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _statusHint,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: theme.mutedForeground,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _primaryButton(
-                    theme,
-                    'Request permission',
-                    _requestPermission,
-                  ),
-                ]),
-                const SizedBox(height: 14),
-
-                // ── This device ──
-                _card(theme, [
-                  _cardHeader(theme, 'THIS DEVICE'),
-                  const SizedBox(height: 12),
-                  _tokenRow(
-                    theme,
-                    'Go push token',
-                    _goToken ?? 'Not registered yet',
-                    monospace: true,
-                  ),
-                  const SizedBox(height: 8),
-                  _tokenRow(
-                    theme,
-                    'FCM token',
-                    _fcmTokenLabel,
-                    monospace: true,
-                  ),
-                  const SizedBox(height: 14),
-                  _secondaryButton(theme, 'Copy Go push token', _copyGoToken),
-                  const SizedBox(height: 8),
-                  _secondaryButton(
-                    theme,
-                    'Copy Firebase push token',
-                    _copyToken,
-                  ),
-                ]),
-                const SizedBox(height: 14),
-
-                // ── Send test push ──
-                _card(theme, [
-                  _cardHeader(theme, 'SEND TEST PUSH'),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Paste any device\'s Go push token and queue a push to it.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: theme.mutedForeground,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _textField(
-                    theme,
-                    _targetTokenController,
-                    'Paste a Go push token',
-                  ),
-                  const SizedBox(height: 8),
-                  _textField(theme, _titleController, 'Title'),
-                  const SizedBox(height: 8),
-                  _textField(theme, _bodyController, 'Body'),
-                  const SizedBox(height: 12),
-                  _primaryButton(theme, 'Send push', _sendTestPush),
-                ]),
-                const SizedBox(height: 14),
-
-                // ── How it works ──
-                _card(theme, [
-                  _cardHeader(theme, 'HOW IT WORKS'),
-                  const SizedBox(height: 10),
-                  Text(
-                    '• Granting permission registers this device in Firestore (push_devices) under a random Go push token, with its FCM token and device details.\n'
-                    '• Sending queues a push_commands document; the sender in functions/ resolves the Go token and delivers via FCM.\n'
-                    '• The same send works over HTTP: POST /sendPushApi with {goPushToken, title, body}.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: theme.mutedForeground,
-                    ),
-                  ),
-                ]),
-              ],
+                ),
+              ),
             ),
-          ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _checkingPermission
+                        ? 'Checking push notification permission…'
+                        : (_isPermissionDenied
+                              ? 'Push Notification permission is denied. Toggle on to open device settings and enable notifications.'
+                              : (_isPermissionGranted
+                                    ? 'Push notifications are enabled. To turn them off, update your device notification settings.'
+                                    : 'Toggle on above to request Push Notification permission for DartNative Go.')),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.mutedForeground,
+                    ),
+                  ),
+                  if (_statusMessage != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _statusMessage!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: theme.foreground,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: Button(
+                title: 'Copy Push Token',
+                variant: ButtonVariant.prominentGlass,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: _copyGoPushToken,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: Button(
+                title: 'Send Push Notification (Coming soon)',
+                variant: ButtonVariant.glass,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                onPressed: null,
+              ),
+            ),
+            if (_logs.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  'LOGS',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
+                    color: theme.mutedForeground,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: theme.secondary,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < _logs.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      Text(
+                        _logs[i],
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.mutedForeground,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
   }
-}
-
-int _majorVersion(String version) {
-  final match = RegExp(r'(\d+)').firstMatch(version);
-  if (match == null) return 0;
-  return int.tryParse(match.group(1)!) ?? 0;
 }

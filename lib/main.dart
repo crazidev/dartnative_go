@@ -10,8 +10,11 @@ import 'package:dngo_api/host_api.dart';
 import 'package:firestore_kit/firestore_kit.dart';
 import 'package:riverpod_kit/riverpod_kit.dart';
 
+import 'package:dngo_ui/dngo_ui.dart'
+    hide PushDeviceRegistrar, PushDeviceRegistration;
+
 import 'src/app_shell.dart';
-import 'package:dngo_ui/dngo_ui.dart';
+import 'src/push/push_device_registration.dart';
 import 'src/runner/ast_guest_runner.dart';
 import 'src/theme/theme_providers.dart';
 

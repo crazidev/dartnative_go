@@ -299,6 +299,7 @@ class _HostLauncherState extends State<HostLauncher>
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,
+      backgroundColor: resolveHostUiTheme(_theme, context).background,
       builder: (ctx, controller) => HostDevToolSheet(
         controller: controller,
         appName: forProject ? project.appName : _appName,

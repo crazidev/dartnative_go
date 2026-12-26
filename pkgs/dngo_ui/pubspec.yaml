@@ -20,10 +20,7 @@ dependencies:
   # The generated theme persists its appearance via `ThemeStorage`.
   dartnative_shared_preferences: ^1.0.0
   dartnative_firebase: ^1.0.0
-  # Pure-Dart Cloud Firestore client used for push-device registration.
-  firestore_kit:
-    hosted: https://dartpub.dev
-    version: ^0.2.1
+  dartnative_permissions: ^1.0.0
 
 dev_dependencies:
   lints: ^6.0.0
