@@ -45,9 +45,9 @@ bool _isWildcardTypeName(String n) => isTopTypeName(n);
 /// function/record types (where the concrete `isSubtypeOf` implementations do
 /// not know about each other).
 bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
-  if (_isWildcardTypeName(sub.name) || _isWildcardTypeName(sup.name)) {
-    return true;
-  }
+  if (sub.name == 'Never') return true;
+  if (_isWildcardTypeName(sup.name)) return true;
+  if (_isWildcardTypeName(sub.name)) return sub.name == 'dynamic';
   // ghissues23: a field written `T?` admits `Null` and what `T` admits; a
   // nullable type is a subtype of a non-nullable one only through a top type.
   if (sup is NullableRuntimeType) {
@@ -67,6 +67,7 @@ bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
 /// `Object?`) on the left side (`sub`) is NOT a wildcard: `int Function(bool)`
 /// is not a subtype of `int Function(Object)` or `int Function(dynamic)`.
 bool _functionParamCompatible(RuntimeType sub, RuntimeType sup) {
+  if (sub.name == 'Never') return true;
   if (_isWildcardTypeName(sup.name)) return true;
   if (_isWildcardTypeName(sub.name)) return false;
   if (sup is NullableRuntimeType) {
