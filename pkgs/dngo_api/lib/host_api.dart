@@ -29,6 +29,7 @@ export 'features.dart';
 const Set<String> kDartGoHostApiUris = {
   'package:dngo_api/host_api.dart',
   'package:dngo_api/dngo_api.dart',
+  'package:dngo/host_api.dart',
   'package:dartnative_go/host_api.dart',
 };
 
@@ -82,6 +83,38 @@ class DartGoProject {
 
   @override
   int get hashCode => Object.hash(url, appName, iconBase64);
+}
+
+/// Result of registering this device's FCM token under its Go push token.
+class DartGoPushRegistration {
+  /// The device's Go push token (`dgo_…`), also the Firestore doc id.
+  final String goPushToken;
+
+  /// Whether this registration minted the token (first time on device).
+  final bool isNewToken;
+
+  /// Whether Firestore acknowledged the write (false when queued offline).
+  final bool synced;
+
+  const DartGoPushRegistration({
+    required this.goPushToken,
+    required this.isNewToken,
+    required this.synced,
+  });
+
+  Map<String, Object?> toJson() => {
+    'goPushToken': goPushToken,
+    'isNewToken': isNewToken,
+    'synced': synced,
+  };
+
+  factory DartGoPushRegistration.fromJson(Map<String, Object?> json) {
+    return DartGoPushRegistration(
+      goPushToken: json['goPushToken'] as String? ?? '',
+      isNewToken: json['isNewToken'] as bool? ?? false,
+      synced: json['synced'] as bool? ?? false,
+    );
+  }
 }
 
 /// What the shell must implement for [DartGoHost].
@@ -240,6 +273,38 @@ abstract class DartGoHostBinding {
 
   /// Enables or disables shake-to-open DevTools.
   Future<void> setShakeToShowDevtoolsEnabled(bool enabled);
+
+  /// Persisted push notification permission flag, or null if never recorded.
+  Future<bool?> loadPushPermissionGranted();
+
+  /// Persisted Go push token (`dgo_…`), or null before first registration.
+  Future<String?> loadGoPushToken();
+
+  /// Registers [fcmToken] under this device's Go push token in Firestore.
+  Future<DartGoPushRegistration> registerPushDevice({
+    required String fcmToken,
+    required bool permissionGranted,
+  });
+
+  /// Re-uploads the last seen FCM token under the existing Go push token.
+  Future<DartGoPushRegistration?> resyncPushDevice();
+
+  /// Queues a test push command for [goPushToken] and returns the command id.
+  Future<String> queuePushCommand({
+    required String goPushToken,
+    required String title,
+    required String body,
+  });
+
+  /// Records an explicit screen view for host telemetry.
+  void trackScreenView(String screenName, {String? previousScreen});
+
+  /// Tracks a custom analytics event for host telemetry.
+  void trackEvent(String name, {Map<String, dynamic>? properties});
+
+  /// Records and flushes a fatal test crash to Telling before triggering a
+  /// native Crashlytics crash.
+  Future<void> recordTestFatalCrash({String? reason});
 
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
@@ -421,6 +486,44 @@ class DartGoHost {
 
   static Future<void> setShakeToShowDevtoolsEnabled(bool enabled) =>
       _api.setShakeToShowDevtoolsEnabled(enabled);
+
+  static Future<bool?> loadPushPermissionGranted() =>
+      _api.loadPushPermissionGranted();
+
+  static Future<String?> loadGoPushToken() => _api.loadGoPushToken();
+
+  static Future<DartGoPushRegistration> registerPushDevice({
+    required String fcmToken,
+    required bool permissionGranted,
+  }) => _api.registerPushDevice(
+    fcmToken: fcmToken,
+    permissionGranted: permissionGranted,
+  );
+
+  static Future<DartGoPushRegistration?> resyncPushDevice() =>
+      _api.resyncPushDevice();
+
+  static Future<String> queuePushCommand({
+    required String goPushToken,
+    required String title,
+    required String body,
+  }) => _api.queuePushCommand(
+    goPushToken: goPushToken,
+    title: title,
+    body: body,
+  );
+
+  static void trackScreenView(String screenName, {String? previousScreen}) {
+    _binding?.trackScreenView(screenName, previousScreen: previousScreen);
+  }
+
+  static void trackEvent(String name, {Map<String, dynamic>? properties}) {
+    _binding?.trackEvent(name, properties: properties);
+  }
+
+  static Future<void> recordTestFatalCrash({String? reason}) async {
+    await _binding?.recordTestFatalCrash(reason: reason);
+  }
 
   static void addListener(void Function() listener) =>
       _api.addListener(listener);

@@ -165,7 +165,7 @@ final Map<String, SupportedPlugin> kSupportedPluginsByName = {
 /// Packages that make up the DartNative Go runtime/host itself. They may carry
 /// native shell code, but they are not guest plugins and must never be
 /// reported as "unsupported native plugins".
-const kRuntimePackages = {'dartnative_go'};
+const kRuntimePackages = {'dngo', 'dartnative_go'};
 
 /// Returns whether [packageName] looks like a native DartNative plugin.
 bool isNativePlugin(String packageName) {

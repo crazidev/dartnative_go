@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/client/http_client.dart';
-import 'package:dartnative_go/src/client/network_scanner.dart';
-import 'package:dartnative_go/src/client/project_model.dart';
-import 'package:dartnative_go/src/client/storage_interface.dart';
+import 'package:dngo/src/client/http_client.dart';
+import 'package:dngo/src/client/network_scanner.dart';
+import 'package:dngo/src/client/project_model.dart';
+import 'package:dngo/src/client/storage_interface.dart';
 import 'package:test/test.dart';
 
 class _CountingProjectStorage extends InMemoryProjectStorage {

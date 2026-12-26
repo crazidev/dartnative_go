@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
 import 'package:test/test.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
 

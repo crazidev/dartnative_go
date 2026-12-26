@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/packaging/safe_ast_converter.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/safe_ast_converter.dart';
 import 'package:test/test.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 

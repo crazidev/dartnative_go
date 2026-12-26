@@ -8,9 +8,9 @@ library;
 
 import 'package:dartnative/dartnative.dart';
 // ignore: implementation_imports
-import 'package:dartnative_go/src/client/error_display_storage.dart';
+import 'package:dngo/src/client/error_display_storage.dart';
 // ignore: implementation_imports
-import 'package:dartnative_go/src/preview/preview_route.dart';
+import 'package:dngo/src/preview/preview_route.dart';
 import 'package:test/test.dart';
 
 void main() {

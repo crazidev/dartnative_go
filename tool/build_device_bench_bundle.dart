@@ -11,7 +11,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
 
 Future<void> main() async {
   final benchDir = Directory('benchmarks/interpreter');

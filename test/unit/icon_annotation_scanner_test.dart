@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/diagnostics/icon_annotation_scanner.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/packaging/safe_ast_converter.dart';
+import 'package:dngo/src/cli/diagnostics/icon_annotation_scanner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/safe_ast_converter.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -162,11 +162,11 @@ class Plain {}
       final sources = iconFontAnnotationSources();
       expect(sources.keys.toSet(), equals(kIconFontAnnotationUris));
       expect(
-        sources['package:dartnative_go/server.dart'],
+        sources['package:dngo/server.dart'],
         contains("export 'src/server/icon_font_annotation.dart'"),
       );
       final annotation =
-          sources['package:dartnative_go/src/server/icon_font_annotation.dart']!;
+          sources['package:dngo/src/server/icon_font_annotation.dart']!;
       expect(annotation, contains('class IconFont'));
       expect(annotation, contains('final String family'));
     });
@@ -176,7 +176,7 @@ class Plain {}
       expect(sources, isNotEmpty);
       final root = Directory.current;
       for (final uri in kIconFontAnnotationUris) {
-        final rel = uri.replaceFirst('package:dartnative_go/', 'lib/');
+        final rel = uri.replaceFirst('package:dngo/', 'lib/');
         final onDisk = await File('${root.path}/$rel').readAsString();
         expect(
           sources[uri],

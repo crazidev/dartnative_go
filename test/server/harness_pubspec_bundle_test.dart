@@ -10,8 +10,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/cli/diagnostics/pubspec_validator.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
 
 import '../test_lab/fake_server.dart';

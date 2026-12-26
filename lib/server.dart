@@ -6,7 +6,7 @@
 ///
 /// ## Quick start (guest code)
 /// ```dart
-/// import 'package:dartnative_go/server.dart';
+/// import 'package:dngo/server.dart';
 ///
 /// @Server(id: 'profile_card')
 /// class ProfileCard extends StatelessWidget {

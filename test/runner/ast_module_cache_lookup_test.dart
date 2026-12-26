@@ -12,10 +12,10 @@ library;
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/runner/ast_bundle_codec.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/runner/ast_bundle_codec.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/runner/native_bottomsheet_manager.dart';
 import 'package:test/test.dart';
 import 'package:tom_d4rt_ast/runtime.dart' as ast;
 

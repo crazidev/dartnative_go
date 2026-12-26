@@ -31,6 +31,8 @@
 //   • dartnative_url_launcher
 //   • dartnative_video_player
 
+// ignore_for_file: type=lint
+
 import 'dart:io' show Platform;
 
 import 'package:dartnative/dartnative.dart';

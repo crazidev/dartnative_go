@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/client/remote_notification_storage.dart';
+import 'package:dngo/src/client/remote_notification_storage.dart';
 import 'package:test/test.dart';
 
 void main() {

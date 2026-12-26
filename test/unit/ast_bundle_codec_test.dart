@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/runner/ast_bundle_codec.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/runner/ast_bundle_codec.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
 
 void main() {

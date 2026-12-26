@@ -121,7 +121,7 @@ env:
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The DartNative release this app is built with (`pubspec.lock` and
   # `dn_plugins.lock` record 1.10.1).
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
   MARKETING_VERSION: ${{ inputs.marketing_version }}
   # Matches `dartnative.compileSdkVersion` and `dartnative.ndkVersion` in the
@@ -332,6 +332,21 @@ jobs:
               ;;
           esac
           dn --version
+
+      - name: Write google-services.json
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON is not set; push notifications will not work in this build."
+          else
+            mkdir -p "$(dirname android/app/google-services.json)"
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > android/app/google-services.json ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > android/app/google-services.json ;;
+            esac
+          fi
 
       # Compiled into the app. Without it a build still succeeds but shows the
       # license screen on device, so non-PR builds refuse to continue. Fork PRs

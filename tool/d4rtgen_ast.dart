@@ -423,12 +423,12 @@ void _patchNativeBottomsheetBridges(File file) {
   if (!content.contains("as \$flutter_widgets;")) {
     content = content.replaceFirst(
       "import 'package:native_bottomsheet/",
-      "import 'package:dartnative/dartnative.dart' as \$flutter_widgets;\nimport 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart' as \$bottomsheet_mgr;\nimport 'package:native_bottomsheet/",
+      "import 'package:dartnative/dartnative.dart' as \$flutter_widgets;\nimport 'package:dngo/src/runner/native_bottomsheet_manager.dart' as \$bottomsheet_mgr;\nimport 'package:native_bottomsheet/",
     );
   } else if (!content.contains("as \$bottomsheet_mgr;")) {
     content = content.replaceFirst(
       "import 'package:native_bottomsheet/",
-      "import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart' as \$bottomsheet_mgr;\nimport 'package:native_bottomsheet/",
+      "import 'package:dngo/src/runner/native_bottomsheet_manager.dart' as \$bottomsheet_mgr;\nimport 'package:native_bottomsheet/",
     );
   }
   content = content.replaceAll(

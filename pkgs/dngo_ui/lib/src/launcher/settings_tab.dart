@@ -2,13 +2,15 @@ import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
 
 import '../devtool/agentic_control_section.dart';
-import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
+import 'host_select_field.dart';
+import 'push_notification_page.dart';
 
 /// Settings tab for [HostLauncher].
 ///
-/// Groups Appearance, background keep-alive, shake-to-show DevTools, and
-/// About into elevated cards. Agentic remote control (screenshot, agent
+/// Groups Appearance, a GENERAL card (keep-awake, shake-to-show DevTools,
+/// push notifications), and About into elevated cards. Push opens a
+/// native bottom sheet. Agentic remote control (screenshot, agent
 /// banner, notify, logs) is included only while
 /// [DartGoHost.agenticRemoteControlAvailable] is true.
 ///
@@ -99,6 +101,7 @@ class HostSettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.theme;
+
     final isLocation = _isLocationSelected;
     final selectedKeepAliveValue = isLocation
         ? 'Background location'
@@ -120,11 +123,7 @@ class HostSettingsTab extends StatelessWidget {
               children: [
                 for (var i = 0; i < themeLabels.length; i++) ...[
                   if (i > 0)
-                    Divider(
-                      color: theme.border,
-                      height: 1,
-                      thickness: 1,
-                    ),
+                    Divider(color: theme.border, height: 1, thickness: 1),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => onSelectTheme(i),
@@ -135,10 +134,7 @@ class HostSettingsTab extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          _iconTile(
-                            icon: themeIcons[i],
-                            theme: theme,
-                          ),
+                          _iconTile(icon: themeIcons[i], theme: theme),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
@@ -173,7 +169,7 @@ class HostSettingsTab extends StatelessWidget {
 
           // Keep-alive stays available on its own. Screenshot, agent banner,
           // notify, and log sharing stay behind the agentic-control flag.
-          if (DartGoHost.agenticRemoteControlAvailable)
+          if (DartGoHost.agenticRemoteControlAvailable) ...[
             AgenticControlSection(
               theme: theme,
               enabled: agenticRemoteControl,
@@ -214,138 +210,145 @@ class HostSettingsTab extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Transform.translate(
-                    offset: const Offset(12, 0),
-                    child: DropdownButton<String>(
-                      value: selectedKeepAliveValue,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: theme.foreground,
+                  HostSelectField<String>(
+                    theme: theme,
+                    title: 'Keep Awake',
+                    value: selectedKeepAliveValue,
+                    options: const [
+                      HostSelectOption(value: 'Silent audio', label: 'Sound'),
+                      HostSelectOption(
+                        value: 'Background location',
+                        label: 'Location',
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Silent audio',
-                          child: Text('Sound'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Background location',
-                          child: Text('Location'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) onSelectKeepAliveMode(v);
-                      },
-                    ),
+                    ],
+                    onChanged: (v) => onSelectKeepAliveMode(v),
                   ),
                 ],
               ),
-            )
-          else ...[
-            _sectionHeader('BACKGROUND', theme),
-            const SizedBox(height: 8),
-            DevToolContainers(
-              theme: theme,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Keep in background',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: theme.foreground,
-                      ),
-                    ),
-                    _infoButton(
-                      theme: theme,
-                      size: 16,
-                      onTap: () => _showInfo(
-                        context,
-                        'Keep in background',
-                        'Choose how DartNative Go stays awake when '
-                            'backgrounded:\n\n'
-                            '• Off: The system may suspend the app.\n\n'
-                            '• Sound: Loops an inaudible silent audio track '
-                            'that mixes cleanly with your music and podcasts. '
-                            'Minimal battery impact.\n\n'
-                            '• Location: Uses background location updates to '
-                            'keep the socket alive (iOS only). Requires '
-                            'Always Location permission.',
-                      ),
-                    ),
-                    const Spacer(),
-                    Transform.translate(
-                      offset: const Offset(12, 0),
-                      child: DropdownButton<String>(
-                        value: _standaloneKeepAliveValue,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: theme.foreground,
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'Off',
-                            child: Text('Off'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Silent audio',
-                            child: Text('Sound'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'Background location',
-                            child: Text('Location'),
-                          ),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) onSelectKeepAliveMode(v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ),
+            const SizedBox(height: 24),
           ],
 
-          const SizedBox(height: 24),
-
-          // ── DEVTOOLS ──────────────────────────────────────────────────────
-          _sectionHeader('DEVTOOLS', theme),
+          // ── GENERAL ───────────────────────────────────────────────────────
+          // Grouped device settings: keep-awake (standalone builds only —
+          // agentic mode carries it as the AgenticControlSection topChild),
+          // shake-to-show DevTools, and push notifications. Each row opens a
+          // dedicated full screen instead of an inline info dialog.
+          _sectionHeader('GENERAL', theme),
           const SizedBox(height: 8),
-          DevToolContainers(
+          _cardContainer(
             theme: theme,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'Shake to Show DevTools',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: theme.foreground,
+            child: Column(
+              children: [
+                if (!DartGoHost.agenticRemoteControlAvailable) ...[
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        PageRoute(
+                          builder: (_) => KeepAwakeSettingsPage(
+                            theme: theme,
+                            initialValue: _standaloneKeepAliveValue,
+                            onSelectKeepAliveMode: onSelectKeepAliveMode,
+                          ),
+                        ),
+                      );
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 58),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Keep Awake',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color: theme.foreground,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _standaloneKeepAliveLabel,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: theme.mutedForeground,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 17,
+                              color: theme.mutedForeground,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  _infoButton(
-                    theme: theme,
-                    size: 16,
-                    onTap: () => _showInfo(
-                      context,
-                      'Shake to Show DevTools',
-                      'Shake your phone while a project is open to open '
-                          'the DevTools sheet — even when the floating '
-                          'DevTools pill is hidden.',
-                    ),
-                  ),
-                  const Spacer(),
-                  Switch(
-                    value: shakeToShowDevtools,
-                    onChanged: (v) => onToggleShakeToShowDevtools(v),
-                  ),
+                  Divider(color: theme.border, height: 1, thickness: 1),
                 ],
-              ),
-            ],
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      PageRoute(
+                        builder: (_) => ShakeDevToolsSettingsPage(
+                          theme: theme,
+                          initialEnabled: shakeToShowDevtools,
+                          onToggleShakeToShowDevtools:
+                              onToggleShakeToShowDevtools,
+                        ),
+                      ),
+                    );
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 58),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Shake to Show DevTools',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: theme.foreground,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            shakeToShowDevtools ? 'On' : 'Off',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.mutedForeground,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 17,
+                            color: theme.mutedForeground,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Divider(color: theme.border, height: 1, thickness: 1),
+                PushNotificationSettingsEntry(theme: theme),
+              ],
+            ),
           ),
 
           const SizedBox(height: 24),
@@ -353,42 +356,64 @@ class HostSettingsTab extends StatelessWidget {
           // ── ABOUT ─────────────────────────────────────────────────────────
           _sectionHeader('ABOUT', theme),
           const SizedBox(height: 8),
-          DevToolContainers(
+          _cardContainer(
             theme: theme,
-            children: [
-              for (var i = 0; i < statLabels.length; i++)
-                SizedBox(
-                  height: 28,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          statLabels[i],
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: theme.foreground,
+            child: Column(
+              children: [
+                for (var i = 0; i < statLabels.length; i++) ...[
+                  if (i > 0)
+                    Divider(color: theme.border, height: 1, thickness: 1),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 58),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              statLabels[i],
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: theme.foreground,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Text(
+                            statValues[i],
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.mutedForeground,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        statValues[i],
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-            ],
+                ],
+              ],
+            ),
           ),
 
           const SizedBox(height: 28),
         ],
       ),
     );
+  }
+
+  String get _standaloneKeepAliveLabel {
+    switch (_standaloneKeepAliveValue) {
+      case 'Silent audio':
+        return 'Sound';
+      case 'Background location':
+        return 'Location';
+      default:
+        return 'Off';
+    }
   }
 
   Widget _sectionHeader(String title, HostUiThemeData theme) {
@@ -419,20 +444,11 @@ class HostSettingsTab extends StatelessWidget {
     );
   }
 
-  Widget _iconTile({
-    required IconData icon,
-    required HostUiThemeData theme,
-  }) {
+  Widget _iconTile({required IconData icon, required HostUiThemeData theme}) {
     return SizedBox(
       width: 34,
       height: 34,
-      child: Center(
-        child: Icon(
-          icon,
-          size: 25,
-          color: theme.foreground,
-        ),
-      ),
+      child: Center(child: Icon(icon, size: 25, color: theme.foreground)),
     );
   }
 
@@ -450,6 +466,271 @@ class HostSettingsTab extends StatelessWidget {
           CupertinoIcons.info_circle,
           size: size,
           color: theme.mutedForeground,
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-screen Keep Awake settings using the same group switcher pattern as
+/// Appearance, with background mode details below.
+class KeepAwakeSettingsPage extends StatefulWidget {
+  final HostUiThemeData theme;
+  final String initialValue;
+  final Function onSelectKeepAliveMode;
+
+  const KeepAwakeSettingsPage({
+    super.key,
+    required this.theme,
+    required this.initialValue,
+    required this.onSelectKeepAliveMode,
+  });
+
+  @override
+  State<KeepAwakeSettingsPage> createState() => _KeepAwakeSettingsPageState();
+}
+
+class _KeepAwakeSettingsPageState extends State<KeepAwakeSettingsPage> {
+  static const List<String> _modeValues = [
+    'Off',
+    'Silent audio',
+    'Background location',
+  ];
+
+  static const List<String> _modeLabels = ['Off', 'Sound', 'Location'];
+
+  static const List<String> _modeDescriptions = [
+    'The system may suspend the app when backgrounded.',
+    'Loops an inaudible silent audio track that mixes cleanly with your music and podcasts. Minimal battery impact.',
+    'Uses background location updates to keep the socket alive (iOS only). Requires Always Location permission.',
+  ];
+
+  late String _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialValue;
+  }
+
+  void _select(String value) {
+    if (_selected == value) return;
+    setState(() => _selected = value);
+    widget.onSelectKeepAliveMode(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    return Scaffold(
+      backgroundColor: theme.background,
+      appBar: AppBar(
+        title: Text(
+          'Keep Awake',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: theme.foreground,
+          ),
+        ),
+        backgroundColor: theme.background,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text(
+                'BACKGROUND MODE',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  color: theme.mutedForeground,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.secondary,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < _modeValues.length; i++) ...[
+                    if (i > 0)
+                      Divider(color: theme.border, height: 1, thickness: 1),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _select(_modeValues[i]),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 58),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _modeLabels[i],
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: theme.foreground,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                _selected == _modeValues[i]
+                                    ? CupertinoIcons.checkmark_circle_fill
+                                    : CupertinoIcons.circle,
+                                size: 21,
+                                color: _selected == _modeValues[i]
+                                    ? theme.foreground
+                                    : theme.mutedForeground.withOpacity(0.45),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Choose how DartNative Go stays awake when backgrounded:',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.mutedForeground,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < _modeValues.length; i++) ...[
+                    Text(
+                      '• ${_modeLabels[i]}: ${_modeDescriptions[i]}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: theme.mutedForeground,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-screen Shake to Show DevTools settings page replacing the inline info
+/// dialog.
+class ShakeDevToolsSettingsPage extends StatefulWidget {
+  final HostUiThemeData theme;
+  final bool initialEnabled;
+  final Function onToggleShakeToShowDevtools;
+
+  const ShakeDevToolsSettingsPage({
+    super.key,
+    required this.theme,
+    required this.initialEnabled,
+    required this.onToggleShakeToShowDevtools,
+  });
+
+  @override
+  State<ShakeDevToolsSettingsPage> createState() =>
+      _ShakeDevToolsSettingsPageState();
+}
+
+class _ShakeDevToolsSettingsPageState extends State<ShakeDevToolsSettingsPage> {
+  late bool _enabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = widget.initialEnabled;
+  }
+
+  void _toggle(bool value) {
+    setState(() => _enabled = value);
+    widget.onToggleShakeToShowDevtools(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    return Scaffold(
+      backgroundColor: theme.background,
+      appBar: AppBar(
+        title: Text(
+          'Shake to Show DevTools',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: theme.foreground,
+          ),
+        ),
+        backgroundColor: theme.background,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: theme.secondary,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 58),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Shake to Show DevTools',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: theme.foreground,
+                          ),
+                        ),
+                      ),
+                      Switch(value: _enabled, onChanged: _toggle),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Shake your phone while a project is open to open the DevTools sheet — even when the floating DevTools pill is hidden.',
+                style: TextStyle(fontSize: 13, color: theme.mutedForeground),
+              ),
+            ),
+          ],
         ),
       ),
     );

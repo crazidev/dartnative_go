@@ -1,0 +1,25 @@
+# DartNative code push. Written by `dn release`; keep it in version control
+# and do not change app_id: it is how your installed apps recognise
+# themselves when they ask whether a fix is waiting.
+#
+# Every build of the app carries this whole file. Each platform reads only
+# the lines that start with its own name, and each platform's release
+# rewrites only those lines:
+#   *_answer_url      where that release reads the small file that says
+#                     whether a fix is waiting, an address of its own
+#   *_manifest_token  that release's name at the update service
+#   *_api_url         the update service the fix bytes come from, handed
+#                     out only against the app's own daily licence pass
+#   *_release_version the release a build of that platform is
+# base_url, auto_update and report_events are read by the updater built
+# into android apps: an address on the phone itself, answered by the app
+# while an update check runs; no checks of its own at startup; and no
+# reports sent to that address, which the app does not answer for them.
+app_id: e561df572240adfaf392dc1176286e11
+base_url: http://127.0.0.1:33291
+auto_update: false
+report_events: false
+ios_answer_url: https://cdn.dartpub.dev/cp/75365476e8402eda96a9e5a7ab08b25a
+ios_manifest_token: 75365476e8402eda96a9e5a7ab08b25a
+ios_api_url: https://api.dartpub.dev/v1/code-push
+ios_release_version: 1.0.0+1

@@ -8,7 +8,7 @@ import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 
 import 'package:dartnative/dartnative.dart' as $flutter_widgets;
-import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart'
+import 'package:dngo/src/runner/native_bottomsheet_manager.dart'
     as $bottomsheet_mgr;
 import 'package:native_bottomsheet/native_bottomsheet.dart'
     as $native_bottomsheet_1;

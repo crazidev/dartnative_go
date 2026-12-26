@@ -1,6 +1,8 @@
 import 'package:dngo_api/host_api.dart';
 
 import '../client/project_model.dart' as host;
+import '../push/push_device_registration.dart';
+import '../telemetry/telemetry_service.dart';
 
 /// Adapts shell callbacks to [DartGoHostBinding].
 ///
@@ -53,7 +55,12 @@ class ShellHostBinding implements DartGoHostBinding {
     required this.writeDevtoolVisible,
     required this.readShakeToShowDevtools,
     required this.writeShakeToShowDevtools,
-  });
+    PushDeviceRegistrar? pushRegistrar,
+  }) : _pushRegistrar =
+           pushRegistrar ??
+           PushDeviceRegistrar(appVersion: DartGoHost.runtimeVersion);
+
+  final PushDeviceRegistrar _pushRegistrar;
 
   final List<host.DartGoProject> Function() readProjects;
   final List<host.DartGoProject> Function() readRecentProjects;
@@ -322,6 +329,53 @@ class ShellHostBinding implements DartGoHostBinding {
   Future<void> setShakeToShowDevtoolsEnabled(bool enabled) async {
     await writeShakeToShowDevtools(enabled);
     notify();
+  }
+
+  @override
+  Future<bool?> loadPushPermissionGranted() =>
+      PushDeviceRegistrar.loadPermissionGranted();
+
+  @override
+  Future<String?> loadGoPushToken() => PushDeviceRegistrar.loadGoPushToken();
+
+  @override
+  Future<DartGoPushRegistration> registerPushDevice({
+    required String fcmToken,
+    required bool permissionGranted,
+  }) => _pushRegistrar.register(
+    fcmToken: fcmToken,
+    permissionGranted: permissionGranted,
+  );
+
+  @override
+  Future<DartGoPushRegistration?> resyncPushDevice() => _pushRegistrar.resync();
+
+  @override
+  Future<String> queuePushCommand({
+    required String goPushToken,
+    required String title,
+    required String body,
+  }) => _pushRegistrar.queuePushCommand(
+    goPushToken: goPushToken,
+    title: title,
+    body: body,
+  );
+
+  @override
+  void trackScreenView(String screenName, {String? previousScreen}) {
+    TelemetryService.trackScreenView(screenName, previousScreen: previousScreen);
+  }
+
+  @override
+  void trackEvent(String name, {Map<String, dynamic>? properties}) {
+    TelemetryService.trackEvent(name, properties: properties);
+  }
+
+  @override
+  Future<void> recordTestFatalCrash({String? reason}) {
+    return TelemetryService.recordTestFatalCrash(
+      reason: reason ?? 'Manual fatal crash test from Push Notification screen',
+    );
   }
 
   @override

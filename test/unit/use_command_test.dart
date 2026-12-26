@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:dartnative_go/src/cli/commands/command_line.dart';
-import 'package:dartnative_go/src/cli/commands/use_command.dart';
+import 'package:dngo/src/cli/commands/command_line.dart';
+import 'package:dngo/src/cli/commands/use_command.dart';
 import 'package:test/test.dart';
 
 List<int> _makeTarGz(String binaryContent) {

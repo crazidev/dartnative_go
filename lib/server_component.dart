@@ -1,7 +1,7 @@
 /// Host `ServerComponentView` for guest code.
 ///
 /// ```dart
-/// import 'package:dartnative_go/server_component.dart';
+/// import 'package:dngo/server_component.dart';
 ///
 /// ServerComponentView(
 ///   componentId: 'profile_card',
@@ -9,7 +9,7 @@
 /// )
 /// ```
 ///
-/// Unlike `package:dartnative_go/server.dart` (the dependency-free
+/// Unlike `package:dngo/server.dart` (the dependency-free
 /// annotation, which the bundler inlines), this library exposes the real
 /// host widget and is therefore NEVER bundled: its URI is listed in the
 /// bundler's bridged libraries, so guest imports resolve at runtime to the

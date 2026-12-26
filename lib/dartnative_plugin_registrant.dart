@@ -114,6 +114,7 @@ abstract final class DartNativePluginRegistrant {
       'dartnative_url_launcher',
       'dartnative_video_player',
       'dartnative_webview',
+      'firestore_kit',
       'local_auth_kit',
       'native_bottomsheet',
       'quick_actions_kit',

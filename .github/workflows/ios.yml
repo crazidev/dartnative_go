@@ -105,7 +105,7 @@ env:
   # `dn_plugins.lock` record 1.10.1, and the plugin versions resolved against
   # it, so CI must not build with whatever `latest` happens to be: that
   # silently re-stamps the app with a newer SDK and can change native output.
-  DN_RELEASE: "1.10.1"
+  DN_RELEASE: "1.16.0"
   # Set by release.yml from the tag (v10.0 → 10.0). Empty on main and PRs.
   MARKETING_VERSION: ${{ inputs.marketing_version }}
 
@@ -316,6 +316,21 @@ jobs:
               ;;
           esac
           dn --version
+
+      - name: Write GoogleService-Info.plist
+        env:
+          FIREBASE_FILE_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_FILE_B64:-}" ]; then
+            echo "::warning::GOOGLE_SERVICE_INFO_PLIST is not set; push notifications will not work in this build."
+          else
+            mkdir -p "$(dirname ios/Runner/GoogleService-Info.plist)"
+            case "$FIREBASE_FILE_B64" in
+              "{"*|"<"*) printf '%s' "$FIREBASE_FILE_B64" > ios/Runner/GoogleService-Info.plist ;;  # raw JSON / plist
+              *) printf '%s' "$FIREBASE_FILE_B64" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+            esac
+          fi
 
       # The license key is compiled into the app. Without it a build still
       # succeeds but shows the license screen on device, so release builds

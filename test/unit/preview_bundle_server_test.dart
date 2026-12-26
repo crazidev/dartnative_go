@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/preview_bundle_templates.dart';
-import 'package:dartnative_go/src/cli/server/preview_bundle_server.dart';
+import 'package:dngo/src/cli/packaging/preview_bundle_templates.dart';
+import 'package:dngo/src/cli/server/preview_bundle_server.dart';
 import 'package:test/test.dart';
 
 /// Builds a minimal preview directory (no AST compile needed).
@@ -157,7 +157,10 @@ void main() {
       File('${dir.path}/index.html').writeAsStringSync('<html></html>');
       File('${dir.path}/server.mjs').writeAsStringSync(kPreviewServerMjs);
 
-      final port = 4399;
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = probe.port;
+      await probe.close();
+
       final process = await Process.start(
         node,
         ['server.mjs'],
@@ -167,13 +170,16 @@ void main() {
           'HOST': '127.0.0.1',
         },
       );
-      final nodeErrors = StringBuffer();
-      process.stderr.listen((data) => nodeErrors.write(data));
+      final nodeOutput = StringBuffer();
+      process.stdout.transform(utf8.decoder).listen(nodeOutput.write);
+      process.stderr.transform(utf8.decoder).listen(nodeOutput.write);
+      int? exitedCode;
+      process.exitCode.then((code) => exitedCode = code);
       try {
-        // Wait for the listener.
+        // Wait for the listener (up to 15s under parallel CI load).
         final client = HttpClient();
         var ready = false;
-        for (var i = 0; i < 50 && !ready; i++) {
+        for (var i = 0; i < 150 && !ready && exitedCode == null; i++) {
           try {
             final req = await client.getUrl(
               Uri.parse('http://127.0.0.1:$port/health'),
@@ -188,7 +194,8 @@ void main() {
         expect(
           ready,
           isTrue,
-          reason: 'node server did not start: ${nodeErrors.toString()}',
+          reason:
+              'node server did not start (exit=$exitedCode): ${nodeOutput.toString()}',
         );
 
         Future<HttpClientResponse> get(String path) async {

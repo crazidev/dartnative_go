@@ -1,6 +1,6 @@
 import 'package:dartnative/dartnative.dart' show Text;
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/widgets/server_component_view.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/widgets/server_component_view.dart';
 import 'package:test/test.dart';
 import 'package:tom_d4rt_ast/runtime.dart' as ast;
 

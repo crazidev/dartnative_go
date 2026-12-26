@@ -1,19 +1,19 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
-import 'package:dartnative_go/src/cli/commands/build_command.dart';
-import 'package:dartnative_go/src/cli/commands/command_line.dart';
-import 'package:dartnative_go/src/cli/commands/deep_link_command.dart';
-import 'package:dartnative_go/src/cli/commands/update_command.dart';
-import 'package:dartnative_go/src/cli/commands/use_command.dart';
-import 'package:dartnative_go/src/cli/diagnostics/dart_go_version.dart';
-import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
-import 'package:dartnative_go/src/cli/server/server.dart';
-import 'package:dartnative_go/src/prebuild/config.dart';
-import 'package:dartnative_go/src/prebuild/config_init.dart';
-import 'package:dartnative_go/src/prebuild/native_generator.dart';
-import 'package:dartnative_go/src/prebuild/plugin_discovery.dart';
-import 'package:dartnative_go/src/prebuild/project_creator.dart';
+import 'package:dngo/src/cli/diagnostics/asset_detector.dart';
+import 'package:dngo/src/cli/commands/build_command.dart';
+import 'package:dngo/src/cli/commands/command_line.dart';
+import 'package:dngo/src/cli/commands/deep_link_command.dart';
+import 'package:dngo/src/cli/commands/update_command.dart';
+import 'package:dngo/src/cli/commands/use_command.dart';
+import 'package:dngo/src/cli/diagnostics/dart_go_version.dart';
+import 'package:dngo/src/cli/diagnostics/pubspec_validator.dart';
+import 'package:dngo/src/cli/server/server.dart';
+import 'package:dngo/src/prebuild/config.dart';
+import 'package:dngo/src/prebuild/config_init.dart';
+import 'package:dngo/src/prebuild/native_generator.dart';
+import 'package:dngo/src/prebuild/plugin_discovery.dart';
+import 'package:dngo/src/prebuild/project_creator.dart';
 
 Future<void> main(List<String> args) async {
   final cli = DartGoCommandLine.parse(args);

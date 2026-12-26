@@ -9,8 +9,8 @@ library;
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
 import 'package:test/test.dart';
 
 String _guest(String tag, {required String hitsInit, String extra = ''}) =>

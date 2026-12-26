@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/server/server.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/server/server.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
 
 /// Serves a pre-built annotated app from a real `DartGoServer` (ephemeral

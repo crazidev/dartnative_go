@@ -7,10 +7,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:dngo_api/host_api.dart';
 import 'package:archive/archive.dart' show GZipEncoder;
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
 import 'package:tom_d4rt_ast/runtime.dart' show AstBundle;
 
@@ -128,9 +130,9 @@ const kAstBridgedLibraries = {
   // Host `ServerComponentView` for guest code. The URI resolves at runtime
   // to the bridge registered by AstInterpreterRunner — never bundled (the
   // real file pulls in the host runner + framework, which must not leak into
-  // guest bundles). Contrast package:dartnative_go/server.dart (the
+  // guest bundles). Contrast package:dngo/server.dart (the
   // dependency-free annotation), which IS bundled via explicitSources.
-  'package:dartnative_go/server_component.dart',
+  'package:dngo/server_component.dart',
   // Host API (`DartGoHost`). Bridged so a guest UI — including
   // `pkgs/dngo_ui` under `dngo start` — calls the shell instead
   // of a bundled copy whose binding static is empty.
@@ -453,6 +455,55 @@ File? findPackageConfigFile(Directory startDir) {
   }
 }
 
+final Map<String, ({DateTime mtime, Map<String, Version> versions})>
+_packageLanguageVersionsCache = {};
+
+/// Reads each package's declared `languageVersion` from the nearest
+/// `.dart_tool/package_config.json` so [IncrementalAstBundler] parses third-party
+/// packages with their own language version rather than the host analyzer's
+/// latest language version (e.g. Dart 3.12+ rejects legacy `var` parameters in
+/// older packages like `protobuf` targeting Dart 3.7).
+Map<String, Version> resolvePackageLanguageVersions(Directory projectDir) {
+  final configFile = findPackageConfigFile(projectDir);
+  if (configFile == null) return const {};
+
+  final mtime = configFile.lastModifiedSync();
+  final cached = _packageLanguageVersionsCache[configFile.path];
+  if (cached != null && cached.mtime == mtime) {
+    return cached.versions;
+  }
+
+  final versions = <String, Version>{};
+  try {
+    final json = jsonDecode(configFile.readAsStringSync());
+    if (json is! Map<String, dynamic>) return versions;
+    final packages = json['packages'] as List<dynamic>?;
+    if (packages == null) return versions;
+
+    for (final pkg in packages) {
+      if (pkg is! Map<String, dynamic>) continue;
+      final name = pkg['name'] as String?;
+      final rawLang = pkg['languageVersion'] as String?;
+      if (name == null || name.isEmpty || rawLang == null || rawLang.isEmpty) {
+        continue;
+      }
+      final parts = rawLang.split('.');
+      if (parts.length < 2) continue;
+      final major = int.tryParse(parts[0]);
+      final minor = int.tryParse(parts[1]);
+      if (major != null && minor != null) {
+        versions[name] = Version(major, minor, 0);
+      }
+    }
+  } catch (_) {}
+
+  _packageLanguageVersionsCache[configFile.path] = (
+    mtime: mtime,
+    versions: versions,
+  );
+  return versions;
+}
+
 /// Discovers and loads source code for third-party and pure Dart packages
 /// listed in `.dart_tool/package_config.json`.
 ///
@@ -496,10 +547,10 @@ Map<String, String> resolvePackageSources(
         continue;
       }
       // Skip the server-component host package itself: guest code imports
-      // `package:dartnative_go/server.dart` for the annotation, which is
+      // `package:dngo/server.dart` for the annotation, which is
       // provided implicitly (and minimally) via [serverAnnotationSources].
       // Reading its whole lib/ here would slow every build for no benefit.
-      if (name == 'dartnative_go') {
+      if (name == 'dngo' || name == 'dartnative_go') {
         continue;
       }
       // Skip dev and analyzer tool packages
@@ -775,6 +826,7 @@ final Map<String, String> _fileSourceFingerprints = {};
 class IncrementalAstBundler {
   final Set<String> bridgedLibraries;
   final Map<String, String> explicitSources;
+  final Map<String, Version> packageLanguageVersions;
   final String? packageName;
   final String? projectRoot;
   final AstBundlerConfig config;
@@ -783,6 +835,7 @@ class IncrementalAstBundler {
   IncrementalAstBundler({
     this.bridgedLibraries = const {},
     this.explicitSources = const {},
+    this.packageLanguageVersions = const {},
     this.packageName,
     this.projectRoot,
     this.config = const AstBundlerConfig(),
@@ -873,9 +926,25 @@ class IncrementalAstBundler {
       return cached.unit;
     }
 
+    FeatureSet? featureSet;
+    if (uri.startsWith('package:')) {
+      final slash = uri.indexOf('/');
+      if (slash > 'package:'.length) {
+        final pkgName = uri.substring('package:'.length, slash);
+        final langVersion = packageLanguageVersions[pkgName];
+        if (langVersion != null) {
+          featureSet = FeatureSet.fromEnableFlags2(
+            sdkLanguageVersion: langVersion,
+            flags: const [],
+          );
+        }
+      }
+    }
+
     final parseResult = parseString(
       content: source,
       path: path ?? uri,
+      featureSet: featureSet,
       throwIfDiagnostics: false,
     );
 
@@ -1259,6 +1328,7 @@ Future<AstBuildResult> buildGuestAstBundle(
     final bundler = IncrementalAstBundler(
       bridgedLibraries: kAstBridgedLibraries,
       explicitSources: explicitSources,
+      packageLanguageVersions: resolvePackageLanguageVersions(projectDir),
       packageName: packageName,
       projectRoot: projectDir.path,
       converter: SafeAstConverter(),

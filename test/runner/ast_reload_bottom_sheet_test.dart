@@ -16,10 +16,10 @@ import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 // ignore: implementation_imports
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/interpreter/ast/ast_widget_proxies.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/native_bottomsheet_manager.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/interpreter/ast/ast_widget_proxies.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/runner/native_bottomsheet_manager.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 import 'package:test/test.dart';
 

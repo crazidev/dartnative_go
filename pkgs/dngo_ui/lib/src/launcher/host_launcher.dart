@@ -105,6 +105,7 @@ class _HostLauncherState extends State<HostLauncher>
       unawaited(_claimDevTools());
     }
     DartGoHost.addListener(_syncFromHost);
+    DartGoHost.trackScreenView('launcher_home');
     _bootstrap();
   }
 
@@ -299,6 +300,7 @@ class _HostLauncherState extends State<HostLauncher>
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,
+      backgroundColor: resolveHostUiTheme(_theme, context).background,
       builder: (ctx, controller) => HostDevToolSheet(
         controller: controller,
         appName: forProject ? project.appName : _appName,
@@ -395,6 +397,11 @@ class _HostLauncherState extends State<HostLauncher>
                     currentTab = value;
                   },
                 );
+                DartGoHost.trackScreenView(switch (value) {
+                  1 => 'launcher_plugins',
+                  2 => 'launcher_settings',
+                  _ => 'launcher_home',
+                });
               },
               items: [
                 BottomNavigationBarItem(

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartnative_go/src/runner/app_cache.dart';
-import 'package:dartnative_go/src/runner/asset_cache_controller.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/runner/app_cache.dart';
+import 'package:dngo/src/runner/asset_cache_controller.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
 
 /// A tiny asset server that supports ETag revalidation and counts requests.
