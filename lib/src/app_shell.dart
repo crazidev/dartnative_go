@@ -29,6 +29,7 @@ import 'preview/preview_route.dart';
 import 'runner/app_cache.dart';
 import 'runner/asset_cache_controller.dart';
 import 'runner/bundle_loader.dart';
+import 'runner/crashlytics_reporter.dart';
 import 'runner/guest_error_format.dart';
 import 'runner/guest_runner.dart';
 import 'runner/icon_font_manager.dart';
@@ -870,6 +871,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
     _errorStackTrace = formatted.stack;
     _guestBlankBuild = blank;
     _blankBuildNeedsRemount = needsRemount;
+    CrashlyticsReporter.recordInterpreterError(
+      error,
+      stack,
+      appName: _activeBundle?.appName,
+      serverUrl: _activeBundle?.serverUrl,
+      runtimeMode: runtimeModeFromBool(_useAst).label,
+      reason: blank ? 'Interpreter blank build error' : 'Interpreter runtime error',
+    );
     // An in-place screen can report its own recovery; a stateless one is
     // repaired by remounting, so there is no surface to wait for.
     _awaitingScreenRecovery = blank && !needsRemount;
@@ -922,6 +931,14 @@ class _DartNativeGoState extends State<DartNativeGo> {
   void _failGuestLoad(Object error, StackTrace? stack) {
     if (_guestLoadFailed) return;
     _guestLoadFailed = true;
+    CrashlyticsReporter.recordInterpreterError(
+      error,
+      stack,
+      appName: _activeBundle?.appName,
+      serverUrl: _activeBundle?.serverUrl,
+      runtimeMode: runtimeModeFromBool(_useAst).label,
+      reason: 'Interpreter guest load failure',
+    );
     final formatted = formatGuestError(error, stack);
     final summary = summarizeGuestError(formatted.message);
     _errorMessage = summary.displayMessage;

@@ -16,6 +16,7 @@ import 'package:dngo_ui/dngo_ui.dart'
 import 'src/app_shell.dart';
 import 'src/push/push_device_registration.dart';
 import 'src/runner/ast_guest_runner.dart';
+import 'src/runner/crashlytics_reporter.dart';
 import 'src/theme/theme_providers.dart';
 
 /// Re-uploads this device's FCM token to Firestore right away on app
@@ -83,6 +84,7 @@ Future<void> main(List<String> args) async {
   try {
     await Firebase.initializeApp();
     FirebaseMessaging.setup();
+    await CrashlyticsReporter.enable();
   } catch (e, st) {
     dnLog(
         '[main] Firebase init failed — continuing without Firebase: $e\n$st');
@@ -101,6 +103,11 @@ Future<void> main(List<String> args) async {
   } catch (e, st) {
     dnLog(
         '[main] Firestore persistence unavailable — writes stay in memory: $e\n$st');
+    CrashlyticsReporter.recordAppError(
+      e,
+      st,
+      reason: 'Firestore persistence init failed',
+    );
   }
   // Self-heal the push registration immediately on app open (see
   // _healPushRegistration). Unawaited so a slow/offline sync never
@@ -113,9 +120,22 @@ Future<void> main(List<String> args) async {
   final ThemePreference theme = await ThemeStorage.loadPreference();
   ThemeController.applyNativeAppearance(theme);
 
-  runApp(
-    const ProviderScope(
-      child: DartNativeGo(createRunner: AstGuestRunner.create),
-    ),
+  runZonedGuarded(
+    () {
+      runApp(
+        const ProviderScope(
+          child: DartNativeGo(createRunner: AstGuestRunner.create),
+        ),
+      );
+    },
+    (error, stack) {
+      dnLog('[main] uncaught error: $error\n$stack');
+      CrashlyticsReporter.recordAppError(
+        error,
+        stack,
+        reason: 'Uncaught preview app error',
+        fatal: true,
+      );
+    },
   );
 }
