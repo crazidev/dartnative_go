@@ -20,14 +20,14 @@ import 'package:dartnative/dartnative.dart';
 class Registry {
   static int hits = $hitsInit;
   static List<String> log = <String>[];
-  static late int lazyHits;
+  static late int lazyHits = 0;
   $extra
 
   static void record() {
     hits += 1;
     log.add('hit');
     final n = log.length;
-    print('$tag hits=\$hits entries=\$n lazy=\${lazyHits == null ? 0 : lazyHits}');
+    print('$tag hits=\$hits entries=\$n lazy=\$lazyHits');
   }
 
   static int get total => hits * 10;
