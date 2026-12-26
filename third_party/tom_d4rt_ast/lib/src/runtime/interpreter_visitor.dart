@@ -18266,75 +18266,93 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return null;
     }
 
-    // Look up the RuntimeType in the environment
+    // Look up the RuntimeType in the environment (or match an extension type
+    // parameter such as `extension E<T> on T` or `extension E<T extends num> on T`).
     RuntimeType onRuntimeType;
-    try {
-      final typeValue = environment.get(onTypeName);
-
-      // Handle Resolution of Native/Bridged Types
-      if (typeValue is RuntimeType) {
-        // Standard case: Found an InterpretedClass/Mixin or existing BridgedClass
-        onRuntimeType = typeValue;
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[visitExtensionDeclaration] Resolved 'on' type '$onTypeName' to RuntimeType: ${onRuntimeType.name}",
-          );
-        }
-      } else if (typeValue is NativeFunction) {
-        // Heuristic: If environment.get returns a NativeFunction for a common type name,
-        // assume it represents the native type and find/create a corresponding BridgedClass.
-        // This relies on the global environment being populated correctly with type bridges.
-        BridgedClass? bridgedType = _getBridgedClassForNativeType(onTypeName);
-        if (bridgedType != null) {
-          onRuntimeType = bridgedType;
-          if (Logger.isDebug) {
-            Logger.debug(
-              "[visitExtensionDeclaration] Resolved native 'on' type '$onTypeName' to BridgedClass: ${onRuntimeType.name}",
-            );
-          }
-        } else {
-          // We found something, but couldn't map it to a known bridged type
-          throw RuntimeD4rtException(
-            "Symbol '$onTypeName' resolved to NativeFunction but could not map to a known BridgedClass.",
-          );
+    final matchedTypeParam = node.typeParameters?.typeParameters
+        .where((tp) => tp.name?.name == onTypeName)
+        .firstOrNull;
+    if (matchedTypeParam != null) {
+      if (matchedTypeParam.bound != null) {
+        try {
+          onRuntimeType = _resolveTypeAnnotation(matchedTypeParam.bound);
+        } catch (_) {
+          onRuntimeType = const NamedRuntimeType('dynamic');
         }
       } else {
-        // Resolved to something unexpected (e.g., an instance, null, etc.)
-        throw RuntimeD4rtException(
-          "Symbol '$onTypeName' resolved to non-type: ${typeValue?.runtimeType}",
-        );
+        onRuntimeType = const NamedRuntimeType('dynamic');
       }
-    } on RuntimeD4rtException catch (e) {
-      // SCC31: the type named in `on T` resolved to nothing at all, which is a
-      // question here rather than an answer — a core type may still be reachable
-      // as a bridge. Asked by type and by exact name: the old
-      // `e.message.contains(...)` made a formatted diagnostic load-bearing, and
-      // also took this branch when the name merely *appeared* in an unrelated
-      // failure's message.
-      if (e is UndefinedNameD4rtException && e.name == onTypeName) {
-        // Special handling for core types that might not be explicitly defined if stdlib wasn't fully loaded?
-        // Or maybe they are always NativeFunctions?
-        BridgedClass? coreBridgedType = _getBridgedClassForNativeType(
-          onTypeName,
-        );
-        if (coreBridgedType != null) {
-          onRuntimeType = coreBridgedType;
+    } else if (onTypeName == 'dynamic') {
+      onRuntimeType = const NamedRuntimeType('dynamic');
+    } else {
+      try {
+        final typeValue = environment.get(onTypeName);
+
+        // Handle Resolution of Native/Bridged Types
+        if (typeValue is RuntimeType) {
+          // Standard case: Found an InterpretedClass/Mixin or existing BridgedClass
+          onRuntimeType = typeValue;
           if (Logger.isDebug) {
             Logger.debug(
-              "[visitExtensionDeclaration] Resolved unfound core 'on' type '$onTypeName' to BridgedClass: ${onRuntimeType.name}",
+              "[visitExtensionDeclaration] Resolved 'on' type '$onTypeName' to RuntimeType: ${onRuntimeType.name}",
+            );
+          }
+        } else if (typeValue is NativeFunction) {
+          // Heuristic: If environment.get returns a NativeFunction for a common type name,
+          // assume it represents the native type and find/create a corresponding BridgedClass.
+          // This relies on the global environment being populated correctly with type bridges.
+          BridgedClass? bridgedType = _getBridgedClassForNativeType(onTypeName);
+          if (bridgedType != null) {
+            onRuntimeType = bridgedType;
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[visitExtensionDeclaration] Resolved native 'on' type '$onTypeName' to BridgedClass: ${onRuntimeType.name}",
+              );
+            }
+          } else {
+            // We found something, but couldn't map it to a known bridged type
+            throw RuntimeD4rtException(
+              "Symbol '$onTypeName' resolved to NativeFunction but could not map to a known BridgedClass.",
             );
           }
         } else {
-          // Type genuinely not found or not a recognized core type
+          // Resolved to something unexpected (e.g., an instance, null, etc.)
           throw RuntimeD4rtException(
-            "Could not resolve 'on' type '$onTypeName' for extension '${extensionName ?? '<unnamed>'}': Type not found or not a recognized core type.",
+            "Symbol '$onTypeName' resolved to non-type: ${typeValue?.runtimeType}",
           );
         }
-      } else {
-        // Propagate other RuntimeErrors (like the non-type error from above)
-        throw RuntimeD4rtException(
-          "Could not resolve 'on' type '$onTypeName' for extension '${extensionName ?? '<unnamed>'}': ${e.message}",
-        );
+      } on RuntimeD4rtException catch (e) {
+        // SCC31: the type named in `on T` resolved to nothing at all, which is a
+        // question here rather than an answer — a core type may still be reachable
+        // as a bridge. Asked by type and by exact name: the old
+        // `e.message.contains(...)` made a formatted diagnostic load-bearing, and
+        // also took this branch when the name merely *appeared* in an unrelated
+        // failure's message.
+        if (e is UndefinedNameD4rtException && e.name == onTypeName) {
+          // Special handling for core types that might not be explicitly defined if stdlib wasn't fully loaded?
+          // Or maybe they are always NativeFunctions?
+          BridgedClass? coreBridgedType = _getBridgedClassForNativeType(
+            onTypeName,
+          );
+          if (coreBridgedType != null) {
+            onRuntimeType = coreBridgedType;
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[visitExtensionDeclaration] Resolved unfound core 'on' type '$onTypeName' to BridgedClass: ${onRuntimeType.name}",
+              );
+            }
+          } else {
+            // Type genuinely not found or not a recognized core type
+            throw RuntimeD4rtException(
+              "Could not resolve 'on' type '$onTypeName' for extension '${extensionName ?? '<unnamed>'}': Type not found or not a recognized core type.",
+            );
+          }
+        } else {
+          // Propagate other RuntimeErrors (like the non-type error from above)
+          throw RuntimeD4rtException(
+            "Could not resolve 'on' type '$onTypeName' for extension '${extensionName ?? '<unnamed>'}': ${e.message}",
+          );
+        }
       }
     }
 
