@@ -1,12 +1,13 @@
 # Codemagic: build, sign and publish the iOS app to App Store Connect
 # (TestFlight), or build an Ad Hoc IPA for direct device installs.
 #
-# Two workflows share this file:
-#   * `ios-appstore` — App Store profiles, uploads to App Store Connect.
-#   * `ios-adhoc` — Ad Hoc profiles, no integration and no publishing;
-#     the signed IPA is kept as a build artifact only. Its setup notes
-#     are directly above the workflow (device UDIDs must be registered
-#     in the Apple Developer portal first).
+# Three workflows share this file:
+#   * `ios-appstore` — CodePush release (`dn release ios`) signed with App Store
+#     profiles, uploads to App Store Connect, and saves IPA + dn_code_push.yaml.
+#   * `ios-adhoc` — CodePush release (`dn release ios`) signed with Ad Hoc
+#     profiles; saves IPA + dn_code_push.yaml as build artifacts only.
+#   * `ios-patch` — CodePush patch only (`dn patch ios`) against the release
+#     recorded in dn_code_push.yaml (no signing profiles required).
 #
 # One-time setup in Codemagic (Teams -> your team):
 #   * Integrations -> Developer Portal: add the App Store Connect API key and name
@@ -18,12 +19,15 @@
 #           `dngo_appstore_widgets` -> com.beatcodestudio.dartnativego.Widgets
 #   * Environment variables -> group `dngo_secrets` (Secret):
 #       DN_LICENSE_KEY            DartNative license key
+#       DN_PUBLISH_TOKEN          DartNative CodePush publish token (dnp_...)
 #       GOOGLE_SERVICE_INFO_PLIST raw contents of GoogleService-Info.plist
 #       TELLING_API_KEY           Telling project API key (optional)
 #
-# `dn build ios --no-codesign` produces the .app; the "Sign" script then signs
-# the widgets extension and the app with the profiles Codemagic fetched, the
-# same way .github/workflows/ios-resign.yml re-signs an existing IPA.
+# `dn release ios` registers the release with dartpub CodePush (updating
+# dn_code_push.yaml) and produces build/ios/iphoneos/Runner.app; the "Sign"
+# script then signs the widgets extension and the app with the profiles
+# Codemagic fetched, the same way .github/workflows/ios-resign.yml re-signs
+# an existing IPA.
 #
 # Caching: Codemagic keeps one unkeyed cache per workflow (10 GB on team
 # plans, 14-day expiry), so the paths below mirror the keyed caches in
@@ -146,21 +150,34 @@ workflows:
           dn pub get
           dn precache --ios
 
-      - name: Build unsigned app
+      - name: Build CodePush release
         script: |
           set -euo pipefail
           export PATH="$HOME/zero/bin:$PATH"
-          args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
+            echo "DN_PUBLISH_TOKEN is not set (add it to dngo_secrets)" >&2
+            exit 1
+          fi
           if [ -n "${MARKETING_VERSION:-}" ]; then
-            args+=(--build-name "$MARKETING_VERSION")
+            python3 - "$MARKETING_VERSION" "${BUILD_NUMBER:-1}" <<'PY'
+          import pathlib, re, sys
+          ver, build = sys.argv[1], sys.argv[2]
+          p = pathlib.Path("pubspec.yaml")
+          text = p.read_text(encoding="utf-8")
+          updated, n = re.subn(
+              r"^version:\s*.*$",
+              f"version: {ver}+{build}",
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if n != 1:
+              raise SystemExit("Could not update version in pubspec.yaml")
+          p.write_text(updated, encoding="utf-8")
+          print(f"Stamped pubspec.yaml version: {ver}+{build}")
+          PY
           fi
-          if [ -n "${TELLING_API_KEY:-}" ]; then
-            args+=(--dart-define="TELLING_API_KEY=$TELLING_API_KEY")
-          fi
-          if [ -n "${TELLING_BASE_URL:-}" ]; then
-            args+=(--dart-define="TELLING_BASE_URL=$TELLING_BASE_URL")
-          fi
-          dn build ios "${args[@]}"
+          dn release ios
 
       # Codemagic already put the certificate in the keychain and the profiles
       # in ~/Library/MobileDevice/Provisioning Profiles. Entitlements come from
@@ -239,19 +256,32 @@ workflows:
         script: |
           set -euo pipefail
           if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
-            if [ -d build/ios/Release-iphoneos/Runner.app.dSYM ]; then
+            dsym=""
+            for candidate in \
+              build/ios/Release-iphoneos/Runner.app.dSYM \
+              build/ios/iphoneos/Runner.app.dSYM; do
+              if [ -d "$candidate" ]; then
+                dsym="$candidate"
+                break
+              fi
+            done
+            if [ -z "$dsym" ]; then
+              dsym="$(find build/ios -maxdepth 3 -name 'Runner.app.dSYM' -type d 2>/dev/null | head -1 || true)"
+            fi
+            if [ -n "$dsym" ] && [ -d "$dsym" ]; then
               ios/Pods/FirebaseCrashlytics/upload-symbols \
                 -gsp ios/Runner/GoogleService-Info.plist \
                 -p ios \
-                build/ios/Release-iphoneos/Runner.app.dSYM
-              echo "Uploaded Release-iphoneos/Runner.app.dSYM to Firebase Crashlytics"
+                "$dsym"
+              echo "Uploaded $dsym to Firebase Crashlytics"
             else
-              echo "WARNING: build/ios/Release-iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+              echo "WARNING: Runner.app.dSYM not found under build/ios — skipping dSYM upload" >&2
             fi
           fi
 
     artifacts:
       - build/ios/ipa-signed/*.ipa
+      - dn_code_push.yaml
 
     publishing:
       app_store_connect:
@@ -378,21 +408,34 @@ workflows:
           dn pub get
           dn precache --ios
 
-      - name: Build unsigned app
+      - name: Build CodePush release
         script: |
           set -euo pipefail
           export PATH="$HOME/zero/bin:$PATH"
-          args=(--release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER")
+          if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
+            echo "DN_PUBLISH_TOKEN is not set (add it to dngo_secrets)" >&2
+            exit 1
+          fi
           if [ -n "${MARKETING_VERSION:-}" ]; then
-            args+=(--build-name "$MARKETING_VERSION")
+            python3 - "$MARKETING_VERSION" "${BUILD_NUMBER:-1}" <<'PY'
+          import pathlib, re, sys
+          ver, build = sys.argv[1], sys.argv[2]
+          p = pathlib.Path("pubspec.yaml")
+          text = p.read_text(encoding="utf-8")
+          updated, n = re.subn(
+              r"^version:\s*.*$",
+              f"version: {ver}+{build}",
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if n != 1:
+              raise SystemExit("Could not update version in pubspec.yaml")
+          p.write_text(updated, encoding="utf-8")
+          print(f"Stamped pubspec.yaml version: {ver}+{build}")
+          PY
           fi
-          if [ -n "${TELLING_API_KEY:-}" ]; then
-            args+=(--dart-define="TELLING_API_KEY=$TELLING_API_KEY")
-          fi
-          if [ -n "${TELLING_BASE_URL:-}" ]; then
-            args+=(--dart-define="TELLING_BASE_URL=$TELLING_BASE_URL")
-          fi
-          dn build ios "${args[@]}"
+          dn release ios
 
       # Codemagic already put the certificate in the keychain and the profiles
       # in ~/Library/MobileDevice/Provisioning Profiles. Entitlements come from
@@ -471,17 +514,105 @@ workflows:
         script: |
           set -euo pipefail
           if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
-            if [ -d build/ios/Release-iphoneos/Runner.app.dSYM ]; then
+            dsym=""
+            for candidate in \
+              build/ios/Release-iphoneos/Runner.app.dSYM \
+              build/ios/iphoneos/Runner.app.dSYM; do
+              if [ -d "$candidate" ]; then
+                dsym="$candidate"
+                break
+              fi
+            done
+            if [ -z "$dsym" ]; then
+              dsym="$(find build/ios -maxdepth 3 -name 'Runner.app.dSYM' -type d 2>/dev/null | head -1 || true)"
+            fi
+            if [ -n "$dsym" ] && [ -d "$dsym" ]; then
               ios/Pods/FirebaseCrashlytics/upload-symbols \
                 -gsp ios/Runner/GoogleService-Info.plist \
                 -p ios \
-                build/ios/Release-iphoneos/Runner.app.dSYM
-              echo "Uploaded Release-iphoneos/Runner.app.dSYM to Firebase Crashlytics"
+                "$dsym"
+              echo "Uploaded $dsym to Firebase Crashlytics"
             else
-              echo "WARNING: build/ios/Release-iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+              echo "WARNING: Runner.app.dSYM not found under build/ios — skipping dSYM upload" >&2
             fi
           fi
 
     artifacts:
       - build/ios/ipa-adhoc/*.ipa
+      - dn_code_push.yaml
+
+  # CodePush patch-only workflow: builds and publishes an OTA iOS patch
+  # (`dn patch ios`) against the release recorded in `dn_code_push.yaml`.
+  # Uses the same `dngo_secrets` group (`DN_LICENSE_KEY`, `DN_PUBLISH_TOKEN`);
+  # no signing profiles or App Store Connect integration required.
+  ios-patch:
+    name: iOS CodePush Patch
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+
+    environment:
+      groups:
+        - dngo_secrets
+      vars:
+        DN_RELEASE: "1.16.0"
+
+    triggering:
+      events: []
+
+    cache:
+      cache_paths:
+        - $HOME/zero
+        - $HOME/.pub-cache
+
+    scripts:
+      - name: Verify dn_code_push.yaml exists
+        script: |
+          set -euo pipefail
+          if [ ! -f dn_code_push.yaml ]; then
+            echo "dn_code_push.yaml is missing. Run 'dn release ios' and commit dn_code_push.yaml first." >&2
+            exit 1
+          fi
+          cat dn_code_push.yaml
+
+      - name: Install the DartNative SDK
+        script: |
+          set -euo pipefail
+          if [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          export PATH="$HOME/zero/bin:$PATH"
+          dn use "$DN_RELEASE"
+          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
+          case "$row" in
+            *"in use"*) echo "dn is on $DN_RELEASE" ;;
+            *)
+              echo "dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'" >&2
+              dn releases >&2
+              exit 1
+              ;;
+          esac
+          dn --version
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          else
+            echo "DN_LICENSE_KEY is not set" >&2; exit 1
+          fi
+
+      - name: Fetch dependencies and engine
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          dn pub get
+          dn precache --ios
+
+      - name: Publish iOS CodePush patch
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
+            echo "DN_PUBLISH_TOKEN is not set (add it to dngo_secrets)" >&2
+            exit 1
+          fi
+          dn patch ios
+
 
