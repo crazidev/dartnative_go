@@ -16466,7 +16466,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // stack trace on every import-prefixed constructor call.
       final possibleClassName = constructorNameNode.importPrefix!.name;
       final possibleType = environment.lookup(possibleClassName);
-      if (possibleType is InterpretedClass || possibleType is BridgedClass) {
+      if (possibleType is InterpretedClass ||
+          possibleType is BridgedClass ||
+          possibleType is InterpretedExtensionType) {
         // importPrefix was actually the class name, name is the named ctor
         constructorName = possibleClassName;
         namedConstructorPart = constructorNameNode.name!.name;
@@ -16985,7 +16987,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
       return typeValue.instantiateWith(
         this,
-        node.constructorName?.name?.name ?? '',
+        namedConstructorPart ?? '',
         positionalArgs,
         namedArgs,
         evaluatedTypeArguments,
