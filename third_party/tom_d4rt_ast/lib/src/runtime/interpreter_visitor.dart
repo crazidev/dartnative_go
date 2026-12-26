@@ -1015,6 +1015,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // This might be more complex depending on how top-level async calls are handled
   }
 
+  /// Renders [typeNode] for assignment error messages instead of the default
+  /// `Instance of 'SNamedType'`.
+  String _formatTypeAnnotation(STypeAnnotation typeNode) {
+    if (typeNode is SNamedType) {
+      final prefix = typeNode.importPrefix?.name;
+      final base = typeNode.name?.name ?? '?';
+      final qualified = prefix != null ? '$prefix.$base' : base;
+      return typeNode.isNullable ? '$qualified?' : qualified;
+    }
+    return typeNode.runtimeType.toString();
+  }
+
   /// Checks [value] against [typeNode] when [checkedImplicitDowncasts] is
   /// enabled, throwing [D4rtTypeError] on mismatch. Uses primitive fast paths
   /// and delegates complex types (including [FunctionTypedefType] and
@@ -1077,12 +1089,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           "type '${value.runtimeType}' is not a subtype of type 'bool${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
         );
       }
+      if (typeName == 'Type') {
+        if (value is RuntimeType || value is Type) return value;
+      }
     }
     if (value == null) {
       if (typeNode.isNullable) return null;
       throw D4rtTypeError(
-        "type 'Null' is not a subtype of type '$typeNode'${name != null ? " of '$name'" : ''}",
+        "type 'Null' is not a subtype of type '${_formatTypeAnnotation(typeNode)}'${name != null ? " of '$name'" : ''}",
       );
+    }
+    if (value is Function) {
+      try {
+        final resolvedType = _resolveTypeAnnotationWithEnvironment(
+          typeNode,
+          environment,
+          preserveTypeArguments: true,
+        );
+        if (resolvedType is FunctionRuntimeType ||
+            (resolvedType is BridgedClass &&
+                resolvedType.nativeType == Function)) {
+          return value;
+        }
+      } on D4rtException {
+        // Unresolvable annotation: fall through to the regular subtype check.
+      }
     }
     bool ok;
     try {
@@ -1111,7 +1142,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
       throw D4rtTypeError(
-        "type '${value.runtimeType}' is not a subtype of type '$typeNode'${name != null ? " of '$name'" : ''}",
+        "type '${value.runtimeType}' is not a subtype of type '${_formatTypeAnnotation(typeNode)}'${name != null ? " of '$name'" : ''}",
       );
     }
     return value;
