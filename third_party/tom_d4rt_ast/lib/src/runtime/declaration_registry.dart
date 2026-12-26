@@ -112,6 +112,7 @@ class FunctionCode {
   final RuntimeType? ownerType;
   final RuntimeType? declaredReturnType;
   final AppliedRuntimeType? declaredReturnTypeApplied;
+  final STypeAnnotation? returnTypeNode;
   final List<String> typeParameterNames;
   final Map<String, RuntimeType?> typeParameterBounds;
 
@@ -142,6 +143,7 @@ class FunctionCode {
     required this.ownerType,
     required this.declaredReturnType,
     required this.declaredReturnTypeApplied,
+    this.returnTypeNode,
     required this.typeParameterNames,
     required this.typeParameterBounds,
   });
@@ -151,6 +153,148 @@ class FunctionCode {
   String? _cachedSignatureKey;
   String get signatureKey =>
       _cachedSignatureKey ??= parameterShapeKey(parameters);
+
+  /// Whether [next] can safely replace `this` in place on the same
+  /// [FunctionCell].
+  ///
+  /// Parameter shapes must match, and generic type parameter counts must be
+  /// compatible: adding type parameters (`0 -> N`) is compatible with existing
+  /// unparameterized call sites (Dart defaults omitted type arguments to
+  /// `dynamic`), whereas changing or removing existing type parameters
+  /// (`N > 0 -> M != N`) breaks existing generic call sites and must retire
+  /// (and tombstone) the old cell.
+  bool isCompatibleForSwap(
+    FunctionCode next, {
+    bool checkTypeParameters = true,
+  }) {
+    if (signatureKey != next.signatureKey) return false;
+    if (checkTypeParameters &&
+        typeParameterNames.isNotEmpty &&
+        typeParameterNames.length != next.typeParameterNames.length) {
+      return false;
+    }
+    return true;
+  }
+}
+
+/// Synthetic AST expression used as the body of a tombstoned [FunctionCell].
+///
+/// Only throws when evaluated by [InterpreterVisitor] (after call-site
+/// arguments have been evaluated, preserving Dart's argument evaluation order);
+/// non-evaluating visitors (fast compiler, parent-map walkers) ignore it.
+class _TombstoneExpression extends SExpression {
+  final Object Function() buildError;
+
+  _TombstoneExpression(this.buildError);
+
+  @override
+  int get offset => 0;
+
+  @override
+  int get length => 0;
+
+  @override
+  String get nodeType => 'TombstoneExpression';
+
+  @override
+  Map<String, dynamic> toJson() => const {'nodeType': 'TombstoneExpression'};
+
+  @override
+  R? accept<R>(SAstVisitor<R> visitor) {
+    if (visitor is InterpreterVisitor) {
+      throw buildError();
+    }
+    return null;
+  }
+
+  @override
+  void visitChildren(SAstVisitor visitor) {}
+}
+
+String _tombstoneMessage(DeclarationKey key, {required bool isStatic}) {
+  final owner = key.ownerClassName;
+  if (owner != null) {
+    final member = key.qualifiedName.substring(owner.length + 1);
+    if (key.kind == 'constructor') {
+      final ctorLabel = member.isEmpty ? owner : '$owner.$member';
+      return "NoSuchMethodError: Class '$owner' has no constructor '$ctorLabel'.";
+    }
+    if (isStatic || key.kind == 'static') {
+      if (key.kind == 'getter' || key.kind == 'static') {
+        return "NoSuchMethodError: No static getter '$member' declared in class '$owner'.";
+      }
+      if (key.kind == 'setter') {
+        return "NoSuchMethodError: No static setter '$member=' declared in class '$owner'.";
+      }
+      return "NoSuchMethodError: No static method '$member' declared in class '$owner'.";
+    }
+    if (key.kind == 'setter') {
+      return "NoSuchMethodError: Class '$owner' has no instance setter '$member='.";
+    }
+    return "NoSuchMethodError: Class '$owner' has no instance ${key.kind} '$member'.";
+  }
+  final name = key.qualifiedName;
+  if (key.kind == 'getter' || key.kind == 'variable') {
+    return "NoSuchMethodError: No top-level getter '$name' declared.";
+  }
+  if (key.kind == 'setter') {
+    return "NoSuchMethodError: No top-level setter '$name=' declared.";
+  }
+  return "NoSuchMethodError: No top-level method '$name' declared.";
+}
+
+SFormalParameterList? _sanitizeTombstoneParameters(
+  SFormalParameterList? parameters,
+) {
+  if (parameters == null) return null;
+  final sanitized = <SFormalParameter>[];
+  var index = 0;
+  for (final param in parameters.parameters) {
+    sanitized.add(
+      SRegularFormalParameter(
+        offset: 0,
+        length: 0,
+        name: param.name ?? SSimpleIdentifier(offset: 0, length: 0, name: '_p$index'),
+        isNamed: param.isNamed,
+        isRequired: param.isRequired,
+      ),
+    );
+    index++;
+  }
+  return SFormalParameterList(offset: 0, length: 0, parameters: sanitized);
+}
+
+FunctionCode _buildTombstoneCode(
+  DeclarationKey key,
+  FunctionCode previous, {
+  required bool isStatic,
+}) {
+  final message = _tombstoneMessage(key, isStatic: isStatic);
+  return FunctionCode(
+    parameters: _sanitizeTombstoneParameters(previous.parameters),
+    body: SExpressionFunctionBody(
+      offset: 0,
+      length: 0,
+      expression: _TombstoneExpression(() => D4rtNoSuchMethodError(message)),
+    ),
+    name: previous.name,
+    constructorInitializers: null,
+    isInitializer: previous.isInitializer,
+    isGetter: previous.isGetter,
+    isSetter: previous.isSetter,
+    isAbstract: false,
+    isAsync: false,
+    isGenerator: false,
+    isAsyncGenerator: false,
+    isFactory: previous.isFactory,
+    isNullable: previous.isNullable,
+    redirectedFactoryTarget: null,
+    ownerType: previous.ownerType,
+    declaredReturnType: null,
+    declaredReturnTypeApplied: null,
+    typeParameterNames: previous.typeParameterNames,
+    typeParameterBounds: const {},
+  );
 }
 
 /// Stable, swappable holder for one function declaration.
@@ -164,6 +308,7 @@ class FunctionCell {
   final DeclarationKey key;
   FunctionCode _current;
   Environment? _home;
+  bool _tombstoned = false;
 
   /// The canonical unbound shell for this cell. Bound copies are transient and
   /// are not registered here.
@@ -181,6 +326,8 @@ class FunctionCell {
   }
 
   FunctionCode get current => _current;
+
+  bool get isTombstoned => _tombstoned;
 
   /// The environment newly published code must resolve names in.
   ///
@@ -208,14 +355,25 @@ class FunctionCell {
     Environment? home,
     required int version,
     int? generation,
+    bool tombstoned = false,
   }) {
     _current = code;
     if (generation != null) code.generation = generation;
     _home = home;
     this.version = version;
+    _tombstoned = tombstoned;
+  }
+
+  /// Replaces the payload with a tombstoned stub that throws
+  /// [NoSuchMethodError] when invoked, without bumping [version] (a retired
+  /// cell keeps its last published version).
+  void tombstone(FunctionCode tombstoneCode) {
+    _current = tombstoneCode;
+    _tombstoned = true;
   }
 
   void publish(FunctionCode next, {Environment? home, int? generation}) {
+    _tombstoned = false;
     if (generation != null) next.generation = generation;
     if (!identical(next, _current)) {
       _current = next;
@@ -267,6 +425,10 @@ class VariableCell {
   final bool isConst;
   final bool isLate;
 
+  bool _tombstoned = false;
+  String? _tombstoneMessage;
+  bool _initializing = false;
+
   /// Generation that last wrote [_value]. Diagnostics only.
   int generation = 0;
 
@@ -287,6 +449,10 @@ class VariableCell {
 
   bool get isInitialized => _initialized;
 
+  bool get isTombstoned => _tombstoned;
+
+  String? get tombstoneMessage => _tombstoneMessage;
+
   Object? get rawValue => _value;
 
   /// Initializer AST of the generation that produced this cell.
@@ -300,6 +466,13 @@ class VariableCell {
   /// eager or has no initializer).
   Object? Function()? get initializer => _initializer;
 
+  /// Marks this cell as tombstoned so subsequent reads/writes throw
+  /// [NoSuchMethodError].
+  void tombstone(String message) {
+    _tombstoned = true;
+    _tombstoneMessage = message;
+  }
+
   /// Restores a previously captured state (rollback of a failed generation).
   void restore({
     Object? value,
@@ -307,23 +480,45 @@ class VariableCell {
     Object? Function()? initializer,
     SAstNode? initializerNode,
     String? initializerKey,
+    bool tombstoned = false,
+    String? tombstoneMessage,
   }) {
     _value = value;
     _initialized = initialized;
     if (initializer != null) _initializer = initializer;
     _initializerNode = initializerNode ?? _initializerNode;
     if (initializerKey != null) _initializerKey = initializerKey;
+    _tombstoned = tombstoned;
+    _tombstoneMessage = tombstoneMessage;
   }
 
   bool get hasInitializer => _initializer != null || _initializerNode != null;
 
   /// Reads the value, lazily initializing a `late` declaration.
   Object? read() {
+    if (_tombstoned) {
+      throw D4rtNoSuchMethodError(
+        _tombstoneMessage ?? "NoSuchMethodError: No getter '$name' declared.",
+      );
+    }
     if (!_initialized) {
       final initializer = _initializer;
       if (initializer != null) {
-        _value = initializer();
-        _initialized = true;
+        if (_initializing) {
+          if (isLate) {
+            throw LateInitializationError(
+              "LateInitializationError: Field '$name' has already been initialized.",
+            );
+          }
+          throw StackOverflowError();
+        }
+        _initializing = true;
+        try {
+          _value = initializer();
+          _initialized = true;
+        } finally {
+          _initializing = false;
+        }
         return _value;
       }
       if (isLate) {
@@ -338,6 +533,11 @@ class VariableCell {
 
   /// Writes [next]. Throws on a second write to a `final` cell, matching Dart.
   void write(Object? next) {
+    if (_tombstoned) {
+      throw D4rtNoSuchMethodError(
+        _tombstoneMessage ?? "NoSuchMethodError: No setter '$name=' declared.",
+      );
+    }
     if (isFinal && _initialized) {
       throw RuntimeD4rtException(
         "The final variable '$name' has already been assigned.",
@@ -357,8 +557,10 @@ class VariableCell {
 
   /// Adopts the initializer of a new generation without running it.
   ///
-  /// Returns true when the stored value was kept — i.e. the declaration has no
-  /// initializer in either generation, or its canonical (offset-free) form is
+  /// Returns true when the stored value was kept — i.e. the declaration is an
+  /// already-initialized non-`const` variable (Dart VM hot-reload semantics:
+  /// existing static/top-level state is preserved even when the initializer
+  /// expression changes), or its canonical (offset-free) initializer form is
   /// unchanged. Returns false when the cell was reset, in which case the caller
   /// must evaluate the new initializer.
   bool adoptInitializer(
@@ -370,9 +572,10 @@ class VariableCell {
     final same = previousKey != null && nextKey != null
         ? previousKey == nextKey
         : previousKey == null && nextKey == null;
-    _initializer = initializer;
+    _initializer = initializerNode == null ? null : initializer;
     _initializerNode = initializerNode;
     _initializerKey = nextKey;
+    if (!isConst && _initialized) return true;
     if (same) return true;
     _initialized = false;
     _value = null;
@@ -493,6 +696,11 @@ class ClassCell {
   /// Incremented on every publish. Diagnostics only.
   int version = 0;
 
+  /// Records the VM lookup bucket (`@methods`, `@getters`, `@setters`) of
+  /// instance members removed on hot reload, so lookup errors on pre-reload
+  /// instances report the deleted member's original kind.
+  final Map<String, String> deletedMemberBuckets = {};
+
   ClassCell(this.key, InterpretedClass initial) : _current = initial;
 
   InterpretedClass get current {
@@ -528,12 +736,190 @@ class ClassCell {
       'ClassCell($key, version: $version, current: ${_current?.name})';
 }
 
+/// Stable holder for one enum declaration across hot-reload generations.
+///
+/// Tracks all [InterpretedEnum] shells created across generations so that when
+/// a new generation finishes instantiating an enum, every earlier generation's
+/// reference (e.g. a suspended gen-0 `main()` reading `Fruit.Banana.index`)
+/// observes the updated values, indices, and members.
+class EnumCell {
+  final DeclarationKey key;
+  InterpretedEnum _current;
+  final List<InterpretedEnum> _shells = [];
+  int version = 0;
+
+  EnumCell(this.key, InterpretedEnum initial) : _current = initial {
+    _shells.add(initial);
+  }
+
+  InterpretedEnum get current => _current;
+
+  List<InterpretedEnum> get shells => _shells;
+
+  void registerShell(InterpretedEnum shell) {
+    if (!_shells.any((s) => identical(s, shell))) {
+      _shells.add(shell);
+    }
+  }
+
+  void unregisterShell(InterpretedEnum shell) {
+    _shells.removeWhere((s) => identical(s, shell));
+  }
+
+  void publish(InterpretedEnum next) {
+    registerShell(next);
+    if (!identical(next, _current)) {
+      _current = next;
+      version++;
+    }
+    for (final shell in _shells) {
+      if (!identical(shell, next)) {
+        shell.syncFromReload(next);
+      }
+    }
+  }
+
+  void restore(InterpretedEnum previous, int previousVersion) {
+    _current = previous;
+    version = previousVersion;
+    for (final shell in _shells) {
+      if (!identical(shell, previous)) {
+        shell.syncFromReload(previous);
+      }
+    }
+  }
+}
+
 /// One cached module plus the content fingerprint it was built from.
 class _CachedModule {
   final String fingerprint;
   final Object module;
 
   _CachedModule(this.fingerprint, this.module);
+}
+
+/// Structural summary of a declared class, mixin, or enum used to reject
+/// incompatible hot-reload transitions (P2.3).
+class _TypeStructuralDescriptor {
+  final String moduleUri;
+  final String name;
+  final String kind; // 'class' | 'mixin' | 'enum'
+  final int typeParameterCount;
+  final int superTypeArgCount;
+  final bool hasConstConstructor;
+  final bool hasConstInstances;
+  final Set<String> instanceFieldNames;
+
+  const _TypeStructuralDescriptor({
+    required this.moduleUri,
+    required this.name,
+    required this.kind,
+    required this.typeParameterCount,
+    required this.superTypeArgCount,
+    required this.hasConstConstructor,
+    required this.hasConstInstances,
+    required this.instanceFieldNames,
+  });
+
+  _TypeStructuralDescriptor withConstInstances(bool value) =>
+      _TypeStructuralDescriptor(
+        moduleUri: moduleUri,
+        name: name,
+        kind: kind,
+        typeParameterCount: typeParameterCount,
+        superTypeArgCount: superTypeArgCount,
+        hasConstConstructor: hasConstConstructor,
+        hasConstInstances: value,
+        instanceFieldNames: instanceFieldNames,
+      );
+}
+
+/// AST walker collecting class names instantiated via `const` expressions in a
+/// compilation unit (so const-class field-removal checks apply only to classes
+/// that actually have canonical const instances, matching the Dart VM).
+class _ConstInstanceCollector extends GeneralizingSAstVisitor<void> {
+  final Set<String> constClassNames = {};
+  int _constDepth = 0;
+
+  @override
+  void visitNode(SAstNode node) {
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitVariableDeclarationList(SVariableDeclarationList node) {
+    if (node.isConst) {
+      _constDepth++;
+      try {
+        node.visitChildren(this);
+      } finally {
+        _constDepth--;
+      }
+      return;
+    }
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitListLiteral(SListLiteral node) {
+    if (node.isConst) {
+      _constDepth++;
+      try {
+        node.visitChildren(this);
+      } finally {
+        _constDepth--;
+      }
+      return;
+    }
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitSetOrMapLiteral(SSetOrMapLiteral node) {
+    if (node.isConst) {
+      _constDepth++;
+      try {
+        node.visitChildren(this);
+      } finally {
+        _constDepth--;
+      }
+      return;
+    }
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitInstanceCreationExpression(SInstanceCreationExpression node) {
+    final isConst = node.isConst || _constDepth > 0;
+    if (isConst) {
+      final typeName = node.constructorName?.type?.name?.name;
+      if (typeName != null && typeName.isNotEmpty) {
+        constClassNames.add(typeName);
+      }
+      _constDepth++;
+      try {
+        node.visitChildren(this);
+      } finally {
+        _constDepth--;
+      }
+      return;
+    }
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitMethodInvocation(SMethodInvocation node) {
+    if (_constDepth > 0 && node.operator == null) {
+      if (node.target == null) {
+        final name = node.methodName?.name;
+        if (name != null && name.isNotEmpty) constClassNames.add(name);
+      } else if (node.target is SSimpleIdentifier) {
+        final targetName = (node.target as SSimpleIdentifier).name;
+        if (targetName.isNotEmpty) constClassNames.add(targetName);
+      }
+    }
+    node.visitChildren(this);
+  }
 }
 
 /// Declaration registry for state-preserving hot reload.
@@ -546,16 +932,34 @@ class _CachedModule {
 ///   cell and reuse the existing shell. Every live reference (instances,
 ///   tear-offs, native callbacks) now executes the new code.
 /// * **cell miss** → register the fresh function as the canonical shell.
-/// * **cell hit, different signature** → retire the cell (the new declaration
-///   gets a fresh shell) so in-flight callers keep calling the old shape.
-/// * **structural class edit** (member added/removed/renamed/retyped) → retire
-///   every cell of that class, because live instances of the previous class
-///   version cannot satisfy a changed shape.
+/// * **cell hit, different signature** → retire and tombstone the old cell so
+///   in-flight callers of the old shape throw [NoSuchMethodError], while the
+///   new declaration gets a fresh shell.
+/// * **deleted declarations** → on [commitGeneration], any declaration in a
+///   re-declared module that was not re-published is tombstoned (preserving
+///   instance methods of deleted classes so existing instances stay alive).
 class DeclarationRegistry {
   final Map<DeclarationKey, FunctionCell> _cells = {};
   final Map<String, Set<String>> _classMemberShapes = {};
   final Map<String, Set<DeclarationKey>> _classFunctionKeys = {};
   final Map<String, Set<DeclarationKey>> _classVariableKeys = {};
+
+  /// Function keys known to be static class/enum members (as opposed to
+  /// instance members). Used when formatting [NoSuchMethodError] messages and
+  /// when deciding which members of a deleted class to tombstone.
+  final Set<DeclarationKey> _staticFunctionKeys = {};
+
+  /// Structural metadata of classes/mixins/enums from the last committed
+  /// generation, keyed by `'$moduleUri#$typeName'`.
+  final Map<String, _TypeStructuralDescriptor> _typeDescriptors = {};
+
+  /// Per-generation tracking (populated between [beginGeneration] and
+  /// [commitGeneration] / [rollbackGeneration]).
+  final Set<String> _redeclaredModules = {};
+  final Set<String> _cacheHitModulesInGen = {};
+  final Set<DeclarationKey> _publishedFunctionsInGen = {};
+  final Set<DeclarationKey> _publishedVariablesInGen = {};
+  final Set<String> _publishedClassesInGen = {};
 
   /// Incremented once per evaluated generation; stamped onto published code.
   int generation = 0;
@@ -580,16 +984,360 @@ class DeclarationRegistry {
     if (_journalOpen) _journal.add(undo);
   }
 
+  /// Marks [moduleUri] as having been re-declared in the current generation.
+  void markModuleRedeclared(String moduleUri) {
+    if (_journalOpen && moduleUri.isNotEmpty) {
+      _redeclaredModules.add(moduleUri);
+    }
+  }
+
+  /// Whether [moduleUri] was reused from the module cache during the current
+  /// generation (as opposed to being re-declared).
+  bool wasCacheHitInGeneration(String moduleUri) =>
+      _cacheHitModulesInGen.contains(moduleUri);
+
   /// Starts a new generation and opens the rollback journal.
   void beginGeneration() {
     generation++;
     _journal.clear();
+    _redeclaredModules.clear();
+    _cacheHitModulesInGen.clear();
+    _publishedFunctionsInGen.clear();
+    _publishedVariablesInGen.clear();
+    _publishedClassesInGen.clear();
     _journalOpen = true;
   }
 
+  /// Validates structural hot-reload compatibility for every non-cached module
+  /// in [modules] and records the new type descriptors (journalled for
+  /// rollback).
+  ///
+  /// Rejects incompatible transitions (throwing [RuntimeD4rtException], which
+  /// triggers [rollbackGeneration] in the caller):
+  /// * `enum` redefined as a non-`enum` class, or vice-versa
+  /// * class/mixin/enum changing its type parameter count or superclass type
+  ///   argument vector length
+  /// * `const`-constructible class becoming non-`const`
+  /// * `const` class with canonical `const` instances removing an instance field
+  void validateAndRecordBundleTypes(
+    Map<String, SCompilationUnit> modules, {
+    Map<String, String>? moduleFingerprints,
+  }) {
+    // Collect all class declarations across the bundle so superclass type
+    // argument chains resolve cleanly even across module boundaries.
+    final allClassesByName = <String, SClassDeclaration>{};
+    for (final unit in modules.values) {
+      for (final decl in unit.declarations) {
+        if (decl is SClassDeclaration) {
+          allClassesByName[decl.namePart.typeName.name] = decl;
+        }
+      }
+    }
+
+    int effectiveSuperTypeArgs(SClassDeclaration decl) {
+      var maxArgs = 0;
+      final visited = <String>{};
+      SClassDeclaration? current = decl;
+      while (current != null) {
+        final name = current.namePart.typeName.name;
+        if (!visited.add(name)) break;
+        final superNode = current.extendsClause?.superclass;
+        if (superNode == null) break;
+        final superArgs = superNode.typeArguments?.arguments.length ?? 0;
+        if (superArgs > maxArgs) maxArgs = superArgs;
+        final superName = superNode.name?.name;
+        if (superName == null) break;
+        final superDecl = allClassesByName[superName];
+        if (superDecl != null) {
+          final superParams =
+              superDecl.namePart.typeParameters?.typeParameters.length ?? 0;
+          if (superParams > maxArgs) maxArgs = superParams;
+        }
+        current = superDecl;
+      }
+      return maxArgs;
+    }
+
+    for (final entry in modules.entries) {
+      final moduleUri = entry.key;
+      final unit = entry.value;
+      final fingerprint = moduleFingerprints?[moduleUri];
+      if (fingerprint != null && cachedModule(moduleUri, fingerprint) != null) {
+        // Unchanged module reused from cache — skip validation.
+        continue;
+      }
+
+      // Collect class names that are instantiated via `const` in this module.
+      final constCollector = _ConstInstanceCollector();
+      unit.accept<void>(constCollector);
+
+      for (final decl in unit.declarations) {
+        if (decl is SClassDeclaration) {
+          final name = decl.namePart.typeName.name;
+          final typeParamCount =
+              decl.namePart.typeParameters?.typeParameters.length ?? 0;
+          final superTypeArgCount = effectiveSuperTypeArgs(decl);
+          var hasConstCtor = false;
+          final instanceFields = <String>{};
+          for (final member in decl.body.members) {
+            if (member is SConstructorDeclaration && member.isConst) {
+              hasConstCtor = true;
+            } else if (member is SFieldDeclaration && !member.isStatic) {
+              for (final variable
+                  in member.fields?.variables ?? const <SVariableDeclaration>[]) {
+                final fieldName = variable.name?.name;
+                if (fieldName != null && fieldName.isNotEmpty) {
+                  instanceFields.add(fieldName);
+                }
+              }
+            } else if (member is SMethodDeclaration && member.isStatic) {
+              final memberName = member.name?.name;
+              if (memberName != null && memberName.isNotEmpty) {
+                final kind = member.isGetter
+                    ? 'getter'
+                    : member.isSetter
+                    ? 'setter'
+                    : member.isOperator
+                    ? 'operator'
+                    : 'method';
+                _recordStaticFunctionKey(
+                  DeclarationKey(moduleUri, '$name#$memberName', kind),
+                );
+              }
+            }
+          }
+          final descriptor = _TypeStructuralDescriptor(
+            moduleUri: moduleUri,
+            name: name,
+            kind: 'class',
+            typeParameterCount: typeParamCount,
+            superTypeArgCount: superTypeArgCount,
+            hasConstConstructor: hasConstCtor,
+            hasConstInstances: constCollector.constClassNames.contains(name),
+            instanceFieldNames: instanceFields,
+          );
+          _validateAndRecordTypeDescriptor(descriptor);
+        } else if (decl is SMixinDeclaration) {
+          final name = decl.name?.name ?? '';
+          if (name.isEmpty) continue;
+          final typeParamCount =
+              decl.typeParameters?.typeParameters.length ?? 0;
+          final instanceFields = <String>{};
+          for (final member in decl.body.members) {
+            if (member is SFieldDeclaration && !member.isStatic) {
+              for (final variable
+                  in member.fields?.variables ?? const <SVariableDeclaration>[]) {
+                final fieldName = variable.name?.name;
+                if (fieldName != null && fieldName.isNotEmpty) {
+                  instanceFields.add(fieldName);
+                }
+              }
+            } else if (member is SMethodDeclaration && member.isStatic) {
+              final memberName = member.name?.name;
+              if (memberName != null && memberName.isNotEmpty) {
+                final kind = member.isGetter
+                    ? 'getter'
+                    : member.isSetter
+                    ? 'setter'
+                    : member.isOperator
+                    ? 'operator'
+                    : 'method';
+                _recordStaticFunctionKey(
+                  DeclarationKey(moduleUri, '$name#$memberName', kind),
+                );
+              }
+            }
+          }
+          final descriptor = _TypeStructuralDescriptor(
+            moduleUri: moduleUri,
+            name: name,
+            kind: 'mixin',
+            typeParameterCount: typeParamCount,
+            superTypeArgCount: 0,
+            hasConstConstructor: false,
+            hasConstInstances: false,
+            instanceFieldNames: instanceFields,
+          );
+          _validateAndRecordTypeDescriptor(descriptor);
+        } else if (decl is SEnumDeclaration) {
+          final name = decl.namePart.typeName.name;
+          final typeParamCount =
+              decl.namePart.typeParameters?.typeParameters.length ?? 0;
+          for (final member in decl.body.members) {
+            if (member is SMethodDeclaration && member.isStatic) {
+              final memberName = member.name?.name;
+              if (memberName != null && memberName.isNotEmpty) {
+                final kind = member.isGetter
+                    ? 'getter'
+                    : member.isSetter
+                    ? 'setter'
+                    : 'method';
+                _recordStaticFunctionKey(
+                  DeclarationKey(moduleUri, '$name#$memberName', kind),
+                );
+              }
+            }
+          }
+          final descriptor = _TypeStructuralDescriptor(
+            moduleUri: moduleUri,
+            name: name,
+            kind: 'enum',
+            typeParameterCount: typeParamCount,
+            superTypeArgCount: 0,
+            hasConstConstructor: false,
+            hasConstInstances: false,
+            instanceFieldNames: const {},
+          );
+          _validateAndRecordTypeDescriptor(descriptor);
+        }
+      }
+    }
+  }
+
+  void _recordStaticFunctionKey(DeclarationKey key) {
+    if (_staticFunctionKeys.add(key)) {
+      journalUndo(() => _staticFunctionKeys.remove(key));
+    }
+  }
+
+  void _validateAndRecordTypeDescriptor(_TypeStructuralDescriptor next) {
+    final key = '${next.moduleUri}#${next.name}';
+    final previous = _typeDescriptors[key];
+    if (previous != null) {
+      if (previous.kind == 'enum' && next.kind != 'enum') {
+        throw RuntimeD4rtException(
+          'Enum class cannot be redefined to be a non-enum class: ${next.name}',
+        );
+      }
+      if (previous.kind != 'enum' && next.kind == 'enum') {
+        throw RuntimeD4rtException(
+          'Class cannot be redefined to be a enum class: ${next.name}',
+        );
+      }
+      if (previous.typeParameterCount != next.typeParameterCount ||
+          previous.superTypeArgCount != next.superTypeArgCount) {
+        throw RuntimeD4rtException(
+          'Limitation: changing type parameters does not work with hot reload: '
+          '${next.name}',
+        );
+      }
+      if (previous.hasConstConstructor && !next.hasConstConstructor) {
+        throw RuntimeD4rtException(
+          "Const class cannot become non-const: "
+          "Library:'${next.moduleUri}' Class: ${next.name}",
+        );
+      }
+      if (previous.hasConstConstructor &&
+          previous.hasConstInstances &&
+          !previous.instanceFieldNames.every(next.instanceFieldNames.contains)) {
+        throw RuntimeD4rtException(
+          "Const class cannot remove fields: "
+          "Library:'${next.moduleUri}' Class: ${next.name}",
+        );
+      }
+    }
+
+    final merged = previous != null && previous.hasConstInstances
+        ? next.withConstInstances(true)
+        : next;
+    journalUndo(() {
+      if (previous == null) {
+        _typeDescriptors.remove(key);
+      } else {
+        _typeDescriptors[key] = previous;
+      }
+    });
+    _typeDescriptors[key] = merged;
+  }
+
   /// Accepts the in-flight generation: its publications become the new
-  /// baseline and the journal is dropped.
+  /// baseline, any declarations in re-declared modules that were not
+  /// re-published are tombstoned, and the journal is dropped.
   void commitGeneration() {
+    if (_redeclaredModules.isNotEmpty) {
+      // 1. Tombstone function cells in re-declared modules that were not
+      //    re-published in this generation.
+      final orphanFunctions = <DeclarationKey>[];
+      for (final key in _cells.keys) {
+        if (!_redeclaredModules.contains(key.moduleUri)) continue;
+        if (_publishedFunctionsInGen.contains(key)) continue;
+        final owner = key.ownerClassName;
+        final classDeleted =
+            owner != null &&
+            !_publishedClassesInGen.contains('${key.moduleUri}#$owner');
+        if (classDeleted) {
+          // Dart VM semantics: when an entire class is deleted, existing
+          // instances keep their instance methods alive (e.g. `class_removed`),
+          // while constructors and static members become inaccessible and must
+          // throw NoSuchMethodError.
+          final isStaticOrCtor =
+              key.kind == 'constructor' || _staticFunctionKeys.contains(key);
+          if (!isStaticOrCtor) continue;
+        }
+        orphanFunctions.add(key);
+      }
+      for (final key in orphanFunctions) {
+        final cell = _cells.remove(key);
+        if (cell != null) {
+          final owner = key.ownerClassName;
+          if (owner != null) {
+            _classFunctionKeys['${key.moduleUri}#$owner']?.remove(key);
+          }
+          cell.tombstone(
+            _buildTombstoneCode(
+              key,
+              cell.current,
+              isStatic: _staticFunctionKeys.contains(key),
+            ),
+          );
+          retirements++;
+        }
+      }
+
+      // 2. Tombstone variable/static-field cells in re-declared modules that
+      //    were not re-published in this generation. (`enum-value` cells are
+      //    managed directly by enum declaration logic and are excluded.)
+      final orphanVars = <DeclarationKey>[];
+      for (final key in _variableCells.keys) {
+        if (!_redeclaredModules.contains(key.moduleUri)) continue;
+        if (_publishedVariablesInGen.contains(key)) continue;
+        if (key.kind != 'variable' && key.kind != 'static') continue;
+        orphanVars.add(key);
+      }
+      for (final key in orphanVars) {
+        final cell = _variableCells.remove(key);
+        if (cell != null) {
+          final owner = key.ownerClassName;
+          if (owner != null) {
+            _classVariableKeys['${key.moduleUri}#$owner']?.remove(key);
+          }
+          cell.tombstone(
+            _tombstoneMessage(key, isStatic: key.kind == 'static'),
+          );
+          retirements++;
+        }
+      }
+
+      // 3. Drop structural descriptors and member shapes for classes/enums
+      //    deleted from re-declared modules so a later re-addition starts fresh.
+      final deletedTypeKeys = _typeDescriptors.keys.where((k) {
+        final hash = k.indexOf('#');
+        if (hash <= 0) return false;
+        final uri = k.substring(0, hash);
+        return _redeclaredModules.contains(uri) &&
+            !_publishedClassesInGen.contains(k);
+      }).toList();
+      for (final typeKey in deletedTypeKeys) {
+        _typeDescriptors.remove(typeKey);
+        _classMemberShapes.remove(typeKey);
+      }
+    }
+
+    _redeclaredModules.clear();
+    _cacheHitModulesInGen.clear();
+    _publishedFunctionsInGen.clear();
+    _publishedVariablesInGen.clear();
+    _publishedClassesInGen.clear();
     _journal.clear();
     _journalOpen = false;
   }
@@ -606,6 +1354,11 @@ class DeclarationRegistry {
         Logger.warn('[DeclarationRegistry] rollback action failed: $e');
       }
     }
+    _redeclaredModules.clear();
+    _cacheHitModulesInGen.clear();
+    _publishedFunctionsInGen.clear();
+    _publishedVariablesInGen.clear();
+    _publishedClassesInGen.clear();
     _journal.clear();
     _journalOpen = false;
   }
@@ -615,31 +1368,155 @@ class DeclarationRegistry {
   int swaps = 0;
   int retirements = 0;
 
-  /// Records the declared member shape of a class and retires its cells when
-  /// the edit was **breaking** since the previous generation.
+  /// Records the declared member shape of a class and retires (and tombstones)
+  /// only the member function cells whose signature disappeared or changed
+  /// since the previous generation.
   ///
-  /// [memberKeys] describes every declared member (name, kind, static /
-  /// abstract flags and call shape) but NOT their bodies. The class survives —
-  /// keeping its cell, so existing instances dispatch through the reloaded
-  /// class — when the new declarations are a superset of the previous ones:
-  ///
-  /// * body edit → superset → cells kept, bodies swapped (Phase 2)
-  /// * member added → superset → cells kept, new members become visible to
-  ///   instances that already exist
-  /// * signature changed / member removed → not a superset → the class cell and
-  ///   the class's function cells are retired, so instances created before the
-  ///   edit keep the previous class version and its call shapes
+  /// The class's [ClassCell] is deliberately preserved so live instances from
+  /// earlier generations observe the reloaded class version (deleted members
+  /// disappear, updated methods run new code). Unchanged members keep their
+  /// [FunctionCell]s so live tear-offs continue working across edits to sibling
+  /// members.
   void reconcileClassShape(
     String moduleUri,
     String className,
     Set<String> memberKeys,
   ) {
     final classKey = '$moduleUri#$className';
+    if (_journalOpen) {
+      if (moduleUri.isNotEmpty) _redeclaredModules.add(moduleUri);
+      _publishedClassesInGen.add(classKey);
+    }
     final previous = _classMemberShapes[classKey];
+    journalUndo(() {
+      if (previous == null) {
+        _classMemberShapes.remove(classKey);
+      } else {
+        _classMemberShapes[classKey] = previous;
+      }
+    });
     if (previous != null && !previous.every(memberKeys.contains)) {
-      retireClass(moduleUri, className);
+      final removedOrChanged = previous.difference(memberKeys);
+      final classCell = _classCells[DeclarationKey(moduleUri, className, 'class')];
+      for (final entry in removedOrChanged) {
+        final parsed = _parseShapeEntry(moduleUri, className, entry);
+        if (parsed == null) continue;
+        _retireAndTombstoneFunctionCell(
+          parsed.key,
+          isStatic: parsed.isStatic,
+        );
+        if (classCell != null && !parsed.isStatic) {
+          final bucket = switch (parsed.key.kind) {
+            'method' => '@methods',
+            'getter' => '@getters',
+            'setter' => '@setters',
+            _ => null,
+          };
+          if (bucket != null) {
+            final hash = parsed.key.qualifiedName.indexOf('#');
+            if (hash > 0) {
+              final memberName = parsed.key.qualifiedName.substring(hash + 1);
+              final prevBucket = classCell.deletedMemberBuckets[memberName];
+              classCell.deletedMemberBuckets[memberName] = bucket;
+              journalUndo(() {
+                if (prevBucket == null) {
+                  classCell.deletedMemberBuckets.remove(memberName);
+                } else {
+                  classCell.deletedMemberBuckets[memberName] = prevBucket;
+                }
+              });
+            }
+          }
+        }
+      }
     }
     _classMemberShapes[classKey] = memberKeys;
+  }
+
+  static ({DeclarationKey key, bool isStatic})? _parseShapeEntry(
+    String moduleUri,
+    String className,
+    String entry,
+  ) {
+    final first = entry.indexOf(':');
+    if (first <= 0) return null;
+    final second = entry.indexOf(':', first + 1);
+    if (second <= first) return null;
+    final tag = entry.substring(0, first);
+    final memberName = entry.substring(first + 1, second);
+    final flags = entry.substring(second + 1);
+    switch (tag) {
+      case 'method':
+        return (
+          key: DeclarationKey(moduleUri, '$className#$memberName', 'method'),
+          isStatic: flags.startsWith('s'),
+        );
+      case 'get':
+        return (
+          key: DeclarationKey(moduleUri, '$className#$memberName', 'getter'),
+          isStatic: flags.startsWith('s'),
+        );
+      case 'set':
+        return (
+          key: DeclarationKey(moduleUri, '$className#$memberName', 'setter'),
+          isStatic: flags.startsWith('s'),
+        );
+      case 'op':
+        return (
+          key: DeclarationKey(moduleUri, '$className#$memberName', 'operator'),
+          isStatic: flags.startsWith('s'),
+        );
+      case 'ctor':
+        return (
+          key: DeclarationKey(
+            moduleUri,
+            '$className#$memberName',
+            'constructor',
+          ),
+          isStatic: false,
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _retireAndTombstoneFunctionCell(
+    DeclarationKey key, {
+    required bool isStatic,
+  }) {
+    final existing = _cells.remove(key);
+    if (existing == null) return;
+    final owner = key.ownerClassName;
+    final ownerKey = owner != null ? '${key.moduleUri}#$owner' : null;
+    if (ownerKey != null) {
+      _classFunctionKeys[ownerKey]?.remove(key);
+    }
+    final previousCode = existing.current;
+    final previousHome = existing.homeOrNull;
+    final previousVersion = existing.version;
+    final previousGeneration = previousCode.generation;
+    final previousTombstoned = existing.isTombstoned;
+    journalUndo(() {
+      existing.restore(
+        previousCode,
+        home: previousHome,
+        version: previousVersion,
+        generation: previousGeneration,
+        tombstoned: previousTombstoned,
+      );
+      _cells[key] = existing;
+      if (ownerKey != null) {
+        _classFunctionKeys.putIfAbsent(ownerKey, () => {}).add(key);
+      }
+    });
+    existing.tombstone(
+      _buildTombstoneCode(
+        key,
+        previousCode,
+        isStatic: isStatic || _staticFunctionKeys.contains(key),
+      ),
+    );
+    retirements++;
   }
 
   /// Drops every function cell owned by [className] in [moduleUri].
@@ -648,16 +1525,20 @@ class DeclarationRegistry {
   /// [retireMissingVariables]) because adding a static field must NOT reset the
   /// state of the statics that survived the edit.
   void retireClass(String moduleUri, String className) {
-    _classCells.remove(
-      DeclarationKey(moduleUri, className, 'class'),
-    );
+    final classCellKey = DeclarationKey(moduleUri, className, 'class');
+    final previousClassCell = _classCells.remove(classCellKey);
+    if (previousClassCell != null) {
+      journalUndo(() => _classCells[classCellKey] = previousClassCell);
+    }
     final classKey = '$moduleUri#$className';
     final memberKeys = _classFunctionKeys.remove(classKey);
     if (memberKeys != null && memberKeys.isNotEmpty) {
-      for (final key in memberKeys) {
-        _cells.remove(key);
+      for (final key in List<DeclarationKey>.of(memberKeys)) {
+        _retireAndTombstoneFunctionCell(
+          key,
+          isStatic: _staticFunctionKeys.contains(key),
+        );
       }
-      retirements += memberKeys.length;
     } else {
       final prefix = '$className#';
       final stale = _cells.keys
@@ -667,9 +1548,11 @@ class DeclarationRegistry {
           )
           .toList();
       for (final key in stale) {
-        _cells.remove(key);
+        _retireAndTombstoneFunctionCell(
+          key,
+          isStatic: _staticFunctionKeys.contains(key),
+        );
       }
-      if (stale.isNotEmpty) retirements += stale.length;
     }
   }
 
@@ -706,8 +1589,35 @@ class DeclarationRegistry {
       }
     }
     for (final key in stale) {
-      _variableCells.remove(key);
+      final cell = _variableCells.remove(key);
       memberKeys?.remove(key);
+      if (cell != null) {
+        final prevValue = cell.rawValue;
+        final prevInitialized = cell.isInitialized;
+        final prevInitializer = cell.initializer;
+        final prevInitializerNode = cell.initializerNode;
+        final prevInitializerKey = cell.initializerKey;
+        final prevTombstoned = cell.isTombstoned;
+        final prevTombstoneMsg = cell.tombstoneMessage;
+        journalUndo(() {
+          cell.restore(
+            value: prevValue,
+            initialized: prevInitialized,
+            initializer: prevInitializer,
+            initializerNode: prevInitializerNode,
+            initializerKey: prevInitializerKey,
+            tombstoned: prevTombstoned,
+            tombstoneMessage: prevTombstoneMsg,
+          );
+          _variableCells[key] = cell;
+          _classVariableKeys.putIfAbsent(classKey, () => {}).add(key);
+        });
+        if (kind == 'variable' || kind == 'static') {
+          cell.tombstone(
+            _tombstoneMessage(key, isStatic: kind == 'static'),
+          );
+        }
+      }
     }
     if (stale.isNotEmpty) retirements += stale.length;
   }
@@ -722,6 +1632,10 @@ class DeclarationRegistry {
     InterpretedFunction fresh, {
     Environment? home,
   }) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedFunctionsInGen.add(key);
+    }
     final existing = _cells[key];
     final owner = key.ownerClassName;
     if (existing == null) {
@@ -734,12 +1648,29 @@ class DeclarationRegistry {
             .putIfAbsent('${key.moduleUri}#$owner', () => {})
             .add(key);
       }
+      journalUndo(() {
+        if (identical(_cells[key], cell)) {
+          _cells.remove(key);
+        }
+        if (owner != null) {
+          _classFunctionKeys['${key.moduleUri}#$owner']?.remove(key);
+        }
+      });
       misses++;
       return fresh;
     }
-    if (existing.signatureKey != fresh.signatureKey) {
-      // Different call shape: the new declaration gets its own shell so
-      // in-flight callers of the old shape keep a coherent signature.
+    if (!existing.current.isCompatibleForSwap(
+      fresh.currentCode,
+      checkTypeParameters: owner == null,
+    )) {
+      // Incompatible call shape (arity/named params/removed type params):
+      // the new declaration gets its own shell and the retired cell is
+      // tombstoned so stale call sites and tear-offs throw NoSuchMethodError.
+      final previousCode = existing.current;
+      final previousHome = existing.homeOrNull;
+      final previousVersion = existing.version;
+      final previousGeneration = previousCode.generation;
+      final previousTombstoned = existing.isTombstoned;
       final cell = FunctionCell(key, fresh.currentCode);
       fresh.adoptCell(cell);
       cell.publish(fresh.currentCode, home: home, generation: generation);
@@ -749,6 +1680,23 @@ class DeclarationRegistry {
             .putIfAbsent('${key.moduleUri}#$owner', () => {})
             .add(key);
       }
+      journalUndo(() {
+        existing.restore(
+          previousCode,
+          home: previousHome,
+          version: previousVersion,
+          generation: previousGeneration,
+          tombstoned: previousTombstoned,
+        );
+        _cells[key] = existing;
+      });
+      existing.tombstone(
+        _buildTombstoneCode(
+          key,
+          previousCode,
+          isStatic: _staticFunctionKeys.contains(key),
+        ),
+      );
       retirements++;
       return fresh;
     }
@@ -756,12 +1704,14 @@ class DeclarationRegistry {
     final previousHome = existing.homeOrNull;
     final previousVersion = existing.version;
     final previousGeneration = previousCode.generation;
+    final previousTombstoned = existing.isTombstoned;
     journalUndo(() {
       existing.restore(
         previousCode,
         home: previousHome,
         version: previousVersion,
         generation: previousGeneration,
+        tombstoned: previousTombstoned,
       );
     });
     existing.publish(
@@ -798,6 +1748,9 @@ class DeclarationRegistry {
 
   /// Records a loaded module for potential reuse in the next generation.
   void cacheModule(String uri, String? fingerprint, Object module) {
+    if (_journalOpen && uri.isNotEmpty) {
+      _redeclaredModules.add(uri);
+    }
     if (fingerprint == null || fingerprint.isEmpty) return;
     final previous = _moduleCache[uri];
     journalUndo(() {
@@ -816,6 +1769,9 @@ class DeclarationRegistry {
     if (fingerprint == null || fingerprint.isEmpty) return null;
     final entry = _moduleCache[uri];
     if (entry == null || entry.fingerprint != fingerprint) return null;
+    if (_journalOpen && uri.isNotEmpty) {
+      _cacheHitModulesInGen.add(uri);
+    }
     return entry.module;
   }
 
@@ -837,6 +1793,10 @@ class DeclarationRegistry {
     DeclarationKey key,
     InterpretedClass initial,
   ) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedClassesInGen.add('${key.moduleUri}#${key.qualifiedName}');
+    }
     final existing = _classCells[key];
     if (existing != null) return existing;
     final cell = ClassCell(key, initial);
@@ -848,6 +1808,10 @@ class DeclarationRegistry {
 
   /// Registers [cell] as the stable storage for [key] (first generation).
   void registerVariable(DeclarationKey key, VariableCell cell) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedVariablesInGen.add(key);
+    }
     _variableCells[key] = cell;
     final owner = key.ownerClassName;
     if (owner != null) {
@@ -868,14 +1832,22 @@ class DeclarationRegistry {
   /// generation's initializer value. Journals the previous state so a failed
   /// generation restores it.
   void setVariableFromInitializer(DeclarationKey key, Object? value) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedVariablesInGen.add(key);
+    }
     final cell = _variableCells[key];
     if (cell == null) return;
     final previousValue = cell.rawValue;
     final previousInitialized = cell.isInitialized;
+    final previousTombstoned = cell.isTombstoned;
+    final previousTombstoneMsg = cell.tombstoneMessage;
     journalUndo(() {
       cell.restore(
         value: previousValue,
         initialized: previousInitialized,
+        tombstoned: previousTombstoned,
+        tombstoneMessage: previousTombstoneMsg,
       );
     });
     cell.setFromInitializer(value);
@@ -888,18 +1860,28 @@ class DeclarationRegistry {
     Object? Function() initializer,
     SAstNode? initializerNode,
   ) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedVariablesInGen.add(key);
+    }
     final cell = _variableCells[key];
     if (cell == null) return;
+    final previousInitializerFn = cell.initializer;
     final previousInitializer = cell.initializerNode;
     final previousKey = cell.initializerKey;
     final previousValue = cell.rawValue;
     final previousInitialized = cell.isInitialized;
+    final previousTombstoned = cell.isTombstoned;
+    final previousTombstoneMsg = cell.tombstoneMessage;
     journalUndo(() {
       cell.restore(
         value: previousValue,
         initialized: previousInitialized,
+        initializer: previousInitializerFn,
         initializerNode: previousInitializer,
         initializerKey: previousKey,
+        tombstoned: previousTombstoned,
+        tombstoneMessage: previousTombstoneMsg,
       );
     });
     cell.adoptInitializer(initializer, initializerNode);
@@ -907,6 +1889,29 @@ class DeclarationRegistry {
 
   /// Publishes [klass] as the current version of its class declaration.
   void publishClass(InterpretedClass klass) {
+    final moduleUri = klass.moduleUri ?? '';
+    if (_journalOpen) {
+      if (moduleUri.isNotEmpty) _redeclaredModules.add(moduleUri);
+      _publishedClassesInGen.add('$moduleUri#${klass.name}');
+    }
+    // Record static member keys so we know which function cells belong to
+    // static members if this class is later deleted.
+    for (final name in klass.staticMethods.keys) {
+      _recordStaticFunctionKey(
+        DeclarationKey(moduleUri, '${klass.name}#$name', 'method'),
+      );
+    }
+    for (final name in klass.staticGetters.keys) {
+      _recordStaticFunctionKey(
+        DeclarationKey(moduleUri, '${klass.name}#$name', 'getter'),
+      );
+    }
+    for (final name in klass.staticSetters.keys) {
+      _recordStaticFunctionKey(
+        DeclarationKey(moduleUri, '${klass.name}#$name', 'setter'),
+      );
+    }
+
     final cell = klass.classCell;
     if (cell == null) return;
     if (!cell.hasCurrent) {
@@ -932,8 +1937,30 @@ class DeclarationRegistry {
     Object? Function() initializer,
     SAstNode? initializerNode,
   ) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedVariablesInGen.add(key);
+    }
     final cell = _variableCells[key];
     if (cell == null) return false;
+    final previousInitializerFn = cell.initializer;
+    final previousInitializer = cell.initializerNode;
+    final previousKey = cell.initializerKey;
+    final previousValue = cell.rawValue;
+    final previousInitialized = cell.isInitialized;
+    final previousTombstoned = cell.isTombstoned;
+    final previousTombstoneMsg = cell.tombstoneMessage;
+    journalUndo(() {
+      cell.restore(
+        value: previousValue,
+        initialized: previousInitialized,
+        initializer: previousInitializerFn,
+        initializerNode: previousInitializer,
+        initializerKey: previousKey,
+        tombstoned: previousTombstoned,
+        tombstoneMessage: previousTombstoneMsg,
+      );
+    });
     final kept = cell.adoptInitializer(initializer, initializerNode);
     if (!kept) swaps++;
     return kept;
@@ -941,10 +1968,41 @@ class DeclarationRegistry {
 
   /// Drops the variable cell registered for [key].
   void retireVariable(DeclarationKey key) {
-    _variableCells.remove(key);
+    final cell = _variableCells.remove(key);
     final owner = key.ownerClassName;
     if (owner != null) {
       _classVariableKeys['${key.moduleUri}#$owner']?.remove(key);
+    }
+    if (cell != null) {
+      final prevValue = cell.rawValue;
+      final prevInitialized = cell.isInitialized;
+      final prevInitializer = cell.initializer;
+      final prevInitializerNode = cell.initializerNode;
+      final prevInitializerKey = cell.initializerKey;
+      final prevTombstoned = cell.isTombstoned;
+      final prevTombstoneMsg = cell.tombstoneMessage;
+      journalUndo(() {
+        cell.restore(
+          value: prevValue,
+          initialized: prevInitialized,
+          initializer: prevInitializer,
+          initializerNode: prevInitializerNode,
+          initializerKey: prevInitializerKey,
+          tombstoned: prevTombstoned,
+          tombstoneMessage: prevTombstoneMsg,
+        );
+        _variableCells[key] = cell;
+        if (owner != null) {
+          _classVariableKeys
+              .putIfAbsent('${key.moduleUri}#$owner', () => {})
+              .add(key);
+        }
+      });
+      if (key.kind == 'variable' || key.kind == 'static') {
+        cell.tombstone(
+          _tombstoneMessage(key, isStatic: key.kind == 'static'),
+        );
+      }
     }
   }
 
@@ -953,8 +2011,8 @@ class DeclarationRegistry {
     final classKey = '$moduleUri#$className';
     final memberKeys = _classVariableKeys.remove(classKey);
     if (memberKeys != null && memberKeys.isNotEmpty) {
-      for (final key in memberKeys) {
-        _variableCells.remove(key);
+      for (final key in List<DeclarationKey>.of(memberKeys)) {
+        retireVariable(key);
       }
       retirements += memberKeys.length;
     } else {
@@ -966,9 +2024,164 @@ class DeclarationRegistry {
           )
           .toList();
       for (final key in stale) {
-        _variableCells.remove(key);
+        retireVariable(key);
       }
       if (stale.isNotEmpty) retirements += stale.length;
+    }
+  }
+
+  final Map<DeclarationKey, EnumCell> _enumCells = {};
+  final Map<DeclarationKey, InterpretedEnumValue> _liveEnumValues = {};
+  final Map<String, Set<DeclarationKey>> _enumValueKeys = {};
+
+  /// Returns the stable [EnumCell] for [key], registering [shell] so later
+  /// reloads sync this generation's enum shell as well.
+  EnumCell enumCellFor(DeclarationKey key, InterpretedEnum shell) {
+    if (_journalOpen) {
+      if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
+      _publishedClassesInGen.add('${key.moduleUri}#${key.qualifiedName}');
+    }
+    final existing = _enumCells[key];
+    if (existing != null) {
+      existing.registerShell(shell);
+      journalUndo(() => existing.unregisterShell(shell));
+      return existing;
+    }
+    final cell = EnumCell(key, shell);
+    _enumCells[key] = cell;
+    journalUndo(() => _enumCells.remove(key));
+    misses++;
+    return cell;
+  }
+
+  /// Temporarily hides previous `enum-value` cells for [enumName] so Pass 2
+  /// always evaluates the new generation's enum constructors and field
+  /// initializers (even when a constant's index did not change, as in
+  /// `enum_shape_change`). [finalizeReloadedEnums] then merges the newly
+  /// evaluated state back into the preserved [InterpretedEnumValue] objects.
+  void prepareEnumReload(String moduleUri, String enumName) {
+    final enumKey = '$moduleUri#$enumName';
+    final keys = _enumValueKeys[enumKey];
+    if (keys == null || keys.isEmpty) return;
+    for (final key in List<DeclarationKey>.of(keys)) {
+      final cell = _variableCells.remove(key);
+      if (cell != null) {
+        journalUndo(() => _variableCells[key] = cell);
+      }
+    }
+  }
+
+  /// Reconciles every [InterpretedEnum] declared in [env] for [moduleUri]:
+  /// - Preserves existing [InterpretedEnumValue] object identity & `hashCode`
+  ///   while updating `parentEnum`, `index`, and instance `_fields` in place.
+  /// - Marks deleted enum constants as deleted (`index == -1`,
+  ///   `toString() == '<Enum>.Deleted enum value from <Enum>'`).
+  /// - Publishes each reloaded enum to its [EnumCell] so earlier generations'
+  ///   references (e.g. a suspended `main()`) observe the updated values list
+  ///   and indices.
+  void finalizeReloadedEnums(Environment env, String moduleUri) {
+    for (final entry in env.values.entries) {
+      final value = entry.value;
+      if (value is! InterpretedEnum) continue;
+      if (moduleUri.isNotEmpty &&
+          value.moduleUri != null &&
+          value.moduleUri!.isNotEmpty &&
+          value.moduleUri != moduleUri) {
+        continue;
+      }
+      final uri = value.moduleUri ?? moduleUri;
+      _finalizeSingleEnum(uri, value);
+    }
+  }
+
+  void _finalizeSingleEnum(String moduleUri, InterpretedEnum nextEnum) {
+    final enumName = nextEnum.name;
+    final enumKey = '$moduleUri#$enumName';
+    final prevKeys = _enumValueKeys[enumKey] != null
+        ? Set<DeclarationKey>.of(_enumValueKeys[enumKey]!)
+        : <DeclarationKey>{};
+    final nextKeys = <DeclarationKey>{};
+
+    // Snapshot entries because we may replace values in nextEnum.values.
+    final currentEntries = nextEnum.values.entries.toList(growable: false);
+    for (final entry in currentEntries) {
+      final valueName = entry.key;
+      final freshVal = entry.value;
+      final valueKey = DeclarationKey(
+        moduleUri,
+        '$enumName#$valueName',
+        'enum-value',
+      );
+      nextKeys.add(valueKey);
+
+      final preserved = _liveEnumValues[valueKey];
+      if (preserved != null && !identical(preserved, freshVal)) {
+        final oldParent = preserved.parentEnum;
+        final oldIndex = preserved.index;
+        final oldName = preserved.name;
+        final oldFields = Map<String, Object?>.of(preserved.rawFields);
+        journalUndo(() {
+          preserved.restoreState(oldParent, oldName, oldIndex, oldFields);
+        });
+        preserved.adoptReloadedState(
+          nextEnum,
+          freshVal.index,
+          freshVal.rawFields,
+        );
+        nextEnum.replaceEnumValue(valueName, preserved);
+        final cell = _variableCells[valueKey];
+        if (cell != null) {
+          final prevCellVal = cell.rawValue;
+          final prevCellInit = cell.isInitialized;
+          journalUndo(() {
+            cell.restore(value: prevCellVal, initialized: prevCellInit);
+          });
+          cell.setFromInitializer(preserved);
+        } else {
+          final newCell = VariableCell(valueName, initialValue: preserved);
+          _variableCells[valueKey] = newCell;
+          journalUndo(() => _variableCells.remove(valueKey));
+        }
+      } else if (preserved == null) {
+        _liveEnumValues[valueKey] = freshVal;
+        journalUndo(() => _liveEnumValues.remove(valueKey));
+      }
+    }
+
+    // Mark deleted enum constants.
+    for (final oldKey in prevKeys) {
+      if (nextKeys.contains(oldKey)) continue;
+      final deletedVal = _liveEnumValues.remove(oldKey);
+      if (deletedVal != null) {
+        final oldParent = deletedVal.parentEnum;
+        final oldIndex = deletedVal.index;
+        final oldName = deletedVal.name;
+        final oldFields = Map<String, Object?>.of(deletedVal.rawFields);
+        journalUndo(() {
+          deletedVal.restoreState(oldParent, oldName, oldIndex, oldFields);
+          _liveEnumValues[oldKey] = deletedVal;
+        });
+        deletedVal.markDeleted(enumName, nextEnum);
+      }
+    }
+
+    final previousKeySet = _enumValueKeys[enumKey];
+    journalUndo(() {
+      if (previousKeySet == null) {
+        _enumValueKeys.remove(enumKey);
+      } else {
+        _enumValueKeys[enumKey] = previousKeySet;
+      }
+    });
+    _enumValueKeys[enumKey] = nextKeys;
+    nextEnum.invalidateValuesListCache();
+
+    final cell = nextEnum.enumCell;
+    if (cell != null) {
+      final previousEnum = cell.current;
+      final previousVersion = cell.version;
+      journalUndo(() => cell.restore(previousEnum, previousVersion));
+      cell.publish(nextEnum);
     }
   }
 
@@ -984,10 +2197,20 @@ class DeclarationRegistry {
     _cells.clear();
     _variableCells.clear();
     _classCells.clear();
+    _enumCells.clear();
+    _liveEnumValues.clear();
+    _enumValueKeys.clear();
     _moduleCache.clear();
     _classMemberShapes.clear();
     _classFunctionKeys.clear();
     _classVariableKeys.clear();
+    _staticFunctionKeys.clear();
+    _typeDescriptors.clear();
+    _redeclaredModules.clear();
+    _cacheHitModulesInGen.clear();
+    _publishedFunctionsInGen.clear();
+    _publishedVariablesInGen.clear();
+    _publishedClassesInGen.clear();
   }
 
   /// Counters for host-visible diagnostics.

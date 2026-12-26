@@ -20,14 +20,14 @@ import 'package:dartnative/dartnative.dart';
 class Registry {
   static int hits = $hitsInit;
   static List<String> log = <String>[];
-  static late int lazyHits;
+  static late int lazyHits = 0;
   $extra
 
   static void record() {
     hits += 1;
     log.add('hit');
     final n = log.length;
-    print('$tag hits=\$hits entries=\$n lazy=\${lazyHits == null ? 0 : lazyHits}');
+    print('$tag hits=\$hits entries=\$n lazy=\$lazyHits');
   }
 
   static int get total => hits * 10;
@@ -142,7 +142,7 @@ void main() {
       );
     });
 
-    test('a changed static initializer re-runs', () async {
+    test('a changed static initializer preserves the existing value', () async {
       final runner = AstInterpreterRunner(onLog: logs.add);
       addTearDown(runner.dispose);
 
@@ -159,8 +159,11 @@ void main() {
       tap(rootV2, 2);
       expect(
         logs.last,
-        'v2 hits=100 entries=1 total=1000',
-        reason: 'changed initializer re-runs; the shared list is untouched',
+        'v2 hits=2 entries=1 total=20',
+        reason:
+            'per Dart VM hot-reload semantics, an already-initialized '
+            'non-const static field preserves its value when its initializer '
+            'changes',
       );
     });
 

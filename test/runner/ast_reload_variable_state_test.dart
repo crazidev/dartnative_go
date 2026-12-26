@@ -1,8 +1,8 @@
 /// Phase 3: top-level variable state survives a hot reload.
 ///
-/// Dart VM rule implemented here: a top-level variable keeps its running value
-/// when its initializer is unchanged, and re-runs the initializer when the
-/// initializer itself changed. `late` stays lazy, `final` is enforced.
+/// Dart VM rule implemented here: an already-initialized non-const top-level
+/// variable keeps its running value across a hot reload even when its
+/// initializer expression changes. `late` stays lazy, `final` is enforced.
 ///
 /// Assertions use the host-visible `onLog` channel.
 ///
@@ -145,27 +145,36 @@ void main() {
       },
     );
 
-    test('a changed initializer re-runs (Dart VM rule)', () async {
-      final runner = AstInterpreterRunner(onLog: logs.add);
-      addTearDown(runner.dispose);
+    test(
+      'a changed initializer preserves the live value (Dart VM rule)',
+      () async {
+        final runner = AstInterpreterRunner(onLog: logs.add);
+        addTearDown(runner.dispose);
 
-      final v1Bytes = await build(_guest('v1', counterInit: '1'), 'c1');
-      final rootV1 = await runner.evaluateAstBundleAs<Widget>(v1Bytes);
-      tap(rootV1, 1);
-      expect(logs.last, 'v1 counter=101 lazy=42 final=7 history=1');
+        final v1Bytes = await build(_guest('v1', counterInit: '1'), 'c1');
+        final rootV1 = await runner.evaluateAstBundleAs<Widget>(v1Bytes);
+        tap(rootV1, 1);
+        expect(logs.last, 'v1 counter=101 lazy=42 final=7 history=1');
 
-      final v2Bytes = await build(_guest('v2', counterInit: '5'), 'c2');
-      final rootV2 = await runner.evaluateAstBundleAs<Widget>(
-        v2Bytes,
-        isHotReload: true,
-      );
-      tap(rootV2, 2);
-      expect(
-        logs.last,
-        'v2 counter=5 lazy=42 final=7 history=1',
-        reason: 'changed initializer must re-run; untouched cells keep state',
-      );
-    });
+        // Per Dart VM hot-reload semantics
+        // (hot_reload/static_field_initial_value_does_not_change), an already
+        // initialized non-const top-level variable keeps its live value even
+        // when its initializer expression changes.
+        final v2Bytes = await build(_guest('v2', counterInit: '5'), 'c2');
+        final rootV2 = await runner.evaluateAstBundleAs<Widget>(
+          v2Bytes,
+          isHotReload: true,
+        );
+        tap(rootV2, 2);
+        expect(
+          logs.last,
+          'v2 counter=101 lazy=42 final=7 history=1',
+          reason:
+              'a changed initializer must not reset an already-initialized '
+              'variable; lazy/final/history stay preserved',
+        );
+      },
+    );
 
     test('late top-levels stay lazy and final is enforced', () async {
       final runner = AstInterpreterRunner(onLog: logs.add);

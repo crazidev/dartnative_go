@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/dart-lang/sdk.git",
+  "ref": "main",
+  "commit": "39251cc9a906e0120066fb867773e3f159c06014",
+  "date": "2026-12-25T02:37:33Z",
+  "sparsePaths": [
+    "tests/language",
+    "tests/hot_reload",
+    "pkg/expect",
+    "pkg/async_helper",
+    "pkg/meta"
+  ]
+}

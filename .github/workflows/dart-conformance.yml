@@ -1,0 +1,145 @@
+name: Dart SDK Conformance
+
+# Runs the upstream dart-lang/sdk `tests/language` and `tests/hot_reload`
+# conformance suites against `tom_d4rt_ast` and checks for regressions against
+# `tool/dart_conformance/reports/baseline.json`.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/dart_conformance/**"
+      - ".github/workflows/dart-conformance.yml"
+  pull_request:
+    paths:
+      - "third_party/tom_d4rt_ast/**"
+      - "tool/dart_conformance/**"
+      - ".github/workflows/dart-conformance.yml"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which suite to run"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - language
+          - hot_reload
+      filter:
+        description: "Optional regex filter on test IDs"
+        required: false
+        default: ""
+        type: string
+      diff:
+        description: "Differential comparison mode vs host dart VM"
+        required: false
+        default: "none"
+        type: choice
+        options:
+          - none
+          - failures
+          - all
+      update_baseline:
+        description: "Regenerate baseline.json and REPORT.md (uploaded as artifact)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dart-conformance-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  conformance:
+    name: Language & Hot Reload Conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dart-conformance-pub-${{ runner.os }}-${{ hashFiles('tool/dart_conformance/pubspec.yaml') }}
+          restore-keys: |
+            dart-conformance-pub-${{ runner.os }}-
+
+      - name: Cache pinned dart-lang/sdk test checkout
+        uses: actions/cache@v4
+        with:
+          path: tool/dart_conformance/.sdk_cache
+          key: dart-sdk-tests-${{ hashFiles('tool/dart_conformance/sdk_pin.json') }}
+
+      - name: Install conformance runner dependencies
+        working-directory: tool/dart_conformance
+        run: dart pub get
+
+      - name: Analyze conformance harness
+        working-directory: tool/dart_conformance
+        run: dart analyze
+
+      - name: Sync pinned dart-lang/sdk tests
+        working-directory: tool/dart_conformance
+        run: dart run bin/sync_sdk_tests.dart
+
+      - name: Run harness self-tests
+        working-directory: tool/dart_conformance
+        run: dart test test/conformance_harness_test.dart
+
+      - name: Run Dart SDK conformance suite
+        working-directory: tool/dart_conformance
+        env:
+          SUITE: ${{ inputs.suite || 'all' }}
+          FILTER: ${{ inputs.filter || '' }}
+          DIFF_MODE: ${{ inputs.diff || 'none' }}
+          UPDATE_BASELINE: ${{ inputs.update_baseline || false }}
+        run: |
+          set -euo pipefail
+          args=(
+            "--suite" "$SUITE"
+            "--diff" "$DIFF_MODE"
+            "--report-md" "reports/CI_REPORT.md"
+            "--report-json" "reports/ci_results.json"
+          )
+          if [ -n "$FILTER" ]; then
+            args+=("--filter" "$FILTER")
+          fi
+          if [ "$UPDATE_BASELINE" = "true" ]; then
+            args+=("--update-baseline")
+          else
+            args+=("--check-baseline")
+          fi
+          dart run bin/run_conformance.dart "${args[@]}"
+
+      - name: Publish conformance summary
+        if: always()
+        working-directory: tool/dart_conformance
+        run: |
+          if [ -f reports/CI_REPORT.md ]; then
+            head -n 120 reports/CI_REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload conformance reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-conformance-reports-${{ github.run_id }}
+          path: |
+            tool/dart_conformance/reports/CI_REPORT.md
+            tool/dart_conformance/reports/ci_results.json
+            tool/dart_conformance/reports/baseline.json
+          if-no-files-found: ignore
+          retention-days: 14

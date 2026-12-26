@@ -45,14 +45,34 @@ bool _isWildcardTypeName(String n) => isTopTypeName(n);
 /// function/record types (where the concrete `isSubtypeOf` implementations do
 /// not know about each other).
 bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
-  if (_isWildcardTypeName(sub.name) || _isWildcardTypeName(sup.name)) {
-    return true;
-  }
+  if (sub.name == 'Never') return true;
+  if (_isWildcardTypeName(sup.name)) return true;
+  if (_isWildcardTypeName(sub.name)) return sub.name == 'dynamic';
   // ghissues23: a field written `T?` admits `Null` and what `T` admits; a
   // nullable type is a subtype of a non-nullable one only through a top type.
   if (sup is NullableRuntimeType) {
     if (sub.name == 'Null') return true;
     return _runtimeTypeCompatible(
+      sub is NullableRuntimeType ? sub.inner : sub,
+      sup.inner,
+    );
+  }
+  if (sub is NullableRuntimeType) return sub.isSubtypeOf(sup);
+  if (sub.name == sup.name) return true;
+  return sub.isSubtypeOf(sup);
+}
+
+/// Contravariant parameter compatibility for [FunctionRuntimeType.isSubtypeOf].
+/// Unlike [_runtimeTypeCompatible], a top type (`Object`, `dynamic`, `void`,
+/// `Object?`) on the left side (`sub`) is NOT a wildcard: `int Function(bool)`
+/// is not a subtype of `int Function(Object)` or `int Function(dynamic)`.
+bool _functionParamCompatible(RuntimeType sub, RuntimeType sup) {
+  if (sub.name == 'Never') return true;
+  if (_isWildcardTypeName(sup.name)) return true;
+  if (_isWildcardTypeName(sub.name)) return false;
+  if (sup is NullableRuntimeType) {
+    if (sub.name == 'Null') return true;
+    return _functionParamCompatible(
       sub is NullableRuntimeType ? sub.inner : sub,
       sup.inner,
     );
@@ -131,25 +151,25 @@ class FunctionRuntimeType implements RuntimeType {
   final List<RuntimeType> positionalParameterTypes;
   final List<RuntimeType> optionalPositionalParameterTypes;
   final Map<String, RuntimeType> namedParameterTypes;
+  final int typeParameterCount;
+  final bool _isUntyped;
 
   const FunctionRuntimeType({
     required this.returnType,
     this.positionalParameterTypes = const [],
     this.optionalPositionalParameterTypes = const [],
     this.namedParameterTypes = const {},
-  });
+    this.typeParameterCount = 0,
+    bool isUntyped = false,
+  }) : _isUntyped = isUntyped;
 
   /// A function type with no declared shape — used as the default for callables
   /// whose parameter/return annotations could not be resolved. It matches any
   /// other function type.
-  factory FunctionRuntimeType.untyped() =>
-      const FunctionRuntimeType(returnType: NamedRuntimeType('dynamic'));
-
-  bool get _isUntyped =>
-      _isWildcardTypeName(returnType.name) &&
-      positionalParameterTypes.isEmpty &&
-      optionalPositionalParameterTypes.isEmpty &&
-      namedParameterTypes.isEmpty;
+  factory FunctionRuntimeType.untyped() => const FunctionRuntimeType(
+    returnType: NamedRuntimeType('dynamic'),
+    isUntyped: true,
+  );
 
   @override
   String get name {
@@ -160,7 +180,10 @@ class FunctionRuntimeType implements RuntimeType {
       if (namedParameterTypes.isNotEmpty)
         '{${namedParameterTypes.entries.map((e) => '${e.value.name} ${e.key}').join(', ')}}',
     ];
-    return '${returnType.name} Function(${params.join(', ')})';
+    final tps = typeParameterCount > 0
+        ? '<${List.generate(typeParameterCount, (i) => 'T$i').join(', ')}>'
+        : '';
+    return '${returnType.name} Function$tps(${params.join(', ')})';
   }
 
   @override
@@ -168,18 +191,29 @@ class FunctionRuntimeType implements RuntimeType {
     if (other is FunctionRuntimeType) {
       // An untyped function type matches any function and vice-versa.
       if (_isUntyped || other._isUntyped) return true;
+      // Generic vs non-generic (and differing type-parameter arities) are
+      // never subtypes of each other in Dart.
+      if (typeParameterCount != other.typeParameterCount) return false;
       // Return type is covariant.
       if (!_runtimeTypeCompatible(returnType, other.returnType)) return false;
-      // Required positional parameters must line up 1:1 (contravariant).
-      if (positionalParameterTypes.length !=
-          other.positionalParameterTypes.length) {
+      // Positional parameters (contravariant):
+      // sub can require at most as many positional args as sup requires, and
+      // must accept at least as many total positional args as sup allows.
+      final subReq = positionalParameterTypes.length;
+      final subTotal = subReq + optionalPositionalParameterTypes.length;
+      final supReq = other.positionalParameterTypes.length;
+      final supTotal = supReq + other.optionalPositionalParameterTypes.length;
+      if (subReq > supReq || subTotal < supTotal) {
         return false;
       }
-      for (var i = 0; i < positionalParameterTypes.length; i++) {
-        if (!_runtimeTypeCompatible(
-          other.positionalParameterTypes[i],
-          positionalParameterTypes[i],
-        )) {
+      RuntimeType subPosAt(int i) => i < subReq
+          ? positionalParameterTypes[i]
+          : optionalPositionalParameterTypes[i - subReq];
+      RuntimeType supPosAt(int i) => i < supReq
+          ? other.positionalParameterTypes[i]
+          : other.optionalPositionalParameterTypes[i - supReq];
+      for (var i = 0; i < supTotal; i++) {
+        if (!_functionParamCompatible(supPosAt(i), subPosAt(i))) {
           return false;
         }
       }
@@ -188,7 +222,7 @@ class FunctionRuntimeType implements RuntimeType {
       for (final entry in other.namedParameterTypes.entries) {
         final mine = namedParameterTypes[entry.key];
         if (mine == null) return false;
-        if (!_runtimeTypeCompatible(entry.value, mine)) return false;
+        if (!_functionParamCompatible(entry.value, mine)) return false;
       }
       return true;
     }
@@ -328,7 +362,14 @@ class AppliedRuntimeType implements RuntimeType {
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
     if (other is AppliedRuntimeType) {
-      if (!_runtimeTypeCompatible(baseType, other.baseType)) return false;
+      if (baseType != other.baseType) {
+        if (baseType is! BridgedClass && baseType is! AppliedRuntimeType) {
+          return baseType.isSubtypeOf(other, value: value);
+        }
+        if (!_runtimeTypeCompatible(baseType, other.baseType)) {
+          return false;
+        }
+      }
       // Only compare arguments when both sides declare the same arity; a
       // mismatch stays permissive so partially-applied annotations don't fail.
       if (typeArguments.length != other.typeArguments.length) return true;
@@ -359,7 +400,11 @@ class AppliedRuntimeType implements RuntimeType {
     }
     if (other.typeArguments.length != typeArguments.length) return false;
     for (var i = 0; i < typeArguments.length; i++) {
-      if (other.typeArguments[i] != typeArguments[i]) return false;
+      final a = other.typeArguments[i];
+      final b = typeArguments[i];
+      if (a != b && !(a.name == 'dynamic' && b.name == 'dynamic')) {
+        return false;
+      }
     }
     return true;
   }

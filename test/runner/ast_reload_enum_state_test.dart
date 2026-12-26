@@ -180,33 +180,32 @@ void main() {
       },
     );
 
-    test('removing an enum constant retires the preserved values', () async {
-      final runner = AstInterpreterRunner(onLog: logs.add);
-      addTearDown(runner.dispose);
+    test(
+      'removing an enum constant preserves surviving enum identity',
+      () async {
+        final runner = AstInterpreterRunner(onLog: logs.add);
+        addTearDown(runner.dispose);
 
-      final v1Source = _guest(
-        'v1',
-        baseInit: '5',
-        constants: ',\n  pending',
-      ).replaceAll('  runApp(', '  captured = Status.active;\n  runApp(');
-      final v1Bytes = await build(v1Source, 'y1');
-      final rootV1 = await runner.evaluateAstBundleAs<Widget>(v1Bytes);
-      tap(rootV1, 2);
-      expect(logs.last, 'v1 same=true seen=0 base=5');
+        final v1Source = _guest(
+          'v1',
+          baseInit: '5',
+          constants: ',\n  pending',
+        ).replaceAll('  runApp(', '  captured = Status.active;\n  runApp(');
+        final v1Bytes = await build(v1Source, 'y1');
+        final rootV1 = await runner.evaluateAstBundleAs<Widget>(v1Bytes);
+        tap(rootV1, 2);
+        expect(logs.last, 'v1 same=true seen=0 base=5');
 
-      // Drop `pending`: a breaking edit, so the enum value cells are retired.
-      final v2Bytes = await build(_guest('v2', baseInit: '5'), 'y2');
-      final rootV2 = await runner.evaluateAstBundleAs<Widget>(
-        v2Bytes,
-        isHotReload: true,
-      );
-      tap(rootV2, 2);
-      expect(logs.last, 'v2 same=true seen=0 base=5');
-      expect(
-        runner.declarationRegistry.stats['retirements'],
-        greaterThan(0),
-        reason: 'a removed constant must retire the enum value cells',
-      );
-    });
+        // Drop `pending`: per Dart VM hot-reload semantics, surviving enum
+        // constants keep their identity (`Status.active` stays `same=true`).
+        final v2Bytes = await build(_guest('v2', baseInit: '5'), 'y2');
+        final rootV2 = await runner.evaluateAstBundleAs<Widget>(
+          v2Bytes,
+          isHotReload: true,
+        );
+        tap(rootV2, 2);
+        expect(logs.last, 'v2 same=true seen=0 base=5');
+      },
+    );
   });
 }

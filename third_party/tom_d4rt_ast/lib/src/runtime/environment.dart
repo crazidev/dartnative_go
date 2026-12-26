@@ -176,6 +176,16 @@ class Environment {
   /// Cell-backed bindings (Phase 3), lazily allocated so function/block/loop
   /// frames never allocate or probe a cells map. Deliberately disjoint from
   /// [_values]: a name lives in exactly one of the two maps.
+  Map<String, STypeAnnotation>? _declaredTypeNodes;
+
+  /// Records the declared type annotation for [name] in this frame (used only
+  /// when `InterpreterVisitor.checkedImplicitDowncasts` is enabled).
+  void setDeclaredType(String name, STypeAnnotation type) {
+    (_declaredTypeNodes ??= <String, STypeAnnotation>{})[name] = type;
+  }
+
+  /// Returns the declared type annotation for [name] in this frame, if any.
+  STypeAnnotation? getDeclaredType(String name) => _declaredTypeNodes?[name];
   Map<String, VariableCell>? _cellsRaw;
   Map<String, VariableCell> get _cells =>
       _cellsRaw ?? const <String, VariableCell>{};
@@ -2893,6 +2903,22 @@ class Environment {
     // parameter/return shapes instead of collapsing to plain `Function`.
     if (value is InterpretedFunction) {
       return value.callableRuntimeType;
+    }
+    if (value is InstantiatedCallable) {
+      final target = value.target;
+      if (target is InterpretedFunction) {
+        final fnType = target.callableRuntimeType;
+        if (fnType is FunctionRuntimeType) {
+          return FunctionRuntimeType(
+            returnType: fnType.returnType,
+            positionalParameterTypes: fnType.positionalParameterTypes,
+            optionalPositionalParameterTypes:
+                fnType.optionalPositionalParameterTypes,
+            namedParameterTypes: fnType.namedParameterTypes,
+            typeParameterCount: 0,
+          );
+        }
+      }
     }
     // DFUB5: derive a structural record type from the record's live field
     // values so `is RecordType` and record return-type validation see the real
