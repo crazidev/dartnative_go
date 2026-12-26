@@ -10421,31 +10421,82 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (element is SIfElement) {
       final conditionValue = element.condition!.accept<Object?>(this);
       if (conditionValue is AsyncSuspensionRequest) return conditionValue;
-      bool conditionResult;
-      final bridgedInstance = toBridgedInstance(conditionValue);
-      if (conditionValue is bool) {
-        conditionResult = conditionValue;
-      } else if (bridgedInstance.$2 &&
-          bridgedInstance.$1?.nativeObject is bool) {
-        conditionResult = bridgedInstance.$1!.nativeObject as bool;
+      final caseClause = element.caseClause;
+      if (caseClause != null) {
+        final gp = caseClause.guardedPattern;
+        final pattern = gp.pattern;
+        final guard = gp.whenClause?.expression;
+        final caseEnvironment = Environment(enclosing: environment);
+        bool matched = false;
+        try {
+          _matchAndBind(pattern, conditionValue, caseEnvironment);
+          bool guardPassed = true;
+          if (guard != null) {
+            final previousEnv = environment;
+            try {
+              environment = caseEnvironment;
+              final guardResult = guard.accept<Object?>(this);
+              if (guardResult is AsyncSuspensionRequest) return guardResult;
+              if (guardResult is! bool) {
+                throw RuntimeD4rtException(
+                  "If-case 'when' clause must evaluate to a boolean.",
+                );
+              }
+              guardPassed = guardResult;
+            } finally {
+              environment = previousEnv;
+            }
+          }
+          matched = guardPassed;
+        } on PatternMatchD4rtException {
+          matched = false;
+        }
+        if (matched) {
+          final previousEnv = environment;
+          try {
+            environment = caseEnvironment;
+            return _processCollectionElement(
+              element.thenElement!,
+              collection,
+              isMap: isMap,
+            );
+          } finally {
+            environment = previousEnv;
+          }
+        } else if (element.elseElement != null) {
+          return _processCollectionElement(
+            element.elseElement!,
+            collection,
+            isMap: isMap,
+          );
+        }
       } else {
-        throw RuntimeD4rtException(
-          'Condition in collection \'if\' must be a boolean, but got ${conditionValue?.runtimeType}',
-        );
-      }
+        bool conditionResult;
+        final bridgedInstance = toBridgedInstance(conditionValue);
+        if (conditionValue is bool) {
+          conditionResult = conditionValue;
+        } else if (bridgedInstance.$2 &&
+            bridgedInstance.$1?.nativeObject is bool) {
+          conditionResult = bridgedInstance.$1!.nativeObject as bool;
+        } else {
+          throw RuntimeD4rtException(
+            'Condition in collection \'if\' must be a boolean, but got ${conditionValue?.runtimeType}',
+          );
+        }
 
-      if (conditionResult) {
-        return _processCollectionElement(
-          element.thenElement!,
-          collection,
-          isMap: isMap,
-        );
-      } else if (element.elseElement != null) {
-        return _processCollectionElement(
-          element.elseElement!,
-          collection,
-          isMap: isMap,
-        );
+        if (conditionResult) {
+          return _processCollectionElement(
+            element.thenElement!,
+            collection,
+            isMap: isMap,
+          );
+        } else if (element.elseElement != null) {
+          return _processCollectionElement(
+            element.elseElement!,
+            collection,
+            isMap: isMap,
+          );
+        }
       }
     } else if (element is SForElement) {
       if (!isMap &&
