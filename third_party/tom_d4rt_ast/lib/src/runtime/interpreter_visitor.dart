@@ -9225,7 +9225,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     final List<Object?> list = [];
     for (final element in node.elements) {
-      _processCollectionElement(element, list, isMap: false);
+      final suspended = _processCollectionElement(element, list, isMap: false);
+      if (suspended != null) return suspended;
     }
 
     // If this is a const list, return an unmodifiable version
@@ -10336,7 +10337,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return key;
   }
 
-  void _processCollectionElement(
+  AsyncSuspensionRequest? _processCollectionElement(
     SAstNode element,
     Object collection, {
     required bool isMap,
@@ -10348,8 +10349,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       if (collection is Map) {
-        final key = _unwrapHashKey(element.key!.accept<Object?>(this));
+        final rawKey = element.key!.accept<Object?>(this);
+        if (rawKey is AsyncSuspensionRequest) return rawKey;
+        final key = _unwrapHashKey(rawKey);
         final value = element.value!.accept<Object?>(this);
+        if (value is AsyncSuspensionRequest) return value;
         collection[key] = value;
       } else {
         // Should not happen if isMap is true
@@ -10359,9 +10363,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else if (element is SSpreadElement) {
       final expressionValue = element.expression!.accept<Object?>(this);
+      if (expressionValue is AsyncSuspensionRequest) return expressionValue;
       if (element.isNullAware && expressionValue == null) {
         // Null-aware spread with null value, do nothing
-        return;
+        return null;
       }
       if (isMap) {
         Map? mapToAdd;
@@ -10415,6 +10420,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else if (element is SIfElement) {
       final conditionValue = element.condition!.accept<Object?>(this);
+      if (conditionValue is AsyncSuspensionRequest) return conditionValue;
       bool conditionResult;
       final bridgedInstance = toBridgedInstance(conditionValue);
       if (conditionValue is bool) {
@@ -10429,13 +10435,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       if (conditionResult) {
-        _processCollectionElement(
+        return _processCollectionElement(
           element.thenElement!,
           collection,
           isMap: isMap,
         );
       } else if (element.elseElement != null) {
-        _processCollectionElement(
+        return _processCollectionElement(
           element.elseElement!,
           collection,
           isMap: isMap,
@@ -10450,7 +10456,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             collection,
             unwrapNative: true,
           )) {
-        return;
+        return null;
       }
       final loopParts = element.forLoopParts;
       if (loopParts is SForEachPartsWithDeclaration ||
@@ -10638,7 +10644,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
             if (!conditionResult) break;
 
-            _processCollectionElement(element.body!, collection, isMap: isMap);
+            final suspended = _processCollectionElement(
+              element.body!,
+              collection,
+              isMap: isMap,
+            );
+            if (suspended != null) return suspended;
 
             for (final name in loopVarNames) {
               currentValues[name] = iterEnv.get(name);
@@ -10668,6 +10679,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else if (element is SNullAwareElement) {
       final value = element.value?.accept<Object?>(this);
+      if (value is AsyncSuspensionRequest) return value;
       if (value != null) {
         if (collection is List) {
           collection.add(value);
@@ -10684,6 +10696,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else {
       // General expression element (not a specific collection element type)
       final value = element.accept<Object?>(this);
+      if (value is AsyncSuspensionRequest) return value;
       if (isMap) {
         throw RuntimeD4rtException(
           "Expected a MapLiteralEntry ('key: value') but got an expression in map literal.",
@@ -10698,6 +10711,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         collection.add(_unwrapHashKey(value));
       }
     }
+    return null;
   }
 
   @override
@@ -15789,7 +15803,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     for (final element in node.elements) {
       try {
-        _processCollectionElement(element, collection, isMap: isMap);
+        final suspended = _processCollectionElement(
+          element,
+          collection,
+          isMap: isMap,
+        );
+        if (suspended != null) return suspended;
       } on RuntimeD4rtException catch (e) {
         final literalType = isMap ? "Map" : "Set";
         // Check if error already contains context to avoid duplication
@@ -16453,7 +16472,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
 
-      final (positionalArgs, namedArgs) = _evaluateArguments(node.argumentList);
+      final evaluationResult = _evaluateArgumentsAsync(node.argumentList);
+      if (evaluationResult is AsyncSuspensionRequest) {
+        return evaluationResult;
+      }
+      final (positionalArgs, namedArgs) =
+          evaluationResult as (List<Object?>, Map<String, Object?>);
 
       // RC-2: Evaluate type arguments for BridgedClass constructors
       List<RuntimeType>? evaluatedTypeArguments;
