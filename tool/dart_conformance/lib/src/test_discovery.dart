@@ -150,6 +150,17 @@ final _unsupportedImportRe = RegExp(
 );
 final _reloadFileRe = RegExp(r'^([^.]+)\.(\d+)(?:\.(reject|restart))?\.dart$');
 
+final _excludedCategories = <String, String>{
+  'inference_update_1': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
+  'inference_update_2': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
+  'inference_update_3': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
+  'inference_update_4': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
+  'primary_constructors': 'deferred experimental Dart 3.13+ syntax',
+  'stack_trace': 'host Dart VM stack-frame formatting',
+  'test_runner': 'dart-lang/sdk test-runner meta-test',
+  'mixin_legacy': 'legacy mixin suite superseded by language/mixin/',
+};
+
 /// Discovers all `tests/language/**/*_test.dart` cases under [sdkCacheDir].
 List<LanguageTestCase> discoverLanguageTests(
   String sdkCacheDir, {
@@ -187,6 +198,25 @@ List<LanguageTestCase> discoverLanguageTests(
     final baseId = 'language/${relFromLang.replaceAll(RegExp(r'\.dart$'), '')}';
 
     if (filterRe != null && !filterRe.hasMatch(baseId)) {
+      continue;
+    }
+
+    final excludedReason = _excludedCategories[category] ??
+        (baseId.endsWith('_legacy_test')
+            ? 'legacy test variant superseded by modern equivalent'
+            : null);
+    if (excludedReason != null) {
+      cases.add(
+        LanguageTestCase(
+          id: baseId,
+          category: category,
+          filePath: file.path,
+          relativePath: relFromSdk,
+          source: '',
+          skipStatus: TestStatus.skipUnsupported,
+          skipReason: excludedReason,
+        ),
+      );
       continue;
     }
 
@@ -347,6 +377,7 @@ List<LanguageTestCase>? _expandMultiTest({
   // 2. Named subtests.
   final keys = subtestOutcomes.keys.toList()..sort();
   for (final key in keys) {
+    if (key == 'none') continue;
     final outcomes = subtestOutcomes[key]!;
     final isCompileErr = outcomes.any(
       (o) =>
