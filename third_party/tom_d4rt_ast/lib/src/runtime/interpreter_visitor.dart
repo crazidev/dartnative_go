@@ -2325,6 +2325,29 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       throw RuntimeD4rtException(
         "Undefined static member '$memberName' on bridged class '${bridgedClass.name}'.",
       );
+    } else if (prefixValue is InterpretedExtensionType) {
+      final extType = prefixValue;
+      if (extType.staticFields.containsKey(memberName)) {
+        return extType.getStaticField(memberName);
+      }
+      final staticGetter = extType.staticGetters[memberName];
+      if (staticGetter != null) {
+        return staticGetter.call(this, const [], const {});
+      }
+      final staticMethod = extType.staticMethods[memberName];
+      if (staticMethod != null) {
+        return staticMethod;
+      }
+      if (extType.constructors.containsKey(memberName) ||
+          memberName == extType.primaryConstructorName) {
+        return _ExtensionTypeCtorCallable(extType, memberName);
+      }
+      if (memberName == 'runtimeType') {
+        return extType;
+      }
+      throw RuntimeD4rtException(
+        "Undefined static member '$memberName' on extension type '${extType.name}'.",
+      );
     } else if (prefixValue is InterpretedExtension) {
       // Handle static member access on extensions
       final extension = prefixValue;
@@ -6273,6 +6296,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "Enum '${targetValue.name}' has no static method named '$methodName'.",
             );
           }
+        }
+      } else if (targetValue is InterpretedExtensionType) {
+        final extType = targetValue;
+        final staticMethod = extType.staticMethods[methodName];
+        if (staticMethod != null) {
+          calleeValue = staticMethod;
+        } else if (extType.constructors.containsKey(methodName) ||
+            methodName == extType.primaryConstructorName) {
+          calleeValue = _ExtensionTypeCtorCallable(extType, methodName);
+        } else {
+          throw RuntimeD4rtException(
+            "Extension type '${extType.name}' has no static method or constructor named '$methodName'.",
+          );
         }
       } else if (targetValue is ExtensionOverrideValue) {
         final member = targetValue.member(methodName);
@@ -16931,6 +16967,29 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       } finally {
         D4.popActiveVisitor(prevVisitor);
       }
+    } else if (typeValue is InterpretedExtensionType) {
+      final evalResult = _evaluateArgumentsAsync(node.argumentList);
+      if (evalResult is AsyncSuspensionRequest) {
+        return evalResult;
+      }
+      final (positionalArgs, namedArgs) = evalResult as (
+        List<Object?>,
+        Map<String, Object?>,
+      );
+      List<RuntimeType>? evaluatedTypeArguments;
+      final typeArgsNode = node.constructorName?.type?.typeArguments;
+      if (typeArgsNode != null) {
+        evaluatedTypeArguments = typeArgsNode.arguments
+            .map((t) => _resolveTypeAnnotation(t))
+            .toList();
+      }
+      return typeValue.instantiateWith(
+        this,
+        node.constructorName?.name?.name ?? '',
+        positionalArgs,
+        namedArgs,
+        evaluatedTypeArguments,
+      );
     } else {
       // CASE 3: The resolved type is neither InterpretedClass nor BridgedClass
       throw RuntimeD4rtException(
@@ -18877,6 +18936,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       setters, // Will be populated below
     );
 
+    extensionType.primaryConstructorName =
+        node.primaryConstructor.constructorName?.name ?? '';
+
     // Define it in the environment early so methods can reference the type
     environment.define(typeName, extensionType);
 
@@ -18887,18 +18949,22 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final isSetter = member.isSetter;
         final isStatic = member.isStatic;
 
-        if (isStatic) {
-          // Skip static members for now
-          continue;
-        }
-
-        // Create the interpreted function using the method constructor
-        // G-DOV3-1 FIX: Pass extension type as owner so bind() works
         final interpretedMethod = InterpretedFunction.method(
           member,
           environment,
           extensionType,
         );
+
+        if (isStatic) {
+          if (isGetter) {
+            extensionType.staticGetters[methodName] = interpretedMethod;
+          } else if (isSetter) {
+            extensionType.staticSetters[methodName] = interpretedMethod;
+          } else {
+            extensionType.staticMethods[methodName] = interpretedMethod;
+          }
+          continue;
+        }
 
         if (isGetter) {
           getters[methodName] = interpretedMethod;
@@ -18924,6 +18990,37 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           }
         }
+      } else if (member is SFieldDeclaration && member.isStatic) {
+        final fieldEnv = environment;
+        for (final variable in member.fields!.variables) {
+          final fieldName = variable.name!.name;
+          final initializer = variable.initializer;
+          if (initializer != null) {
+            extensionType.staticFields[fieldName] = LateVariable(
+              fieldName,
+              () {
+                final savedEnv = environment;
+                environment = fieldEnv;
+                try {
+                  return initializer.accept<Object?>(this);
+                } finally {
+                  environment = savedEnv;
+                }
+              },
+              isFinal: member.fields!.isFinal || member.fields!.isConst,
+            );
+          } else {
+            extensionType.staticFields[fieldName] = null;
+          }
+        }
+      } else if (member is SConstructorDeclaration) {
+        final ctorName = member.name?.name ?? '';
+        final ctorFn = InterpretedFunction.constructor(
+          member,
+          environment,
+          extensionType,
+        );
+        extensionType.constructors[ctorName] = ctorFn;
       }
     }
 
@@ -19456,3 +19553,34 @@ class _BridgedConstructorTearOff implements Callable {
       ? '${_bridgedClass.name}.new'
       : '${_bridgedClass.name}.$_constructorName';
 }
+
+class _ExtensionTypeCtorCallable implements Callable {
+  final InterpretedExtensionType _extType;
+  final String _ctorName;
+
+  _ExtensionTypeCtorCallable(this._extType, this._ctorName);
+
+  @override
+  int get arity => _extType.constructors[_ctorName]?.arity ?? 1;
+
+  @override
+  Object? call(
+    InterpreterVisitor visitor,
+    List<Object?> positionalArguments, [
+    Map<String, Object?>? namedArguments,
+    List<RuntimeType>? explicitTypeArguments,
+  ]) =>
+      _extType.instantiateWith(
+        visitor,
+        _ctorName,
+        positionalArguments,
+        namedArguments ?? const {},
+        explicitTypeArguments,
+      );
+
+  @override
+  String toString() => _ctorName.isEmpty
+      ? '${_extType.name}.new'
+      : '${_extType.name}.$_ctorName';
+}
+

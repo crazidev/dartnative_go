@@ -4781,6 +4781,14 @@ class InterpretedExtensionType implements Callable, RuntimeType {
   final Map<String, InterpretedFunction> getters;
   final Map<String, InterpretedFunction> methods;
   final Map<String, InterpretedFunction> setters;
+  final Map<String, InterpretedFunction> staticGetters = {};
+  final Map<String, InterpretedFunction> staticMethods = {};
+  final Map<String, InterpretedFunction> staticSetters = {};
+  final Map<String, Object?> staticFields = {};
+  final Map<String, InterpretedFunction> constructors = {};
+
+  /// The name of the primary constructor (empty string `''` if unnamed).
+  String primaryConstructorName = '';
 
   InterpretedExtensionType(
     this.name,
@@ -4797,6 +4805,66 @@ class InterpretedExtensionType implements Callable, RuntimeType {
   /// `toString` override after the interpreter has unwound. Assigned once in
   /// `visitExtensionTypeDeclaration`.
   InterpreterVisitor? declaringVisitor;
+
+  Object? getStaticField(String name) {
+    if (!staticFields.containsKey(name)) {
+      throw RuntimeD4rtException.resolutionFailure(
+        "Extension type '${this.name}' has no static field '$name'.",
+      );
+    }
+    final v = staticFields[name];
+    return v is LateVariable ? v.value : v;
+  }
+
+  /// Instantiates this extension type using [ctorName] (empty string for unnamed).
+  InterpretedExtensionTypeInstance instantiateWith(
+    InterpreterVisitor visitor,
+    String ctorName,
+    List<Object?> positionalArgs, [
+    Map<String, Object?> namedArgs = const {},
+    List<RuntimeType>? typeArgs,
+  ]) {
+    if (ctorName == primaryConstructorName && constructors[ctorName] == null) {
+      return call(visitor, positionalArgs, namedArgs, typeArgs)
+          as InterpretedExtensionTypeInstance;
+    }
+    final ctor = constructors[ctorName];
+    if (ctor == null) {
+      if (ctorName.isEmpty) {
+        return call(visitor, positionalArgs, namedArgs, typeArgs)
+            as InterpretedExtensionTypeInstance;
+      }
+      throw RuntimeD4rtException(
+        "Extension type '$name' has no constructor named '$ctorName'.",
+      );
+    }
+    // Extract the representation value from positional/named args matching the
+    // constructor's formal parameters (field formal `this.x` or first arg).
+    Object? repValue;
+    final params = ctor.currentCode.parameters?.parameters ?? const [];
+    var posIdx = 0;
+    for (final p in params) {
+      final pName = p.name?.name ?? '';
+      final isFieldFormal = p is SFieldFormalParameter;
+      Object? argVal;
+      if (p.isNamed) {
+        argVal = namedArgs[pName];
+      } else {
+        argVal = posIdx < positionalArgs.length ? positionalArgs[posIdx] : null;
+        posIdx++;
+      }
+      if (isFieldFormal || pName == representationFieldName) {
+        repValue = argVal;
+        break;
+      }
+    }
+    if (repValue == null &&
+        positionalArgs.isNotEmpty &&
+        params.every((p) => p is! SFieldFormalParameter)) {
+      repValue = positionalArgs.first;
+    }
+    return InterpretedExtensionTypeInstance(this, repValue);
+  }
 
   @override
   int get arity => 1; // Extension types take one positional argument (the wrapped value)
