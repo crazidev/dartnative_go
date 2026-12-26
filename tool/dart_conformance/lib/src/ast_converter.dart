@@ -506,6 +506,8 @@ class ConformanceAstConverter extends AstConverter {
     // and parentheses to find the outermost expression receiving the context
     // type (per the Dart dot shorthands specification).
     analyzer.AstNode current = node;
+    ({String? prefix, String name, analyzer.TypeArgumentList? typeArguments})?
+    fallbackContext;
     while (true) {
       final parent = current.parent;
       if (parent == null) break;
@@ -535,6 +537,10 @@ class ConformanceAstConverter extends AstConverter {
           parent.operator.lexeme == '??' &&
           (identical(parent.leftOperand, current) ||
               identical(parent.rightOperand, current))) {
+        if (identical(parent.rightOperand, current) &&
+            fallbackContext == null) {
+          fallbackContext = _inferExpressionType(parent.leftOperand);
+        }
         current = parent;
       } else if (parent is analyzer.ConditionalExpression &&
           (identical(parent.thenExpression, current) ||
@@ -547,7 +553,7 @@ class ConformanceAstConverter extends AstConverter {
         break;
       }
     }
-    return _inferContextAtPosition(current);
+    return _inferContextAtPosition(current) ?? fallbackContext;
   }
 
   ({String? prefix, String name, analyzer.TypeArgumentList? typeArguments})?
@@ -856,6 +862,45 @@ class ConformanceAstConverter extends AstConverter {
           if (decl is analyzer.FunctionDeclaration &&
               decl.name.lexeme == callee) {
             return _extractNamedTypeContext(decl.returnType);
+          }
+        }
+      }
+      return null;
+    }
+    if (expr is analyzer.PropertyAccess) {
+      final targetType = _inferExpressionType(expr.realTarget);
+      if (targetType != null) {
+        final unit = _enclosingUnit(expr);
+        if (unit != null) {
+          final propName = expr.propertyName.name;
+          for (final decl in unit.declarations) {
+            if (decl is analyzer.ClassDeclaration &&
+                decl.namePart.typeName.lexeme == targetType.name) {
+              final body = decl.body;
+              if (body is analyzer.BlockClassBody) {
+                for (final member in body.members) {
+                  if (member is analyzer.FieldDeclaration) {
+                    for (final v in member.fields.variables) {
+                      if (v.name.lexeme == propName) {
+                        return _extractNamedTypeContext(member.fields.type);
+                      }
+                    }
+                  } else if (member is analyzer.MethodDeclaration &&
+                      member.isGetter &&
+                      member.name.lexeme == propName) {
+                    return _extractNamedTypeContext(member.returnType);
+                  } else if (member is analyzer.MethodDeclaration &&
+                      member.isSetter &&
+                      member.name.lexeme == propName) {
+                    final firstParam =
+                        member.parameters?.parameters.firstOrNull;
+                    if (firstParam != null) {
+                      return _inferFormalParameterType(firstParam);
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
