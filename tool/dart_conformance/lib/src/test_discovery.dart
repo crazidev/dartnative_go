@@ -155,7 +155,6 @@ final _excludedCategories = <String, String>{
   'inference_update_2': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
   'inference_update_3': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
   'inference_update_4': 'static CFE/analyzer inference test (no CFE in AST interpreter)',
-  'primary_constructors': 'deferred experimental Dart 3.13+ syntax',
   'stack_trace': 'host Dart VM stack-frame formatting',
   'test_runner': 'dart-lang/sdk test-runner meta-test',
   'mixin_legacy': 'legacy mixin suite superseded by language/mixin/',

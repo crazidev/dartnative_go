@@ -48,6 +48,24 @@ class ConformanceAstConverter extends AstConverter {
     if (node is analyzer.FunctionTypeAlias) {
       return _convertFunctionTypeAlias(node);
     }
+    if (node is analyzer.PrimaryConstructorBody) {
+      return null;
+    }
+    if (node is analyzer.FormalParameterDefaultClause) {
+      return SFormalParameterDefaultClause(
+        offset: node.offset,
+        length: node.length,
+        value: convert(node.value) as SExpression,
+      );
+    }
+    if (node is analyzer.ClassDeclaration &&
+        node.namePart is analyzer.PrimaryConstructorDeclaration) {
+      return _convertClassWithPrimaryConstructor(node);
+    }
+    if (node is analyzer.EnumDeclaration &&
+        node.namePart is analyzer.PrimaryConstructorDeclaration) {
+      return _convertEnumWithPrimaryConstructor(node);
+    }
     return super.convert(node);
   }
 
@@ -84,6 +102,245 @@ class ConformanceAstConverter extends AstConverter {
         isNullable: false,
       ),
     );
+  }
+
+  /// Desugars `class C(final int x, var int y) { ... this : ... { ... } }` into
+  /// a regular [SClassDeclaration] with synthesized fields and constructor.
+  SClassDeclaration _convertClassWithPrimaryConstructor(
+    analyzer.ClassDeclaration node,
+  ) {
+    final primary = node.namePart as analyzer.PrimaryConstructorDeclaration;
+    final namePart = SNameWithTypeParameters(
+      offset: primary.typeName.offset,
+      length:
+          (primary.typeParameters?.end ?? primary.typeName.end) -
+          primary.typeName.offset,
+      typeName: SSimpleIdentifier(
+        offset: primary.typeName.offset,
+        length: primary.typeName.length,
+        name: primary.typeName.lexeme,
+        inDeclarationContext: true,
+      ),
+      typeParameters: convert(primary.typeParameters) as STypeParameterList?,
+    );
+    final metadata = <SAnnotation>[
+      for (final annotation in node.metadata)
+        if (convert(annotation) case final SAnnotation converted) converted,
+    ];
+    final bodyNode = node.body;
+    final existingMembers = <SClassMember>[
+      if (bodyNode is analyzer.BlockClassBody)
+        for (final m in bodyNode.members)
+          if (m is! analyzer.PrimaryConstructorBody)
+            if (convert(m) case final SClassMember cm) cm,
+    ];
+    final primaryBody = primary.body ??
+        (bodyNode is analyzer.BlockClassBody
+            ? bodyNode.members
+                  .whereType<analyzer.PrimaryConstructorBody>()
+                  .firstOrNull
+            : null);
+    final synthesized = _desugarPrimaryConstructorMembers(
+      primary,
+      primaryBody,
+      forceConst: false,
+    );
+    return SClassDeclaration(
+      offset: node.offset,
+      length: node.length,
+      metadata: metadata,
+      isAbstract: node.abstractKeyword != null,
+      isSealed: node.sealedKeyword != null,
+      isBase: node.baseKeyword != null,
+      isInterface: node.interfaceKeyword != null,
+      isFinal: node.finalKeyword != null,
+      isMixin: node.mixinKeyword != null,
+      namePart: namePart,
+      extendsClause: convert(node.extendsClause) as SExtendsClause?,
+      withClause: convert(node.withClause) as SWithClause?,
+      implementsClause: convert(node.implementsClause) as SImplementsClause?,
+      body: SBlockClassBody(
+        offset: bodyNode.offset,
+        length: bodyNode.length,
+        members: [...synthesized, ...existingMembers],
+      ),
+    );
+  }
+
+  /// Desugars `enum E(final int x) { e1(1); ... this : ... }` into a regular
+  /// [SEnumDeclaration] with synthesized fields and a const constructor.
+  SEnumDeclaration _convertEnumWithPrimaryConstructor(
+    analyzer.EnumDeclaration node,
+  ) {
+    final primary = node.namePart as analyzer.PrimaryConstructorDeclaration;
+    final namePart = SNameWithTypeParameters(
+      offset: primary.typeName.offset,
+      length:
+          (primary.typeParameters?.end ?? primary.typeName.end) -
+          primary.typeName.offset,
+      typeName: SSimpleIdentifier(
+        offset: primary.typeName.offset,
+        length: primary.typeName.length,
+        name: primary.typeName.lexeme,
+        inDeclarationContext: true,
+      ),
+      typeParameters: convert(primary.typeParameters) as STypeParameterList?,
+    );
+    final metadata = <SAnnotation>[
+      for (final annotation in node.metadata)
+        if (convert(annotation) case final SAnnotation converted) converted,
+    ];
+    final bodyNode = node.body;
+    final constants = <SEnumConstantDeclaration>[
+      if (bodyNode is analyzer.BlockEnumBody)
+        for (final c in bodyNode.constants)
+          if (convert(c) case final SEnumConstantDeclaration ec) ec,
+    ];
+    final existingMembers = <SClassMember>[
+      if (bodyNode is analyzer.BlockEnumBody)
+        for (final m in bodyNode.members)
+          if (m is! analyzer.PrimaryConstructorBody)
+            if (convert(m) case final SClassMember cm) cm,
+    ];
+    final primaryBody = primary.body ??
+        (bodyNode is analyzer.BlockEnumBody
+            ? bodyNode.members
+                  .whereType<analyzer.PrimaryConstructorBody>()
+                  .firstOrNull
+            : null);
+    final synthesized = _desugarPrimaryConstructorMembers(
+      primary,
+      primaryBody,
+      forceConst: true,
+    );
+    return SEnumDeclaration(
+      offset: node.offset,
+      length: node.length,
+      metadata: metadata,
+      namePart: namePart,
+      withClause: convert(node.withClause) as SWithClause?,
+      implementsClause: convert(node.implementsClause) as SImplementsClause?,
+      body: SBlockEnumBody(
+        offset: bodyNode.offset,
+        length: bodyNode.length,
+        constants: constants,
+        members: [...synthesized, ...existingMembers],
+      ),
+    );
+  }
+
+  List<SClassMember> _desugarPrimaryConstructorMembers(
+    analyzer.PrimaryConstructorDeclaration primary,
+    analyzer.PrimaryConstructorBody? primaryBody, {
+    required bool forceConst,
+  }) {
+    final fields = <SFieldDeclaration>[];
+    final ctorParams = <SFormalParameter>[];
+    final paramList = primary.formalParameters;
+    final bodyInits = <SConstructorInitializer>[
+      if (primaryBody != null)
+        for (final init in primaryBody.initializers)
+          if (convert(init) case final SConstructorInitializer ci) ci,
+    ];
+
+    for (final p in paramList.parameters) {
+      final defaultClause = p.defaultClause != null
+          ? convert(p.defaultClause!) as SFormalParameterDefaultClause?
+          : null;
+      final isDeclaring =
+          p is analyzer.RegularFormalParameter &&
+          p.constFinalOrVarKeyword != null;
+      final pName = p.name;
+      if (isDeclaring && pName != null && pName.lexeme != '_') {
+        final isFinal = p.constFinalOrVarKeyword!.lexeme == 'final';
+        final fieldType = convert(p.type) as STypeAnnotation?;
+        fields.add(
+          SFieldDeclaration(
+            offset: p.offset,
+            length: p.length,
+            isStatic: false,
+            fields: SVariableDeclarationList(
+              offset: p.offset,
+              length: p.length,
+              isFinal: isFinal,
+              isConst: false,
+              isLate: false,
+              type: fieldType,
+              variables: [
+                SVariableDeclaration(
+                  offset: pName.offset,
+                  length: pName.length,
+                  name: SSimpleIdentifier(
+                    offset: pName.offset,
+                    length: pName.length,
+                    name: pName.lexeme,
+                    inDeclarationContext: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        ctorParams.add(
+          SFieldFormalParameter(
+            offset: p.offset,
+            length: p.length,
+            name: SSimpleIdentifier(
+              offset: pName.offset,
+              length: pName.length,
+              name: pName.lexeme,
+              inDeclarationContext: false,
+            ),
+            type: fieldType,
+            isNamed: p.isNamed,
+            isRequired: p.isRequiredNamed,
+            defaultClause: defaultClause,
+          ),
+        );
+      } else if (convert(p) case final SFormalParameter converted) {
+        ctorParams.add(converted);
+      }
+    }
+
+    final ctorName = primary.constructorName?.name;
+    final ctorBody = primaryBody != null
+        ? (convert(primaryBody.body) as SFunctionBody? ??
+              SEmptyFunctionBody(
+                offset: primaryBody.offset,
+                length: primaryBody.length,
+              ))
+        : SEmptyFunctionBody(
+            offset: primary.offset,
+            length: primary.length,
+          );
+    final ctor = SConstructorDeclaration(
+      offset: primary.offset,
+      length: primary.length,
+      typeName: SSimpleIdentifier(
+        offset: primary.typeName.offset,
+        length: primary.typeName.length,
+        name: primary.typeName.lexeme,
+        inDeclarationContext: false,
+      ),
+      name: ctorName == null || ctorName.lexeme == 'new'
+          ? null
+          : SSimpleIdentifier(
+              offset: ctorName.offset,
+              length: ctorName.length,
+              name: ctorName.lexeme,
+              inDeclarationContext: true,
+            ),
+      parameters: SFormalParameterList(
+        offset: paramList.offset,
+        length: paramList.length,
+        parameters: ctorParams,
+      ),
+      initializers: bodyInits,
+      body: ctorBody,
+      isConst: forceConst || primary.constKeyword != null,
+      isFactory: false,
+    );
+    return [...fields, ctor];
   }
 
   /// Desugars a mixin application class (`class C = S with M1, M2 implements I;`)
