@@ -2295,10 +2295,18 @@ class InterpretedInstance implements RuntimeValue {
 
     // Check for exact type matches first
     if (expectedType is BridgedClass) {
-      // For BridgedClass, check if the value's runtime type matches or is a subtype
-      return value.runtimeType == expectedType.nativeType ||
+      final candidate = value is BridgedInstance ? value.nativeObject : value;
+      // For BridgedClass, check exact type match, top types, or native
+      // isAssignable (e.g., `_Map<dynamic, dynamic>` for `Map`).
+      if (candidate.runtimeType == expectedType.nativeType ||
           expectedType.nativeType == Object ||
-          expectedType.nativeType == dynamic;
+          expectedType.nativeType == dynamic ||
+          expectedType.isAssignable?.call(candidate) == true) {
+        return true;
+      }
+      if (expectedType.nativeType == Iterable) return candidate is Iterable;
+      if (expectedType.nativeType == num) return candidate is num;
+      return false;
     }
 
     if (expectedType is InterpretedClass) {
