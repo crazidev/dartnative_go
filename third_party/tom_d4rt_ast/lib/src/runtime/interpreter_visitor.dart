@@ -18118,6 +18118,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] SCastPattern: matched successfully");
       }
+    } else if (pattern is SParenthesizedPattern) {
+      _matchAndBind(pattern.pattern, value, environment);
+    } else if (pattern is SNullAssertPattern) {
+      if (value == null) {
+        throw D4rtTypeError('Null check operator used on a null value');
+      }
+      _matchAndBind(pattern.pattern, value, environment);
+    } else if (pattern is SNullCheckPattern) {
+      if (value == null) {
+        throw PatternMatchD4rtException('Null check pattern did not match null');
+      }
+      _matchAndBind(pattern.pattern, value, environment);
     } else {
       throw UnimplementedD4rtException(
         "Pattern type not yet supported in _matchAndBind: ${pattern.runtimeType}",
