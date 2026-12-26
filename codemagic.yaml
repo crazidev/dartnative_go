@@ -235,6 +235,21 @@ workflows:
           (cd build/ios/ipa-signed && ditto -c -k --sequesterRsrc --keepParent Payload dngo.ipa)
           ls -lh build/ios/ipa-signed/dngo.ipa
 
+      - name: Upload dSYMs to Firebase Crashlytics
+        script: |
+          set -euo pipefail
+          if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
+            if [ -d build/ios/iphoneos/Runner.app.dSYM ]; then
+              ios/Pods/FirebaseCrashlytics/upload-symbols \
+                -gsp ios/Runner/GoogleService-Info.plist \
+                -p ios \
+                build/ios/iphoneos/Runner.app.dSYM
+              echo "Uploaded Runner.app.dSYM to Firebase Crashlytics"
+            else
+              echo "WARNING: build/ios/iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+            fi
+          fi
+
     artifacts:
       - build/ios/ipa-signed/*.ipa
 
@@ -451,6 +466,21 @@ workflows:
           cp -R "$app" build/ios/ipa-adhoc/Payload/Runner.app
           (cd build/ios/ipa-adhoc && ditto -c -k --sequesterRsrc --keepParent Payload dngo-adhoc.ipa)
           ls -lh build/ios/ipa-adhoc/dngo-adhoc.ipa
+
+      - name: Upload dSYMs to Firebase Crashlytics
+        script: |
+          set -euo pipefail
+          if [ -f ios/Runner/GoogleService-Info.plist ] && [ -x ios/Pods/FirebaseCrashlytics/upload-symbols ]; then
+            if [ -d build/ios/iphoneos/Runner.app.dSYM ]; then
+              ios/Pods/FirebaseCrashlytics/upload-symbols \
+                -gsp ios/Runner/GoogleService-Info.plist \
+                -p ios \
+                build/ios/iphoneos/Runner.app.dSYM
+              echo "Uploaded Runner.app.dSYM to Firebase Crashlytics"
+            else
+              echo "WARNING: build/ios/iphoneos/Runner.app.dSYM not found — skipping dSYM upload" >&2
+            fi
+          fi
 
     artifacts:
       - build/ios/ipa-adhoc/*.ipa

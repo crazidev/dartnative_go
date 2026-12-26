@@ -459,17 +459,21 @@ class _PushNotificationSettingsPageState
     );
   }
 
-  /// Temporary test helper — triggers a native fatal crash via Crashlytics so
-  /// fatal crash reporting can be verified in the Firebase Console.
+  /// Temporary test helper — records and flushes a fatal crash to Telling,
+  /// then triggers a native fatal crash via Crashlytics so fatal crash
+  /// reporting can be verified in both Telling and Firebase Console.
   Future<void> _testFatalCrash() async {
-    _log('Triggering fatal test crash via FirebaseCrashlytics...');
+    _log('Sending fatal test crash to Telling & FirebaseCrashlytics...');
     try {
+      await DartGoHost.recordTestFatalCrash(
+        reason: 'Manual fatal crash test from Push Notification screen',
+      );
       await FirebaseCrashlytics.instance.log(
         'Manual fatal crash test from Push Notification screen',
       );
       FirebaseCrashlytics.instance.crash();
     } catch (e) {
-      _log('FirebaseCrashlytics.crash() failed: $e');
+      _log('Fatal test crash failed: $e');
     }
   }
 

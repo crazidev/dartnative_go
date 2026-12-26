@@ -302,6 +302,10 @@ abstract class DartGoHostBinding {
   /// Tracks a custom analytics event for host telemetry.
   void trackEvent(String name, {Map<String, dynamic>? properties});
 
+  /// Records and flushes a fatal test crash to Telling before triggering a
+  /// native Crashlytics crash.
+  Future<void> recordTestFatalCrash({String? reason});
+
   /// Notified when projects, theme, verbose, or the runtime mode change.
   void addListener(void Function() listener);
 
@@ -515,6 +519,10 @@ class DartGoHost {
 
   static void trackEvent(String name, {Map<String, dynamic>? properties}) {
     _binding?.trackEvent(name, properties: properties);
+  }
+
+  static Future<void> recordTestFatalCrash({String? reason}) async {
+    await _binding?.recordTestFatalCrash(reason: reason);
   }
 
   static void addListener(void Function() listener) =>

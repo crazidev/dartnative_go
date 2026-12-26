@@ -15,10 +15,12 @@ class CrashlyticsReporter {
 
   static bool get isEnabled => _enabled;
 
-  /// Marks Crashlytics ready after `Firebase.initializeApp()` succeeds.
+  /// Marks Crashlytics ready after `Firebase.initializeApp()` succeeds and
+  /// flushes any unsent crash reports from a previous execution.
   static Future<void> enable() async {
     try {
       await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(true);
+      await FirebaseCrashlytics.instance.sendUnsentReports();
       _enabled = true;
     } catch (_) {
       _enabled = false;
@@ -36,6 +38,14 @@ class CrashlyticsReporter {
     if (!_enabled) return;
     try {
       final tag = classified.isInterpreterError ? 'Interpreter' : 'PreviewApp';
+      FirebaseCrashlytics.instance.setCustomKey(
+        'error_category',
+        classified.category.wireName,
+      );
+      FirebaseCrashlytics.instance.setCustomKey(
+        'is_interpreter_error',
+        classified.isInterpreterError.toString(),
+      );
       FirebaseCrashlytics.instance.log(
         '[$tag][${classified.category.wireName}] ${classified.defaultReason}: '
         '${classified.cleanMessage}',

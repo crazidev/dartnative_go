@@ -176,6 +176,12 @@ ast.BridgedClass _hostClass() {
         DartGoHost.trackEvent(name, properties: properties);
         return null;
       },
+      'recordTestFatalCrash': (visitor, positional, named, typeArgs) {
+        final reason = positional.isNotEmpty
+            ? positional[0]?.toString()
+            : named['reason']?.toString();
+        return DartGoHost.recordTestFatalCrash(reason: reason);
+      },
       'addListener': (visitor, positional, named, typeArgs) {
         final callback = positional.isEmpty ? null : positional.first;
         if (callback == null) return null;
@@ -273,6 +279,8 @@ ast.BridgedClass _hostClass() {
           'void trackScreenView(String screenName, {String? previousScreen})',
       'trackEvent':
           'void trackEvent(String name, {Map<String, dynamic>? properties})',
+      'recordTestFatalCrash':
+          'Future<void> recordTestFatalCrash({String? reason})',
       'addListener': 'void addListener(void Function() listener)',
       'removeListener': 'void removeListener(void Function() listener)',
     },

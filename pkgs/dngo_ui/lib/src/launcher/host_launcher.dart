@@ -105,6 +105,7 @@ class _HostLauncherState extends State<HostLauncher>
       unawaited(_claimDevTools());
     }
     DartGoHost.addListener(_syncFromHost);
+    DartGoHost.trackScreenView('launcher_home');
     _bootstrap();
   }
 

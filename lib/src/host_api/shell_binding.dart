@@ -372,6 +372,13 @@ class ShellHostBinding implements DartGoHostBinding {
   }
 
   @override
+  Future<void> recordTestFatalCrash({String? reason}) {
+    return TelemetryService.recordTestFatalCrash(
+      reason: reason ?? 'Manual fatal crash test from Push Notification screen',
+    );
+  }
+
+  @override
   void addListener(void Function() listener) {
     if (!_listeners.contains(listener)) _listeners.add(listener);
   }

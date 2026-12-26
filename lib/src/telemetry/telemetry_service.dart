@@ -174,13 +174,29 @@ class TelemetryService {
     );
   }
 
+  static String? _lastScreenName;
+
   /// Records a screen view in Telling.
+  ///
+  /// Calls `Telling.instance.screenView(...)` for built-in time-on-screen
+  /// tracking and also emits a `screen_view: <screenName>` event carrying
+  /// `screen_name` so the screen name is directly visible in Telling's event
+  /// list and filters.
   static void trackScreenView(String screenName, {String? previousScreen}) {
-    if (!_tellingEnabled || screenName.trim().isEmpty) return;
+    if (!_tellingEnabled) return;
+    final trimmed = screenName.trim();
+    if (trimmed.isEmpty || trimmed == _lastScreenName) return;
+    final prev = previousScreen ?? _lastScreenName;
+    _lastScreenName = trimmed;
     try {
-      Telling.instance.screenView(
-        screenName.trim(),
-        previousScreen: previousScreen,
+      Telling.instance.screenView(trimmed, previousScreen: prev);
+      Telling.instance.event(
+        'screen_view: $trimmed',
+        properties: <String, dynamic>{
+          'screen_name': trimmed,
+          'screen': trimmed,
+          if (prev != null && prev.isNotEmpty) 'previous_screen': prev,
+        },
       );
     } catch (_) {}
   }
@@ -191,6 +207,23 @@ class TelemetryService {
     try {
       Telling.instance.event(name.trim(), properties: properties);
     } catch (_) {}
+  }
+
+  /// Records a fatal test crash to Telling and flushes it immediately before
+  /// a native Crashlytics `crash()` terminates the process (since native C/ObjC
+  /// aborts kill the process before pure-Dart error handlers can run).
+  static Future<void> recordTestFatalCrash({
+    String reason = 'Manual fatal crash test from Push Notification screen',
+  }) async {
+    recordError(
+      StateError(reason),
+      StackTrace.current,
+      origin: ErrorOrigin.hostCaught,
+      reason: reason,
+      fatal: true,
+      extraMetadata: const <String, dynamic>{'manual_test_crash': true},
+    );
+    await flush();
   }
 
   /// Tracks a funnel step in Telling.
@@ -243,5 +276,6 @@ class TelemetryService {
   /// Resets enabled state for unit tests.
   static void debugReset() {
     _tellingEnabled = false;
+    _lastScreenName = null;
   }
 }

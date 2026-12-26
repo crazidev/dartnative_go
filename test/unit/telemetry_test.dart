@@ -188,6 +188,7 @@ void main() {
 
       TelemetryService.trackScreenView('launcher_home');
       TelemetryService.trackEvent('project_launched');
+      await TelemetryService.recordTestFatalCrash(reason: 'test fatal');
       final classified = TelemetryService.recordError(
         StateError('boom'),
         null,

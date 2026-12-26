@@ -352,6 +352,9 @@ class _FakeHost implements DartGoHostBinding {
   void trackEvent(String name, {Map<String, dynamic>? properties}) {}
 
   @override
+  Future<void> recordTestFatalCrash({String? reason}) async {}
+
+  @override
   void addListener(void Function() listener) {
     listeners.add(listener);
   }
