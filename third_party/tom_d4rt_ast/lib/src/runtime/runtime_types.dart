@@ -93,6 +93,70 @@ class InterpretedClass implements Callable, RuntimeType {
   List<RuntimeType> onClauseTypes;
   List<InterpretedClass> mixins;
 
+  /// Direct generic type argument AST nodes for each interpreted superclass,
+  /// mixin, or interface declared in `extends` / `with` / `implements`.
+  Map<InterpretedClass, List<STypeAnnotation>>? directSuperTypeArgNodes;
+
+  /// Resolves the type arguments supplied to [target] when viewing an instance
+  /// of `this` instantiated with [selfTypeArgs].
+  List<RuntimeType>? resolveSuperTypeArgs(
+    InterpretedClass target,
+    List<RuntimeType>? selfTypeArgs, {
+    Set<InterpretedClass>? visited,
+  }) {
+    final seen = visited ?? HashSet<InterpretedClass>.identity();
+    if (!seen.add(this)) return null;
+
+    final direct = directSuperTypeArgNodes;
+    Environment? typeEnv;
+    Environment getTypeEnv() {
+      if (typeEnv != null) return typeEnv!;
+      final env = Environment(enclosing: classDefinitionEnvironment);
+      final args = selfTypeArgs ?? const <RuntimeType>[];
+      for (int i = 0; i < typeParameterNames.length; i++) {
+        final paramName = typeParameterNames[i];
+        final arg = i < args.length
+            ? args[i]
+            : const NamedRuntimeType('dynamic');
+        env.define(paramName, arg);
+      }
+      return typeEnv = env;
+    }
+
+    final candidates = <InterpretedClass>[
+      ?superclass,
+      ...mixins,
+      ...interfaces,
+    ];
+    for (final superKlass in candidates) {
+      final argNodes = direct?[superKlass];
+      List<RuntimeType>? resolved;
+      if (argNodes != null && argNodes.isNotEmpty) {
+        final env = getTypeEnv();
+        resolved = <RuntimeType>[
+          for (final node in argNodes)
+            InterpretedFunction.resolveTypeAnnotationDynamic(
+              node,
+              env,
+              preserveTypeArguments: true,
+            ),
+        ];
+      }
+      if (superKlass.isSameClassAs(target)) {
+        return resolved;
+      }
+      final transitive = superKlass.resolveSuperTypeArgs(
+        target,
+        resolved,
+        visited: seen,
+      );
+      if (transitive != null) {
+        return transitive;
+      }
+    }
+    return null;
+  }
+
   /// ghissues32: the instance fields declared `double` / `double?` in this
   /// class, its superclasses and its mixins - the fields an `int` widens in.
   /// Computed on first use (instances are created after every class of the
@@ -1719,6 +1783,35 @@ class InterpretedClass implements Callable, RuntimeType {
     if (other is TypeParameter) {
       final bound = other.bound;
       return bound == null || isSubtypeOf(bound, value: value);
+    }
+    if (other is AppliedRuntimeType) {
+      final base = other.baseType;
+      if (base is InterpretedClass) {
+        final selfArgs = value is InterpretedInstance &&
+                value.klass.isSameClassAs(this)
+            ? value.typeArguments
+            : null;
+        final resolvedArgs = isSameClassAs(base)
+            ? selfArgs
+            : resolveSuperTypeArgs(base, selfArgs);
+        if (resolvedArgs != null &&
+            resolvedArgs.length == other.typeArguments.length) {
+          for (int i = 0; i < resolvedArgs.length; i++) {
+            final expected = other.typeArguments[i];
+            if (expected.name == 'dynamic' || expected.name == 'Object?') {
+              continue;
+            }
+            if (!resolvedArgs[i].isSubtypeOf(expected)) {
+              return false;
+            }
+          }
+          return true;
+        }
+        if (isSameClassAs(base)) {
+          return true;
+        }
+      }
+      return isSubtypeOf(base, value: value);
     }
     if (other is! InterpretedClass && other is! BridgedClass) return false;
     final visited = HashSet<InterpretedClass>.identity();

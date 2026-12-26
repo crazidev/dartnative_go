@@ -467,6 +467,18 @@ class InterpretedFunction implements Callable {
     return bounds;
   }
 
+  /// Public wrapper around [_resolveTypeAnnotationDynamic] for cross-file callers.
+  static RuntimeType resolveTypeAnnotationDynamic(
+    SAstNode typeNode,
+    Environment env, {
+    bool preserveTypeArguments = false,
+  }) =>
+      _resolveTypeAnnotationDynamic(
+        typeNode,
+        env,
+        preserveTypeArguments: preserveTypeArguments,
+      );
+
   // Helper method for dynamic type resolution (similar to InterpreterVisitor logic)
   static RuntimeType _resolveTypeAnnotationDynamic(
     SAstNode typeNode,
@@ -1434,12 +1446,22 @@ class InterpretedFunction implements Callable {
     // Define class type parameters in bound environment
     if (instance is InterpretedInstance && ownerType is InterpretedClass) {
       final klass = ownerType as InterpretedClass;
-      final instTypeArgs = instance.typeArguments ?? [];
+      final List<RuntimeType> instTypeArgs;
+      if (klass.isSameClassAs(instance.klass)) {
+        instTypeArgs = instance.typeArguments ?? const [];
+      } else {
+        instTypeArgs =
+            instance.klass.resolveSuperTypeArgs(
+              klass,
+              instance.typeArguments,
+            ) ??
+            const [];
+      }
       for (int i = 0; i < klass.typeParameterNames.length; i++) {
         final paramName = klass.typeParameterNames[i];
         final typeArg = i < instTypeArgs.length
             ? instTypeArgs[i]
-            : TypeParameter(paramName);
+            : const NamedRuntimeType('dynamic');
         boundEnvironment.define(paramName, typeArg);
       }
     }

@@ -12831,6 +12831,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // Set the superclass and clear bridged superclass
         klass.superclass = superclass;
         klass.bridgedSuperclass = null;
+        final superTypeArgs =
+            node.extendsClause!.superclass!.typeArguments?.arguments;
+        if (superTypeArgs != null && superTypeArgs.isNotEmpty) {
+          (klass.directSuperTypeArgNodes ??= {})[superclass] = superTypeArgs;
+        }
         if (Logger.isDebug) {
           Logger.debug(
             "[Visitor.visitClassDeclaration] Set standard superclass '$superclassName' for '$className'",
@@ -12896,6 +12901,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
             // Add to the interfaces list of the existing klass object
             klass.interfaces.add(potentialInterface);
+            final ifaceTypeArgs = interfaceType.typeArguments?.arguments;
+            if (ifaceTypeArgs != null && ifaceTypeArgs.isNotEmpty) {
+              (klass.directSuperTypeArgNodes ??= {})[potentialInterface] =
+                  ifaceTypeArgs;
+            }
             if (Logger.isDebug) {
               Logger.debug(
                 "[Visitor.visitClassDeclaration] Added interface '$interfaceName' for '$className'",
@@ -12964,6 +12974,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
           // Add to the mixins list of the existing klass object
           klass.mixins.add(mixin);
+          final mixinTypeArgs = mixinType.typeArguments?.arguments;
+          if (mixinTypeArgs != null && mixinTypeArgs.isNotEmpty) {
+            (klass.directSuperTypeArgNodes ??= {})[mixin] = mixinTypeArgs;
+          }
           if (Logger.isDebug) {
             Logger.debug(
               "[Visitor.visitClassDeclaration] Applied interpreted mixin '$mixinName' to '$className'",
@@ -13628,6 +13642,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
             mixinClass.interfaces.add(potentialInterface);
+            final ifaceTypeArgs = interfaceType.typeArguments?.arguments;
+            if (ifaceTypeArgs != null && ifaceTypeArgs.isNotEmpty) {
+              (mixinClass.directSuperTypeArgNodes ??= {})[potentialInterface] =
+                  ifaceTypeArgs;
+            }
             if (Logger.isDebug) {
               Logger.debug(
                 "[Visitor.visitMixinDeclaration] Added interface '$interfaceName' for '$mixinName'",
@@ -15599,13 +15618,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
                   final resolvedArgs = <RuntimeType>[
                     for (final argNode in typeArgNodes)
-                      _resolveTypeAnnotation(argNode),
+                      _resolveTypeAnnotationWithEnvironment(
+                        argNode,
+                        environment,
+                        preserveTypeArguments: true,
+                      ),
                   ];
                   final appliedTarget = AppliedRuntimeType(
                     targetType,
                     resolvedArgs,
                   );
-                  result = expressionValue.valueType.isSubtypeOf(appliedTarget);
+                  result = expressionValue.valueType.isSubtypeOf(
+                    appliedTarget,
+                    value: expressionValue,
+                  );
                 } else {
                   result = expressionValue.klass.isSubtypeOf(targetType);
                 }
@@ -17171,10 +17197,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   @override
   Object? visitFunctionReference(SFunctionReference node) {
-    // The actual logic is in visiting the underlying function expression
-    // (Identifier, SPropertyAccess, SConstructorReference, etc.)
-    // which should return the Callable/Function object itself.
-    return node.function.accept<Object?>(this);
+    final target = node.function.accept<Object?>(this);
+    final typeArgNodes = node.typeArguments?.arguments;
+    if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+      final typeArgs = <RuntimeType>[
+        for (final argNode in typeArgNodes)
+          _resolveTypeAnnotationWithEnvironment(
+            argNode,
+            environment,
+            preserveTypeArguments: true,
+          ),
+      ];
+      if (target is InterpretedClass || target is BridgedClass) {
+        return AppliedRuntimeType(target as RuntimeType, typeArgs);
+      }
+      if (target is InterpretedFunction) {
+        return InstantiatedCallable(target, typeArgs);
+      }
+    }
+    return target;
   }
 
   @override

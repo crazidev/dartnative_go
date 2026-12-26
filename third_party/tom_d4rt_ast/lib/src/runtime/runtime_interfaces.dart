@@ -342,7 +342,14 @@ class AppliedRuntimeType implements RuntimeType {
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
     if (other is AppliedRuntimeType) {
-      if (!_runtimeTypeCompatible(baseType, other.baseType)) return false;
+      if (baseType != other.baseType) {
+        if (baseType is! BridgedClass && baseType is! AppliedRuntimeType) {
+          return baseType.isSubtypeOf(other, value: value);
+        }
+        if (!_runtimeTypeCompatible(baseType, other.baseType)) {
+          return false;
+        }
+      }
       // Only compare arguments when both sides declare the same arity; a
       // mismatch stays permissive so partially-applied annotations don't fail.
       if (typeArguments.length != other.typeArguments.length) return true;
@@ -373,7 +380,11 @@ class AppliedRuntimeType implements RuntimeType {
     }
     if (other.typeArguments.length != typeArguments.length) return false;
     for (var i = 0; i < typeArguments.length; i++) {
-      if (other.typeArguments[i] != typeArguments[i]) return false;
+      final a = other.typeArguments[i];
+      final b = typeArguments[i];
+      if (a != b && !(a.name == 'dynamic' && b.name == 'dynamic')) {
+        return false;
+      }
     }
     return true;
   }

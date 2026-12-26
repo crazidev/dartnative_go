@@ -307,6 +307,16 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
         !environment.holdsImportedTypeDeclaration(mixinName)) {
       return;
     }
+    // Extract type parameter names and bounds for generic mixins (e.g. `mixin M<T>`).
+    final typeParameters = node.typeParameters;
+    final typeParameterNames = InterpretedClass.extractTypeParameterNames(
+      typeParameters,
+    );
+    final typeParameterBounds = InterpretedClass.extractTypeParameterBounds(
+      typeParameters,
+      environment,
+      lenient: true,
+    );
     // Create a placeholder for the mixin with the required positional arguments
     final placeholder = InterpretedClass(
       mixinName, // name
@@ -330,6 +340,8 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       interfaces: [], // Initially empty
       onClauseTypes: [], // Will be filled in pass 2
       mixins: [], // Initially empty (mixins cannot use 'with')
+      typeParameterNames: typeParameterNames,
+      typeParameterBounds: typeParameterBounds,
     );
     placeholder.moduleUri = moduleUri;
     final registry = declarationRegistry;
