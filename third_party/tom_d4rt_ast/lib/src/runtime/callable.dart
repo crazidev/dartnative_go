@@ -441,15 +441,34 @@ class InterpretedFunction implements Callable {
     STypeParameterList? typeParameters,
     Environment? resolveEnvironment, {
     bool lenient = false,
+    List<String> enclosingTypeParameterNames = const [],
   }) {
     final bounds = <String, RuntimeType?>{};
     if (typeParameters == null) return bounds;
+
+    Environment? boundEnv = resolveEnvironment;
+    if (resolveEnvironment != null &&
+        (typeParameters.typeParameters.isNotEmpty ||
+            enclosingTypeParameterNames.isNotEmpty)) {
+      boundEnv = Environment(enclosing: resolveEnvironment);
+      for (final name in enclosingTypeParameterNames) {
+        if (name.isNotEmpty) {
+          boundEnv.define(name, TypeParameter(name));
+        }
+      }
+      for (final tp in typeParameters.typeParameters) {
+        final name = tp.name?.name ?? '';
+        if (name.isNotEmpty) {
+          boundEnv.define(name, TypeParameter(name));
+        }
+      }
+    }
 
     for (final typeParam in typeParameters.typeParameters) {
       final paramName = typeParam.name?.name ?? '';
       RuntimeType? bound;
 
-      if (typeParam.bound != null && resolveEnvironment != null) {
+      if (typeParam.bound != null && boundEnv != null) {
         // Use dynamic type resolution instead of static hard-coded types
         try {
           if (Logger.isDebug) {
@@ -461,7 +480,7 @@ class InterpretedFunction implements Callable {
           // Use dynamic resolution to look up the bound type in the environment
           bound = _resolveTypeAnnotationDynamic(
             typeParam.bound!,
-            resolveEnvironment,
+            boundEnv,
           );
 
           if (Logger.isDebug) {
@@ -1387,6 +1406,9 @@ class InterpretedFunction implements Callable {
            declaration.typeParameters,
            closure,
            lenient: lenientBounds,
+           enclosingTypeParameterNames: owner is InterpretedClass
+               ? owner.typeParameterNames
+               : const [],
          ),
        );
 
@@ -2460,12 +2482,23 @@ class InterpretedFunction implements Callable {
     ) {
       final typeArg = typeArguments[i];
       final paramName = typeParameterNames[i];
-      final bound = typeParameterBounds[paramName];
+      var bound = typeParameterBounds[paramName];
 
       if (Logger.isDebug) {
         Logger.debug(
           "[InterpretedFunction._validateTypeBounds] Type parameter '$paramName' bound check for argument '${typeArg.name}'",
         );
+      }
+
+      if (bound is TypeParameter) {
+        final siblingIdx = typeParameterNames.indexOf(bound.name);
+        if (siblingIdx >= 0 && siblingIdx < typeArguments.length) {
+          bound = typeArguments[siblingIdx];
+        } else {
+          // Enclosing class/unresolved type parameter bound: don't reject
+          // against the uninstantiated placeholder name.
+          continue;
+        }
       }
 
       if (bound != null) {
