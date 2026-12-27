@@ -787,6 +787,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   final Map<InterpretedClass, List<InterpretedInstance>>
   _canonicalConstInstances = {};
   final Map<String, List<List<Object?>>> _canonicalConstLists = {};
+  final Map<String, List<Map<Object?, Object?>>> _canonicalConstMaps = {};
+  final Map<String, List<Set<Object?>>> _canonicalConstSets = {};
   int _constContextDepth = 0;
   final Map<SListLiteral, List<Object?>> _constListCache =
       <SListLiteral, List<Object?>>{};
@@ -799,6 +801,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     _constInstanceCache.clear();
     _canonicalConstInstances.clear();
     _canonicalConstLists.clear();
+    _canonicalConstMaps.clear();
+    _canonicalConstSets.clear();
     _constListCache.clear();
     _constLocalCache.clear();
   }
@@ -1345,10 +1349,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       final initializerNode = variable.initializer;
-      Object? runInitializer() => ResolvedBinding.fieldValue(
-        list.type,
-        initializerNode?.accept<Object?>(this),
-      );
+      Object? runInitializer() {
+        if (list.isConst) {
+          _constContextDepth++;
+          try {
+            return ResolvedBinding.fieldValue(
+              list.type,
+              initializerNode?.accept<Object?>(this),
+            );
+          } finally {
+            _constContextDepth--;
+          }
+        }
+        return ResolvedBinding.fieldValue(
+          list.type,
+          initializerNode?.accept<Object?>(this),
+        );
+      }
 
       if (registry == null) {
         if (initializerNode != null && !list.isConst) {
@@ -3862,7 +3879,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           return environment.assign(variableName, checked);
         }
         // Check if the variable is a LateVariable
-        final variableValue = definingEnv.get(variableName);
+        final variableValue = definingEnv.getBinding(variableName);
         if (variableValue is LateVariable) {
           if (operatorType == '=') {
             // Simple assignment to late variable
@@ -6267,6 +6284,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
               // 2. Bind 'this' and call the named constructor logic
               final boundConstructor = namedConstructor.bind(instance);
+              if (_constContextDepth > 0) {
+                _constContextDepth++;
+                try {
+                  boundConstructor.call(
+                    this,
+                    positionalArgs,
+                    namedArgs,
+                  );
+                } finally {
+                  _constContextDepth--;
+                }
+                return _canonicalizeConstInstance(instance);
+              }
               boundConstructor.call(
                 this,
                 positionalArgs,
@@ -9440,7 +9470,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   String _constListTypeKey(STypeArgumentList? typeArgs) {
     final args = typeArgs?.arguments;
     if (args == null || args.isEmpty) return '';
-    return args.map((t) => _resolveTypeAnnotation(t).name).join(',');
+    return args
+        .map((t) {
+          try {
+            return _resolveTypeAnnotation(t).name;
+          } catch (_) {
+            return t.toString();
+          }
+        })
+        .join(',');
   }
 
   @override
@@ -13569,10 +13607,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               DeclarationKey(moduleUri, '${klass.name}#$fieldName', 'static'),
               () {
                 final savedEnv = environment;
+                if (isConst) _constContextDepth++;
                 try {
                   environment = staticFieldEvalEnv;
                   return initializer?.accept<Object?>(this);
                 } finally {
+                  if (isConst) _constContextDepth--;
                   environment = savedEnv;
                 }
               },
@@ -16228,39 +16268,103 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    final inConst = node.isConst || _constContextDepth > 0;
     // Create and populate the collection
     final Object collection = isMap ? <Object?, Object?>{} : <Object?>{};
 
-    for (final element in node.elements) {
-      try {
-        final suspended = _processCollectionElement(
-          element,
-          collection,
-          isMap: isMap,
-        );
-        if (suspended != null) return suspended;
-      } on RuntimeD4rtException catch (e) {
-        final literalType = isMap ? "Map" : "Set";
-        // Check if error already contains context to avoid duplication
-        if (!e.message.contains('in $literalType literal')) {
-          throw RuntimeD4rtException("${e.message} (in $literalType literal)");
-        } else {
-          rethrow; // Rethrow original error with context
+    if (inConst) _constContextDepth++;
+    try {
+      for (final element in node.elements) {
+        try {
+          final suspended = _processCollectionElement(
+            element,
+            collection,
+            isMap: isMap,
+          );
+          if (suspended != null) return suspended;
+        } on RuntimeD4rtException catch (e) {
+          final literalType = isMap ? "Map" : "Set";
+          // Check if error already contains context to avoid duplication
+          if (!e.message.contains('in $literalType literal')) {
+            throw RuntimeD4rtException("${e.message} (in $literalType literal)");
+          } else {
+            rethrow; // Rethrow original error with context
+          }
         }
       }
+    } finally {
+      if (inConst) _constContextDepth--;
     }
 
-    // If this is a const collection, return an unmodifiable version and cache
-    // it (T3): the same literal node must canonicalize to one instance.
-    if (node.isConst) {
+    // If this is a const collection, return a structurally canonicalized
+    // unmodifiable version and cache it.
+    if (inConst) {
+      final typeKey = _constListTypeKey(node.typeArguments);
       final Object canonical = isMap
-          ? Map.unmodifiable(collection as Map<Object?, Object?>)
-          : Set.unmodifiable(collection as Set<Object?>);
-      _constCollectionCache[node] = canonical;
+          ? _canonicalizeConstMap(
+              typeKey,
+              collection as Map<Object?, Object?>,
+            )
+          : _canonicalizeConstSet(typeKey, collection as Set<Object?>);
+      if (node.isConst) _constCollectionCache[node] = canonical;
       return canonical;
     }
 
     return collection;
+  }
+
+  Map<Object?, Object?> _canonicalizeConstMap(
+    String typeKey,
+    Map<Object?, Object?> map,
+  ) {
+    final effectiveKey = map.isEmpty ? '' : typeKey;
+    final bucket = _canonicalConstMaps.putIfAbsent(
+      effectiveKey,
+      () => <Map<Object?, Object?>>[],
+    );
+    for (final existing in bucket) {
+      if (existing.length == map.length) {
+        var same = true;
+        final ea = existing.entries.toList();
+        final eb = map.entries.toList();
+        for (var i = 0; i < ea.length; i++) {
+          if (!identical(ea[i].key, eb[i].key) ||
+              !identical(ea[i].value, eb[i].value)) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return existing;
+      }
+    }
+    final canonical = Map<Object?, Object?>.unmodifiable(map);
+    bucket.add(canonical);
+    return canonical;
+  }
+
+  Set<Object?> _canonicalizeConstSet(String typeKey, Set<Object?> set) {
+    final effectiveKey = set.isEmpty ? '' : typeKey;
+    final bucket = _canonicalConstSets.putIfAbsent(
+      effectiveKey,
+      () => <Set<Object?>>[],
+    );
+    for (final existing in bucket) {
+      if (existing.length == set.length) {
+        var same = true;
+        final ea = existing.toList();
+        final eb = set.toList();
+        for (var i = 0; i < ea.length; i++) {
+          if (!identical(ea[i], eb[i])) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return existing;
+      }
+    }
+    final canonical = Set<Object?>.unmodifiable(set);
+    bucket.add(canonical);
+    return canonical;
   }
 
   // Resolve TypeAnnotation AST node to RuntimeType
@@ -16537,6 +16641,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return const NamedRuntimeType('dynamic');
     }
   }
+
+  bool get inConstContext => _constContextDepth > 0;
+
+  Object? canonicalizeConstInstance(Object? created) =>
+      _canonicalizeConstInstance(created);
 
   Object? _canonicalizeConstInstance(Object? created) {
     if (created is! InterpretedInstance) return created;

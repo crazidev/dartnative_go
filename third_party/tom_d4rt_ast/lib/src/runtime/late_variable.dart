@@ -97,6 +97,9 @@ class LateVariable {
 }
 
 /// Exception thrown when accessing an uninitialized late variable
-class LateInitializationError extends RuntimeD4rtException {
+class LateInitializationError extends RuntimeD4rtException implements Error {
   LateInitializationError(super.message);
+
+  @override
+  StackTrace? get stackTrace => null;
 }

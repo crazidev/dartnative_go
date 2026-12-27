@@ -3804,7 +3804,9 @@ class AstFastCompiler {
           } else {
             final instance = callee.createAndInitializeInstance(v, null);
             fn!.bind(instance).call(v, pos, named);
-            return instance;
+            return v.inConstContext
+                ? v.canonicalizeConstInstance(instance)
+                : instance;
           }
         } finally {
           bufInUse = prevInUse;

@@ -1368,7 +1368,10 @@ class InterpretedClass implements Callable, RuntimeType {
     // This should happen *after* field initializers above but *before* constructor body.
     // This logic needs to be added to InterpretedFunction.call for constructors.
 
-    // 4. Return the initialized instance
+    // 4. Return the initialized instance (canonicalized in const context).
+    if (visitor.inConstContext) {
+      return visitor.canonicalizeConstInstance(instance);
+    }
     return instance;
   }
 
