@@ -21,6 +21,8 @@ under 50 ms — no native recompilation.
 | [Tools & Code Generation](tools.md) | Bridge generation, AST bundling, app assets, theme tokens. |
 | [Prebuild & plugin `build_config`](prebuild.md) | `dngo prebuild`, app `dngo.config.dart`, and how plugin authors ship `build_config.dart`. |
 | [App Configuration](app_config.md) | Proposed `dartnative.yaml` + `dn prebuild`: app name, bundle id, icons, splash, and plugin permission defaults. |
+| [Push, Telemetry & CodePush](architecture/push-and-telemetry.md) | `dgo_*` Firestore/FCM push architecture, Telling + Crashlytics error classification, and iOS CodePush releases. |
+| [CI & Release Pipelines](ci.md) | GitHub Actions, Codemagic iOS builds, Firebase secrets, Play Store AAB/APK, and CodePush patching. |
 | [Troubleshooting](troubleshooting.md) | Common errors and how to fix them. |
 
 ## Other key documents

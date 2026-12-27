@@ -203,6 +203,16 @@ guest build / lifecycle / button handler throws
   `LauncherColors`; launcher app-bar "Change Theme" cycles; DevTools sheet
   has a THEME section mirroring ERROR DISPLAY.
 
+### 4.6 Push Notifications (`dgo_*` Bearer Token + Firestore / FCM)
+* **Trust Boundary**: Devices mint and persist a 256-bit Go push token (`dgo_<43 base64url chars>`) via `PushDeviceRegistrar` (`lib/src/push/push_device_registration.dart`) and write `push_devices/<goPushToken>` using `firestore_kit`. `firestore.rules` permits write-only client registration and denies all client reads so raw FCM tokens stay server-only.
+* **Delivery & Offline Resilience**: Cloud Functions (`functions/src/index.ts`) expose both a Firestore trigger (`onPushCommandCreated` on `push_commands/{commandId}` for in-app sends) and an HTTP API (`POST /sendPushApi`) that resolve `goPushToken` → `fcmToken` via the Admin SDK and dispatch via FCM. Local `SharedPreferences` persistence + `resync()` on app open heal registrations created while offline.
+* **UI Bridge**: `pkgs/dngo_ui` exposes Settings → Push Notifications (`push_notification_page.dart`, native bottom sheet via `native_bottomsheet`) and calls the host through `DartGoHost` (`package:dngo_api/host_api.dart`).
+
+### 4.7 Unified Telemetry, Categorized Crash Reporting & CodePush
+* **Telemetry & Error Taxonomy**: `TelemetryService` (`lib/src/telemetry/telemetry_service.dart`, backed by `telling_kit`) captures analytics, screen views, funnels, and errors, classifying every error through `ErrorClassifier` (`lib/src/telemetry/error_classifier.dart`) into `interpreter.*` vs. `host.network`, `host.firebase`, and `host.app` categories.
+* **Crashlytics Sync**: `CrashlyticsReporter` (`lib/src/runner/crashlytics_reporter.dart`) mirrors the same `error_category` and `is_interpreter_error` tags to Firebase Crashlytics once `Firebase.initializeApp()` succeeds, while degrading cleanly to no-ops in tests and unconfigured builds.
+* **CodePush & Brand Assets**: Root package `name` is `dngo` (`pubspec.yaml`) for DartNative CodePush (`dn release ios` / `dn patch ios`, `dn_code_push.yaml`, `codemagic.yaml`, `.github/workflows/ios-codepush-patch.yml`), targeting DartNative `1.17.0`. Brand assets (`assets/brand-logo*.png`) power Light/Dark/Monochrome/Tinted app icons, adaptive Light/Dark splash screens, and the mark-only `GoLogo` widget (`package:dngo_ui/dngo_ui.dart` / `package:dngo/go_logo.dart`).
+
 ---
 
 ## 5. Development Workflow & Commands

@@ -8,13 +8,15 @@ The shell app around the interpreted guest.
 | :--- | :--- |
 | `lib/main.dart` | Product entrypoint: plugins + theme bootstrap, then the shared shell with an AST-only guest runner. Links no analyzer/source runtime, so profile/release compiles stay small. |
 | `lib/main_source.dart` | Development entrypoint that also links the Source engine (`tom_d4rt`) and analyzer; use `dn run -t lib/main_source.dart` when testing Source mode. |
-| `lib/host_api.dart` | Re-export of the host API (`package:dngo_api`). Interpreted guests can import this URI; the shell bridges it. |
-| `lib/src/app_shell.dart` | Shared host shell: binds `DartGoHost`, embeds `HostLauncher` as the home route; opening a project pushes the preview route; mount/reload/restart orchestration, probe handler. Takes a `GuestRunnerBuilder`. |
-| `pkgs/dngo_api` | Host API: `discover`, `refresh`, `openProject`, `openWithLink`, `toggleTheme`, `openDevTools`, `verbose`, `reload`, `goHome`. No framework UI. |
-| `pkgs/dngo_ui` | Launcher UI. Calls the API. `dngo start` in this package previews it inside the host. |
+| `lib/host_api.dart` | Re-export of the host API (`package:dngo_api`). Interpreted guests can import `package:dngo/host_api.dart`; the shell bridges it. |
+| `lib/go_logo.dart` | Re-export of `GoLogo` and `GoLogoVariant` (`package:dngo_ui`) for rendering the bundled brand mark (`brand`, `monochrome`, `tinted`) or fetching `GoLogo.path(...)`. |
+| `lib/src/app_shell.dart` | Shared host shell: binds `DartGoHost`, embeds `HostLauncher` as the home route; opening a project pushes the preview route; mount/reload/restart orchestration, telemetry hooks, probe handler. Takes a `GuestRunnerBuilder`. |
+| `pkgs/dngo_api` | Host API: `discover`, `refresh`, `openProject`, `openWithLink`, `toggleTheme`, `openDevTools`, `verbose`, `reload`, `goHome`, and push notification registration/send bridge. No framework UI. |
+| `pkgs/dngo_ui` | Launcher UI, Settings, Push Notifications, and shared brand widgets (`GoLogo`). Calls the API. `dngo start` in this package previews it inside the host. |
 | `lib/src/runner/guest_runner.dart` | Host-facing runtime interface + builder typedef implemented by `AstGuestRunner` and `InterpreterRunner`. |
 | `lib/src/preview/` | `PreviewScreen` + `PreviewState`: the pushed launch/preview route (splash → mounted guest). Error surfaces are drawn by the shell layer, not here. |
-| `pkgs/dngo_ui/lib/src/launcher/` | Launcher route: recent projects, server URL entry, discovery. Calls `DartGoHost`. |
+| `pkgs/dngo_ui/lib/src/launcher/` | Launcher route, recent projects, server URL entry, discovery, unified Settings (`settings_tab.dart`, `host_select_field.dart`), and Push Notifications (`push_notification_page.dart`). Calls `DartGoHost`. |
+| `pkgs/dngo_ui/lib/src/widgets/` | Shared host UI widgets including `GoLogo` (`go_logo.dart`). |
 | `pkgs/dngo_ui/lib/src/devtool/` | Editable DevTools pill (`HostDevToolButton`) and sheet (`HostDevToolSheet`). The shell embeds these; a previewed UI renders its own copy. Agentic controls in the sheet are hidden unless `DNGO_AGENTIC_CONTROL` is set. |
 | `lib/src/client/` | Persistence (`ProjectStorage`, `ThemeStorage`, `ErrorDisplayStorage`, `RuntimeModeStorage`), HTTP client, LAN scanner. |
 | `lib/src/devtool/` | Shell DevTools overlay (`DevToolOverlay`): shake detector, host-owned sheet, AST profile panel. Pill/sheet widgets come from `pkgs/dngo_ui`. |
