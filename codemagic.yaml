@@ -177,6 +177,7 @@ workflows:
           print(f"Stamped pubspec.yaml version: {ver}+{build}")
           PY
           fi
+          python3 tool/stamp_workspace_digest.py
           dn release ios
 
       # Codemagic already put the certificate in the keychain and the profiles
@@ -435,6 +436,7 @@ workflows:
           print(f"Stamped pubspec.yaml version: {ver}+{build}")
           PY
           fi
+          python3 tool/stamp_workspace_digest.py
           dn release ios
 
       # Codemagic already put the certificate in the keychain and the profiles
@@ -613,6 +615,7 @@ workflows:
             echo "DN_PUBLISH_TOKEN is not set (add it to dngo_secrets)" >&2
             exit 1
           fi
+          python3 tool/stamp_workspace_digest.py
           dn patch ios
 
 

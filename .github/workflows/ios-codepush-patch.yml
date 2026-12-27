@@ -109,4 +109,5 @@ jobs:
             echo "::error::DN_PUBLISH_TOKEN secret is not set"
             exit 1
           fi
+          python3 tool/stamp_workspace_digest.py
           dn patch ios

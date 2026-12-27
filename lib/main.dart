@@ -143,6 +143,11 @@ Future<void> main(List<String> args) async {
     ),
   );
 
+  // Keeps DartNative 1.16.0 CodePush (`source_manifest.json` under lib/)
+  // aware of edits in workspace packages (`pkgs/dngo_ui`, `pkgs/dngo_api`,
+  // `pkgs/dngo_config`). Updated automatically by tool/stamp_workspace_digest.py.
+  dnLog('[main] workspace packages digest: a9773ef762ae8e32');
+
   runZonedGuarded(
     () {
       runApp(
