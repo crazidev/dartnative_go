@@ -12,7 +12,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAIN_DART = ROOT / "lib" / "main.dart"
-PATTERN = re.compile(r"(\[main\] workspace packages digest: )[0-9a-f]+")
+PATTERN = re.compile(r"(// workspace packages digest: )[0-9a-f]+")
 
 
 def compute_digest() -> str:
