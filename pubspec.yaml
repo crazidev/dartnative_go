@@ -87,6 +87,7 @@ dartnative:
     # enable-lldb-debugging: true
   assets:
     - assets/dn-logo.png
+    - assets/brand-logo.png
     - assets/keepalive_silence.wav
 
 dependency_overrides:
