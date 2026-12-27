@@ -4,7 +4,7 @@
 /// lifecycle via an in-memory host fake.
 library;
 
-import 'package:dartnative_go/src/interpreter/ast/local_auth_kit_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/local_auth_kit_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 

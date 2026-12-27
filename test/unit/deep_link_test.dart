@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/client/deep_link.dart';
+import 'package:dngo/src/client/deep_link.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Dartscript registration for dartnative_go_ast
-// Generated: 2026-11-24T16:26:03.071382 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T10:35:23.848814 by tom_d4rt_generator 1.67.0
 
 /// D4rt Bridge Registration for dartnative_go_ast
 library;
@@ -68,7 +68,11 @@ class DartnativeGoAstBridges {
     // Register under sub-package barrels for direct imports
     for (final barrel
         in dartnative_ui_bridges.DartnativeUiBridge.subPackageBarrels()) {
-      dartnative_ui_bridges.DartnativeUiBridge.registerBridges(d4rt, barrel);
+      dartnative_ui_bridges.DartnativeUiBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_webview_bridges.DartnativeWebviewBridge.registerBridges(
       d4rt,
@@ -81,6 +85,7 @@ class DartnativeGoAstBridges {
       dartnative_webview_bridges.DartnativeWebviewBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_share_bridges.DartnativeShareBridge.registerBridges(
@@ -93,6 +98,7 @@ class DartnativeGoAstBridges {
       dartnative_share_bridges.DartnativeShareBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_shared_preferences_bridges
@@ -105,7 +111,11 @@ class DartnativeGoAstBridges {
         in dartnative_shared_preferences_bridges
             .DartnativeSharedPreferencesBridge.subPackageBarrels()) {
       dartnative_shared_preferences_bridges
-          .DartnativeSharedPreferencesBridge.registerBridges(d4rt, barrel);
+          .DartnativeSharedPreferencesBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_path_provider_bridges
         .DartnativePathProviderBridge.registerBridges(
@@ -117,7 +127,11 @@ class DartnativeGoAstBridges {
         in dartnative_path_provider_bridges
             .DartnativePathProviderBridge.subPackageBarrels()) {
       dartnative_path_provider_bridges
-          .DartnativePathProviderBridge.registerBridges(d4rt, barrel);
+          .DartnativePathProviderBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_url_launcher_bridges.DartnativeUrlLauncherBridge.registerBridges(
       d4rt,
@@ -128,7 +142,11 @@ class DartnativeGoAstBridges {
         in dartnative_url_launcher_bridges
             .DartnativeUrlLauncherBridge.subPackageBarrels()) {
       dartnative_url_launcher_bridges
-          .DartnativeUrlLauncherBridge.registerBridges(d4rt, barrel);
+          .DartnativeUrlLauncherBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_splash_bridges.DartnativeSplashBridge.registerBridges(
       d4rt,
@@ -141,6 +159,7 @@ class DartnativeGoAstBridges {
       dartnative_splash_bridges.DartnativeSplashBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     crypto_bridges.CryptoBridge.registerBridges(
@@ -149,7 +168,11 @@ class DartnativeGoAstBridges {
     );
     // Register under sub-package barrels for direct imports
     for (final barrel in crypto_bridges.CryptoBridge.subPackageBarrels()) {
-      crypto_bridges.CryptoBridge.registerBridges(d4rt, barrel);
+      crypto_bridges.CryptoBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     native_bottomsheet_bridges.NativeBottomsheetBridge.registerBridges(
       d4rt,
@@ -162,6 +185,7 @@ class DartnativeGoAstBridges {
       native_bottomsheet_bridges.NativeBottomsheetBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     riverpod_kit_bridges.RiverpodKitBridge.registerBridges(
@@ -171,15 +195,16 @@ class DartnativeGoAstBridges {
     // Register under sub-package barrels for direct imports
     for (final barrel
         in riverpod_kit_bridges.RiverpodKitBridge.subPackageBarrels()) {
-      riverpod_kit_bridges.RiverpodKitBridge.registerBridges(d4rt, barrel);
+      riverpod_kit_bridges.RiverpodKitBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
-    dio_bridges.DioBridge.registerBridges(
-      d4rt,
-      'package:dio/dio.dart',
-    );
+    dio_bridges.DioBridge.registerBridges(d4rt, 'package:dio/dio.dart');
     // Register under sub-package barrels for direct imports
     for (final barrel in dio_bridges.DioBridge.subPackageBarrels()) {
-      dio_bridges.DioBridge.registerBridges(d4rt, barrel);
+      dio_bridges.DioBridge.registerBridges(d4rt, barrel, onlyOwnPackage: true);
     }
     dartnative_notifications_bridges
         .DartnativeNotificationsBridge.registerBridges(
@@ -191,7 +216,11 @@ class DartnativeGoAstBridges {
         in dartnative_notifications_bridges
             .DartnativeNotificationsBridge.subPackageBarrels()) {
       dartnative_notifications_bridges
-          .DartnativeNotificationsBridge.registerBridges(d4rt, barrel);
+          .DartnativeNotificationsBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_system_bridges.DartnativeSystemBridge.registerBridges(
       d4rt,
@@ -204,6 +233,7 @@ class DartnativeGoAstBridges {
       dartnative_system_bridges.DartnativeSystemBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_connectivity_bridges
@@ -216,7 +246,11 @@ class DartnativeGoAstBridges {
         in dartnative_connectivity_bridges
             .DartnativeConnectivityBridge.subPackageBarrels()) {
       dartnative_connectivity_bridges
-          .DartnativeConnectivityBridge.registerBridges(d4rt, barrel);
+          .DartnativeConnectivityBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_media_picker_bridges.DartnativeMediaPickerBridge.registerBridges(
       d4rt,
@@ -231,7 +265,11 @@ class DartnativeGoAstBridges {
         in dartnative_media_picker_bridges
             .DartnativeMediaPickerBridge.subPackageBarrels()) {
       dartnative_media_picker_bridges
-          .DartnativeMediaPickerBridge.registerBridges(d4rt, barrel);
+          .DartnativeMediaPickerBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_background_bridges.DartnativeBackgroundBridge.registerBridges(
       d4rt,
@@ -244,6 +282,7 @@ class DartnativeGoAstBridges {
       dartnative_background_bridges.DartnativeBackgroundBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_live_activities_bridges
@@ -256,7 +295,11 @@ class DartnativeGoAstBridges {
         in dartnative_live_activities_bridges
             .DartnativeLiveActivitiesBridge.subPackageBarrels()) {
       dartnative_live_activities_bridges
-          .DartnativeLiveActivitiesBridge.registerBridges(d4rt, barrel);
+          .DartnativeLiveActivitiesBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     local_auth_kit_bridges.LocalAuthKitBridge.registerBridges(
       d4rt,
@@ -265,7 +308,11 @@ class DartnativeGoAstBridges {
     // Register under sub-package barrels for direct imports
     for (final barrel
         in local_auth_kit_bridges.LocalAuthKitBridge.subPackageBarrels()) {
-      local_auth_kit_bridges.LocalAuthKitBridge.registerBridges(d4rt, barrel);
+      local_auth_kit_bridges.LocalAuthKitBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     quick_actions_kit_bridges.QuickActionsKitBridge.registerBridges(
       d4rt,
@@ -278,6 +325,7 @@ class DartnativeGoAstBridges {
       quick_actions_kit_bridges.QuickActionsKitBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_skia_bridges.DartnativeSkiaBridge.registerBridges(
@@ -290,6 +338,7 @@ class DartnativeGoAstBridges {
       dartnative_skia_bridges.DartnativeSkiaBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_sqlite_bridges.DartnativeSqliteBridge.registerBridges(
@@ -303,6 +352,7 @@ class DartnativeGoAstBridges {
       dartnative_sqlite_bridges.DartnativeSqliteBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_secure_storage_bridges
@@ -315,7 +365,11 @@ class DartnativeGoAstBridges {
         in dartnative_secure_storage_bridges
             .DartnativeSecureStorageBridge.subPackageBarrels()) {
       dartnative_secure_storage_bridges
-          .DartnativeSecureStorageBridge.registerBridges(d4rt, barrel);
+          .DartnativeSecureStorageBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_hive_bridges.DartnativeHiveBridge.registerBridges(
       d4rt,
@@ -327,6 +381,7 @@ class DartnativeGoAstBridges {
       dartnative_hive_bridges.DartnativeHiveBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_social_sign_in_bridges
@@ -339,7 +394,11 @@ class DartnativeGoAstBridges {
         in dartnative_social_sign_in_bridges
             .DartnativeSocialSignInBridge.subPackageBarrels()) {
       dartnative_social_sign_in_bridges
-          .DartnativeSocialSignInBridge.registerBridges(d4rt, barrel);
+          .DartnativeSocialSignInBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_firebase_bridges.DartnativeFirebaseBridge.registerBridges(
       d4rt,
@@ -352,6 +411,7 @@ class DartnativeGoAstBridges {
       dartnative_firebase_bridges.DartnativeFirebaseBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_video_player_bridges.DartnativeVideoPlayerBridge.registerBridges(
@@ -363,7 +423,11 @@ class DartnativeGoAstBridges {
         in dartnative_video_player_bridges
             .DartnativeVideoPlayerBridge.subPackageBarrels()) {
       dartnative_video_player_bridges
-          .DartnativeVideoPlayerBridge.registerBridges(d4rt, barrel);
+          .DartnativeVideoPlayerBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_audio_bridges.DartnativeAudioBridge.registerBridges(
       d4rt,
@@ -375,6 +439,7 @@ class DartnativeGoAstBridges {
       dartnative_audio_bridges.DartnativeAudioBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_permissions_bridges.DartnativePermissionsBridge.registerBridges(
@@ -386,7 +451,11 @@ class DartnativeGoAstBridges {
         in dartnative_permissions_bridges
             .DartnativePermissionsBridge.subPackageBarrels()) {
       dartnative_permissions_bridges
-          .DartnativePermissionsBridge.registerBridges(d4rt, barrel);
+          .DartnativePermissionsBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_camera_bridges.DartnativeCameraBridge.registerBridges(
       d4rt,
@@ -399,6 +468,7 @@ class DartnativeGoAstBridges {
       dartnative_camera_bridges.DartnativeCameraBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_image_crop_bridges.DartnativeImageCropBridge.registerBridges(
@@ -412,6 +482,7 @@ class DartnativeGoAstBridges {
       dartnative_image_crop_bridges.DartnativeImageCropBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_compressor_bridges.DartnativeCompressorBridge.registerBridges(
@@ -425,6 +496,7 @@ class DartnativeGoAstBridges {
       dartnative_compressor_bridges.DartnativeCompressorBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_supertonic_tts_bridges
@@ -437,7 +509,11 @@ class DartnativeGoAstBridges {
         in dartnative_supertonic_tts_bridges
             .DartnativeSupertonicTtsBridge.subPackageBarrels()) {
       dartnative_supertonic_tts_bridges
-          .DartnativeSupertonicTtsBridge.registerBridges(d4rt, barrel);
+          .DartnativeSupertonicTtsBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
     dartnative_lottie_bridges.DartnativeLottieBridge.registerBridges(
       d4rt,
@@ -450,6 +526,7 @@ class DartnativeGoAstBridges {
       dartnative_lottie_bridges.DartnativeLottieBridge.registerBridges(
         d4rt,
         barrel,
+        onlyOwnPackage: true,
       );
     }
     dartnative_onnxruntime_bridges.DartnativeOnnxruntimeBridge.registerBridges(
@@ -461,7 +538,11 @@ class DartnativeGoAstBridges {
         in dartnative_onnxruntime_bridges
             .DartnativeOnnxruntimeBridge.subPackageBarrels()) {
       dartnative_onnxruntime_bridges
-          .DartnativeOnnxruntimeBridge.registerBridges(d4rt, barrel);
+          .DartnativeOnnxruntimeBridge.registerBridges(
+        d4rt,
+        barrel,
+        onlyOwnPackage: true,
+      );
     }
 
     // RC-2: Register generic constructor factories

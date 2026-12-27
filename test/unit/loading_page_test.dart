@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/cli/server/loading_page.dart';
+import 'package:dngo/src/cli/server/loading_page.dart';
 import 'package:dngo_api/version.dart';
 import 'package:test/test.dart';
 

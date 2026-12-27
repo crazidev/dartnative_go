@@ -1,7 +1,7 @@
 // Demo @ServerComponent for live-device testing.
 //
 // The annotation is the REAL host annotation
-// (`package:dartnative_go/server.dart`), served to the bundler implicitly
+// (`package:dngo/server.dart`), served to the bundler implicitly
 // by the dev server — no guest-side stub needed.
 //
 // IMPORTANT (v1 discovery): the component's module must be reachable from
@@ -9,7 +9,7 @@
 // and emits no delta bundle.
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/server.dart';
+import 'package:dngo/server.dart';
 
 import 'server_demo_detail.dart';
 

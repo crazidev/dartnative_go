@@ -4,7 +4,7 @@
 /// execution (start, update, end lifecycle), and UI button tap handlers.
 library;
 
-import 'package:dartnative_go/src/interpreter/ast/dartnative_live_activities_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/dartnative_live_activities_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 

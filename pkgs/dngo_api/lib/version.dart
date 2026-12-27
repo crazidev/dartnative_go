@@ -6,12 +6,12 @@
 library;
 
 /// The current version of the DartNative Go CLI and shell.
-const String kDartGoVersion = '1.0.0';
+const String kDartGoVersion = '1.1.0';
 
 /// The corresponding DartNative Go mobile runtime version.
-const String kDartGoRuntimeVersion = '1.0.0';
+const String kDartGoRuntimeVersion = '1.1.0';
 
 /// The DartNative SDK version this DartNative Go release was built against.
 ///
 /// Sourced from `dn_plugins.lock` ("Built with DartNative …").
-const String kDartNativeVersion = '1.16.0';
+const String kDartNativeVersion = '1.17.0';

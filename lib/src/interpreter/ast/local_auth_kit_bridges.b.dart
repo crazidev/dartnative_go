@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 5 files
-// Generated: 2026-11-16T04:51:31.361462 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T10:34:37.504112 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -8,12 +8,11 @@ import 'package:tom_d4rt_ast/d4rt.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 
-import 'package:local_auth_kit/src/auth_messages.dart' as $local_auth_kit_1;
-import 'package:local_auth_kit/src/backend.dart' as $local_auth_kit_2;
-import 'package:local_auth_kit/src/local_auth.dart' as $local_auth_kit_3;
-import 'package:local_auth_kit/src/local_auth_ffi_bindings.dart'
-    as $local_auth_kit_4;
-import 'package:local_auth_kit/src/types.dart' as $local_auth_kit_5;
+import 'package:local_auth_kit/local_auth_kit.dart' as $local_auth_kit_1;
+import 'package:local_auth_kit/local_auth_kit.dart' as $local_auth_kit_2;
+import 'package:local_auth_kit/local_auth_kit.dart' as $local_auth_kit_3;
+import 'package:local_auth_kit/local_auth_kit.dart' as $local_auth_kit_4;
+import 'package:local_auth_kit/local_auth_kit.dart' as $local_auth_kit_5;
 
 /// Bridge class for local_auth_kit module.
 class LocalAuthKitBridge {
@@ -221,8 +220,25 @@ class LocalAuthKitBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -230,6 +246,7 @@ class LocalAuthKitBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -248,6 +265,7 @@ class LocalAuthKitBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -256,7 +274,7 @@ class LocalAuthKitBridge {
     }
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // GEN-107: Register library re-exports
     for (final r in bridgeReExports()) {
@@ -274,48 +292,64 @@ class LocalAuthKitBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'androidSignInTitle',
-        $local_auth_kit_1.androidSignInTitle,
-        importPath,
-        sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "androidSignInTitle": $e');
+    if (include == null ||
+        include('package:local_auth_kit/src/auth_messages.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'androidSignInTitle',
+          $local_auth_kit_1.androidSignInTitle,
+          importPath,
+          sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "androidSignInTitle": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'androidSignInHint',
-        $local_auth_kit_1.androidSignInHint,
-        importPath,
-        sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "androidSignInHint": $e');
+    if (include == null ||
+        include('package:local_auth_kit/src/auth_messages.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'androidSignInHint',
+          $local_auth_kit_1.androidSignInHint,
+          importPath,
+          sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "androidSignInHint": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'androidCancelButton',
-        $local_auth_kit_1.androidCancelButton,
-        importPath,
-        sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "androidCancelButton": $e');
+    if (include == null ||
+        include('package:local_auth_kit/src/auth_messages.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'androidCancelButton',
+          $local_auth_kit_1.androidCancelButton,
+          importPath,
+          sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "androidCancelButton": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'iosCancelButton',
-        $local_auth_kit_1.iosCancelButton,
-        importPath,
-        sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "iosCancelButton": $e');
+    if (include == null ||
+        include('package:local_auth_kit/src/auth_messages.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'iosCancelButton',
+          $local_auth_kit_1.iosCancelButton,
+          importPath,
+          sourceUri: 'package:local_auth_kit/src/auth_messages.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "iosCancelButton": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -761,9 +795,7 @@ BridgedClass _createLocalAuthExceptionBridge() {
     constructorSignatures: {
       '': 'const LocalAuthException({required LocalAuthExceptionCode code, String? description, Object? details})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'code': 'LocalAuthExceptionCode get code',
       'description': 'String? get description',
@@ -1221,11 +1253,7 @@ BridgedClass _createLocalAuthFFIBindingsBridge() {
           'void authenticate({required int token, required String reason, required int options, required String messages, required void Function(int token, int result, String message) complete})',
       'stopAuthentication': 'int stopAuthentication()',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
-    staticGetterSignatures: {
-      'instance': 'LocalAuthFFIBindings get instance',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
+    staticGetterSignatures: {'instance': 'LocalAuthFFIBindings get instance'},
   );
 }

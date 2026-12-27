@@ -8,9 +8,9 @@
 /// logic-level contract plus the harness mode flag.
 library;
 
-import 'package:dartnative_go/src/runner/ast_bundle_codec.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/runtime_mode.dart';
+import 'package:dngo/src/runner/ast_bundle_codec.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/runner/runtime_mode.dart';
 import 'package:test/test.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
 import 'package:tom_d4rt_ast/runtime.dart' as ast;

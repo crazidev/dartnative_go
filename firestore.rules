@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// DartNative Go push registration + send queue.
+//
+// Model: a device registers itself under a random Go push token
+// (push_devices/<goPushToken>, doc id == token) and anyone holding that
+// token can address a push to it. The token is a bearer secret shown in
+// the app's push settings; treat it like an API key. The FCM token in
+// each device doc is readable only by server code (Admin SDK bypasses
+// rules): clients may write their own doc but never read any device doc.
+//
+// push_commands is the send queue the app writes and the Cloud Function
+// in functions/ consumes; clients can create pending commands but never
+// read or modify them afterwards.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isGoPushToken(value) {
+      return value is string && value.matches('^dgo_[A-Za-z0-9_-]{43}$');
+    }
+
+    match /push_devices/{goToken} {
+      // Registration create/update only, bound to the doc's own token,
+      // with exactly the fields the registrar writes.
+      allow create, update: if isGoPushToken(goToken)
+        && request.resource.data.goPushToken == goToken
+        && request.resource.data.fcmToken is string
+        && request.resource.data.fcmToken.size() > 0
+        && request.resource.data.keys().hasOnly([
+             'fcmToken', 'goPushToken', 'permissionGranted',
+             'platform', 'operatingSystem', 'osVersion',
+             'locale', 'hostname', 'appVersion',
+             'createdAt', 'updatedAt', 'lastSeenAt',
+           ]);
+      allow read, delete: if false;
+    }
+
+    match /push_commands/{commandId} {
+      allow create: if isGoPushToken(request.resource.data.goPushToken)
+        && request.resource.data.title is string
+        && request.resource.data.body is string
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly([
+             'goPushToken', 'title', 'body', 'status', 'createdAt',
+           ]);
+      allow read, update, delete: if false;
+    }
+  }
+}

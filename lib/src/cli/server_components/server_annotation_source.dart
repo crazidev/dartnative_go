@@ -3,7 +3,7 @@
 /// Guest projects annotate widgets with the REAL host annotation by writing:
 ///
 /// ```dart
-/// import 'package:dartnative_go/server.dart';
+/// import 'package:dngo/server.dart';
 ///
 /// @ServerComponent(id: 'profile_card')
 /// class ProfileCard extends StatelessWidget { ... }
@@ -23,8 +23,8 @@ import 'dart:io';
 
 /// Package URIs under which guest code imports the annotation.
 const kServerAnnotationUris = {
-  'package:dartnative_go/server.dart',
-  'package:dartnative_go/src/server/server_annotation.dart',
+  'package:dngo/server.dart',
+  'package:dngo/src/server/server_annotation.dart',
 };
 
 /// Host-relative paths backing [kServerAnnotationUris], in the same order.
@@ -70,7 +70,10 @@ Directory? _dartnativeGoRoot() {
       if (pubspec.existsSync()) {
         try {
           for (final line in pubspec.readAsLinesSync()) {
-            if (line.trim() == 'name: dartnative_go') return dir;
+            final trimmed = line.trim();
+            if (trimmed == 'name: dngo' || trimmed == 'name: dartnative_go') {
+              return dir;
+            }
           }
         } catch (_) {}
       }

@@ -85,3 +85,9 @@ assets/bundles/
 # Vercel CLI state and prebuilt output (tool/vercel/deploy_preview.sh).
 .vercel/
 
+
+# Firebase
+google-services.json
+GoogleService-Info.plist
+functions/node_modules/
+functions/lib/

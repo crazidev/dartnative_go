@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/cli/diagnostics/icon_font_detector.dart';
+import 'package:dngo/src/cli/diagnostics/icon_font_detector.dart';
 import 'package:test/test.dart';
 
 void main() {

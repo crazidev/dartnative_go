@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/server_components/server_annotation_source.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/server_components/server_annotation_source.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -14,11 +14,11 @@ void main() {
         equals(kServerAnnotationUris),
       );
       expect(
-        sources['package:dartnative_go/server.dart'],
+        sources['package:dngo/server.dart'],
         contains("export 'src/server/server_annotation.dart'"),
       );
       final annotation =
-          sources['package:dartnative_go/src/server/server_annotation.dart']!;
+          sources['package:dngo/src/server/server_annotation.dart']!;
       expect(annotation, contains('class ServerComponent'));
       expect(annotation, contains('class Server'));
       expect(annotation, contains('final String id'));
@@ -29,7 +29,7 @@ void main() {
       expect(sources, isNotEmpty);
       final root = Directory.current;
       for (final uri in kServerAnnotationUris) {
-        final rel = uri.replaceFirst('package:dartnative_go/', 'lib/');
+        final rel = uri.replaceFirst('package:dngo/', 'lib/');
         final onDisk = await File('${root.path}/$rel').readAsString();
         expect(
           sources[uri],
@@ -40,7 +40,7 @@ void main() {
     });
   });
 
-  group('guest imports package:dartnative_go/server.dart', () {
+  group('guest imports package:dngo/server.dart', () {
     late Directory tmp;
 
     setUpAll(() {
@@ -65,7 +65,7 @@ void main() {
           '${lib.path}/helper.dart',
         ).writeAsStringSync('int doubleIt(int x) => x * 2;\n');
         File('${lib.path}/card.dart').writeAsStringSync(
-          "import 'package:dartnative_go/server.dart';\n"
+          "import 'package:dngo/server.dart';\n"
           "import 'helper.dart';\n"
           "@ServerComponent(id: 'profile_card')\n"
           'class ProfileCard {\n'
@@ -89,7 +89,7 @@ void main() {
         // The host annotation flowed through the client bundle…
         expect(
           result.clientModuleIndex!.modules,
-          contains('package:dartnative_go/server.dart'),
+          contains('package:dngo/server.dart'),
         );
         // …and the annotated class was discovered and split out.
         expect(result.serverComponents, isNotNull);

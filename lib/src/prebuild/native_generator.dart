@@ -863,12 +863,14 @@ $text''';
           .toList(),
     );
     if (config.platforms.ios.supportsIpad) {
+      // App Store Connect rejects iPad apps that support multitasking but
+      // do not declare every orientation on iPad (ITMS-90474), even when
+      // the iPhone orientations omit upside-down. The iPad therefore always
+      // gets all four; the configured set above stays the iPhone set.
       _setPlistArray(
         dict,
         'UISupportedInterfaceOrientations~ipad',
-        config.platforms.ios.supportedOrientations
-            .map(_iosOrientationName)
-            .toList(),
+        IosOrientation.all.map(_iosOrientationName).toList(),
       );
     } else {
       _removePlistValue(dict, 'UISupportedInterfaceOrientations~ipad');

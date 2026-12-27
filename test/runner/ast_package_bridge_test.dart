@@ -1,4 +1,4 @@
-import 'package:dartnative_go/src/interpreter/ast/dartscript.b.dart' as bridges;
+import 'package:dngo/src/interpreter/ast/dartscript.b.dart' as bridges;
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';

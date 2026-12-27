@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/client/keep_alive_storage.dart';
-import 'package:dartnative_go/src/runner/keep_alive_controller.dart';
+import 'package:dngo/src/client/keep_alive_storage.dart';
+import 'package:dngo/src/runner/keep_alive_controller.dart';
 import 'package:test/test.dart';
 
 void main() {

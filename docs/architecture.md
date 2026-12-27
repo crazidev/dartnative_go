@@ -44,9 +44,13 @@ no native build step, no app store, no cable.
 | `lib/src/cli/` | Everything the `dngo` CLI uses: `server.dart` (HTTP/WS/file-watch), `broadcaster.dart` (UDP beacons), `dep_packager.dart` (dependency zips), `ast_builder.dart` (guest.ast builds), `pubspec_validator.dart`, `asset_detector.dart`, `qr_code.dart`. |
 | `lib/src/runner/` | Guest execution: `interpreter_runner.dart` (source mode), `ast_interpreter_runner.dart` (AST mode), `bundle_loader.dart` (fetch + unpack bundles, patch lineage), `ast_profile.dart` (structured bundle profile), `live_connection.dart` (WebSocket client), `runtime_mode.dart`, `ui_probe.dart` (UI automation), `dep_cache.dart`. |
 | `lib/src/interpreter/` | The bridge surface: `dartscript.b.dart` plus one `*_bridges.b.dart` per plugin (generated), `widget_proxies.dart`, `asset_bridge.dart`, `debug_controller.dart`. Subfolder `ast/` holds the AST-mode equivalents. |
-| `pkgs/dngo_ui/` | The project-picker UI you see when the app starts. Preview it with `dngo start` in that directory. |
+| `pkgs/dngo_ui/` | The launcher, Settings, Push Notifications UI, and `GoLogo` widget. Preview it with `dngo start` in that directory. |
+| `lib/src/push/` | Device push registration (`PushDeviceRegistrar`), `dgo_*` bearer token persistence, Firestore sync, and offline self-healing resync. |
+| `lib/src/telemetry/` | Unified `TelemetryService` (`telling_kit`) and `ErrorClassifier` separating interpreter vs. host/network/Firebase failures, mirrored to `CrashlyticsReporter`. |
 | `lib/src/devtool/` | The in-app developer overlay (logs, error surfaces, settings, AST bundle explorer). |
 | `lib/src/client/` | Persistence + networking for the launcher (project storage, network scanner, preferences). |
+| `functions/` & `firestore.rules` | Firebase Cloud Functions (`onPushCommandCreated`, `POST /sendPushApi`) and Firestore security rules keeping FCM tokens server-only. |
+| `codemagic.yaml` & `dn_code_push.yaml` | Codemagic iOS App Store / Ad Hoc / CodePush patch pipelines and committed `dn release ios` metadata. |
 | `bin/` | The `dngo` CLI entrypoint. |
 | `tool/` | Host-side tools: dev server entry, AST bundling, bridge generation, app-asset generation, theme conversion, UI scenario runner. |
 | `test/` | `unit/`, `server/`, `runner/`, `plugins/` test suites plus the `test_lab/` automation harness (see [Testing](testing.md)). |

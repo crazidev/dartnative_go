@@ -2,7 +2,7 @@
 /// Flutter's `FlutterLogo`.
 ///
 /// ```dart
-/// import 'package:dartnative_go/go_logo.dart';
+/// import 'package:dngo/go_logo.dart';
 ///
 /// const GoLogo(size: 48)
 /// const GoLogo(size: 32, variant: GoLogoVariant.monochrome)

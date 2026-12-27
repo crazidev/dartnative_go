@@ -29,9 +29,9 @@ library;
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/interpreter/routes_bridge.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/interpreter/routes_bridge.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
 import 'package:test/test.dart';
 
 import '../test_lab/fakes/fake_audio_player_ast.dart';

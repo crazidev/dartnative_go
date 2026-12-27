@@ -37,7 +37,7 @@
 		<key>CFBundleVersion</key>
 		<string>$(DN_BUILD_NUMBER)</string>
 		<key>DartNativeAppGroup</key>
-		<string>group.beatcode.studio.dartnative</string>
+		<string>group.com.beatcodestudio.dartnativego</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<!-- The dev server serves guest assets over plain HTTP (a LAN IP or a
@@ -91,6 +91,7 @@
 		<array>
 			<string>audio</string>
 			<string>location</string>
+			<string>remote-notification</string>
 		</array>
 		<key>UILaunchStoryboardName</key>
 		<string>LaunchScreen</string>
@@ -103,6 +104,7 @@
 		<key>UISupportedInterfaceOrientations~ipad</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
+			<string>UIInterfaceOrientationPortraitUpsideDown</string>
 			<string>UIInterfaceOrientationLandscapeLeft</string>
 			<string>UIInterfaceOrientationLandscapeRight</string>
 		</array>

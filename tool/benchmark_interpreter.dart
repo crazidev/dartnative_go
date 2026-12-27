@@ -24,7 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
 
 const String _startMarker = '<<<BENCH_JSON_START>>>';
 const String _endMarker = '<<<BENCH_JSON_END>>>';

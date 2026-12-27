@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/commands/command_line.dart';
-import 'package:dartnative_go/src/cli/diagnostics/asset_detector.dart';
-import 'package:dartnative_go/src/cli/diagnostics/icon_font_detector.dart';
-import 'package:dartnative_go/src/cli/diagnostics/pubspec_validator.dart';
-import 'package:dartnative_go/src/cli/diagnostics/version_info.dart';
-import 'package:dartnative_go/src/cli/server/dev_socket_hub.dart';
-import 'package:dartnative_go/src/cli/server/terminal_ui.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
-import 'package:dartnative_go/src/runner/live_connection.dart';
-import 'package:dartnative_go/src/runner/logger.dart';
+import 'package:dngo/src/cli/commands/command_line.dart';
+import 'package:dngo/src/cli/diagnostics/asset_detector.dart';
+import 'package:dngo/src/cli/diagnostics/icon_font_detector.dart';
+import 'package:dngo/src/cli/diagnostics/pubspec_validator.dart';
+import 'package:dngo/src/cli/diagnostics/version_info.dart';
+import 'package:dngo/src/cli/server/dev_socket_hub.dart';
+import 'package:dngo/src/cli/server/terminal_ui.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
+import 'package:dngo/src/runner/live_connection.dart';
+import 'package:dngo/src/runner/logger.dart';
 import 'package:test/test.dart';
 
 StartupScreenInfo _sampleStartupInfo({

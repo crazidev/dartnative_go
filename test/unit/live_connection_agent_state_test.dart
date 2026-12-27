@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/runner/live_connection.dart';
+import 'package:dngo/src/runner/live_connection.dart';
 import 'package:test/test.dart';
 
 void main() {

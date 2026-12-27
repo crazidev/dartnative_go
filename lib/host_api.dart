@@ -1,7 +1,7 @@
 /// Public DartNative Go host API.
 ///
 /// ```dart
-/// import 'package:dartnative_go/host_api.dart';
+/// import 'package:dngo/host_api.dart';
 ///
 /// await DartGoHost.discover();
 /// await DartGoHost.openWithLink('http://127.0.0.1:8088');

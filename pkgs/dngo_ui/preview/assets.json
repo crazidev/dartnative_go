@@ -1,15 +1,24 @@
 {
   "assets": [
+    "assets/brand-logo-monochrome.png",
+    "assets/brand-logo-tinted.png",
+    "assets/brand-logo.png",
     "assets/dn-logo.png",
     "assets/icon.png",
     "assets/splash.png"
   ],
   "assetEtags": {
+    "assets/brand-logo-monochrome.png": "14cce621547ff301",
+    "assets/brand-logo-tinted.png": "12f1f6ac9b3516e4",
+    "assets/brand-logo.png": "8d755f4053560b2a",
     "assets/dn-logo.png": "004df85839c87638",
     "assets/icon.png": "004df85839c87638",
     "assets/splash.png": "004df85839c87638"
   },
   "assetHashes": {
+    "assets/brand-logo-monochrome.png": "14cce621547ff301",
+    "assets/brand-logo-tinted.png": "12f1f6ac9b3516e4",
+    "assets/brand-logo.png": "8d755f4053560b2a",
     "assets/dn-logo.png": "004df85839c87638",
     "assets/icon.png": "004df85839c87638",
     "assets/splash.png": "004df85839c87638"

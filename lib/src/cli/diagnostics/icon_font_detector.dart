@@ -385,6 +385,7 @@ class IconFontDetector {
           pkg == 'dartnative' ||
           pkg == 'dartnative_ios' ||
           pkg == 'dartnative_android' ||
+          pkg == 'dngo' ||
           pkg == 'dartnative_go' ||
           pkg == 'flutter' ||
           kExcludedDevPackages.contains(pkg),
