@@ -88,6 +88,8 @@ dartnative:
   assets:
     - assets/dn-logo.png
     - assets/brand-logo.png
+    - assets/brand-logo-monochrome.png
+    - assets/brand-logo-tinted.png
     - assets/keepalive_silence.wav
 
 dependency_overrides:
