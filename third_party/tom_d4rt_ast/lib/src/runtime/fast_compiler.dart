@@ -2425,6 +2425,8 @@ class AstFastCompiler {
         }
         final sg = obj.findStaticGetter(propName);
         if (sg != null) return sg.call(v, const [], const {});
+        final sm = obj.findStaticMethod(propName);
+        if (sm != null) return sm;
         return obj.getStaticField(propName);
       }
       if (obj is BridgedClass) {

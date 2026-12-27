@@ -6282,19 +6282,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (staticMethod != null) {
             calleeValue =
                 staticMethod; // It's already the function, no binding needed
+          } else if (targetValue.staticCells.containsKey(methodName) ||
+              targetValue.staticFields.containsKey(methodName)) {
+            calleeValue = targetValue.getStaticField(methodName);
           } else {
-            // Cluster C33: class-as-value (Type literal) semantics. A script
-            // that does `final Type t = SomeClass; t.toString();` expects
-            // `Object.toString()` on the Type instance, which in real Dart
-            // returns the class name. Fall back here before reporting an
-            // undefined-method error.
-            if (methodName == 'toString' &&
-                (node.argumentList?.arguments.isEmpty ?? true)) {
-              return targetValue.name;
+            final staticGetter = targetValue.findStaticGetter(methodName);
+            if (staticGetter != null) {
+              calleeValue = staticGetter.call(this, const [], const {});
+            } else {
+              // Cluster C33: class-as-value (Type literal) semantics. A script
+              // that does `final Type t = SomeClass; t.toString();` expects
+              // `Object.toString()` on the Type instance, which in real Dart
+              // returns the class name. Fall back here before reporting an
+              // undefined-method error.
+              if (methodName == 'toString' &&
+                  (node.argumentList?.arguments.isEmpty ?? true)) {
+                return targetValue.name;
+              }
+              throw RuntimeD4rtException(
+                "Class '${targetValue.name}' has no static method or named constructor named '$methodName'.",
+              );
             }
-            throw RuntimeD4rtException(
-              "Class '${targetValue.name}' has no static method or named constructor named '$methodName'.",
-            );
           }
         }
         }
@@ -7299,8 +7307,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (calleeValue != null) {
         return calleeValue;
       }
-      throw RuntimeD4rtException(
-        "'$nameForError' (type: ${calleeValue?.runtimeType}) is not callable and has no 'call' extension method.",
+      throw D4rtNoSuchMethodError(
+        "NoSuchMethodError: The method 'call' was called on null ('$nameForError').",
       );
     }
   }
@@ -17249,6 +17257,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     // DFUB9: invoke a `call` method declared on an extension type instance,
+    if (calleeValue is InterpretedInstance) {
+      final callMethod = calleeValue.klass.findInstanceMethod('call');
+      if (callMethod != null) {
+        try {
+          return callMethod
+              .bind(calleeValue)
+              .call(this, positionalArgs, namedArgs, evaluatedTypeArguments);
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+    }
+
     // e.g. `(calc)(5)` where calc's extension type declares `int call(int x)`.
     if (calleeValue is InterpretedExtensionTypeInstance) {
       final callMethod = calleeValue.extensionType.methods['call'];

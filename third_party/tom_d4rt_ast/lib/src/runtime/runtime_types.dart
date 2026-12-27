@@ -860,7 +860,7 @@ class InterpretedClass implements Callable, RuntimeType {
       return fieldValue;
     }
     throw RuntimeD4rtException.resolutionFailure(
-      "Undefined static field '$name' on class '$this.name'.",
+      "Undefined static field '$name' on class '${this.name}'.",
     );
   }
 

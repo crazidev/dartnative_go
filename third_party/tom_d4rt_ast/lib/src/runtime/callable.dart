@@ -50,13 +50,22 @@ abstract class Callable {
 /// with its type arguments when called; native code cannot see them as a Dart
 /// generic instantiation.
 class InstantiatedCallable implements Callable {
-  InstantiatedCallable(this.target, this.typeArguments);
+  InstantiatedCallable(this.target, this.typeArguments)
+    : _sourceTypeParameterCount = target is InterpretedFunction
+          ? target.typeParameterNames.length
+          : -1;
 
   /// The referenced callable.
   final Callable target;
 
   /// The resolved type arguments, `?` and nesting kept.
   final List<RuntimeType> typeArguments;
+
+  /// Generic arity of [target] when this instantiation was created. Hot
+  /// reload can shrink a class method's type-parameter list in place; an
+  /// instantiation that was valid then must keep working, while an
+  /// over-instantiated non-generic target must still throw.
+  final int _sourceTypeParameterCount;
 
   @override
   int get arity => target.arity;
@@ -75,11 +84,22 @@ class InstantiatedCallable implements Callable {
         '<${this.typeArguments.map((t) => t.name).join(', ')}>).',
       );
     }
+    var effectiveTypeArguments = this.typeArguments;
+    final currentTarget = target;
+    if (currentTarget is InterpretedFunction &&
+        effectiveTypeArguments.length >
+            currentTarget.typeParameterNames.length &&
+        _sourceTypeParameterCount >= effectiveTypeArguments.length) {
+      effectiveTypeArguments = effectiveTypeArguments.sublist(
+        0,
+        currentTarget.typeParameterNames.length,
+      );
+    }
     return target.call(
       visitor,
       positionalArguments,
       namedArguments,
-      this.typeArguments,
+      effectiveTypeArguments,
     );
   }
 
