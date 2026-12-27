@@ -148,7 +148,9 @@ workflows:
             touch -r ios/Podfile ios/Podfile.lock
           fi
           dn pub get
-          dn precache --ios
+          dn config --no-enable-android --no-enable-web --no-enable-macos-desktop --no-enable-linux-desktop --no-enable-windows-desktop 2>/dev/null || true
+          dn precache --ios --no-android --no-web --no-macos --no-linux --no-windows --no-fuchsia
+          rm -rf "$HOME/zero/bin/cache/artifacts/engine"/android*
 
       - name: Build CodePush release
         script: |
@@ -406,7 +408,9 @@ workflows:
             touch -r ios/Podfile ios/Podfile.lock
           fi
           dn pub get
-          dn precache --ios
+          dn config --no-enable-android --no-enable-web --no-enable-macos-desktop --no-enable-linux-desktop --no-enable-windows-desktop 2>/dev/null || true
+          dn precache --ios --no-android --no-web --no-macos --no-linux --no-windows --no-fuchsia
+          rm -rf "$HOME/zero/bin/cache/artifacts/engine"/android*
 
       - name: Build CodePush release
         script: |
@@ -603,7 +607,9 @@ workflows:
           set -euo pipefail
           export PATH="$HOME/zero/bin:$PATH"
           dn pub get
-          dn precache --ios
+          dn config --no-enable-android --no-enable-web --no-enable-macos-desktop --no-enable-linux-desktop --no-enable-windows-desktop 2>/dev/null || true
+          dn precache --ios --no-android --no-web --no-macos --no-linux --no-windows --no-fuchsia
+          rm -rf "$HOME/zero/bin/cache/artifacts/engine"/android*
 
       - name: Publish iOS CodePush patch
         script: |

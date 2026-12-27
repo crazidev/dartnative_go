@@ -509,7 +509,7 @@ class _PushNotificationSettingsPageState
                     _isPermissionDenied
                         ? 'Push Notification permission is denied. Toggle on to open device settings and enable notifications.'
                         : (_isPermissionGranted || _enabled
-                              ? 'Push notifications are enabled. To turn them off, update your device notification settings.'
+                              ? 'Push notifications are enabled on this device. To turn them off, update your device notification settings.'
                               : 'Toggle on above to request Push Notification permission for DartNative Go.'),
                     style: TextStyle(
                       fontSize: 13,

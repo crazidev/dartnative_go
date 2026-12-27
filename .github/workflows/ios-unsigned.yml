@@ -182,7 +182,10 @@ jobs:
       # `dn build` normally precaches them itself; do it explicitly so a pod
       # failure is not tangled with the app build.
       - name: Precache iOS engine artifacts
-        run: dn precache --ios
+        run: |
+          dn config --no-enable-android --no-enable-web --no-enable-macos-desktop --no-enable-linux-desktop --no-enable-windows-desktop 2>/dev/null || true
+          dn precache --ios --no-android --no-web --no-macos --no-linux --no-windows --no-fuchsia
+          rm -rf "$HOME/zero/bin/cache/artifacts/engine"/android*
 
       # --no-codesign leaves the .app unsigned; AppDrop re-signs it per installer.
       - name: Build unsigned device app
