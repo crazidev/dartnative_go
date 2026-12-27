@@ -16,7 +16,7 @@ DngoConfig get dngoConfig => DngoConfig(
       ios: 'com.beatcodestudio.dartnativego',
       android: 'com.beatcodestudio.dngo',
     ),
-    version: AppVersion(name: '1.0.0', buildNumber: 1),
+    version: AppVersion(name: '1.1.0', buildNumber: 14),
     icon: AppIcon(
       source: 'assets/brand-logo.png',
       androidBackground: ColorValue('#FFFFFF'),
