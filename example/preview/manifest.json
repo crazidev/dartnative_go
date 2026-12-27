@@ -5,7 +5,7 @@
   "appVersion": "1.0.0+1",
   "dartGoVersion": "1.0.0",
   "runtimeVersion": "1.0.0",
-  "dartnativeVersion": "1.16.0",
+  "dartnativeVersion": "1.17.0",
   "depMode": false,
   "hasAstBundle": true,
   "astUrl": "guest.ast",
@@ -1950,7 +1950,7 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-27T10:40:18.380638Z",
+    "builtAt": "2026-12-27T11:12:28.428706Z",
     "dngoVersion": "1.0.0",
     "entryPoint": "package:example/main.dart",
     "moduleCount": 104,
