@@ -8790,6 +8790,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       try {
         String variableName;
+        InterpretedInstance? thisAssignTarget;
         final declaresVariable =
             loopVariableOrIdentifier is SDeclaredIdentifier;
         if (loopVariableOrIdentifier is SDeclaredIdentifier) {
@@ -8799,9 +8800,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           try {
             environment.get(variableName); // Check existence
           } catch (e) {
-            throw RuntimeD4rtException(
-              "Variable '$variableName' for for-in loop is not defined.",
-            );
+            Object? selfVal;
+            try {
+              selfVal = environment.get('this');
+            } catch (_) {}
+            if (selfVal is InterpretedInstance &&
+                (selfVal.klass.declaresInstanceField(variableName) ||
+                    selfVal.klass.findInstanceSetter(variableName) != null)) {
+              thisAssignTarget = selfVal;
+            } else {
+              throw RuntimeD4rtException(
+                "Variable '$variableName' for for-in loop is not defined.",
+              );
+            }
           }
         } else {
           throw StateD4rtException(
@@ -8833,6 +8844,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 loopEnvironment.setLoopLocal(variableName, element);
                 environment = loopEnvironment;
               }
+            } else if (thisAssignTarget != null) {
+              thisAssignTarget.set(variableName, element, this);
             } else {
               environment.assign(variableName, element);
             }
@@ -17729,10 +17742,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   execute = true;
                   throw ContinueSwitchLabel(); // Signal to restart from target index
                 } else {
-                  // 'continue' without a label or with unknown label
-                  throw RuntimeD4rtException(
-                    "'continue' is not valid inside a switch case/default block without a loop target.",
-                  );
+                  // Unlabeled 'continue' targets an enclosing loop, and an
+                  // unknown label may target an enclosing switch or loop.
+                  rethrow;
                 }
               }
             }
