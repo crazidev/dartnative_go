@@ -4156,6 +4156,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
           } else {
+            final owner = currentFunction?.ownerType;
+            if (owner is InterpretedClass && operatorType == '=') {
+              final staticSetter = owner.findStaticSetter(variableName);
+              if (staticSetter != null) {
+                staticSetter.call(this, [rhsValue], {});
+                return rhsValue;
+              }
+              if (owner.staticCells.containsKey(variableName) ||
+                  owner.staticFields.containsKey(variableName)) {
+                owner.setStaticField(variableName, rhsValue);
+                return rhsValue;
+              }
+            }
             // 'this' exists but is not an InterpretedInstance or BridgedInstance
             throw RuntimeD4rtException(
               "Assigning to undefined variable '$variableName'.",
@@ -4172,6 +4185,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   e.memberName == variableName) ||
               e.message.contains("Undefined static member")) {
             rethrow; // Propagate specific error from get/set
+          }
+          final owner = currentFunction?.ownerType;
+          if (owner is InterpretedClass && operatorType == '=') {
+            final staticSetter = owner.findStaticSetter(variableName);
+            if (staticSetter != null) {
+              staticSetter.call(this, [rhsValue], {});
+              return rhsValue;
+            }
+            if (owner.staticCells.containsKey(variableName) ||
+                owner.staticFields.containsKey(variableName)) {
+              owner.setStaticField(variableName, rhsValue);
+              return rhsValue;
+            }
           }
           throw RuntimeD4rtException(
             "Assigning to undefined variable '$variableName'.",
@@ -11592,6 +11618,52 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  /// Assigns [newValue] to an unqualified identifier [variableName], handling
+  /// lexical/late variables, implicit `this` fields/setters, and static
+  /// fields/setters on the enclosing class or mixin.
+  Object? _assignIdentifierValue(String variableName, Object? newValue) {
+    try {
+      final binding = environment.getBinding(variableName);
+      if (binding is LateVariable) {
+        binding.assign(newValue);
+        return newValue;
+      }
+      return environment.assign(variableName, newValue);
+    } on RuntimeD4rtException {
+      // Not lexically defined; fall through to implicit `this` and static owner.
+    }
+    try {
+      final self = environment.get('this');
+      if (self is InterpretedInstance) {
+        final setter = self.klass.findInstanceSetter(variableName);
+        if (setter != null) {
+          setter.bind(self).call(this, [newValue], {});
+          return newValue;
+        }
+        if (self.klass.declaresInstanceField(variableName)) {
+          self.set(variableName, newValue, this);
+          return newValue;
+        }
+      }
+    } on RuntimeD4rtException {
+      // No `this` in scope; fall through to enclosing static owner.
+    }
+    final owner = currentFunction?.ownerType;
+    if (owner is InterpretedClass) {
+      final staticSetter = owner.findStaticSetter(variableName);
+      if (staticSetter != null) {
+        staticSetter.call(this, [newValue], {});
+        return newValue;
+      }
+      if (owner.staticCells.containsKey(variableName) ||
+          owner.staticFields.containsKey(variableName)) {
+        owner.setStaticField(variableName, newValue);
+        return newValue;
+      }
+    }
+    return environment.assign(variableName, newValue);
+  }
+
   @override
   Object? visitPrefixExpression(SPrefixExpression node) {
     final operatorType = node.operator;
@@ -11887,8 +11959,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             final newValue = operatorType == '++'
                 ? currentValue + 1
                 : currentValue - 1;
-            // Assign the new value back to the variable
-            environment.assign(variableName, newValue);
+            // Assign the new value back to the variable (lexical, late,
+            // implicit `this`, or enclosing class/mixin static field/setter).
+            _assignIdentifierValue(variableName, newValue);
             // Return the *new* value
             return newValue;
           } else if (operandValue is InterpretedInstance) {
@@ -12445,7 +12518,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         } else if (lateOperand != null) {
           lateOperand.assign(newValue);
         } else {
-          environment.assign(variableName, newValue);
+          _assignIdentifierValue(variableName, newValue);
         }
 
         return operandValue; // Return the original value
