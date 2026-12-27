@@ -1986,9 +1986,25 @@ class InterpretedFunction implements Callable {
                   initializer.constructorName?.name ?? '';
 
               if (dartSuperClass != null) {
-                final superConstructor = dartSuperClass.findConstructor(
-                  superConstructorName,
-                );
+                InterpretedFunction? superConstructor = dartSuperClass
+                    .findConstructor(superConstructorName);
+                if (superConstructor == null &&
+                    superConstructorName.isEmpty &&
+                    dartSuperClass.constructors.isEmpty) {
+                  InterpretedClass? cur = dartSuperClass.superclass;
+                  while (cur != null) {
+                    final found = cur.findConstructor('');
+                    if (found != null) {
+                      superConstructor = found;
+                      break;
+                    }
+                    if (cur.constructors.isNotEmpty) break;
+                    cur = cur.superclass;
+                  }
+                  if (superConstructor == null) {
+                    continue;
+                  }
+                }
                 if (superConstructor == null) {
                   throw RuntimeD4rtException(
                     "Superclass '${dartSuperClass.name}' does not have a constructor named '$superConstructorName'.",
@@ -3024,6 +3040,14 @@ class InterpretedFunction implements Callable {
       final klass = typeValue;
       final targetConstructor = klass.findConstructor(namedCtorPart);
       if (targetConstructor == null) {
+        if (namedCtorPart.isEmpty && klass.constructors.isEmpty) {
+          if (positionalArguments.isNotEmpty || namedArguments.isNotEmpty) {
+            throw RuntimeD4rtException(
+              "Implicit default constructor for '${klass.name}' accepts 0 arguments.",
+            );
+          }
+          return klass.createAndInitializeInstance(visitor, null);
+        }
         throw RuntimeD4rtException.resolutionFailure(
           "Redirecting factory target '$className' has no constructor named '$namedCtorPart'.",
         );

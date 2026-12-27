@@ -15153,16 +15153,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               catchInternalError,
               _originalCaughtInternalExceptionForRethrow,
             )) {
-              // This is the exception rethrown by 'rethrow'. It must be allowed to propagate.
+              // This is the exception rethrown by 'rethrow'. Save it so the
+              // finally block still executes before it propagates outward.
               if (Logger.isDebug) {
                 Logger.debug(
-                  "[STryStatement] Identified rethrown exception. Propagating.",
+                  "[STryStatement] Identified rethrown exception. Deferring until after finally.",
                 );
               }
-              // IMPORTANT: Clean the rethrow state BEFORE rethrowing
-              _isInCatchBlock = false;
-              _originalCaughtInternalExceptionForRethrow = null;
-              rethrow; // Relaunch to let the outer mechanism handle it
+              caughtInternalException = catchInternalError;
+              caughtStackTrace = catchStack;
+              returnValue = null;
             } else {
               // This is a NEW internal exception coming from the catch body.
               if (Logger.isDebug) {
@@ -15261,6 +15261,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
         rethrow; // The return of the finally is the final value
+      } on BreakException {
+        rethrow;
+      } on ContinueException {
+        rethrow;
       } on InternalInterpreterD4rtException catch (e) {
         // Catch internal exceptions coming from finally (throw/rethrow in finally)
         if (Logger.isDebug) {
