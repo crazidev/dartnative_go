@@ -9,9 +9,9 @@ enum GoLogoVariant {
 
   /// 3D luminance-alpha monochrome mark (`assets/brand-logo-monochrome.png`).
   ///
-  /// When [GoLogo.color] is omitted, [GoLogo] tints this variant with
-  /// [GoLogo.textColor] or the active theme foreground so it remains legible
-  /// on both light and dark backgrounds.
+  /// When [GoLogo.color] is omitted, [GoLogo] tints this variant with the
+  /// active theme foreground so it remains legible on both light and dark
+  /// backgrounds.
   monochrome,
 
   /// 3D grayscale tinted mark (`assets/brand-logo-tinted.png`).
@@ -25,36 +25,26 @@ enum GoLogoVariant {
   };
 }
 
-/// Layout style for [GoLogo], modelled after Flutter's `FlutterLogoStyle`.
-enum GoLogoStyle {
-  /// Show only the DartNative Go mark.
-  markOnly,
-
-  /// Show the mark to the left of the `"DartNative Go"` wordmark.
-  horizontal,
-
-  /// Show the mark centered above the `"DartNative Go"` wordmark.
-  stacked,
-}
-
-/// The DartNative Go logo, in widget form — modelled after Flutter's
+/// The DartNative Go logo mark in widget form — modelled after Flutter's
 /// `FlutterLogo`.
 ///
 /// Renders one of the three bundled brand assets chosen via [variant]
 /// ([GoLogoVariant.brand], [GoLogoVariant.monochrome], or
-/// [GoLogoVariant.tinted]), optionally paired with the `"DartNative Go"`
-/// wordmark via [style].
+/// [GoLogoVariant.tinted]). For custom image widgets, use [GoLogo.path].
 ///
 /// ```dart
 /// const GoLogo()
 /// const GoLogo(size: 48, variant: GoLogoVariant.monochrome)
-/// const GoLogo(
-///   size: 40,
-///   variant: GoLogoVariant.tinted,
-///   style: GoLogoStyle.horizontal,
-/// )
+/// Image.asset(GoLogo.path(GoLogoVariant.tinted), width: 64)
 /// ```
 class GoLogo extends StatelessWidget {
+  /// Returns the bundled asset path for [variant], for use in custom image
+  /// widgets such as `Image.asset` or `AssetImage`.
+  ///
+  /// Defaults to [GoLogoVariant.brand] (`assets/brand-logo.png`).
+  static String path([GoLogoVariant variant = GoLogoVariant.brand]) =>
+      variant.assetPath;
+
   /// Edge length (width and height) of the logo mark in logical pixels.
   ///
   /// Defaults to `24.0`, matching `FlutterLogo`'s default icon size.
@@ -65,24 +55,12 @@ class GoLogo extends StatelessWidget {
   /// Defaults to [GoLogoVariant.brand].
   final GoLogoVariant variant;
 
-  /// Whether to show only the mark or include the `"DartNative Go"` wordmark
-  /// horizontally or stacked beneath it.
-  ///
-  /// Defaults to [GoLogoStyle.markOnly].
-  final GoLogoStyle style;
-
   /// Optional tint color applied to the logo mark.
   ///
   /// When [variant] is [GoLogoVariant.monochrome] and [color] is `null`, the
-  /// mark automatically tints using [textColor] or `context.theme.foreground`
-  /// so the white monochrome artwork remains visible on light surfaces.
+  /// mark automatically tints with `context.theme.foreground` so the white
+  /// monochrome artwork stays visible on light surfaces.
   final Color? color;
-
-  /// Color of the `"DartNative Go"` label when [style] is
-  /// [GoLogoStyle.horizontal] or [GoLogoStyle.stacked].
-  ///
-  /// Defaults to `context.theme.foreground`.
-  final Color? textColor;
 
   /// How the logo image should be inscribed into the `size × size` box.
   final BoxFit fit;
@@ -97,9 +75,7 @@ class GoLogo extends StatelessWidget {
     super.key,
     this.size = 24.0,
     this.variant = GoLogoVariant.brand,
-    this.style = GoLogoStyle.markOnly,
     this.color,
-    this.textColor,
     this.fit = BoxFit.contain,
     this.semanticLabel = 'DartNative Go',
     this.excludeFromSemantics = false,
@@ -108,60 +84,20 @@ class GoLogo extends StatelessWidget {
   /// Resolves the tint color applied to the logo mark for the current theme.
   Color? resolveMarkColor(Color foreground) {
     if (color != null) return color;
-    if (variant == GoLogoVariant.monochrome) return textColor ?? foreground;
+    if (variant == GoLogoVariant.monochrome) return foreground;
     return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final resolvedTextColor = textColor ?? context.theme.foreground;
-    final mark = Image.asset(
+    return Image.asset(
       variant.assetPath,
       width: size,
       height: size,
       fit: fit,
-      color: resolveMarkColor(resolvedTextColor),
+      color: resolveMarkColor(context.theme.foreground),
       semanticLabel: semanticLabel,
       excludeFromSemantics: excludeFromSemantics,
     );
-
-    switch (style) {
-      case GoLogoStyle.markOnly:
-        return mark;
-      case GoLogoStyle.horizontal:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            mark,
-            SizedBox(width: size * 0.25),
-            Text(
-              'DartNative Go',
-              style: TextStyle(
-                fontSize: size * 0.55,
-                fontWeight: FontWeight.bold,
-                color: resolvedTextColor,
-              ),
-            ),
-          ],
-        );
-      case GoLogoStyle.stacked:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            mark,
-            SizedBox(height: size * 0.2),
-            Text(
-              'DartNative Go',
-              style: TextStyle(
-                fontSize: size * 0.35,
-                fontWeight: FontWeight.bold,
-                color: resolvedTextColor,
-              ),
-            ),
-          ],
-        );
-    }
   }
 }

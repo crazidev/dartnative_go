@@ -3,8 +3,18 @@ import 'package:dngo_ui/dngo_ui.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('GoLogoVariant', () {
+  group('GoLogoVariant & GoLogo.path', () {
     test('maps every variant to its bundled brand asset path', () {
+      expect(GoLogo.path(), equals('assets/brand-logo.png'));
+      expect(GoLogo.path(GoLogoVariant.brand), equals('assets/brand-logo.png'));
+      expect(
+        GoLogo.path(GoLogoVariant.monochrome),
+        equals('assets/brand-logo-monochrome.png'),
+      );
+      expect(
+        GoLogo.path(GoLogoVariant.tinted),
+        equals('assets/brand-logo-tinted.png'),
+      );
       expect(GoLogoVariant.brand.assetPath, equals('assets/brand-logo.png'));
       expect(
         GoLogoVariant.monochrome.assetPath,
@@ -22,9 +32,7 @@ void main() {
       const logo = GoLogo();
       expect(logo.size, equals(24.0));
       expect(logo.variant, equals(GoLogoVariant.brand));
-      expect(logo.style, equals(GoLogoStyle.markOnly));
       expect(logo.color, isNull);
-      expect(logo.textColor, isNull);
       expect(logo.fit, equals(BoxFit.contain));
       expect(logo.semanticLabel, equals('DartNative Go'));
       expect(logo.excludeFromSemantics, isFalse);
@@ -49,42 +57,14 @@ void main() {
         equals(ShadcnDark.foreground.value),
       );
 
-      const customText = GoLogo(
-        variant: GoLogoVariant.monochrome,
-        textColor: Color(0xFF007595),
-      );
-      expect(
-        customText.resolveMarkColor(ShadcnLight.foreground)?.value,
-        equals(0xFF007595),
-      );
-
       const explicitColor = GoLogo(
         variant: GoLogoVariant.monochrome,
         color: Color(0xFF123456),
-        textColor: Color(0xFF007595),
       );
       expect(
         explicitColor.resolveMarkColor(ShadcnLight.foreground)?.value,
         equals(0xFF123456),
       );
-    });
-
-    test('supports horizontal and stacked styles', () {
-      const horizontal = GoLogo(
-        size: 36,
-        variant: GoLogoVariant.tinted,
-        style: GoLogoStyle.horizontal,
-      );
-      const stacked = GoLogo(
-        size: 64,
-        variant: GoLogoVariant.brand,
-        style: GoLogoStyle.stacked,
-      );
-
-      expect(horizontal.style, equals(GoLogoStyle.horizontal));
-      expect(horizontal.size, equals(36));
-      expect(stacked.style, equals(GoLogoStyle.stacked));
-      expect(stacked.size, equals(64));
     });
   });
 }
