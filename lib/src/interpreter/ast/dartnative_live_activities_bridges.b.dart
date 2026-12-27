@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 20 files
-// Generated: 2026-11-16T04:51:30.468223 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T00:18:06.308975 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -10,20 +10,20 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartnative/src/painting.dart' as $dartnative_1;
-import 'package:dartnative_live_activities/src/components/actions.dart'
+import 'package:dartnative/dartnative.dart' as $dartnative_1;
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_1;
-import 'package:dartnative_live_activities/src/components/charts.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_2;
-import 'package:dartnative_live_activities/src/components/layout_nodes.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_3;
 import 'package:dartnative_live_activities/src/components/progress.dart'
     as $dartnative_live_activities_4;
-import 'package:dartnative_live_activities/src/components/text.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_5;
-import 'package:dartnative_live_activities/src/components/visuals.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_6;
-import 'package:dartnative_live_activities/src/core/bind.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_7;
 import 'package:dartnative_live_activities/src/core/check.dart'
     as $dartnative_live_activities_8;
@@ -31,27 +31,27 @@ import 'package:dartnative_live_activities/src/core/enums.dart'
     as $dartnative_live_activities_9;
 import 'package:dartnative_live_activities/src/core/layout.dart'
     as $dartnative_live_activities_10;
-import 'package:dartnative_live_activities/src/core/node.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_11;
-import 'package:dartnative_live_activities/src/core/route.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_12;
-import 'package:dartnative_live_activities/src/core/state.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_13;
-import 'package:dartnative_live_activities/src/live_activities.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_14;
 import 'package:dartnative_live_activities/src/platform/image_loader.dart'
     as $dartnative_live_activities_15;
 import 'package:dartnative_live_activities/src/platform/live_activities_ffi.dart'
     as $dartnative_live_activities_16;
-import 'package:dartnative_live_activities/src/platform/live_activities_platform.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_17;
-import 'package:dartnative_live_activities/src/presets/designs.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_18;
-import 'package:dartnative_live_activities/src/presets/designs_run.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_19;
-import 'package:dartnative_live_activities/src/presets/preset.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_20;
-import 'package:dartnative_live_activities/src/presets/presets.dart'
+import 'package:dartnative_live_activities/dartnative_live_activities.dart'
     as $dartnative_live_activities_21;
 
 /// Bridge class for dartnative_live_activities module.
@@ -627,10 +627,7 @@ class DartnativeLiveActivitiesBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'LiveImageReader',
-      'LiveAssetReader',
-    ];
+    return ['LiveImageReader', 'LiveAssetReader'];
   }
 
   /// Returns all bridged enum definitions.
@@ -909,8 +906,25 @@ class DartnativeLiveActivitiesBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -918,6 +932,7 @@ class DartnativeLiveActivitiesBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -936,6 +951,7 @@ class DartnativeLiveActivitiesBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -944,13 +960,14 @@ class DartnativeLiveActivitiesBridge {
     }
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // Register global functions with source URIs for deduplication
     final funcs = globalFunctions();
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -962,7 +979,10 @@ class DartnativeLiveActivitiesBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -982,95 +1002,137 @@ class DartnativeLiveActivitiesBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'liveContractVersion',
-        $dartnative_live_activities_10.liveContractVersion,
-        importPath,
-        sourceUri: 'package:dartnative_live_activities/src/core/layout.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveContractVersion": $e');
+    if (include == null ||
+        include('package:dartnative_live_activities/src/core/layout.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveContractVersion',
+          $dartnative_live_activities_10.liveContractVersion,
+          importPath,
+          sourceUri: 'package:dartnative_live_activities/src/core/layout.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveContractVersion": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignCarTopAsset',
-        $dartnative_live_activities_18.liveDesignCarTopAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignCarTopAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignCarTopAsset',
+          $dartnative_live_activities_18.liveDesignCarTopAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignCarTopAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignCarSideAsset',
-        $dartnative_live_activities_18.liveDesignCarSideAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignCarSideAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignCarSideAsset',
+          $dartnative_live_activities_18.liveDesignCarSideAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignCarSideAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignCarPlateAsset',
-        $dartnative_live_activities_18.liveDesignCarPlateAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignCarPlateAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignCarPlateAsset',
+          $dartnative_live_activities_18.liveDesignCarPlateAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignCarPlateAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignTrainTopAsset',
-        $dartnative_live_activities_18.liveDesignTrainTopAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignTrainTopAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignTrainTopAsset',
+          $dartnative_live_activities_18.liveDesignTrainTopAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignTrainTopAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignCrestAAsset',
-        $dartnative_live_activities_18.liveDesignCrestAAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignCrestAAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignCrestAAsset',
+          $dartnative_live_activities_18.liveDesignCrestAAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignCrestAAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'liveDesignCrestBAsset',
-        $dartnative_live_activities_18.liveDesignCrestBAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/designs.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "liveDesignCrestBAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/designs.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'liveDesignCrestBAsset',
+          $dartnative_live_activities_18.liveDesignCrestBAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/designs.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "liveDesignCrestBAsset": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'livePresetCarAsset',
-        $dartnative_live_activities_21.livePresetCarAsset,
-        importPath,
-        sourceUri:
-            'package:dartnative_live_activities/src/presets/presets.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "livePresetCarAsset": $e');
+    if (include == null ||
+        include(
+          'package:dartnative_live_activities/src/presets/presets.dart',
+        )) {
+      try {
+        interpreter.registerGlobalVariable(
+          'livePresetCarAsset',
+          $dartnative_live_activities_21.livePresetCarAsset,
+          importPath,
+          sourceUri:
+              'package:dartnative_live_activities/src/presets/presets.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "livePresetCarAsset": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -1382,9 +1444,7 @@ BridgedClass _createLiveActionBridge() {
       'custom': 'const LiveAction.custom()',
       'fromJson': 'factory LiveAction.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'url': 'String? get url',
@@ -1496,9 +1556,7 @@ BridgedClass _createLiveButtonBridge() {
       '': 'LiveButton({required String id, required String label, LiveVisual? icon, LiveAction? action})',
       'fromJson': 'factory LiveButton.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -1611,9 +1669,7 @@ BridgedClass _createLiveToggleBridge() {
       '': 'LiveToggle({required String id, required LiveBind value, String? label, LiveIcon? icon})',
       'fromJson': 'factory LiveToggle.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -1722,9 +1778,7 @@ BridgedClass _createLiveRowBridge() {
       '': 'const LiveRow(List<LiveNode> items, {double? gap, LiveAlign? align})',
       'fromJson': 'factory LiveRow.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -1832,9 +1886,7 @@ BridgedClass _createLiveColumnBridge() {
       '': 'const LiveColumn(List<LiveNode> items, {double? gap, LiveAlign? align})',
       'fromJson': 'factory LiveColumn.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -1931,9 +1983,7 @@ BridgedClass _createLiveStackBridge() {
       '': 'const LiveStack(List<LiveNode> items, {LiveAlign? align})',
       'fromJson': 'factory LiveStack.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2009,9 +2059,7 @@ BridgedClass _createLiveSpacerBridge() {
       '': 'const LiveSpacer({double? size})',
       'fromJson': 'factory LiveSpacer.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2151,9 +2199,7 @@ BridgedClass _createLivePaddingBridge() {
       '': 'const LivePadding(LiveNode child, {double? all, double? horizontal, double? vertical, double? top, double? bottom, double? left, double? right})',
       'fromJson': 'factory LivePadding.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2306,9 +2352,7 @@ BridgedClass _createLiveBoxBridge() {
       '': 'const LiveBox({LiveNode? child, double? size, double? radius, double? tint, Color? color, Color? border, double? borderWidth, double? glow})',
       'fromJson': 'factory LiveBox.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2424,9 +2468,7 @@ BridgedClass _createLiveIfBridge() {
       '': 'const LiveIf(LiveCondition when, {required LiveNode then, LiveNode? otherwise})',
       'fromJson': 'factory LiveIf.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2574,9 +2616,7 @@ BridgedClass _createLiveSparklineBridge() {
       '': 'const LiveSparkline({required LiveBind series, double height = 36, Color? color, bool fill = true, double strokeWidth = 2, bool dot = true, double? min, double? max})',
       'fromJson': 'factory LiveSparkline.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2712,9 +2752,7 @@ BridgedClass _createLiveGaugeBridge() {
       '': 'const LiveGauge({required LiveBind value, double size = 96, double sweep = 180, bool knob = true, LiveProgressStyle? style, LiveNode? child})',
       'fromJson': 'factory LiveGauge.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2883,9 +2921,7 @@ BridgedClass _createLiveFlightPathBridge() {
       '': 'LiveFlightPath({required LiveBind value, double height = 44, double curve = .55, LiveTrackerSource? tracker, LiveVisual? startIcon, LiveVisual? endIcon, LiveProgressStyle? style})',
       'fromJson': 'factory LiveFlightPath.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -2966,9 +3002,7 @@ BridgedClass _createLiveSplitPartBridge() {
       '': 'const LiveSplitPart(LiveBind value, Color color)',
       'fromJson': 'factory LiveSplitPart.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'value': 'LiveBind get value',
       'color': 'Color get color',
@@ -3077,9 +3111,7 @@ BridgedClass _createLiveSplitBarBridge() {
       '': 'const LiveSplitBar(List<LiveSplitPart> parts, {double height = 10, double gap = 3, double? radius})',
       'fromJson': 'factory LiveSplitBar.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -3159,9 +3191,7 @@ BridgedClass _createLiveStageIconBridge() {
       '': 'const LiveStageIcon({required LiveImage pending, required LiveImage reached})',
       'fromJson': 'factory LiveStageIcon.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'pending': 'LiveImage get pending',
       'reached': 'LiveImage get reached',
@@ -3640,9 +3670,7 @@ BridgedClass _createLiveProgressBridge() {
           'const LiveProgress.ring({required LiveBind value, LiveNode? child, double? size, LiveProgressStyle? style})',
       'fromJson': 'factory LiveProgress.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -3822,9 +3850,7 @@ BridgedClass _createLiveSegmentsBridge() {
       '': 'LiveSegments({required LiveBind value, required List<String> labels, bool points = false, bool showLabels = true, LiveTrackerSource? tracker, LiveVisual? startIcon, LiveVisual? endIcon, List<LiveStageIcon>? stageIcons, LiveProgressStyle? style})',
       'fromJson': 'factory LiveSegments.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -3930,9 +3956,7 @@ BridgedClass _createLiveMetricBridge() {
       '': 'const LiveMetric({required LiveBind value, String? unit, String? label})',
       'fromJson': 'factory LiveMetric.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -4435,9 +4459,7 @@ BridgedClass _createLiveVisualBridge() {
     constructorSignatures: {
       'fromJson': 'factory LiveVisual.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -4467,9 +4489,7 @@ BridgedClass _createLiveTrackerSourceBridge() {
         return t.asTracker();
       },
     },
-    methodSignatures: {
-      'asTracker': 'LiveTracker asTracker()',
-    },
+    methodSignatures: {'asTracker': 'LiveTracker asTracker()'},
   );
 }
 
@@ -5109,9 +5129,7 @@ BridgedClass _createLiveAvatarBridge() {
       'photo': 'const LiveAvatar.photo(LiveImage photo, {double? size})',
       'fromJson': 'factory LiveAvatar.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -5409,9 +5427,7 @@ BridgedClass _createLiveBindBridge() {
     staticGetters: {
       'stale': (visitor) => $dartnative_live_activities_7.LiveBind.stale,
     },
-    constructorSignatures: {
-      '': 'const LiveBind(String field)',
-    },
+    constructorSignatures: {'': 'const LiveBind(String field)'},
     methodSignatures: {
       'equals': 'LiveCondition equals(Object? value)',
       'notEquals': 'LiveCondition notEquals(Object? value)',
@@ -5427,9 +5443,7 @@ BridgedClass _createLiveBindBridge() {
       'isTrue': 'LiveCondition get isTrue',
       'hashCode': 'int get hashCode',
     },
-    staticGetterSignatures: {
-      'stale': 'LiveBind get stale',
-    },
+    staticGetterSignatures: {'stale': 'LiveBind get stale'},
   );
 }
 
@@ -5561,9 +5575,7 @@ BridgedClass _createLiveConditionBridge() {
       'value': 'Object? get value',
       'hashCode': 'int get hashCode',
     },
-    staticGetterSignatures: {
-      'operators': 'Set<String> get operators',
-    },
+    staticGetterSignatures: {'operators': 'Set<String> get operators'},
   );
 }
 
@@ -5633,9 +5645,7 @@ BridgedClass _createLiveCheckBridge() {
     constructorSignatures: {
       '': 'const LiveCheck(LiveSeverity severity, String code, String message)',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'severity': 'LiveSeverity get severity',
       'code': 'String get code',
@@ -5706,9 +5716,7 @@ BridgedClass _createLiveReportBridge() {
         return t.toString();
       },
     },
-    constructorSignatures: {
-      '': 'const LiveReport(List<LiveCheck> items)',
-    },
+    constructorSignatures: {'': 'const LiveReport(List<LiveCheck> items)'},
     methodSignatures: {
       'byCode': 'LiveCheck? byCode(String code)',
       'toString': 'String toString()',
@@ -5788,9 +5796,7 @@ BridgedClass _createLiveThemeBridge() {
       '': 'const LiveTheme({required Color accent, LiveBackground background = LiveBackground.system})',
       'fromJson': 'factory LiveTheme.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'accent': 'Color get accent',
       'background': 'LiveBackground get background',
@@ -5893,9 +5899,7 @@ BridgedClass _createLiveExpandedBridge() {
       '': 'const LiveExpanded({LiveNode? leading, LiveNode? center, LiveNode? trailing, LiveNode? bottom})',
       'fromJson': 'factory LiveExpanded.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'leading': 'LiveNode? get leading',
       'center': 'LiveNode? get center',
@@ -5970,9 +5974,7 @@ BridgedClass _createLiveLockScreenBridge() {
       'custom': 'const LiveLockScreen.custom(LiveNode custom)',
       'fromJson': 'factory LiveLockScreen.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'custom': 'LiveNode? get custom',
       'isSameAsExpanded': 'bool get isSameAsExpanded',
@@ -6059,9 +6061,7 @@ BridgedClass _createLiveChipBridge() {
       'icon': 'const LiveChip.icon()',
       'fromJson': 'factory LiveChip.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'bind': 'LiveBind? get bind',
@@ -6245,9 +6245,7 @@ BridgedClass _createLiveAndroidBridge() {
       '': 'const LiveAndroid({LiveTextSource? title, LiveTextSource? text, LiveChip? chip, bool colorized = false, LiveNode? progress, List<LiveButton>? actions, LiveVisual? largeIcon, LiveTextSource? subText, LiveAndroidStyle style = LiveAndroidStyle.liveUpdate, LiveNode? card, LiveNode? cardCollapsed})',
       'fromJson': 'factory LiveAndroid.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'style': 'LiveAndroidStyle get style',
       'card': 'LiveNode? get card',
@@ -6333,9 +6331,7 @@ BridgedClass _createLiveImageMetaBridge() {
       '': 'const LiveImageMeta({required String file, required int w, required int h})',
       'fromJson': 'factory LiveImageMeta.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'file': 'String get file',
       'w': 'int get w',
@@ -6658,9 +6654,7 @@ BridgedClass _createLiveNodeBridge() {
     constructorSignatures: {
       'fromJson': 'factory LiveNode.fromJson(Map<String, Object?> json)',
     },
-    methodSignatures: {
-      'toJson': 'Map<String, Object?> toJson()',
-    },
+    methodSignatures: {'toJson': 'Map<String, Object?> toJson()'},
     getterSignatures: {
       'type': 'String get type',
       'children': 'Iterable<LiveNode> get children',
@@ -6743,12 +6737,8 @@ BridgedClass _createLiveLatLngBridge() {
         return t == other;
       },
     },
-    constructorSignatures: {
-      '': 'const LiveLatLng(double lat, double lng)',
-    },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    constructorSignatures: {'': 'const LiveLatLng(double lat, double lng)'},
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'lat': 'double get lat',
       'lng': 'double get lng',
@@ -6957,9 +6947,7 @@ BridgedClass _createLiveStateBridge() {
       'normalize': 'Map<String, Object?> normalize(Map<String, Object?> state)',
       'byteSize': 'int byteSize(Map<String, Object?> state)',
     },
-    staticGetterSignatures: {
-      'maxBytes': 'int get maxBytes',
-    },
+    staticGetterSignatures: {'maxBytes': 'int get maxBytes'},
   );
 }
 
@@ -16559,9 +16547,7 @@ BridgedClass _createLiveImagePayloadBridge() {
     constructorSignatures: {
       '': 'const LiveImagePayload({required String id, required Uint8List bytes, required int maxWidth, required int maxHeight})',
     },
-    methodSignatures: {
-      'toMap': 'Map<String, Object?> toMap()',
-    },
+    methodSignatures: {'toMap': 'Map<String, Object?> toMap()'},
     getterSignatures: {
       'id': 'String get id',
       'bytes': 'Uint8List get bytes',
@@ -16627,9 +16613,7 @@ BridgedClass _createLivePushTokenBridge() {
     constructorSignatures: {
       '': 'const LivePushToken({required String token, String? activityId})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'token': 'String get token',
       'activityId': 'String? get activityId',
@@ -16685,9 +16669,7 @@ BridgedClass _createLivePushTokenEventBridge() {
     constructorSignatures: {
       '': 'const LivePushTokenEvent(LivePushToken token)',
     },
-    getterSignatures: {
-      'token': 'LivePushToken get token',
-    },
+    getterSignatures: {'token': 'LivePushToken get token'},
   );
 }
 
@@ -16725,9 +16707,7 @@ BridgedClass _createLivePushStartedEventBridge() {
     constructorSignatures: {
       '': 'const LivePushStartedEvent(String activityId)',
     },
-    getterSignatures: {
-      'activityId': 'String get activityId',
-    },
+    getterSignatures: {'activityId': 'String get activityId'},
   );
 }
 
@@ -16814,9 +16794,7 @@ BridgedClass _createLiveActivityStateChangeBridge() {
     constructorSignatures: {
       '': 'const LiveActivityStateChange(String id, LiveActivityState state, {String? customId})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'id': 'String get id',
       'customId': 'String? get customId',
@@ -16857,9 +16835,7 @@ BridgedClass _createLivePushStateEventBridge() {
     constructorSignatures: {
       '': 'const LivePushStateEvent(LiveActivityStateChange change)',
     },
-    getterSignatures: {
-      'change': 'LiveActivityStateChange get change',
-    },
+    getterSignatures: {'change': 'LiveActivityStateChange get change'},
   );
 }
 
@@ -16941,9 +16917,7 @@ BridgedClass _createLiveAlertBridge() {
     constructorSignatures: {
       '': 'const LiveAlert({required String title, required String body, String? sound})',
     },
-    methodSignatures: {
-      'toMap': 'Map<String, Object?> toMap()',
-    },
+    methodSignatures: {'toMap': 'Map<String, Object?> toMap()'},
     getterSignatures: {
       'title': 'String get title',
       'body': 'String get body',
@@ -17169,9 +17143,7 @@ BridgedClass _createLiveActivitiesExceptionBridge() {
     constructorSignatures: {
       '': 'const LiveActivitiesException(String code, String message)',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'code': 'String get code',
       'message': 'String get message',
@@ -17457,8 +17429,6 @@ BridgedClass _createLiveActivitiesFFIBindingsBridge() {
             .LiveActivitiesFFIBindings.loadSymbols();
       },
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
   );
 }

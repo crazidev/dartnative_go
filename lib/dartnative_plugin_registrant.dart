@@ -36,6 +36,7 @@
 //   • local_auth_kit
 //   • native_bottomsheet
 //   • quick_actions_kit
+//   • telling_kit
 
 // ignore_for_file: type=lint
 
@@ -68,6 +69,7 @@ import 'package:dartnative_webview/dartnative_webview.dart';
 import 'package:local_auth_kit/local_auth_kit.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 import 'package:quick_actions_kit/quick_actions_kit.dart';
+import 'package:telling_kit/telling_kit.dart';
 
 abstract final class DartNativePluginRegistrant {
   /// Registers the platform bindings and loads every DartNative plugin's
@@ -119,6 +121,7 @@ abstract final class DartNativePluginRegistrant {
       'native_bottomsheet',
       'quick_actions_kit',
       'riverpod_kit',
+      'telling_kit',
     ]);
     registerNativeBindings(
       Platform.isAndroid
@@ -195,6 +198,9 @@ abstract final class DartNativePluginRegistrant {
     });
     _load('quick_actions_kit', () {
       QuickActionsKitBindings.loadSymbols();
+    });
+    _load('telling_kit', () {
+      TellingBindings.loadSymbols();
     });
   }
 

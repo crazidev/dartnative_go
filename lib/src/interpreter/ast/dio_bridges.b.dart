@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 17 files
-// Generated: 2026-11-16T04:51:00.790208 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T00:17:49.278093 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -11,24 +11,24 @@ import 'dart:math' as $dart_math;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:dio/src/adapter.dart' as $dio_1;
-import 'package:dio/src/cancel_token.dart' as $dio_2;
-import 'package:dio/src/dio.dart' as $dio_3;
-import 'package:dio/src/dio_exception.dart' as $dio_4;
+import 'package:dio/dio.dart' as $dio_1;
+import 'package:dio/dio.dart' as $dio_2;
+import 'package:dio/dio.dart' as $dio_3;
+import 'package:dio/dio.dart' as $dio_4;
 import 'package:dio/src/dio_mixin.dart' as $dio_5;
-import 'package:dio/src/form_data.dart' as $dio_6;
-import 'package:dio/src/headers.dart' as $dio_7;
-import 'package:dio/src/interceptors/log.dart' as $dio_8;
-import 'package:dio/src/multipart_file.dart' as $dio_9;
-import 'package:dio/src/options.dart' as $dio_10;
-import 'package:dio/src/parameter.dart' as $dio_11;
-import 'package:dio/src/redirect_record.dart' as $dio_12;
-import 'package:dio/src/response.dart' as $dio_13;
-import 'package:dio/src/transformer.dart' as $dio_14;
-import 'package:dio/src/transformers/background_transformer.dart' as $dio_15;
-import 'package:dio/src/transformers/fused_transformer.dart' as $dio_16;
-import 'package:dio/src/transformers/sync_transformer.dart' as $dio_17;
-import 'package:http_parser/src/media_type.dart' as $http_parser_1;
+import 'package:dio/dio.dart' as $dio_6;
+import 'package:dio/dio.dart' as $dio_7;
+import 'package:dio/dio.dart' as $dio_8;
+import 'package:dio/dio.dart' as $dio_9;
+import 'package:dio/dio.dart' as $dio_10;
+import 'package:dio/dio.dart' as $dio_11;
+import 'package:dio/dio.dart' as $dio_12;
+import 'package:dio/dio.dart' as $dio_13;
+import 'package:dio/dio.dart' as $dio_14;
+import 'package:dio/dio.dart' as $dio_15;
+import 'package:dio/dio.dart' as $dio_16;
+import 'package:dio/dio.dart' as $dio_17;
+import 'package:http_parser/http_parser.dart' as $http_parser_1;
 
 /// Bridge class for dio module.
 class DioBridge {
@@ -424,8 +424,25 @@ class DioBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -433,6 +450,7 @@ class DioBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -451,6 +469,7 @@ class DioBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -463,6 +482,7 @@ class DioBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -475,12 +495,17 @@ class DioBridge {
     // Register class aliases (typedef type aliases)
     final aliases = classAliases();
     for (final entry in aliases.entries) {
+      // An alias follows the class it names; it has no source of its own.
+      if (ownPrefix != null && !include(classSources[entry.value])) continue;
       interpreter.registerClassAlias(entry.key, entry.value, importPath);
     }
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -645,9 +670,7 @@ BridgedClass _createHttpClientAdapterBridge() {
       'extraKeyHttpVersion': (visitor) =>
           $dio_1.HttpClientAdapter.extraKeyHttpVersion,
     },
-    constructorSignatures: {
-      '': 'factory HttpClientAdapter()',
-    },
+    constructorSignatures: {'': 'factory HttpClientAdapter()'},
     methodSignatures: {
       'fetch':
           'Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture)',
@@ -937,24 +960,16 @@ BridgedClass _createCancelTokenBridge() {
         return $dio_2.CancelToken.isCancel(error);
       },
     },
-    constructorSignatures: {
-      '': 'CancelToken()',
-    },
-    methodSignatures: {
-      'cancel': 'void cancel([Object? reason])',
-    },
+    constructorSignatures: {'': 'CancelToken()'},
+    methodSignatures: {'cancel': 'void cancel([Object? reason])'},
     getterSignatures: {
       'requestOptions': 'RequestOptions? get requestOptions',
       'cancelError': 'DioException? get cancelError',
       'isCancelled': 'bool get isCancelled',
       'whenCancel': 'Future<DioException> get whenCancel',
     },
-    setterSignatures: {
-      'requestOptions': 'set requestOptions(dynamic value)',
-    },
-    staticMethodSignatures: {
-      'isCancel': 'bool isCancel(DioException error)',
-    },
+    setterSignatures: {'requestOptions': 'set requestOptions(dynamic value)'},
+    staticMethodSignatures: {'isCancel': 'bool isCancel(DioException error)'},
   );
 }
 
@@ -1725,9 +1740,7 @@ BridgedClass _createDioBridge() {
         );
       },
     },
-    constructorSignatures: {
-      '': 'factory Dio([BaseOptions? options])',
-    },
+    constructorSignatures: {'': 'factory Dio([BaseOptions? options])'},
     methodSignatures: {
       'close': 'void close({bool force = false})',
       'head':
@@ -2112,9 +2125,7 @@ BridgedClass _createDioExceptionBridge() {
       'message': 'String? get message',
       'stringBuilder': 'DioExceptionReadableStringBuilder? get stringBuilder',
     },
-    setterSignatures: {
-      'stringBuilder': 'set stringBuilder(dynamic value)',
-    },
+    setterSignatures: {'stringBuilder': 'set stringBuilder(dynamic value)'},
     staticGetterSignatures: {
       'readableStringBuilder':
           'DioExceptionReadableStringBuilder get readableStringBuilder',
@@ -2984,15 +2995,9 @@ BridgedClass _createNotNullableErrorBridge() {
         return t.toString();
       },
     },
-    constructorSignatures: {
-      '': 'NotNullableError(String _name)',
-    },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
-    getterSignatures: {
-      'stackTrace': 'StackTrace? get stackTrace',
-    },
+    constructorSignatures: {'': 'NotNullableError(String _name)'},
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {'stackTrace': 'StackTrace? get stackTrace'},
   );
 }
 
@@ -3086,9 +3091,7 @@ BridgedClass _createRequestInterceptorHandlerBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'RequestInterceptorHandler()',
-    },
+    constructorSignatures: {'': 'RequestInterceptorHandler()'},
     methodSignatures: {
       'next': 'void next(RequestOptions requestOptions)',
       'resolve':
@@ -3186,9 +3189,7 @@ BridgedClass _createResponseInterceptorHandlerBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'ResponseInterceptorHandler()',
-    },
+    constructorSignatures: {'': 'ResponseInterceptorHandler()'},
     methodSignatures: {
       'next': 'void next(Response response)',
       'resolve': 'void resolve(Response response)',
@@ -3285,9 +3286,7 @@ BridgedClass _createErrorInterceptorHandlerBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'ErrorInterceptorHandler()',
-    },
+    constructorSignatures: {'': 'ErrorInterceptorHandler()'},
     methodSignatures: {
       'next': 'void next(DioException error)',
       'resolve': 'void resolve(Response response)',
@@ -3371,9 +3370,7 @@ BridgedClass _createInterceptorBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'const Interceptor()',
-    },
+    constructorSignatures: {'': 'const Interceptor()'},
     methodSignatures: {
       'onRequest':
           'void onRequest(RequestOptions options, RequestInterceptorHandler handler)',
@@ -4662,9 +4659,7 @@ BridgedClass _createQueuedInterceptorBridge() {
         return null;
       },
     },
-    constructorSignatures: {
-      '': 'QueuedInterceptor()',
-    },
+    constructorSignatures: {'': 'QueuedInterceptor()'},
     methodSignatures: {
       'onRequest':
           'void onRequest(RequestOptions options, RequestInterceptorHandler handler)',
@@ -4851,14 +4846,13 @@ BridgedClass _createFormDataBridge() {
           'camelCaseContentDisposition',
           false,
         );
-        // DN-PATCH: dio's `_boundaryName` is a private top-level const, so the
-        // generator cannot reference it. Inline its literal value instead of
-        // forcing every call site to pass `boundaryName` explicitly.
-        final boundaryName = D4.getOptionalArgWithDefault<String>(
+        // TODO: Non-wrappable default: _boundaryName
+        final boundaryName = D4.getRequiredArgTodoDefault<String>(
           positional,
           3,
           'boundaryName',
-          '--dio-boundary',
+          'FormData',
+          '_boundaryName',
         );
         return $dio_6.FormData.fromMap(
           map,
@@ -7806,7 +7800,8 @@ BridgedClass _createListParamBridge() {
     },
     getters: {
       'value': (visitor, target) =>
-          D4.validateTarget<$dio_11.ListParam>(target, 'ListParam').value,
+          (D4.validateTarget<$dio_11.ListParam>(target, 'ListParam') as dynamic)
+              .value,
       'format': (visitor, target) =>
           D4.validateTarget<$dio_11.ListParam>(target, 'ListParam').format,
       'hashCode': (visitor, target) =>
@@ -7910,9 +7905,7 @@ BridgedClass _createRedirectRecordBridge() {
     constructorSignatures: {
       '': 'const RedirectRecord(int statusCode, String method, Uri location)',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'statusCode': 'int get statusCode',
       'method': 'String get method',
@@ -8036,9 +8029,7 @@ BridgedClass _createResponseBridge() {
     constructorSignatures: {
       '': 'Response({T? data, required RequestOptions requestOptions, int? statusCode, String? statusMessage, bool isRedirect = false, List<RedirectRecord> redirects = const [], Map<String, dynamic>? extra, Headers? headers})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'data': 'T? get data',
       'requestOptions': 'RequestOptions get requestOptions',
@@ -8177,9 +8168,7 @@ BridgedClass _createBackgroundTransformerBridge() {
         return t.transformResponse(options, responseBody);
       },
     },
-    constructorSignatures: {
-      '': 'BackgroundTransformer()',
-    },
+    constructorSignatures: {'': 'BackgroundTransformer()'},
     methodSignatures: {
       'transformRequest':
           'Future<String> transformRequest(RequestOptions options)',

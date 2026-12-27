@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 7 files
-// Generated: 2026-11-16T04:50:51.282577 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T00:17:44.363591 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -9,13 +9,13 @@ import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:crypto/src/digest.dart' as $crypto_1;
-import 'package:crypto/src/hash.dart' as $crypto_2;
-import 'package:crypto/src/hmac.dart' as $crypto_3;
-import 'package:crypto/src/md5.dart' as $crypto_4;
-import 'package:crypto/src/sha1.dart' as $crypto_5;
-import 'package:crypto/src/sha256.dart' as $crypto_6;
-import 'package:crypto/src/sha512.dart' as $crypto_7;
+import 'package:crypto/crypto.dart' as $crypto_1;
+import 'package:crypto/crypto.dart' as $crypto_2;
+import 'package:crypto/crypto.dart' as $crypto_3;
+import 'package:crypto/crypto.dart' as $crypto_4;
+import 'package:crypto/crypto.dart' as $crypto_5;
+import 'package:crypto/crypto.dart' as $crypto_6;
+import 'package:crypto/crypto.dart' as $crypto_7;
 
 /// Bridge class for crypto module.
 class CryptoBridge {
@@ -25,11 +25,7 @@ class CryptoBridge {
   /// [bridgeClassTypes] for lazy registration (Step #17); this remains
   /// for diagnostics and callers that need the full list.
   static List<BridgedClass> bridgeClasses() {
-    return [
-      _createDigestBridge(),
-      _createHashBridge(),
-      _createHmacBridge(),
-    ];
+    return [_createDigestBridge(), _createHashBridge(), _createHmacBridge()];
   }
 
   /// Returns deferred factory thunks keyed by class name.
@@ -178,8 +174,25 @@ class CryptoBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -187,6 +200,7 @@ class CryptoBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -202,7 +216,7 @@ class CryptoBridge {
     BridgedClass.registerSupertypes(classSupertypes());
 
     // Register global variables
-    registerGlobalVariables(interpreter, importPath);
+    registerGlobalVariables(interpreter, importPath, include: include);
 
     // GEN-107: Register library re-exports
     for (final r in bridgeReExports()) {
@@ -220,88 +234,108 @@ class CryptoBridge {
   /// [importPath] is the package import path for library-scoped registration.
   /// Collects all registration errors and throws a single exception
   /// with all error details if any registrations fail.
-  static void registerGlobalVariables(D4rt interpreter, String importPath) {
+  static void registerGlobalVariables(
+    D4rt interpreter,
+    String importPath, {
+    bool Function(String? sourceUri)? include,
+  }) {
     final errors = <String>[];
 
-    try {
-      interpreter.registerGlobalVariable(
-        'md5',
-        $crypto_4.md5,
-        importPath,
-        sourceUri: 'package:crypto/src/md5.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "md5": $e');
+    if (include == null || include('package:crypto/src/md5.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'md5',
+          $crypto_4.md5,
+          importPath,
+          sourceUri: 'package:crypto/src/md5.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "md5": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha1',
-        $crypto_5.sha1,
-        importPath,
-        sourceUri: 'package:crypto/src/sha1.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha1": $e');
+    if (include == null || include('package:crypto/src/sha1.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha1',
+          $crypto_5.sha1,
+          importPath,
+          sourceUri: 'package:crypto/src/sha1.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha1": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha256',
-        $crypto_6.sha256,
-        importPath,
-        sourceUri: 'package:crypto/src/sha256.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha256": $e');
+    if (include == null || include('package:crypto/src/sha256.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha256',
+          $crypto_6.sha256,
+          importPath,
+          sourceUri: 'package:crypto/src/sha256.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha256": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha224',
-        $crypto_6.sha224,
-        importPath,
-        sourceUri: 'package:crypto/src/sha256.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha224": $e');
+    if (include == null || include('package:crypto/src/sha256.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha224',
+          $crypto_6.sha224,
+          importPath,
+          sourceUri: 'package:crypto/src/sha256.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha224": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha384',
-        $crypto_7.sha384,
-        importPath,
-        sourceUri: 'package:crypto/src/sha512.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha384": $e');
+    if (include == null || include('package:crypto/src/sha512.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha384',
+          $crypto_7.sha384,
+          importPath,
+          sourceUri: 'package:crypto/src/sha512.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha384": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha512',
-        $crypto_7.sha512,
-        importPath,
-        sourceUri: 'package:crypto/src/sha512.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha512": $e');
+    if (include == null || include('package:crypto/src/sha512.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha512',
+          $crypto_7.sha512,
+          importPath,
+          sourceUri: 'package:crypto/src/sha512.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha512": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha512224',
-        $crypto_7.sha512224,
-        importPath,
-        sourceUri: 'package:crypto/src/sha512.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha512224": $e');
+    if (include == null || include('package:crypto/src/sha512.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha512224',
+          $crypto_7.sha512224,
+          importPath,
+          sourceUri: 'package:crypto/src/sha512.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha512224": $e');
+      }
     }
-    try {
-      interpreter.registerGlobalVariable(
-        'sha512256',
-        $crypto_7.sha512256,
-        importPath,
-        sourceUri: 'package:crypto/src/sha512.dart',
-      );
-    } catch (e) {
-      errors.add('Failed to register variable "sha512256": $e');
+    if (include == null || include('package:crypto/src/sha512.dart')) {
+      try {
+        interpreter.registerGlobalVariable(
+          'sha512256',
+          $crypto_7.sha512256,
+          importPath,
+          sourceUri: 'package:crypto/src/sha512.dart',
+        );
+      } catch (e) {
+        errors.add('Failed to register variable "sha512256": $e');
+      }
     }
 
     if (errors.isNotEmpty) {
@@ -407,12 +441,8 @@ BridgedClass _createDigestBridge() {
         return t == other;
       },
     },
-    constructorSignatures: {
-      '': 'Digest(List<int> bytes)',
-    },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    constructorSignatures: {'': 'Digest(List<int> bytes)'},
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'bytes': 'List<int> get bytes',
       'hashCode': 'int get hashCode',
@@ -494,9 +524,7 @@ BridgedClass _createHashBridge() {
       'bind': 'Stream<Digest> bind(Stream<List<int>> stream)',
       'cast': 'Converter<RS, RT> cast()',
     },
-    getterSignatures: {
-      'blockSize': 'int get blockSize',
-    },
+    getterSignatures: {'blockSize': 'int get blockSize'},
   );
 }
 
@@ -578,9 +606,7 @@ BridgedClass _createHmacBridge() {
         return t.cast();
       },
     },
-    constructorSignatures: {
-      '': 'Hmac(Hash hash, List<int> key)',
-    },
+    constructorSignatures: {'': 'Hmac(Hash hash, List<int> key)'},
     methodSignatures: {
       'convert': 'Digest convert(List<int> input)',
       'startChunkedConversion':

@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 2 files
-// Generated: 2026-11-16T04:50:45.894807 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T00:17:41.681351 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -9,11 +9,11 @@ import 'package:tom_d4rt_ast/runtime.dart';
 import 'dart:async';
 import 'dart:ffi';
 
-import 'package:dartnative_shared_preferences/src/prefs_bindings.dart'
+import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart'
     as $dartnative_shared_preferences_1;
-import 'package:dartnative_shared_preferences/src/shared_preferences.dart'
+import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart'
     as $dartnative_shared_preferences_2;
-import 'package:ffi/src/utf8.dart' as $ffi_1;
+import 'package:ffi/ffi.dart' as $ffi_1;
 
 /// Bridge class for dartnative_shared_preferences module.
 class DartnativeSharedPreferencesBridge {
@@ -23,10 +23,7 @@ class DartnativeSharedPreferencesBridge {
   /// [bridgeClassTypes] for lazy registration (Step #17); this remains
   /// for diagnostics and callers that need the full list.
   static List<BridgedClass> bridgeClasses() {
-    return [
-      _createSharedPreferencesBridge(),
-      _createPrefsBindingsBridge(),
-    ];
+    return [_createSharedPreferencesBridge(), _createPrefsBindingsBridge()];
   }
 
   /// Returns deferred factory thunks keyed by class name.
@@ -94,6 +91,11 @@ class DartnativeSharedPreferencesBridge {
       '_KeyOnlyDart',
       '_NoArgDart',
       '_ContainsDart',
+      '_ImportFlutterDart',
+      '_GetVDart',
+      '_SetVDart',
+      '_RemoveVDart',
+      '_CompareAndSetVDart',
     ];
   }
 
@@ -150,8 +152,25 @@ class DartnativeSharedPreferencesBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -159,6 +178,7 @@ class DartnativeSharedPreferencesBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -175,7 +195,10 @@ class DartnativeSharedPreferencesBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -418,6 +441,164 @@ BridgedClass _createSharedPreferencesBridge() {
         final value = D4.coerceList<String>(positional[1], 'value');
         return t.setStringList(key, value);
       },
+      'updateInt': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 2, 'updateInt');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'updateInt',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'updateInt: Missing required argument "update" at position 1',
+          );
+        }
+        final updateRaw = positional[1];
+        return t.updateInt(
+          key,
+          ((int? p0) {
+                return D4.callInterpreterCallback(visitor!, updateRaw, [p0])
+                    as int;
+              })
+              as int Function(int?),
+        );
+      },
+      'incrementInt': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 1, 'incrementInt');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'incrementInt',
+        );
+        final by = D4.getOptionalArgWithDefault<int>(positional, 1, 'by', 1);
+        return t.incrementInt(key, by);
+      },
+      'updateDouble': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 2, 'updateDouble');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'updateDouble',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'updateDouble: Missing required argument "update" at position 1',
+          );
+        }
+        final updateRaw = positional[1];
+        return t.updateDouble(
+          key,
+          ((double? p0) {
+                return D4.callInterpreterCallback(visitor!, updateRaw, [p0])
+                    as double;
+              })
+              as double Function(double?),
+        );
+      },
+      'updateBool': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 2, 'updateBool');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'updateBool',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'updateBool: Missing required argument "update" at position 1',
+          );
+        }
+        final updateRaw = positional[1];
+        return t.updateBool(
+          key,
+          ((bool? p0) {
+                return D4.callInterpreterCallback(visitor!, updateRaw, [p0])
+                    as bool;
+              })
+              as bool Function(bool?),
+        );
+      },
+      'updateString': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 2, 'updateString');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'updateString',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'updateString: Missing required argument "update" at position 1',
+          );
+        }
+        final updateRaw = positional[1];
+        return t.updateString(
+          key,
+          ((String? p0) {
+                return D4.callInterpreterCallback(visitor!, updateRaw, [p0])
+                    as String;
+              })
+              as String Function(String?),
+        );
+      },
+      'updateStringList': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
+              target,
+              'SharedPreferences',
+            );
+        D4.requireMinArgs(positional, 2, 'updateStringList');
+        final key = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'key',
+          'updateStringList',
+        );
+        if (positional.length <= 1) {
+          throw ArgumentError(
+            'updateStringList: Missing required argument "update" at position 1',
+          );
+        }
+        final updateRaw = positional[1];
+        return t.updateStringList(
+          key,
+          ((List<String>? p0) {
+                return D4.coerceList<String>(
+                  D4.callInterpreterCallback(visitor!, updateRaw, [p0]),
+                  'callback',
+                );
+              })
+              as List<String> Function(List<String>?),
+        );
+      },
       'remove': (visitor, target, positional, named, typeArgs) {
         final t = D4
             .validateTarget<$dartnative_shared_preferences_2.SharedPreferences>(
@@ -446,6 +627,23 @@ BridgedClass _createSharedPreferencesBridge() {
       },
     },
     staticMethods: {
+      'setPrefix': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setPrefix');
+        final prefix = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'prefix',
+          'setPrefix',
+        );
+        final allowList = D4.coerceSetOrNull<String>(
+          named['allowList'],
+          'allowList',
+        );
+        return $dartnative_shared_preferences_2.SharedPreferences.setPrefix(
+          prefix,
+          allowList: allowList,
+        );
+      },
       'getInstance': (visitor, positional, named, typeArgs) {
         return $dartnative_shared_preferences_2.SharedPreferences.getInstance();
       },
@@ -463,11 +661,23 @@ BridgedClass _createSharedPreferencesBridge() {
       'setBool': 'Future<bool> setBool(String key, bool value)',
       'setStringList':
           'Future<bool> setStringList(String key, List<String> value)',
+      'updateInt':
+          'Future<int> updateInt(String key, int Function(int? current) update)',
+      'incrementInt': 'Future<int> incrementInt(String key, [int by = 1])',
+      'updateDouble':
+          'Future<double> updateDouble(String key, double Function(double? current) update)',
+      'updateBool':
+          'Future<bool> updateBool(String key, bool Function(bool? current) update)',
+      'updateString':
+          'Future<String> updateString(String key, String Function(String? current) update)',
+      'updateStringList':
+          'Future<List<String>> updateStringList(String key, List<String> Function(List<String>? current) update)',
       'remove': 'Future<bool> remove(String key)',
       'clear': 'Future<bool> clear()',
       'reload': 'Future<void> reload()',
     },
     staticMethodSignatures: {
+      'setPrefix': 'void setPrefix(String prefix, {Set<String>? allowList})',
       'getInstance': 'Future<SharedPreferences> getInstance()',
     },
   );
@@ -520,6 +730,42 @@ BridgedClass _createPrefsBindingsBridge() {
             'PrefsBindings',
           )
           .containsKey,
+      'importFlutter': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .importFlutter,
+      'versions': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .versions,
+      'getV': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .getV,
+      'setV': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .setV,
+      'removeV': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .removeV,
+      'compareAndSetV': (visitor, target) => D4
+          .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+            target,
+            'PrefsBindings',
+          )
+          .compareAndSetV,
     },
     setters: {
       'get': (visitor, target, value) {
@@ -610,6 +856,147 @@ BridgedClass _createPrefsBindingsBridge() {
                 })
                 as int Function(Pointer<$ffi_1.Utf8>);
       },
+      'importFlutter': (visitor, target, value) {
+        final importFlutterRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'importFlutter',
+        );
+        D4
+            .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+              target,
+              'PrefsBindings',
+            )
+            .importFlutter = importFlutterRaw == null
+            ? null
+            : ((Pointer<$ffi_1.Utf8> p0, Pointer<$ffi_1.Utf8> p1) {
+                    return D4.callInterpreterCallback(
+                          visitor!,
+                          importFlutterRaw,
+                          [p0, p1],
+                        )
+                        as int;
+                  })
+                  as int Function(Pointer<$ffi_1.Utf8>, Pointer<$ffi_1.Utf8>);
+      },
+      'versions': (visitor, target, value) =>
+          D4
+              .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+                target,
+                'PrefsBindings',
+              )
+              .versions = D4.extractBridgedArgOrNull<Pointer<Int64>>(
+            value,
+            'versions',
+          ),
+      'getV': (visitor, target, value) {
+        final getVRaw = D4.extractBridgedArgOrNull<dynamic>(value, 'getV');
+        D4
+            .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+              target,
+              'PrefsBindings',
+            )
+            .getV = getVRaw == null
+            ? null
+            : ((
+                    Pointer<$ffi_1.Utf8> p0,
+                    Pointer<$ffi_1.Utf8> p1,
+                    int p2,
+                    int p3,
+                    Pointer<Int64> p4,
+                  ) {
+                    return D4.callInterpreterCallback(visitor!, getVRaw, [
+                          p0,
+                          p1,
+                          p2,
+                          p3,
+                          p4,
+                        ])
+                        as int;
+                  })
+                  as int Function(
+                    Pointer<$ffi_1.Utf8>,
+                    Pointer<$ffi_1.Utf8>,
+                    int,
+                    int,
+                    Pointer<Int64>,
+                  );
+      },
+      'setV': (visitor, target, value) {
+        final setVRaw = D4.extractBridgedArgOrNull<dynamic>(value, 'setV');
+        D4
+            .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+              target,
+              'PrefsBindings',
+            )
+            .setV = setVRaw == null
+            ? null
+            : ((Pointer<$ffi_1.Utf8> p0, Pointer<$ffi_1.Utf8> p1, int p2) {
+                    return D4.callInterpreterCallback(visitor!, setVRaw, [
+                          p0,
+                          p1,
+                          p2,
+                        ])
+                        as int;
+                  })
+                  as int Function(
+                    Pointer<$ffi_1.Utf8>,
+                    Pointer<$ffi_1.Utf8>,
+                    int,
+                  );
+      },
+      'removeV': (visitor, target, value) {
+        final removeVRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'removeV',
+        );
+        D4
+            .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+              target,
+              'PrefsBindings',
+            )
+            .removeV = removeVRaw == null
+            ? null
+            : ((Pointer<$ffi_1.Utf8> p0, int p1) {
+                    return D4.callInterpreterCallback(visitor!, removeVRaw, [
+                          p0,
+                          p1,
+                        ])
+                        as int;
+                  })
+                  as int Function(Pointer<$ffi_1.Utf8>, int);
+      },
+      'compareAndSetV': (visitor, target, value) {
+        final compareAndSetVRaw = D4.extractBridgedArgOrNull<dynamic>(
+          value,
+          'compareAndSetV',
+        );
+        D4
+            .validateTarget<$dartnative_shared_preferences_1.PrefsBindings>(
+              target,
+              'PrefsBindings',
+            )
+            .compareAndSetV = compareAndSetVRaw == null
+            ? null
+            : ((
+                    Pointer<$ffi_1.Utf8> p0,
+                    int p1,
+                    Pointer<$ffi_1.Utf8> p2,
+                    int p3,
+                  ) {
+                    return D4.callInterpreterCallback(
+                          visitor!,
+                          compareAndSetVRaw,
+                          [p0, p1, p2, p3],
+                        )
+                        as int;
+                  })
+                  as int Function(
+                    Pointer<$ffi_1.Utf8>,
+                    int,
+                    Pointer<$ffi_1.Utf8>,
+                    int,
+                  );
+      },
     },
     methods: {
       'load': (visitor, target, positional, named, typeArgs) {
@@ -631,9 +1018,7 @@ BridgedClass _createPrefsBindingsBridge() {
         return $dartnative_shared_preferences_1.PrefsBindings.loadSymbols();
       },
     },
-    methodSignatures: {
-      'load': 'void load()',
-    },
+    methodSignatures: {'load': 'void load()'},
     getterSignatures: {
       'get': '_GetStringDart get get',
       'set': '_SetStringDart get set',
@@ -641,6 +1026,12 @@ BridgedClass _createPrefsBindingsBridge() {
       'clear': '_NoArgDart get clear',
       'synchronize': '_NoArgDart get synchronize',
       'containsKey': '_ContainsDart get containsKey',
+      'importFlutter': '_ImportFlutterDart? get importFlutter',
+      'versions': 'Pointer<Int64>? get versions',
+      'getV': '_GetVDart? get getV',
+      'setV': '_SetVDart? get setV',
+      'removeV': '_RemoveVDart? get removeV',
+      'compareAndSetV': '_CompareAndSetVDart? get compareAndSetV',
     },
     setterSignatures: {
       'get': 'set get(dynamic value)',
@@ -649,12 +1040,14 @@ BridgedClass _createPrefsBindingsBridge() {
       'clear': 'set clear(dynamic value)',
       'synchronize': 'set synchronize(dynamic value)',
       'containsKey': 'set containsKey(dynamic value)',
+      'importFlutter': 'set importFlutter(dynamic value)',
+      'versions': 'set versions(dynamic value)',
+      'getV': 'set getV(dynamic value)',
+      'setV': 'set setV(dynamic value)',
+      'removeV': 'set removeV(dynamic value)',
+      'compareAndSetV': 'set compareAndSetV(dynamic value)',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
-    staticGetterSignatures: {
-      'instance': 'PrefsBindings get instance',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
+    staticGetterSignatures: {'instance': 'PrefsBindings get instance'},
   );
 }

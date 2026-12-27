@@ -61,7 +61,7 @@ workflows:
       groups:
         - dngo_secrets
       vars:
-        DN_RELEASE: "1.16.0"
+        DN_RELEASE: "1.17.0"
         APP_BUNDLE_ID: com.beatcodestudio.dartnativego
         MARKETING_VERSION: ${{ inputs.marketing_version }}
       ios_signing:
@@ -319,7 +319,7 @@ workflows:
       groups:
         - dngo_secrets
       vars:
-        DN_RELEASE: "1.16.0"
+        DN_RELEASE: "1.17.0"
         APP_BUNDLE_ID: com.beatcodestudio.dartnativego
         MARKETING_VERSION: ${{ inputs.marketing_version }}
       ios_signing:
@@ -554,7 +554,7 @@ workflows:
       groups:
         - dngo_secrets
       vars:
-        DN_RELEASE: "1.16.0"
+        DN_RELEASE: "1.17.0"
 
     triggering:
       events: []
