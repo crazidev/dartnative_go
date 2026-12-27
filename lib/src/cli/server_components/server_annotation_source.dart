@@ -70,7 +70,10 @@ Directory? _dartnativeGoRoot() {
       if (pubspec.existsSync()) {
         try {
           for (final line in pubspec.readAsLinesSync()) {
-            if (line.trim() == 'name: dartnative_go') return dir;
+            final trimmed = line.trim();
+            if (trimmed == 'name: dngo' || trimmed == 'name: dartnative_go') {
+              return dir;
+            }
           }
         } catch (_) {}
       }

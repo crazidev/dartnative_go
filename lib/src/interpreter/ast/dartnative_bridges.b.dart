@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 90 files
-// Generated: 2026-12-27T00:17:26.150169 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-27T10:33:41.506899 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -422,6 +422,8 @@ class DartnativeUiBridge {
       _createGridColumnBridge(),
       _createMasonryGridViewBridge(),
       _createMasonryColumnBridge(),
+      _createSystemUiOverlayStyleBridge(),
+      _createSystemChromeBridge(),
       _createTonalPaletteBridge(),
       _createCorePaletteBridge(),
       _createDynamicColorBridge(),
@@ -996,6 +998,8 @@ class DartnativeUiBridge {
       'GridColumn': _createGridColumnBridge,
       'MasonryGridView': _createMasonryGridViewBridge,
       'MasonryColumn': _createMasonryColumnBridge,
+      'SystemUiOverlayStyle': _createSystemUiOverlayStyleBridge,
+      'SystemChrome': _createSystemChromeBridge,
       'TonalPalette': _createTonalPaletteBridge,
       'CorePalette': _createCorePaletteBridge,
       'DynamicColor': _createDynamicColorBridge,
@@ -1576,6 +1580,8 @@ class DartnativeUiBridge {
       'GridColumn': $dartnative_48.GridColumn,
       'MasonryGridView': $dartnative_48.MasonryGridView,
       'MasonryColumn': $dartnative_48.MasonryColumn,
+      'SystemUiOverlayStyle': $dartnative_84.SystemUiOverlayStyle,
+      'SystemChrome': $dartnative_84.SystemChrome,
       'TonalPalette': $dartnative_39.TonalPalette,
       'CorePalette': $dartnative_39.CorePalette,
       'DynamicColor': $dartnative_39.DynamicColor,
@@ -2186,6 +2192,9 @@ class DartnativeUiBridge {
       'GridColumn': 'package:dartnative/src/widgets/grid_view.dart',
       'MasonryGridView': 'package:dartnative/src/widgets/grid_view.dart',
       'MasonryColumn': 'package:dartnative/src/widgets/grid_view.dart',
+      'SystemUiOverlayStyle':
+          'package:dartnative/src/widgets/system_chrome.dart',
+      'SystemChrome': 'package:dartnative/src/widgets/system_chrome.dart',
       'TonalPalette': 'package:dartnative/src/widgets/dynamic_color.dart',
       'CorePalette': 'package:dartnative/src/widgets/dynamic_color.dart',
       'DynamicColor': 'package:dartnative/src/widgets/dynamic_color.dart',
@@ -3347,6 +3356,10 @@ class DartnativeUiBridge {
         name: 'DeviceOrientation',
         values: $dartnative_84.DeviceOrientation.values,
       ),
+      BridgedEnumDefinition<$dartnative_84.SystemUiMode>(
+        name: 'SystemUiMode',
+        values: $dartnative_84.SystemUiMode.values,
+      ),
       BridgedEnumDefinition<$dartnative_91.TooltipTriggerMode>(
         name: 'TooltipTriggerMode',
         values: $dartnative_91.TooltipTriggerMode.values,
@@ -3537,6 +3550,7 @@ class DartnativeUiBridge {
       'RefreshStyle': 'package:dartnative/src/widgets/refresh_indicator.dart',
       'RefreshPhase': 'package:dartnative/src/widgets/refresh_indicator.dart',
       'DeviceOrientation': 'package:dartnative/src/widgets/system_chrome.dart',
+      'SystemUiMode': 'package:dartnative/src/widgets/system_chrome.dart',
       'TooltipTriggerMode': 'package:dartnative/src/widgets/tooltip.dart',
       'DisplayFeatureType':
           'package:dartnative/src/widgets/display_feature.dart',
@@ -5746,6 +5760,7 @@ class DartnativeUiBridge {
     'RefreshStyle',
     'RefreshPhase',
     'DeviceOrientation',
+    'SystemUiMode',
     'TooltipTriggerMode',
     'DisplayFeatureType',
     'DisplayFeatureState',
@@ -8838,8 +8853,14 @@ BridgedClass _createValueKeyBridge() {
             );
           case $dartnative_10.StrutStyle _:
             return $dartnative_5.ValueKey<$dartnative_10.StrutStyle>(value);
+          case $dartnative_84.SystemChrome _:
+            return $dartnative_5.ValueKey<$dartnative_84.SystemChrome>(value);
           case $dartnative_10.SystemNavigator _:
             return $dartnative_5.ValueKey<$dartnative_10.SystemNavigator>(
+              value,
+            );
+          case $dartnative_84.SystemUiOverlayStyle _:
+            return $dartnative_5.ValueKey<$dartnative_84.SystemUiOverlayStyle>(
               value,
             );
           case $dartnative_85.TableBorder _:
@@ -14090,9 +14111,17 @@ BridgedClass _createSynchronousFutureBridge() {
             return $dartnative_5.SynchronousFuture<$dartnative_10.StrutStyle>(
               value,
             );
+          case $dartnative_84.SystemChrome _:
+            return $dartnative_5.SynchronousFuture<$dartnative_84.SystemChrome>(
+              value,
+            );
           case $dartnative_10.SystemNavigator _:
             return $dartnative_5.SynchronousFuture<
               $dartnative_10.SystemNavigator
+            >(value);
+          case $dartnative_84.SystemUiOverlayStyle _:
+            return $dartnative_5.SynchronousFuture<
+              $dartnative_84.SystemUiOverlayStyle
             >(value);
           case $dartnative_85.TableBorder _:
             return $dartnative_5.SynchronousFuture<$dartnative_85.TableBorder>(
@@ -126144,6 +126173,278 @@ BridgedClass _createMasonryColumnBridge() {
 }
 
 // =============================================================================
+// SystemUiOverlayStyle Bridge
+// =============================================================================
+
+BridgedClass _createSystemUiOverlayStyleBridge() {
+  return BridgedClass(
+    nativeType: $dartnative_84.SystemUiOverlayStyle,
+    name: 'SystemUiOverlayStyle',
+    isAssignable: (v) => v is $dartnative_84.SystemUiOverlayStyle,
+    constructors: {
+      '': (visitor, positional, named) {
+        final statusBarBrightness = D4
+            .getOptionalNamedArg<$dartnative_15.Brightness?>(
+              named,
+              'statusBarBrightness',
+            );
+        final statusBarColor = D4.getOptionalNamedArg<$dartnative_15.Color?>(
+          named,
+          'statusBarColor',
+        );
+        final statusBarIconBrightness = D4
+            .getOptionalNamedArg<$dartnative_15.Brightness?>(
+              named,
+              'statusBarIconBrightness',
+            );
+        final systemNavigationBarIconBrightness = D4
+            .getOptionalNamedArg<$dartnative_15.Brightness?>(
+              named,
+              'systemNavigationBarIconBrightness',
+            );
+        final systemNavigationBarColor = D4
+            .getOptionalNamedArg<$dartnative_15.Color?>(
+              named,
+              'systemNavigationBarColor',
+            );
+        final systemNavigationBarDividerColor = D4
+            .getOptionalNamedArg<$dartnative_15.Color?>(
+              named,
+              'systemNavigationBarDividerColor',
+            );
+        final systemNavigationBarContrastEnforced = D4
+            .getOptionalNamedArg<bool?>(
+              named,
+              'systemNavigationBarContrastEnforced',
+            );
+        return $dartnative_84.SystemUiOverlayStyle(
+          statusBarBrightness: statusBarBrightness,
+          statusBarColor: statusBarColor,
+          statusBarIconBrightness: statusBarIconBrightness,
+          systemNavigationBarIconBrightness: systemNavigationBarIconBrightness,
+          systemNavigationBarColor: systemNavigationBarColor,
+          systemNavigationBarDividerColor: systemNavigationBarDividerColor,
+          systemNavigationBarContrastEnforced:
+              systemNavigationBarContrastEnforced,
+        );
+      },
+    },
+    getters: {
+      'statusBarBrightness': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .statusBarBrightness,
+      'statusBarColor': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .statusBarColor,
+      'statusBarIconBrightness': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .statusBarIconBrightness,
+      'systemNavigationBarIconBrightness': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .systemNavigationBarIconBrightness,
+      'systemNavigationBarColor': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .systemNavigationBarColor,
+      'systemNavigationBarDividerColor': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .systemNavigationBarDividerColor,
+      'systemNavigationBarContrastEnforced': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .systemNavigationBarContrastEnforced,
+      'hashCode': (visitor, target) => D4
+          .validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+            target,
+            'SystemUiOverlayStyle',
+          )
+          .hashCode,
+    },
+    methods: {
+      '==': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$dartnative_84.SystemUiOverlayStyle>(
+          target,
+          'SystemUiOverlayStyle',
+        );
+        // GEN-103: Dart spec — non-null == null is always false.
+        if (positional.isEmpty || positional[0] == null) return false;
+        final other = D4.getRequiredArg<Object>(
+          positional,
+          0,
+          'other',
+          'operator==',
+        );
+        return t == other;
+      },
+    },
+    staticGetters: {
+      'light': (visitor) => $dartnative_84.SystemUiOverlayStyle.light,
+      'dark': (visitor) => $dartnative_84.SystemUiOverlayStyle.dark,
+    },
+    constructorSignatures: {
+      '': 'const SystemUiOverlayStyle({Brightness? statusBarBrightness, Color? statusBarColor, Brightness? statusBarIconBrightness, Brightness? systemNavigationBarIconBrightness, Color? systemNavigationBarColor, Color? systemNavigationBarDividerColor, bool? systemNavigationBarContrastEnforced})',
+    },
+    getterSignatures: {
+      'statusBarBrightness': 'Brightness? get statusBarBrightness',
+      'statusBarColor': 'Color? get statusBarColor',
+      'statusBarIconBrightness': 'Brightness? get statusBarIconBrightness',
+      'systemNavigationBarIconBrightness':
+          'Brightness? get systemNavigationBarIconBrightness',
+      'systemNavigationBarColor': 'Color? get systemNavigationBarColor',
+      'systemNavigationBarDividerColor':
+          'Color? get systemNavigationBarDividerColor',
+      'systemNavigationBarContrastEnforced':
+          'bool? get systemNavigationBarContrastEnforced',
+      'hashCode': 'int get hashCode',
+    },
+    staticGetterSignatures: {
+      'light': 'SystemUiOverlayStyle get light',
+      'dark': 'SystemUiOverlayStyle get dark',
+    },
+  );
+}
+
+// =============================================================================
+// SystemChrome Bridge
+// =============================================================================
+
+BridgedClass _createSystemChromeBridge() {
+  return BridgedClass(
+    nativeType: $dartnative_84.SystemChrome,
+    name: 'SystemChrome',
+    isAssignable: (v) => v is $dartnative_84.SystemChrome,
+    constructors: {},
+    staticGetters: {
+      'defaultStyle': (visitor) => $dartnative_84.SystemChrome.defaultStyle,
+    },
+    staticMethods: {
+      'setPreferredOrientations': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setPreferredOrientations');
+        if (positional.isEmpty) {
+          throw ArgumentError(
+            'setPreferredOrientations: Missing required argument "orientations" at position 0',
+          );
+        }
+        final orientations = D4.coerceList<$dartnative_84.DeviceOrientation>(
+          positional[0],
+          'orientations',
+        );
+        return $dartnative_84.SystemChrome.setPreferredOrientations(
+          orientations,
+        );
+      },
+      'pushChromeScope': (visitor, positional, named, typeArgs) {
+        return $dartnative_84.SystemChrome.pushChromeScope();
+      },
+      'popChromeScope': (visitor, positional, named, typeArgs) {
+        final depth = D4.getOptionalArgWithDefault<int>(
+          positional,
+          0,
+          'depth',
+          0,
+        );
+        return $dartnative_84.SystemChrome.popChromeScope(depth);
+      },
+      'setSystemUIOverlayStyle': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setSystemUIOverlayStyle');
+        final style = D4.getRequiredArg<$dartnative_84.SystemUiOverlayStyle>(
+          positional,
+          0,
+          'style',
+          'setSystemUIOverlayStyle',
+        );
+        return $dartnative_84.SystemChrome.setSystemUIOverlayStyle(style);
+      },
+      'setEnabledSystemUIMode': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setEnabledSystemUIMode');
+        final mode = D4.getRequiredArg<$dartnative_84.SystemUiMode>(
+          positional,
+          0,
+          'mode',
+          'setEnabledSystemUIMode',
+        );
+        return $dartnative_84.SystemChrome.setEnabledSystemUIMode(mode);
+      },
+      'setStatusBarColor': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setStatusBarColor');
+        final color = D4.getRequiredArg<$dartnative_15.Color?>(
+          positional,
+          0,
+          'color',
+          'setStatusBarColor',
+        );
+        return $dartnative_84.SystemChrome.setStatusBarColor(color);
+      },
+      'setNavigationBarColor': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setNavigationBarColor');
+        final color = D4.getRequiredArg<$dartnative_15.Color?>(
+          positional,
+          0,
+          'color',
+          'setNavigationBarColor',
+        );
+        return $dartnative_84.SystemChrome.setNavigationBarColor(color);
+      },
+      'setNavigationBarDividerColor': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'setNavigationBarDividerColor');
+        final color = D4.getRequiredArg<$dartnative_15.Color>(
+          positional,
+          0,
+          'color',
+          'setNavigationBarDividerColor',
+        );
+        return $dartnative_84.SystemChrome.setNavigationBarDividerColor(color);
+      },
+    },
+    staticSetters: {
+      'defaultStyle': (visitor, value) =>
+          $dartnative_84.SystemChrome.defaultStyle = D4
+              .extractBridgedArgOrNull<$dartnative_84.SystemUiOverlayStyle>(
+                value,
+                'defaultStyle',
+              ),
+    },
+    staticMethodSignatures: {
+      'setPreferredOrientations':
+          'void setPreferredOrientations(List<DeviceOrientation> orientations)',
+      'pushChromeScope': 'void pushChromeScope()',
+      'popChromeScope': 'void popChromeScope([int depth = 0])',
+      'setSystemUIOverlayStyle':
+          'void setSystemUIOverlayStyle(SystemUiOverlayStyle style)',
+      'setEnabledSystemUIMode':
+          'void setEnabledSystemUIMode(SystemUiMode mode)',
+      'setStatusBarColor': 'void setStatusBarColor(Color? color)',
+      'setNavigationBarColor': 'void setNavigationBarColor(Color? color)',
+      'setNavigationBarDividerColor':
+          'void setNavigationBarDividerColor(Color color)',
+    },
+    staticGetterSignatures: {
+      'defaultStyle': 'SystemUiOverlayStyle? get defaultStyle',
+    },
+    staticSetterSignatures: {'defaultStyle': 'set defaultStyle(dynamic value)'},
+  );
+}
+
+// =============================================================================
 // TonalPalette Bridge
 // =============================================================================
 
@@ -133727,9 +134028,17 @@ BridgedClass _createAsyncSnapshotBridge() {
             return $dartnative_26.AsyncSnapshot<
               $dartnative_10.StrutStyle
             >.withData(state, data);
+          case $dartnative_84.SystemChrome _:
+            return $dartnative_26.AsyncSnapshot<
+              $dartnative_84.SystemChrome
+            >.withData(state, data);
           case $dartnative_10.SystemNavigator _:
             return $dartnative_26.AsyncSnapshot<
               $dartnative_10.SystemNavigator
+            >.withData(state, data);
+          case $dartnative_84.SystemUiOverlayStyle _:
+            return $dartnative_26.AsyncSnapshot<
+              $dartnative_84.SystemUiOverlayStyle
             >.withData(state, data);
           case $dartnative_85.TableBorder _:
             return $dartnative_26.AsyncSnapshot<
@@ -136744,9 +137053,17 @@ BridgedClass _createAlwaysStoppedAnimationBridge() {
             return $dartnative_22.AlwaysStoppedAnimation<
               $dartnative_10.StrutStyle
             >(value);
+          case $dartnative_84.SystemChrome _:
+            return $dartnative_22.AlwaysStoppedAnimation<
+              $dartnative_84.SystemChrome
+            >(value);
           case $dartnative_10.SystemNavigator _:
             return $dartnative_22.AlwaysStoppedAnimation<
               $dartnative_10.SystemNavigator
+            >(value);
+          case $dartnative_84.SystemUiOverlayStyle _:
+            return $dartnative_22.AlwaysStoppedAnimation<
+              $dartnative_84.SystemUiOverlayStyle
             >(value);
           case $dartnative_85.TableBorder _:
             return $dartnative_22.AlwaysStoppedAnimation<
@@ -165609,24 +165926,15 @@ BridgedClass _createScreenStatesBridge() {
             ? null
             : (() {
                     return D4.extractBridgedArg<
-                          Map<
-                            String,
-                            FutureOr<void> Function($dartnative_5.BuildContext)
-                          >
+                          Map<String, FutureOr<void> Function($dartnative_5.BuildContext)>
                         >(
                           D4.callInterpreterCallback(visitor!, sourceRaw, []),
                           'callback',
                           visitor,
                         )
-                        as Map<
-                          String,
-                          FutureOr<void> Function($dartnative_5.BuildContext)
-                        >;
+                        as Map<String, FutureOr<void> Function($dartnative_5.BuildContext)>;
                   })
-                  as Map<
-                    String,
-                    FutureOr<void> Function($dartnative_5.BuildContext)
-                  >
+                  as Map<String, FutureOr<void> Function($dartnative_5.BuildContext)>
                   Function();
       },
     },
