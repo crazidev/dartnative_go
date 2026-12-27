@@ -2567,6 +2567,26 @@ class Environment {
     return _values.containsKey(name);
   }
 
+  Map<String, STypedefDeclaration>? _typeAliasesRaw;
+
+  /// Records a generic or parameterized named-type alias AST declaration
+  /// (e.g. `typedef T = C<num>;` or `typedef T<Y, X> = C<X, Y>;`) so
+  /// constructor call sites can expand and substitute type arguments.
+  void defineTypeAlias(String name, STypedefDeclaration decl) {
+    (_typeAliasesRaw ??= {})[name] = decl;
+  }
+
+  /// Looks up a named-type alias declaration registered in this environment
+  /// chain.
+  STypedefDeclaration? lookupTypeAlias(String name) {
+    final map = _typeAliasesRaw;
+    if (map != null) {
+      final hit = map[name];
+      if (hit != null) return hit;
+    }
+    return _enclosing?.lookupTypeAlias(name);
+  }
+
   /// Whether [name] is bound here to a class, mixin or enum that an import
   /// brought in, rather than one this environment declared. A library's own
   /// declaration shadows an imported one of the same name, as in Dart: pass 1

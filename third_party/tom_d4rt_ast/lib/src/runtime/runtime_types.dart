@@ -890,6 +890,10 @@ class InterpretedClass implements Callable, RuntimeType {
       return true;
     }
 
+    if (typeArg.name == 'Never') {
+      return true;
+    }
+
     // Special handling for common native types
     if (bound.name == 'num') {
       // Check if typeArg is a numeric type
@@ -1074,16 +1078,23 @@ class InterpretedClass implements Callable, RuntimeType {
       // "Type 'T' not found". Names are matched against the instantiated
       // class's parameters; a superclass parameter the subclass doesn't re-use
       // falls back to a bound placeholder.
+      final classTypeArgs = klassInHierarchy == this
+          ? effectiveTypeArgs
+          : resolveSuperTypeArgs(klassInHierarchy, effectiveTypeArgs);
       for (var i = 0; i < klassInHierarchy.typeParameterNames.length; i++) {
         final paramName = klassInHierarchy.typeParameterNames[i];
-        final selfIndex = typeParameterNames.indexOf(paramName);
-        final RuntimeType resolved =
-            (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
-            ? effectiveTypeArgs[selfIndex]
-            : TypeParameter(
-                paramName,
-                bound: klassInHierarchy.typeParameterBounds[paramName],
-              );
+        final RuntimeType resolved;
+        if (classTypeArgs != null && i < classTypeArgs.length) {
+          resolved = classTypeArgs[i];
+        } else {
+          final selfIndex = typeParameterNames.indexOf(paramName);
+          resolved = (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+              ? effectiveTypeArgs[selfIndex]
+              : TypeParameter(
+                  paramName,
+                  bound: klassInHierarchy.typeParameterBounds[paramName],
+                );
+        }
         fieldInitEnv.define(paramName, resolved);
       }
 
@@ -1173,16 +1184,22 @@ class InterpretedClass implements Callable, RuntimeType {
           mixinFieldInitEnv.define('this', instance);
           // Mixins on a generic class can also spell the class's type
           // parameters in their field initializers; bind them the same way.
+          final mixinTypeArgs = resolveSuperTypeArgs(mixin, effectiveTypeArgs);
           for (var i = 0; i < mixin.typeParameterNames.length; i++) {
             final paramName = mixin.typeParameterNames[i];
-            final selfIndex = typeParameterNames.indexOf(paramName);
-            final RuntimeType resolved =
-                (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
-                ? effectiveTypeArgs[selfIndex]
-                : TypeParameter(
-                    paramName,
-                    bound: mixin.typeParameterBounds[paramName],
-                  );
+            final RuntimeType resolved;
+            if (mixinTypeArgs != null && i < mixinTypeArgs.length) {
+              resolved = mixinTypeArgs[i];
+            } else {
+              final selfIndex = typeParameterNames.indexOf(paramName);
+              resolved =
+                  (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+                  ? effectiveTypeArgs[selfIndex]
+                  : TypeParameter(
+                      paramName,
+                      bound: mixin.typeParameterBounds[paramName],
+                    );
+            }
             mixinFieldInitEnv.define(paramName, resolved);
           }
 
@@ -1257,17 +1274,24 @@ class InterpretedClass implements Callable, RuntimeType {
     // abstract) this class; it creates and returns its own instance, which is
     // how redirecting factories (`factory X() = Y`) reach the subclass.
     final unnamedConstructor = findConstructor('');
+    // 1. Create and initialize instance using the new helper
+    final effectiveTypeArguments =
+        (typeArguments != null && typeArguments.isNotEmpty)
+        ? typeArguments
+        : visitor.consumeContextTypeArgs(typeParameterNames.length);
     if (unnamedConstructor != null && unnamedConstructor.isFactory) {
       return unnamedConstructor.call(
         visitor,
         positionalArguments,
         namedArguments,
-        typeArguments,
+        effectiveTypeArguments,
       );
     }
 
-    // 1. Create and initialize instance using the new helper
-    final instance = createAndInitializeInstance(visitor, typeArguments);
+    final instance = createAndInitializeInstance(
+      visitor,
+      effectiveTypeArguments,
+    );
 
     // 2. Find the UNNAMED constructor
     var constructor = unnamedConstructor; // Look for the default constructor
@@ -1298,7 +1322,7 @@ class InterpretedClass implements Callable, RuntimeType {
           visitor,
           positionalArguments,
           namedArguments,
-          typeArguments,
+          effectiveTypeArguments,
         );
       } on RuntimeD4rtException catch (e) {
         // SCD34: carry the preserved trace across the re-wrap. This clause is

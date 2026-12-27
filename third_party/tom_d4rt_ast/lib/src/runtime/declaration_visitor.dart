@@ -145,6 +145,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       final qualifiedTarget = type.importPrefix != null
           ? '${type.importPrefix!.name}.$targetName'
           : targetName;
+      environment.defineTypeAlias(aliasName, node);
       _defineNamedTypedefAlias(aliasName, qualifiedTarget);
     }
   }

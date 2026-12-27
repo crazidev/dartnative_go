@@ -2352,9 +2352,11 @@ class D4rtRunner {
             expectedArity > 0 &&
             interpreterArgs.isEmpty &&
             namedArgs?.isEmpty != false) {
-          interpreterArgs = [<String>[]];
+          interpreterArgs = expectedArity >= 2
+              ? [<String>[], null]
+              : [<String>[]];
           Logger.debug(
-            "[_executeInEnvironment] 'main' expects arguments but none provided. Passing empty list.",
+            "[_executeInEnvironment] 'main' expects arguments but none provided. Passing default args.",
           );
         }
 

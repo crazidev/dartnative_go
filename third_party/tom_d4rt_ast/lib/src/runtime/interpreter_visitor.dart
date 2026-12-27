@@ -790,6 +790,68 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   final Map<String, List<Map<Object?, Object?>>> _canonicalConstMaps = {};
   final Map<String, List<Set<Object?>>> _canonicalConstSets = {};
   int _constContextDepth = 0;
+  List<RuntimeType>? _contextTypeArgs;
+  String? _contextTypeName;
+
+  /// Returns and clears pending context type arguments when their arity
+  /// matches [expectedCount].
+  List<RuntimeType>? consumeContextTypeArgs(int expectedCount) {
+    final args = _contextTypeArgs;
+    _contextTypeArgs = null;
+    _contextTypeName = null;
+    if (args != null && args.length == expectedCount) return args;
+    return null;
+  }
+
+  /// Expands a named-type alias such as `typedef T<Y, X> = C<X, Y>;` or
+  /// `typedef T = C<num>;` using [aliasArgs] (explicit or context-inferred),
+  /// returning the target class's resolved type arguments.
+  List<RuntimeType>? _expandTypeAliasArgs(
+    STypedefDeclaration alias,
+    List<RuntimeType>? aliasArgs,
+    int targetParamCount,
+  ) {
+    final target = alias.type;
+    if (target is! SNamedType) return aliasArgs;
+    final targetArgNodes = target.typeArguments?.arguments;
+    if (targetArgNodes == null || targetArgNodes.isEmpty) {
+      return targetParamCount == 0 ? null : aliasArgs;
+    }
+    final aliasParams =
+        alias.typeParameters?.typeParameters ?? const <STypeParameter>[];
+    final subEnv = Environment(enclosing: environment);
+    for (var i = 0; i < aliasParams.length; i++) {
+      final pName = aliasParams[i].name?.name;
+      if (pName == null || pName.isEmpty) continue;
+      if (aliasArgs != null && i < aliasArgs.length) {
+        subEnv.define(pName, aliasArgs[i]);
+      } else if (aliasParams[i].bound != null) {
+        try {
+          subEnv.define(
+            pName,
+            _resolveTypeAnnotationWithEnvironment(
+              aliasParams[i].bound!,
+              subEnv,
+            ),
+          );
+        } catch (_) {
+          subEnv.define(pName, const NamedRuntimeType('dynamic'));
+        }
+      } else {
+        subEnv.define(pName, const NamedRuntimeType('dynamic'));
+      }
+    }
+    final expanded = <RuntimeType>[];
+    for (final argNode in targetArgNodes) {
+      try {
+        expanded.add(_resolveTypeAnnotationWithEnvironment(argNode, subEnv));
+      } catch (_) {
+        expanded.add(const NamedRuntimeType('dynamic'));
+      }
+    }
+    if (expanded.length != targetParamCount) return null;
+    return expanded;
+  }
   final Map<SListLiteral, List<Object?>> _constListCache =
       <SListLiteral, List<Object?>>{};
   final Map<SVariableDeclaration, Object?> _constLocalCache =
@@ -3826,6 +3888,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         variableName,
       );
 
+      if (definingEnv == null) {
+        final setterKey = Environment.setterKey(variableName);
+        final setterEnv = environment.findDefiningEnvironment(setterKey);
+        if (setterEnv != null) {
+          final setter = setterEnv.getRawValueIfDefined(setterKey);
+          if (setter is Callable) {
+            Object? valueToSet = rhsValue;
+            if (operatorType != '=') {
+              final current = environment.get(variableName);
+              valueToSet = computeCompoundValue(
+                current,
+                rhsValue,
+                operatorType,
+              );
+            }
+            setter.call(this, [valueToSet], const {});
+            return valueToSet;
+          }
+        }
+      }
+
       if (definingEnv != null) {
         // Library-scope getter/setter pair (see [LibraryProperty]): assigning
         // must run the setter, not overwrite the property binding. Without
@@ -5164,6 +5247,57 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             operatorType,
           );
           target.set(propertyName, newValue, this);
+          return newValue;
+        }
+      } else if (target is Environment) {
+        final setterKey = Environment.setterKey(propertyName);
+        final setterEnv = target.findDefiningEnvironment(setterKey);
+        if (setterEnv != null) {
+          final setter = setterEnv.getRawValueIfDefined(setterKey);
+          if (setter is Callable) {
+            Object? valueToSet = rhsValue;
+            if (operatorType != '=') {
+              final current = target.get(propertyName);
+              valueToSet = computeCompoundValue(
+                current,
+                rhsValue,
+                operatorType,
+              );
+            }
+            setter.call(this, [valueToSet], const {});
+            return valueToSet;
+          }
+        }
+        final propEnv = target.findDefiningEnvironment(propertyName);
+        final binding = propEnv != null && propEnv.isDefinedLocally(propertyName)
+            ? propEnv.getRawValueIfDefined(propertyName)
+            : null;
+        if (binding is LibraryProperty) {
+          final setter = binding.setter;
+          if (setter == null) {
+            throw RuntimeD4rtException(
+              'Cannot assign to "$propertyName": it has no setter.',
+            );
+          }
+          Object? valueToSet = rhsValue;
+          if (operatorType != '=') {
+            final current = binding.getter?.call(this, const [], const {});
+            valueToSet = computeCompoundValue(current, rhsValue, operatorType);
+          }
+          setter.call(this, [valueToSet], const {});
+          return valueToSet;
+        }
+        if (operatorType == '=') {
+          target.assign(propertyName, rhsValue);
+          return rhsValue;
+        } else {
+          final currentValue = target.get(propertyName);
+          final newValue = computeCompoundValue(
+            currentValue,
+            rhsValue,
+            operatorType,
+          );
+          target.assign(propertyName, newValue);
           return newValue;
         }
       } else {
@@ -6945,6 +7079,50 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           Logger.debug(
             "[SMethodInvocation] Evaluated type arguments: $evaluatedTypeArguments",
           );
+        }
+      }
+
+      if (calleeValue is InterpretedClass && node.target == null) {
+        final calleeName = node.methodName!.name;
+        final aliasDecl = environment.lookupTypeAlias(calleeName);
+        if (aliasDecl != null && aliasDecl.type is SNamedType) {
+          final ctxName = _contextTypeName;
+          final targetType = aliasDecl.type as SNamedType;
+          final targetName = targetType.name?.name;
+          final aliasParamNames =
+              aliasDecl.typeParameters?.typeParameters
+                  .map((tp) => tp.name?.name)
+                  .whereType<String>()
+                  .toSet() ??
+              const <String>{};
+          final isBareParamAlias =
+              targetType.typeArguments?.arguments.every(
+                (a) =>
+                    a is SNamedType &&
+                    (a.typeArguments?.arguments.isEmpty ?? true) &&
+                    aliasParamNames.contains(a.name?.name),
+              ) ??
+              false;
+          if (evaluatedTypeArguments == null &&
+              isBareParamAlias &&
+              ctxName != null &&
+              ctxName != calleeName &&
+              ctxName == targetName) {
+            evaluatedTypeArguments = consumeContextTypeArgs(
+              calleeValue.typeParameterNames.length,
+            );
+          } else {
+            final ctxArgs = evaluatedTypeArguments == null
+                ? consumeContextTypeArgs(
+                    aliasDecl.typeParameters?.typeParameters.length ?? 0,
+                  )
+                : null;
+            evaluatedTypeArguments = _expandTypeAliasArgs(
+              aliasDecl,
+              evaluatedTypeArguments ?? ctxArgs,
+              calleeValue.typeParameterNames.length,
+            );
+          }
         }
       }
 
@@ -9270,15 +9448,39 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 continue;
               }
             }
-            if (node.isConst) {
-              _constContextDepth++;
+            final prevContextTypeArgs = _contextTypeArgs;
+            final prevContextTypeName = _contextTypeName;
+            if (node.type is SNamedType &&
+                (node.type as SNamedType).typeArguments?.arguments.isNotEmpty ==
+                    true) {
+              final named = node.type as SNamedType;
               try {
-                result = variable.initializer!.accept<Object?>(this);
-              } finally {
-                _constContextDepth--;
+                _contextTypeArgs = named.typeArguments!.arguments
+                    .map((t) => _resolveTypeAnnotation(t))
+                    .toList();
+                _contextTypeName = named.name?.name;
+              } catch (_) {
+                _contextTypeArgs = null;
+                _contextTypeName = null;
               }
             } else {
-              result = variable.initializer!.accept<Object?>(this);
+              _contextTypeArgs = null;
+              _contextTypeName = null;
+            }
+            try {
+              if (node.isConst) {
+                _constContextDepth++;
+                try {
+                  result = variable.initializer!.accept<Object?>(this);
+                } finally {
+                  _constContextDepth--;
+                }
+              } else {
+                result = variable.initializer!.accept<Object?>(this);
+              }
+            } finally {
+              _contextTypeArgs = prevContextTypeArgs;
+              _contextTypeName = prevContextTypeName;
             }
             if (result is AsyncSuspensionRequest) {
               // Async initializer: Define as null for now, result holds suspension
@@ -12014,7 +12216,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
           if (targetValue is InterpretedInstance) {
             // Get current value via getter or field
-            final currentValue = targetValue.get(propertyName);
+            final currentValue = targetValue.get(propertyName, visitor: this);
 
             // Calculate new value
             Object? newValue;
@@ -12086,7 +12288,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
           if (targetValue is InterpretedInstance) {
             // Get current value via getter or field
-            final currentValue = targetValue.get(propertyName);
+            final currentValue = targetValue.get(propertyName, visitor: this);
 
             // Calculate new value
             Object? newValue;
@@ -12606,7 +12808,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       if (targetValue is InterpretedInstance) {
         // Get current value via getter or field
-        final currentValue = targetValue.get(propertyName);
+        final currentValue = targetValue.get(propertyName, visitor: this);
         final originalValue = currentValue; // Save for return
 
         // Calculate new value
@@ -12675,7 +12877,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       if (targetValue is InterpretedInstance) {
         // Get current value via getter or field
-        final currentValue = targetValue.get(propertyName);
+        final currentValue = targetValue.get(propertyName, visitor: this);
         final originalValue = currentValue; // Save for return
 
         // Calculate new value
@@ -13692,9 +13894,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               initializer,
             );
             if (kept) continue;
+            if (isConst) _constContextDepth++;
+            Object? nextValue;
+            try {
+              nextValue = initializer?.accept<Object?>(this);
+            } finally {
+              if (isConst) _constContextDepth--;
+            }
             registry.setVariableFromInitializer(
               DeclarationKey(moduleUri, '${klass.name}#$fieldName', 'static'),
-              initializer?.accept<Object?>(this),
+              nextValue,
             );
             continue;
           }
@@ -13742,7 +13951,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             if (initializer != null) {
               Object? value;
               try {
-                value = initializer.accept<Object?>(this);
+                if (isConst) _constContextDepth++;
+                try {
+                  value = initializer.accept<Object?>(this);
+                } finally {
+                  if (isConst) _constContextDepth--;
+                }
               } on StackOverflowError {
                 rethrow;
               } catch (e) {
@@ -13754,10 +13968,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 }
                 final lazy = LateVariable(fieldName, () {
                   final savedEnv = environment;
+                  if (isConst) _constContextDepth++;
                   try {
                     environment = staticFieldEvalEnv;
                     return initializer.accept<Object?>(this);
                   } finally {
+                    if (isConst) _constContextDepth--;
                     environment = savedEnv;
                   }
                 }, isFinal: isFinal);
@@ -16992,10 +17208,59 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // Evaluate the type arguments
         List<RuntimeType>? evaluatedTypeArguments;
         final typeArgsNode = node.constructorName!.type!.typeArguments;
+        final rawTypeArgs = typeArgsNode != null
+            ? typeArgsNode.arguments
+                  .map((typeNode) => _resolveTypeAnnotation(typeNode))
+                  .toList()
+            : null;
         if (typeArgsNode != null) {
-          evaluatedTypeArguments = typeArgsNode.arguments
-              .map((typeNode) => _resolveTypeAnnotation(typeNode))
-              .toList();
+          _contextTypeArgs = null;
+        }
+        final aliasDecl = environment.lookupTypeAlias(constructorName);
+        if (aliasDecl != null && aliasDecl.type is SNamedType) {
+          final ctxName = _contextTypeName;
+          final targetType = aliasDecl.type as SNamedType;
+          final targetName = targetType.name?.name;
+          final aliasParamNames =
+              aliasDecl.typeParameters?.typeParameters
+                  .map((tp) => tp.name?.name)
+                  .whereType<String>()
+                  .toSet() ??
+              const <String>{};
+          final isBareParamAlias =
+              targetType.typeArguments?.arguments.every(
+                (a) =>
+                    a is SNamedType &&
+                    (a.typeArguments?.arguments.isEmpty ?? true) &&
+                    aliasParamNames.contains(a.name?.name),
+              ) ??
+              false;
+          if (rawTypeArgs == null &&
+              isBareParamAlias &&
+              ctxName != null &&
+              ctxName != constructorName &&
+              ctxName == targetName) {
+            evaluatedTypeArguments = consumeContextTypeArgs(
+              klass.typeParameterNames.length,
+            );
+          } else {
+            final ctxArgs = rawTypeArgs == null
+                ? consumeContextTypeArgs(
+                    aliasDecl.typeParameters?.typeParameters.length ?? 0,
+                  )
+                : null;
+            evaluatedTypeArguments = _expandTypeAliasArgs(
+              aliasDecl,
+              rawTypeArgs ?? ctxArgs,
+              klass.typeParameterNames.length,
+            );
+          }
+        } else if (rawTypeArgs != null) {
+          evaluatedTypeArguments = rawTypeArgs;
+        } else {
+          evaluatedTypeArguments = consumeContextTypeArgs(
+            klass.typeParameterNames.length,
+          );
         }
 
         // Handle factory constructors differently from regular constructors
@@ -17862,7 +18127,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 // This handles 'case <constant>:'
                 if (!matched) {
                   // Access expression from the SConstantPattern
-                  final caseValue = pattern.expression.accept<Object?>(this);
+                  _constContextDepth++;
+                  final Object? caseValue;
+                  try {
+                    caseValue = pattern.expression.accept<Object?>(this);
+                  } finally {
+                    _constContextDepth--;
+                  }
                   if (Logger.isDebug) {
                     Logger.debug(
                       "[Switch] Checking pattern case value: $caseValue against $switchValue",
@@ -18245,7 +18516,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (pattern is SConstantPattern) {
       // Handles: case 1:, case "abc":, case MyClass.constant:
       // Evaluate the constant expression within the pattern
-      final patternValue = pattern.expression.accept<Object?>(this);
+      _constContextDepth++;
+      final Object? patternValue;
+      try {
+        patternValue = pattern.expression.accept<Object?>(this);
+      } finally {
+        _constContextDepth--;
+      }
       // Compare the switch value against the evaluated pattern constant.
       // Cluster-26: cross-type-boundary equality is asymmetric — the native
       // Dart enum's operator== doesn't know about BridgedEnumValue, so

@@ -2788,6 +2788,7 @@ class InterpretedFunction implements Callable {
           visitor,
           positionalArguments,
           namedArguments,
+          typeArguments,
         );
       }
 
@@ -3030,8 +3031,9 @@ class InterpretedFunction implements Callable {
   Object? _instantiateRedirectedFactory(
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
-    Map<String, Object?> namedArguments,
-  ) {
+    Map<String, Object?> namedArguments, [
+    List<RuntimeType>? factoryTypeArgs,
+  ]) {
     final target = redirectedFactoryTarget!;
     final SNamedType? typeNode = target.type;
     if (typeNode == null) {
@@ -3080,6 +3082,39 @@ class InterpretedFunction implements Callable {
 
     if (typeValue is InterpretedClass) {
       final klass = typeValue;
+      List<RuntimeType>? targetTypeArgs;
+      final targetArgNodes = typeNode.typeArguments?.arguments;
+      if (targetArgNodes != null && targetArgNodes.isNotEmpty) {
+        final subEnv = Environment(enclosing: _closure);
+        if (ownerType is InterpretedClass &&
+            factoryTypeArgs != null &&
+            factoryTypeArgs.isNotEmpty) {
+          final ownerParams = (ownerType as InterpretedClass).typeParameterNames;
+          for (
+            var i = 0;
+            i < ownerParams.length && i < factoryTypeArgs.length;
+            i++
+          ) {
+            subEnv.define(ownerParams[i], factoryTypeArgs[i]);
+          }
+        }
+        final resolved = <RuntimeType>[];
+        var ok = true;
+        for (final a in targetArgNodes) {
+          try {
+            resolved.add(_resolveTypeAnnotationDynamic(a, subEnv));
+          } catch (_) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok && resolved.length == klass.typeParameterNames.length) {
+          targetTypeArgs = resolved;
+        }
+      } else if (factoryTypeArgs != null &&
+          factoryTypeArgs.length == klass.typeParameterNames.length) {
+        targetTypeArgs = factoryTypeArgs;
+      }
       final targetConstructor = klass.findConstructor(namedCtorPart);
       if (targetConstructor == null) {
         if (namedCtorPart.isEmpty && klass.constructors.isEmpty) {
@@ -3088,7 +3123,7 @@ class InterpretedFunction implements Callable {
               "Implicit default constructor for '${klass.name}' accepts 0 arguments.",
             );
           }
-          return klass.createAndInitializeInstance(visitor, null);
+          return klass.createAndInitializeInstance(visitor, targetTypeArgs);
         }
         throw RuntimeD4rtException.resolutionFailure(
           "Redirecting factory target '$className' has no constructor named '$namedCtorPart'.",
@@ -3099,11 +3134,20 @@ class InterpretedFunction implements Callable {
           visitor,
           positionalArguments,
           namedArguments,
+          targetTypeArgs,
         );
       }
-      final instance = klass.createAndInitializeInstance(visitor, null);
+      final instance = klass.createAndInitializeInstance(
+        visitor,
+        targetTypeArgs,
+      );
       final boundConstructor = targetConstructor.bind(instance);
-      boundConstructor.call(visitor, positionalArguments, namedArguments);
+      boundConstructor.call(
+        visitor,
+        positionalArguments,
+        namedArguments,
+        targetTypeArgs,
+      );
       return instance;
     } else if (typeValue is BridgedClass) {
       final bridgedClass = typeValue;

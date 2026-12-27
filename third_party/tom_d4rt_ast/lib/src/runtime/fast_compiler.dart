@@ -1349,6 +1349,16 @@ class AstFastCompiler {
     if (node is SVariableDeclarationStatement) {
       final list = node.variables;
       if (list == null || list.isLate || list.isConst) return null;
+      if (list.type is SNamedType &&
+          (list.type as SNamedType).typeArguments?.arguments.isNotEmpty ==
+              true &&
+          list.variables.any(
+            (v) =>
+                v.initializer is SInstanceCreationExpression ||
+                v.initializer is SMethodInvocation,
+          )) {
+        return null;
+      }
       final isDouble = ResolvedBinding.declaresDouble(list.type);
       final stmts = <_StmtFn>[];
       for (final decl in list.variables) {
