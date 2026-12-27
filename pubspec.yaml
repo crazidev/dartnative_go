@@ -98,6 +98,9 @@ dartnative:
   assets:
     - dn_code_push.yaml
     - assets/dn-logo.png
+    - assets/brand-logo.png
+    - assets/brand-logo-monochrome.png
+    - assets/brand-logo-tinted.png
     - assets/keepalive_silence.wav
 
 dependency_overrides:

@@ -12,3 +12,4 @@ export 'src/launcher/project_splash_screen.dart';
 export 'src/theme/host_ui_theme.dart';
 export 'src/theme/shadcn_theme.dart' hide ShadcnThemeContextExtension;
 export 'src/theme/theme_storage.dart';
+export 'src/widgets/go_logo.dart';

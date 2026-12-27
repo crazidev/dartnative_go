@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/dn-logo.png" width="120" alt="DartNative Go">
+  <img src="assets/brand-logo.png" width="120" alt="DartNative Go">
 </p>
 
 <h1 align="center">DartNative Go</h1>
