@@ -6,8 +6,8 @@
 ///
 /// const GoLogo(size: 48)
 /// const GoLogo(size: 32, variant: GoLogoVariant.monochrome)
-/// const GoLogo(size: 40, variant: GoLogoVariant.tinted, style: GoLogoStyle.horizontal)
+/// Image.asset(GoLogo.path(GoLogoVariant.tinted), width: 64)
 /// ```
 library;
 
-export 'package:dngo_ui/dngo_ui.dart' show GoLogo, GoLogoStyle, GoLogoVariant;
+export 'package:dngo_ui/dngo_ui.dart' show GoLogo, GoLogoVariant;
