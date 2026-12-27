@@ -18,6 +18,10 @@ Future<void> main(List<String> arguments) async {
       help: 'Optional regex filter applied to test IDs (e.g. "language/closure|hot_reload/add_").',
     )
     ..addOption(
+      'exclude',
+      help: 'Optional regex filter to skip matching test IDs.',
+    )
+    ..addOption(
       'cache-dir',
       defaultsTo: '.sdk_cache',
       help: 'Path to the synced dart-lang/sdk sparse checkout.',
@@ -68,6 +72,16 @@ Future<void> main(List<String> arguments) async {
       help: 'Overwrite --baseline with the current run results.',
     )
     ..addFlag(
+      'merge-baseline',
+      negatable: false,
+      help: 'Merge this partial run into --baseline (only replacing tests executed now).',
+    )
+    ..addFlag(
+      'only-failing',
+      negatable: false,
+      help: 'Skip tests already passing in --baseline (fast iteration on failures).',
+    )
+    ..addFlag(
       'include-static-errors',
       negatable: false,
       help: 'Also execute compile-time static error tests instead of skipping them.',
@@ -104,6 +118,8 @@ Future<void> main(List<String> arguments) async {
 
   final suiteOpt = args.option('suite')!;
   final filter = args.option('filter');
+  final excludePattern = args.option('exclude');
+  final excludeRegex = excludePattern == null ? null : RegExp(excludePattern);
   final cacheDir = p.normalize(p.absolute(args.option('cache-dir')!));
   final concurrency = int.parse(args.option('concurrency')!);
   final timeoutSecs = int.parse(args.option('timeout')!);
@@ -111,6 +127,8 @@ Future<void> main(List<String> arguments) async {
   final baselinePath = args.option('baseline')!;
   final checkBaseline = args.flag('check-baseline');
   final updateBaseline = args.flag('update-baseline');
+  final mergeBaseline = args.flag('merge-baseline');
+  final onlyFailing = args.flag('only-failing');
   final includeStaticErrors = args.flag('include-static-errors');
   final includeExperiments = args.flag('include-experiments');
   final verbose = args.flag('verbose');
@@ -132,10 +150,15 @@ Future<void> main(List<String> arguments) async {
     sdkCommit = pinJson['commit'] as String? ?? 'unknown';
   }
 
+  final baselineFile = File(baselinePath);
+  final prevBaseline = baselineFile.existsSync()
+      ? loadBaseline(baselineFile)
+      : null;
+
   final runLanguage = suiteOpt == 'all' || suiteOpt == 'language';
   final runHotReload = suiteOpt == 'all' || suiteOpt == 'hot_reload';
 
-  final languageCases = runLanguage
+  var languageCases = runLanguage
       ? discoverLanguageTests(
           cacheDir,
           filter: filter,
@@ -144,9 +167,30 @@ Future<void> main(List<String> arguments) async {
         )
       : <LanguageTestCase>[];
 
-  final hotReloadCases = runHotReload
+  var hotReloadCases = runHotReload
       ? discoverHotReloadTests(cacheDir, filter: filter)
       : <HotReloadTestCase>[];
+
+  if (excludeRegex != null) {
+    languageCases = languageCases
+        .where((c) => !excludeRegex.hasMatch(c.id))
+        .toList();
+    hotReloadCases = hotReloadCases
+        .where((c) => !excludeRegex.hasMatch(c.id))
+        .toList();
+  }
+  if (onlyFailing && prevBaseline != null) {
+    languageCases = languageCases.where((c) {
+      if (c.isSkipped) return false;
+      final prev = prevBaseline[c.id];
+      return prev == null || prev.status.isFail;
+    }).toList();
+    hotReloadCases = hotReloadCases.where((c) {
+      if (c.isSkipped) return false;
+      final prev = prevBaseline[c.id];
+      return prev == null || prev.status.isFail;
+    }).toList();
+  }
 
   final langById = {for (final c in languageCases) c.id: c};
 
@@ -246,31 +290,34 @@ Future<void> main(List<String> arguments) async {
 
   // Baseline comparison (if checking or if baseline already exists).
   BaselineComparison? baselineDiff;
-  final baselineFile = File(baselinePath);
-  if (baselineFile.existsSync()) {
-    final prev = loadBaseline(baselineFile);
+  if (prevBaseline != null) {
     final scopedSuites = <ConformanceSuite>{
       if (runLanguage) ConformanceSuite.language,
       if (runHotReload) ConformanceSuite.hotReload,
     };
+    final isFullRun = filter == null && excludeRegex == null && !onlyFailing;
     // Only consider removed tests when unfiltered.
     baselineDiff = compareToBaseline(
       results,
-      prev,
-      scopedSuites: filter == null ? scopedSuites : const {},
+      prevBaseline,
+      scopedSuites: isFullRun ? scopedSuites : const {},
     );
   }
+
+  final resultsForWrite = (mergeBaseline && prevBaseline != null)
+      ? _mergeIntoBaseline(prevBaseline, results)
+      : results;
 
   final dartSdkVersion = Platform.version.split(' ').first;
 
   // Write JSON report / baseline.
   final jsonOutPath = args.option('report-json') ??
-      (updateBaseline ? baselinePath : null);
+      ((updateBaseline || mergeBaseline) ? baselinePath : null);
   if (jsonOutPath != null) {
     final outFile = File(jsonOutPath);
     outFile.parent.createSync(recursive: true);
     final payload = buildJsonReport(
-      results: results,
+      results: resultsForWrite,
       sdkCommit: sdkCommit,
       dartSdkVersion: dartSdkVersion,
       totalDurationMs: totalSw.elapsedMilliseconds,
@@ -278,7 +325,11 @@ Future<void> main(List<String> arguments) async {
     outFile.writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert(payload)}\n',
     );
-    stdout.writeln('Wrote JSON report: ${outFile.path}');
+    stdout.writeln(
+      mergeBaseline
+          ? 'Merged ${results.length} result(s) into baseline: ${outFile.path}'
+          : 'Wrote JSON report: ${outFile.path}',
+    );
   }
 
   // Write Markdown report.
@@ -287,7 +338,7 @@ Future<void> main(List<String> arguments) async {
     final outFile = File(mdOutPath);
     outFile.parent.createSync(recursive: true);
     final md = buildMarkdownReport(
-      results: results,
+      results: resultsForWrite,
       sdkCommit: sdkCommit,
       dartSdkVersion: dartSdkVersion,
       totalDurationMs: totalSw.elapsedMilliseconds,
@@ -298,7 +349,12 @@ Future<void> main(List<String> arguments) async {
   }
 
   // Print concise terminal summary.
-  _printSummary(results, totalSw.elapsedMilliseconds, baselineDiff);
+  _printSummary(
+    results,
+    totalSw.elapsedMilliseconds,
+    baselineDiff,
+    mergedTotal: mergeBaseline && prevBaseline != null ? resultsForWrite : null,
+  );
 
   if (checkBaseline) {
     if (!baselineFile.existsSync()) {
@@ -324,11 +380,25 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
+List<TestResult> _mergeIntoBaseline(
+  Map<String, TestResult> prevBaseline,
+  List<TestResult> updated,
+) {
+  final merged = Map<String, TestResult>.from(prevBaseline);
+  for (final r in updated) {
+    merged[r.id] = r;
+  }
+  final sorted = merged.values.toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+  return sorted;
+}
+
 void _printSummary(
   List<TestResult> results,
   int durationMs,
-  BaselineComparison? diff,
-) {
+  BaselineComparison? diff, {
+  List<TestResult>? mergedTotal,
+}) {
   final bySuite = <ConformanceSuite, StatusCounts>{};
   final overall = StatusCounts();
   for (final r in results) {
@@ -351,6 +421,16 @@ void _printSummary(
     '  TOTAL      : '
     '${overall.pass}/${overall.executed} passed (${overall.passRate.toStringAsFixed(1)}%)',
   );
+  if (mergedTotal != null) {
+    final mergedOverall = StatusCounts();
+    for (final r in mergedTotal) {
+      mergedOverall.add(r);
+    }
+    stdout.writeln(
+      '  MERGED     : '
+      '${mergedOverall.pass}/${mergedOverall.executed} passed (${mergedOverall.passRate.toStringAsFixed(1)}%)',
+    );
+  }
   if (diff != null) {
     stdout.writeln(
       '  Baseline   : regressions=${diff.regressions.length}, '

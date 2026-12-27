@@ -1798,6 +1798,15 @@ class InterpretedFunction implements Callable {
           if (providedNamedArgs.containsKey(paramName)) {
             valueToDefine = providedNamedArgs[paramName];
             argumentProvided = true;
+          } else if (actualParam is SFieldFormalParameter &&
+              paramName.startsWith('_') &&
+              paramName.length > 1) {
+            final publicName = paramName.substring(1);
+            if (providedNamedArgs.containsKey(publicName)) {
+              valueToDefine = providedNamedArgs[publicName];
+              argumentProvided = true;
+              processedParamNames?.add(publicName);
+            }
           }
         } else {
           // This should not happen if logic above is correct

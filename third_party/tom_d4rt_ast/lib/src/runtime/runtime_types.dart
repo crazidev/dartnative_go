@@ -2012,6 +2012,46 @@ class InterpretedInstance implements RuntimeValue {
     }
   }
 
+  /// Structural identity check for `const` instance canonicalization.
+  /// Flushes any fast slots into `_fields` before comparing.
+  bool isConstIdenticalTo(InterpretedInstance other) {
+    if (!identical(klass, other.klass)) return false;
+    final myArgs = typeArguments;
+    final otherArgs = other.typeArguments;
+    if ((myArgs?.length ?? 0) != (otherArgs?.length ?? 0)) return false;
+    if (myArgs != null && otherArgs != null) {
+      for (var i = 0; i < myArgs.length; i++) {
+        if (myArgs[i] != otherArgs[i] && myArgs[i].name != otherArgs[i].name) {
+          return false;
+        }
+      }
+    }
+    _flushSlotsIfNeeded();
+    other._flushSlotsIfNeeded();
+    final myFields = _fieldsRaw;
+    final otherFields = other._fieldsRaw;
+    if ((myFields?.length ?? 0) != (otherFields?.length ?? 0)) return false;
+    if (myFields != null && otherFields != null) {
+      for (final entry in myFields.entries) {
+        if (!otherFields.containsKey(entry.key)) return false;
+        if (!identical(entry.value, otherFields[entry.key])) return false;
+      }
+    }
+    return true;
+  }
+
+  void _flushSlotsIfNeeded() {
+    final prevKlass = _slotKlass;
+    final prevSlots = _slotValues;
+    if (prevKlass != null && prevSlots != null) {
+      final prevNames = prevKlass.fastFieldNames;
+      final fields = _fields;
+      for (var i = 0; i < prevNames.length && i < prevSlots.length; i++) {
+        fields[prevNames[i]] = prevSlots[i];
+      }
+    }
+  }
+
   /// Returns the backing [LateVariable] if [name] is a `late` field stored
   /// directly on this instance.
   @pragma('vm:prefer-inline')

@@ -784,6 +784,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   );
   final Map<SInstanceCreationExpression, Object?> _constInstanceCache =
       <SInstanceCreationExpression, Object?>{};
+  final Map<InterpretedClass, List<InterpretedInstance>>
+  _canonicalConstInstances = {};
+  final Map<String, List<List<Object?>>> _canonicalConstLists = {};
+  int _constContextDepth = 0;
   final Map<SListLiteral, List<Object?>> _constListCache =
       <SListLiteral, List<Object?>>{};
   final Map<SVariableDeclaration, Object?> _constLocalCache =
@@ -793,6 +797,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   void clearConstCaches() {
     _constCollectionCache.clear();
     _constInstanceCache.clear();
+    _canonicalConstInstances.clear();
+    _canonicalConstLists.clear();
     _constListCache.clear();
     _constLocalCache.clear();
   }
@@ -3591,8 +3597,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
-    throw RuntimeD4rtException(
-      'Unsupported operator ($operator) for types ${leftOperandValue?.runtimeType} and ${rightOperandValue?.runtimeType}',
+    throw D4rtNoSuchMethodError(
+      'NoSuchMethodError: Unsupported operator ($operator) for types ${leftOperandValue?.runtimeType} and ${rightOperandValue?.runtimeType}',
     );
   }
 
@@ -9208,7 +9214,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 continue;
               }
             }
-            result = variable.initializer!.accept<Object?>(this);
+            if (node.isConst) {
+              _constContextDepth++;
+              try {
+                result = variable.initializer!.accept<Object?>(this);
+              } finally {
+                _constContextDepth--;
+              }
+            } else {
+              result = variable.initializer!.accept<Object?>(this);
+            }
             if (result is AsyncSuspensionRequest) {
               // Async initializer: Define as null for now, result holds suspension
               if (Logger.isDebug) {
@@ -9399,8 +9414,38 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return null;
   }
 
+  List<Object?> _canonicalizeConstList(String typeKey, List<Object?> list) {
+    final effectiveKey = list.isEmpty ? '' : typeKey;
+    final bucket = _canonicalConstLists.putIfAbsent(
+      effectiveKey,
+      () => <List<Object?>>[],
+    );
+    for (final existing in bucket) {
+      if (existing.length == list.length) {
+        var same = true;
+        for (var i = 0; i < list.length; i++) {
+          if (!identical(existing[i], list[i])) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return existing;
+      }
+    }
+    final canonical = List<Object?>.unmodifiable(list);
+    bucket.add(canonical);
+    return canonical;
+  }
+
+  String _constListTypeKey(STypeArgumentList? typeArgs) {
+    final args = typeArgs?.arguments;
+    if (args == null || args.isEmpty) return '';
+    return args.map((t) => _resolveTypeAnnotation(t).name).join(',');
+  }
+
   @override
   Object? visitListLiteral(SListLiteral node) {
+    final inConst = node.isConst || _constContextDepth > 0;
     if (node.isConst) {
       final cached = _constListCache[node];
       if (cached != null) {
@@ -9413,10 +9458,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
         if (cacheable) {
           final List<Object?> list = [];
-          for (final element in node.elements) {
-            _processCollectionElement(element, list, isMap: false);
+          _constContextDepth++;
+          try {
+            for (final element in node.elements) {
+              _processCollectionElement(element, list, isMap: false);
+            }
+          } finally {
+            _constContextDepth--;
           }
-          final canonical = List<Object?>.unmodifiable(list);
+          final canonical = _canonicalizeConstList(
+            _constListTypeKey(node.typeArguments),
+            list,
+          );
           _constListCache[node] = canonical;
           return canonical;
         }
@@ -9424,7 +9477,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
-    if (!node.isConst &&
+    if (!inConst &&
         node.elements.length == 1 &&
         node.elements.first is SForElement) {
       final fast = AstFastCompiler.tryEvalSingleForListLiteral(
@@ -9435,6 +9488,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     final List<Object?> list = [];
+    if (inConst) {
+      _constContextDepth++;
+      try {
+        for (final element in node.elements) {
+          final suspended = _processCollectionElement(
+            element,
+            list,
+            isMap: false,
+          );
+          if (suspended != null) return suspended;
+        }
+      } finally {
+        _constContextDepth--;
+      }
+      return _canonicalizeConstList(
+        _constListTypeKey(node.typeArguments),
+        list,
+      );
+    }
     for (final element in node.elements) {
       final suspended = _processCollectionElement(element, list, isMap: false);
       if (suspended != null) return suspended;
@@ -12989,7 +13061,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         <String, Object?>{},
         FrozenNameMap<InterpretedFunction>(),
         FrozenNameMap<InterpretedFunction>(),
-        isAbstract: node.isAbstract,
+        isAbstract: node.isAbstract || node.isSealed,
         isMixin: node.isMixin,
         interfaces: [],
         onClauseTypes: [],
@@ -13035,17 +13107,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // Note: sealed and interface classes CAN be extended within the same library/file,
         // and in D4rt all interpreted code is considered the same library
         //
-        // For 'final' classes:
-        // - A 'final' class cannot be extended outside its library
-        // - An 'abstract final' class CAN be extended within the same library (needs implementation)
-        // - Since all D4rt code is considered the same library, we only block non-abstract final classes
-        if (superclass.isFinal && !superclass.isAbstract) {
-          throw RuntimeD4rtException(
-            "Class '$className' cannot extend final class '$superclassName'.",
-          );
-        }
-        // Interface classes can be extended within the same library, so we allow it in D4rt
-        // sealed classes are also allowed to be extended - they restrict external libraries only
+        // Same-library `final`, `interface`, and `sealed` classes can all be
+        // extended in Dart 3; cross-library modifier checks are static.
 
         // Set the superclass and clear bridged superclass
         klass.superclass = superclass;
@@ -13109,14 +13172,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         try {
           final potentialInterface = environment.get(interfaceName);
           if (potentialInterface is InterpretedClass) {
-            // Add checks for base modifier only
-            // Note: sealed classes CAN be implemented within the same library/file
-            if (potentialInterface.isBase) {
-              throw RuntimeD4rtException(
-                "Class '$className' cannot implement base class '$interfaceName' outside of its library.",
-              );
-            }
-            // sealed classes are allowed to be implemented - they restrict external libraries only
+            // Same-library `base` / `sealed` / `final` implementations are
+            // valid at runtime; cross-library modifier restrictions are
+            // enforced statically by the analyzer.
 
             // Add to the interfaces list of the existing klass object
             klass.interfaces.add(potentialInterface);
@@ -14660,6 +14718,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             "[CompoundAssign] Found extension-type operator '$operatorName' on ${currentValue.extensionType.name}. Calling...",
           );
         }
+        try {
+          return operatorMethod.bind(currentValue).call(this, [rhsValue], {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+    }
+
+    if (operatorName != null && currentValue is InterpretedInstance) {
+      final operatorMethod = currentValue.klass.findOperator(operatorName);
+      if (operatorMethod != null) {
         try {
           return operatorMethod.bind(currentValue).call(this, [rhsValue], {});
         } on ReturnException catch (e) {
@@ -16469,8 +16538,22 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  Object? _canonicalizeConstInstance(Object? created) {
+    if (created is! InterpretedInstance) return created;
+    final bucket = _canonicalConstInstances.putIfAbsent(
+      created.klass,
+      () => <InterpretedInstance>[],
+    );
+    for (final existing in bucket) {
+      if (existing.isConstIdenticalTo(created)) return existing;
+    }
+    bucket.add(created);
+    return created;
+  }
+
   @override
   Object? visitInstanceCreationExpression(SInstanceCreationExpression node) {
+    final inConst = node.isConst || _constContextDepth > 0;
     if (node.isConst) {
       final cached = _constInstanceCache[node];
       if (cached != null) {
@@ -16482,13 +16565,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             ) &&
             _areArgsPureConst(node.argumentList);
         if (cacheable) {
-          final created = _evaluateInstanceCreationExpression(node);
+          _constContextDepth++;
+          Object? created;
+          try {
+            created = _canonicalizeConstInstance(
+              _evaluateInstanceCreationExpression(node),
+            );
+          } finally {
+            _constContextDepth--;
+          }
           if (created != null && created is! AsyncSuspensionRequest) {
             _constInstanceCache[node] = created;
           }
           return created;
         }
         _constInstanceCache[node] = _kNotCacheable;
+      }
+    }
+    if (inConst) {
+      _constContextDepth++;
+      try {
+        return _canonicalizeConstInstance(
+          _evaluateInstanceCreationExpression(node),
+        );
+      } finally {
+        _constContextDepth--;
       }
     }
     return _evaluateInstanceCreationExpression(node);
