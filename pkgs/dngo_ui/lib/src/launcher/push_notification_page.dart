@@ -92,7 +92,6 @@ class _PushNotificationSettingsPageState
   bool _requesting = false;
   String? _statusMessage;
   String? _goToken;
-  final List<String> _logs = [];
   StreamSubscription<String>? _tokenRefreshSub;
 
   bool get _isPermissionGranted =>
@@ -104,22 +103,7 @@ class _PushNotificationSettingsPageState
       _permissionStatus == PermissionStatus.restricted;
 
   void _log(String message) {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final ss = now.second.toString().padLeft(2, '0');
-    final line = '[$hh:$mm:$ss] $message';
     print('[PushNotification] $message');
-    if (mounted) {
-      setState(() {
-        _logs.insert(0, line);
-        if (_logs.length > 30) {
-          _logs.removeRange(30, _logs.length);
-        }
-      });
-    } else {
-      _logs.insert(0, line);
-    }
   }
 
   @override
@@ -509,7 +493,7 @@ class _PushNotificationSettingsPageState
                     _isPermissionDenied
                         ? 'Push Notification permission is denied. Toggle on to open device settings and enable notifications.'
                         : (_isPermissionGranted || _enabled
-                              ? 'Push notifications are enabled on this device. To turn them off, update your device notification settings.'
+                              ? 'Push notifications are enabled. To turn them off, update your device notification settings.'
                               : 'Toggle on above to request Push Notification permission for DartNative Go.'),
                     style: TextStyle(
                       fontSize: 13,
@@ -550,45 +534,6 @@ class _PushNotificationSettingsPageState
                 onPressed: null,
               ),
             ),
-            if (_logs.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Text(
-                  'LOGS',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                    color: theme.mutedForeground,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: theme.secondary,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var i = 0; i < _logs.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 6),
-                      Text(
-                        _logs[i],
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
           ],
         ),
       ),
