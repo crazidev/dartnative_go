@@ -230,6 +230,11 @@ class InterpretedFunction implements Callable {
   static final Object _kBoundThisUnresolved = Object();
   Object? _cachedBoundThis = _kBoundThisUnresolved;
 
+  /// The unbound shell this bound copy was made from, for registry-less
+  /// (detached) binds where there is no [FunctionCell] to share. Cell-backed
+  /// bound copies compare by cell instead (see [operator ==]).
+  InterpretedFunction? _boundSource;
+
   /// The executable payload currently backing this shell.
   FunctionCode get currentCode {
     final cell = _cell;
@@ -1715,6 +1720,13 @@ class InterpretedFunction implements Callable {
         ),
       );
 
+  /// Records the hot-reload generation that created this detached closure so
+  /// calls made by pre-reload code can be recognised after a reload.
+  void stampDetachedGeneration(int generation) {
+    final code = _detachedCode;
+    if (code != null) code.generation = generation;
+  }
+
   // Constructor for methods
   // [lenientBounds]: see [resolveTypeParameterBounds].
   InterpretedFunction.method(
@@ -1950,7 +1962,50 @@ class InterpretedFunction implements Callable {
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
     );
     boundFunction._cachedBoundThis = instance;
+    boundFunction._boundSource = this;
     return boundFunction;
+  }
+
+  /// Function equality, as Dart defines it for tear-offs: two bound method
+  /// tear-offs are equal iff they tear off the same declaration for the
+  /// identical receiver. Equality is NOT identity — the VM mints a fresh
+  /// tear-off object per evaluation, so `identical(obj.m, obj.m)` is false
+  /// while `obj.m == obj.m` is true (this is what lets a fresh tear-off
+  /// deduplicate in a guest `Set` and `remove` an earlier one).
+  ///
+  /// Everything else — canonical shells, closures, static/top-level
+  /// tear-offs (the shared shell itself) — keeps plain identity equality:
+  /// a second evaluation returns the very same shell object, so the
+  /// [identical] fast path above already answers true for those.
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! InterpretedFunction) return false;
+    if (_cell != null &&
+        other._cell != null &&
+        _boundClosure != null &&
+        other._boundClosure != null) {
+      return identical(_cell, other._cell) &&
+          identical(boundThis, other.boundThis);
+    }
+    final source = _boundSource;
+    if (source != null && other._boundSource != null) {
+      return identical(source, other._boundSource) &&
+          identical(boundThis, other.boundThis);
+    }
+    return false;
+  }
+
+  @override
+  int get hashCode {
+    if (_cell != null && _boundClosure != null) {
+      return Object.hash(identityHashCode(_cell), identityHashCode(boundThis));
+    }
+    final source = _boundSource;
+    if (source != null) {
+      return Object.hash(identityHashCode(source), identityHashCode(boundThis));
+    }
+    return identityHashCode(this);
   }
 
   /// Helper to setup environment, bind args, and run initializers.
@@ -1959,8 +2014,9 @@ class InterpretedFunction implements Callable {
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
     Map<String, Object?> namedArguments,
-    List<RuntimeType>? typeArguments,
-  ) {
+    List<RuntimeType>? typeArguments, {
+    bool skipParameterTypeChecks = false,
+  }) {
     final executionEnvironment = Environment(enclosing: _closure);
 
     // For static methods, add static members of the owner class to the execution environment.
@@ -2206,7 +2262,7 @@ class InterpretedFunction implements Callable {
         // the check. This is the one point every call shape funnels through, so
         // direct, dynamic, method, constructor and closure calls are all
         // covered by the single site.
-        if (argumentProvided) {
+        if (argumentProvided && !skipParameterTypeChecks) {
           valueToDefine = _checkArgumentType(
             executionEnvironment,
             actualParam,
@@ -3023,11 +3079,44 @@ class InterpretedFunction implements Callable {
       final compiled = AstFastCompiler.tryGetCompiledFunction(this);
       if (compiled != null &&
           positionalArguments.length == compiled.paramCount) {
-        final fastResult = compiled.tryInvokeExternal(
-          visitor,
-          this,
-          positionalArguments,
-        );
+        final registry = visitor.declarationRegistry;
+        final codeGeneration = currentCode.generation;
+        // Only stale pre-reload closures need to expose themselves as the
+        // active function while executing, so calls they make observe the old
+        // caller generation against reloaded callees.
+        final exposeStaleCaller =
+            registry != null &&
+            codeGeneration > 0 &&
+            codeGeneration < registry.generation;
+        Object? fastResult;
+        // Keep the call-stack depth honest across the fast path: nested
+        // calls observe a depth that grows per interpreted frame, exactly
+        // as on the slow path (the active-segment dispatch in `_callImpl`
+        // and error traces both rely on it).
+        visitor.callStack.enter(_name ?? '<anonymous>');
+        try {
+          if (exposeStaleCaller) {
+            final fastPreviousFunction = visitor.currentFunction;
+            visitor.currentFunction = this;
+            try {
+              fastResult = compiled.tryInvokeExternal(
+                visitor,
+                this,
+                positionalArguments,
+              );
+            } finally {
+              visitor.currentFunction = fastPreviousFunction;
+            }
+          } else {
+            fastResult = compiled.tryInvokeExternal(
+              visitor,
+              this,
+              positionalArguments,
+            );
+          }
+        } finally {
+          visitor.callStack.exit();
+        }
         if (!identical(fastResult, AstFastCompiler.kNotHandled)) {
           return fastResult;
         }
@@ -3059,6 +3148,24 @@ class InterpretedFunction implements Callable {
     // 0.260 runtime tracks its own `D4rtCallStack` for error snapshots, but a
     // guest trace also needs the member/module/current-node triple.
     final previousFunction = visitor.currentFunction;
+    // A resumed async segment executes the code generation that STARTED
+    // the frame, even though the function's cell may already publish a
+    // newer generation. Prefer the invocation generation captured in the
+    // async state for direct calls out of such a segment.
+    final asyncState = visitor.currentAsyncState;
+    // Depth-based directness: `callStack.enter` above already pushed this
+    // call's frame, so a call made directly by the segment's own code sits
+    // exactly one frame deeper than the segment frame recorded in the
+    // async state. Identity of `currentFunction` cannot be used — the
+    // fast-compiler path does not maintain it across nested calls.
+    final isActiveSegmentCall =
+        asyncState != null &&
+        asyncState.invocationGeneration > 0 &&
+        asyncState.segmentDepth >= 0 &&
+        callStack.depth == asyncState.segmentDepth + 1;
+    final callerGeneration = isActiveSegmentCall
+        ? asyncState.invocationGeneration
+        : previousFunction?.currentCode.generation ?? 0;
     visitor.pushCallFrame(this, initialNode: _body);
     try {
       visitor.currentFunction = this;
@@ -3067,6 +3174,8 @@ class InterpretedFunction implements Callable {
         positionalArguments,
         namedArguments,
         typeArguments,
+        callerGeneration: callerGeneration,
+        isActiveSegmentCall: isActiveSegmentCall,
       );
     } catch (error) {
       callStack.recordEscape(error);
@@ -3085,8 +3194,81 @@ class InterpretedFunction implements Callable {
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
     Map<String, Object?> namedArguments,
-    List<RuntimeType>? typeArguments,
-  ) {
+    List<RuntimeType>? typeArguments, {
+    int callerGeneration = 0,
+    bool isActiveSegmentCall = false,
+  }) {
+    // Hot reload, active-frame dispatch: a frame that was suspended at an
+    // `await` when the reload retired this function's cell (signature
+    // change or deletion) still dispatches through its stale shell in the
+    // VM. When the declaration was re-published with a new shape, the call
+    // runs the NEW body against the old call site's arguments (parameter
+    // type checks are skipped via [callerGeneration] below); when it was
+    // deleted outright, the pre-reload body still runs. Calls from frames
+    // started after the reload (including stale closures invoked fresh)
+    // keep the tombstone semantics: NoSuchMethodError.
+    final registry = visitor.declarationRegistry;
+    final cell = _cell;
+    if (cell != null &&
+        cell.isTombstoned &&
+        registry != null &&
+        isActiveSegmentCall &&
+        callerGeneration > 0 &&
+        callerGeneration < registry.generation) {
+      final successor = registry.cellFor(cell.key);
+      if (successor != null &&
+          !identical(successor, cell) &&
+          !successor.isTombstoned) {
+        return successor.shell._callImpl(
+          visitor,
+          positionalArguments,
+          namedArguments,
+          typeArguments,
+          callerGeneration: callerGeneration,
+        );
+      }
+      final preTombstoneCode = cell.preTombstoneCode;
+      if (preTombstoneCode != null) {
+        final tombstoneCode = cell.current;
+        final version = cell.version;
+        cell.restore(preTombstoneCode, version: version, tombstoned: false);
+        try {
+          return _callImpl(
+            visitor,
+            positionalArguments,
+            namedArguments,
+            typeArguments,
+            callerGeneration: callerGeneration,
+          );
+        } finally {
+          // `tombstone` re-captures the pre-reload payload from `_current`
+          // (which the restore above set to it) before swapping the stub
+          // back in.
+          cell.tombstone(tombstoneCode);
+        }
+      }
+    }
+    // Unbound generative-constructor tear-off (`C.new`, `Check<int>.new`):
+    // a direct `C()` call binds a fresh instance before invoking the
+    // constructor, but a tear-off value reaches _callImpl unbound and the
+    // initializer path would read `this` out of a closure that has none.
+    // Create + bind here, exactly as instance creation does; the bound
+    // call then runs initializers/body and returns the instance. The
+    // type arguments on a constructor tear-off are the CLASS's (Dart
+    // constructors declare no type parameters of their own), which is
+    // what createAndInitializeInstance expects.
+    if (isInitializer &&
+        !isFactory &&
+        boundThis == null &&
+        ownerType is InterpretedClass) {
+      final klass = ownerType as InterpretedClass;
+      final instance = klass.createAndInitializeInstance(
+        visitor,
+        typeArguments,
+      );
+      return bind(instance)
+          .call(visitor, positionalArguments, namedArguments, typeArguments);
+    }
     // Fast path: synchronous 0-parameter expression-body getter/method
     // (e.g. `double get _w => widget.width;`). Needs no per-call Environment
     // or parameter binding — runs directly in `_closure`.
@@ -3152,6 +3334,12 @@ class InterpretedFunction implements Callable {
         );
       }
 
+      // A call site compiled in an older hot-reload generation binds
+      // parameters against that old shape; the VM runs the new body without
+      // re-checking parameter types on stale calls, so the body's own
+      // operations fail instead of a binding TypeError.
+      final skipParameterTypeChecks =
+          callerGeneration > 0 && callerGeneration < currentCode.generation;
       final _ExecutionPreparationResult preparationResult;
       try {
         preparationResult = _prepareExecutionEnvironment(
@@ -3159,6 +3347,7 @@ class InterpretedFunction implements Callable {
           positionalArguments,
           namedArguments,
           typeArguments,
+          skipParameterTypeChecks: skipParameterTypeChecks,
         );
       } on _ArityMismatchError {
         final methodName = _name;
@@ -3246,6 +3435,7 @@ class InterpretedFunction implements Callable {
             completer: completer,
             nextStateIdentifier: initialStateIdentifier,
             function: this,
+            invocationGeneration: currentCode.generation,
           );
 
           // Handle cases where the function completes immediately
@@ -3556,6 +3746,7 @@ class InterpretedFunction implements Callable {
   ) {
     final callStack = visitor.callStack;
     callStack.enter(currentState.function._name ?? '<anonymous>');
+    currentState.segmentDepth = callStack.depth;
     try {
       return _runStateMachineSegment(visitor, currentState);
     } finally {
@@ -8154,6 +8345,7 @@ class InterpretedFunction implements Callable {
       completer: completer,
       nextStateIdentifier: first,
       function: this,
+      invocationGeneration: currentCode.generation,
     );
     visitor.currentAsyncState = state;
     try {
@@ -8174,14 +8366,74 @@ class InterpretedFunction implements Callable {
   ) {
     if (Logger.isDebug) {
       Logger.debug(
-        "[_startAsyncStateMachine] Scheduling state machine run for initial state: ${initialState.nextStateIdentifier?.runtimeType}",
+        "[_startAsyncStateMachine] Running state machine initial segment synchronously: ${initialState.nextStateIdentifier?.runtimeType}",
       );
     }
-    _scheduleStateMachineRun(visitor, initialState);
+    // Dart runs an async function's body synchronously until its first
+    // await (or completion). The state-machine segment likewise runs
+    // synchronously until it suspends or finishes, so invoking it here —
+    // rather than deferring to a microtask — preserves that observable
+    // ordering (side effects before the first await are visible to the
+    // caller immediately, as in the VM).
+    _runStateMachine(visitor, initialState).catchError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      if (!initialState.completer.isCompleted) {
+        Logger.error(
+          "[StateMachine] Uncaught async error in initial segment: $error\n$stackTrace",
+        );
+        initialState.completer.completeError(error, stackTrace);
+      }
+    });
   }
 
+  /// This function value spelled as the VM spells its type:
+  /// `(A) => bool`. When the declared return type is `dynamic` (an
+  /// unannotated closure — `(A a) => true`), the return type is inferred
+  /// from a literal expression body, as the VM's closure type does.
+  String get vmFunctionTypeName {
+    final rt = callableRuntimeType;
+    if (rt is FunctionRuntimeType) {
+      var ret = rt.returnType;
+      if (ret.name == 'dynamic') {
+        ret = _inferLiteralReturnType() ?? ret;
+      }
+      final parts = <String>[
+        ...rt.positionalParameterTypes.map(vmRuntimeTypeName),
+        if (rt.optionalPositionalParameterTypes.isNotEmpty)
+          '[${rt.optionalPositionalParameterTypes.map(vmRuntimeTypeName).join(', ')}]',
+        if (rt.namedParameterTypes.isNotEmpty)
+          '{${rt.namedParameterTypes.entries.map((e) => '${vmRuntimeTypeName(e.value)} ${e.key}').join(', ')}}',
+      ];
+      return '(${parts.join(', ')}) => ${vmRuntimeTypeName(ret)}';
+    }
+    return vmRuntimeTypeName(rt);
+  }
+
+  RuntimeType? _inferLiteralReturnType() {
+    final body = _body;
+    if (body is SExpressionFunctionBody) {
+      final e = body.expression;
+      if (e is SBooleanLiteral) return const NamedRuntimeType('bool');
+      if (e is SIntegerLiteral) return const NamedRuntimeType('int');
+      if (e is SDoubleLiteral) return const NamedRuntimeType('double');
+      if (e is SSimpleStringLiteral) return const NamedRuntimeType('String');
+      if (e is SNullLiteral) return const NamedRuntimeType('Null');
+    }
+    return null;
+  }
+
+  /// What a script sees from `someFunction.toString()` / interpolation:
+  /// the VM's `Closure: (A) => bool` spelling, not an internal debug form.
   @override
-  String toString() => '<fn ${_name ?? '<anonymous>'}>';
+  String toString() {
+    try {
+      return 'Closure: $vmFunctionTypeName';
+    } catch (_) {
+      return '<fn ${_name ?? '<anonymous>'}>';
+    }
+  }
 
   // Helper to recursively search for invocations with await in arguments
   static SAstNode? _findInvocationWithAwaitInArguments(SAstNode node) {
@@ -8404,6 +8656,7 @@ class InterpretedFunction implements Callable {
       completer: completer,
       nextStateIdentifier: initialStateIdentifier,
       function: this,
+      invocationGeneration: currentCode.generation,
       generatorStreamController: controller, // Enable generator mode
       generatorGate: gate,
     );

@@ -204,9 +204,4 @@ class CoreStdlib {
 /// `Type`, which the VM canonicalises. An interpreted class needs nothing
 /// here, because its name and an instance's `runtimeType` are already the same
 /// `InterpretedClass`.
-Object? _identityCarrier(Object? value) {
-  final behind = D4.interpretedBehind(value);
-  if (behind != null) return behind;
-  if (value is BridgedClass) return value.nativeType;
-  return value;
-}
+Object? _identityCarrier(Object? value) => d4rtIdentityCarrier(value);

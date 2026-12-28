@@ -1294,6 +1294,31 @@ bool writtenTypeArgumentIsSubtype(RuntimeType sub, RuntimeType sup) {
   return _runtimeTypeCompatible(sub, sup);
 }
 
+/// [type] spelled the way the Dart VM spells it in error messages:
+/// function types as `(A) => bool` (not `bool Function(A)`), applied types
+/// as `List<B>`, nullable types with a trailing `?`.
+String vmRuntimeTypeName(RuntimeType type) {
+  if (type is FunctionRuntimeType) {
+    final parts = <String>[
+      ...type.positionalParameterTypes.map(vmRuntimeTypeName),
+      if (type.optionalPositionalParameterTypes.isNotEmpty)
+        '[${type.optionalPositionalParameterTypes.map(vmRuntimeTypeName).join(', ')}]',
+      if (type.namedParameterTypes.isNotEmpty)
+        '{${type.namedParameterTypes.entries.map((e) => '${vmRuntimeTypeName(e.value)} ${e.key}').join(', ')}}',
+    ];
+    return '(${parts.join(', ')}) => ${vmRuntimeTypeName(type.returnType)}';
+  }
+  if (type is AppliedRuntimeType) {
+    return '${vmRuntimeTypeName(type.baseType)}<'
+        '${type.typeArguments.map(vmRuntimeTypeName).join(', ')}>';
+  }
+  if (type is NullableRuntimeType) return '${vmRuntimeTypeName(type.inner)}?';
+  if (type is FutureOrRuntimeType) {
+    return 'FutureOr<${vmRuntimeTypeName(type.inner)}>';
+  }
+  return type.name;
+}
+
 /// The `runtimeType` of a collection a script wrote type arguments for:
 /// the native class (`List`, `_Map`, `_Set`, ...) with the written
 /// arguments, `List<String>` / `_Map<String, int>` as Dart prints them. A

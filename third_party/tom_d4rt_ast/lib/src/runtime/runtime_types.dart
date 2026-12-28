@@ -1046,6 +1046,17 @@ class InterpretedClass implements Callable, RuntimeType {
     InterpreterVisitor visitor,
     List<RuntimeType>? typeArguments,
   ) {
+    // Hot reload: an older generation's class placeholder can be the
+    // object a suspended frame resolves `B()` through, while its
+    // ClassCell already publishes the new generation's class. Field
+    // initializers (including mixins applied by the new `with` clause)
+    // must come from the published class, not the stale placeholder —
+    // matching the VM, where a post-reload allocation is an instance of
+    // the reloaded class. Pre-reload instances keep their stored values.
+    final cell = classCell;
+    if (cell != null && cell.hasCurrent && !identical(cell.current, this)) {
+      return cell.current.createAndInitializeInstance(visitor, typeArguments);
+    }
     // Prevent direct instantiation of abstract classes
     if (isAbstract) {
       throw RuntimeD4rtException("Cannot instantiate abstract class '$name'.");
@@ -1827,6 +1838,15 @@ class InterpretedClass implements Callable, RuntimeType {
     if (other is NullableRuntimeType) {
       return isSubtypeOf(other.inner, value: value);
     }
+    // Hot reload may have replaced this declaration (and/or `other`'s) with a
+    // new class object under the same ClassCell. Subtype relations must walk
+    // the CURRENT inheritance graph, not the stale one captured at creation:
+    // `class B extends A` edited to `class B {}` makes a pre-reload B no
+    // longer a subtype of A.
+    final self = classCell?.current ?? this;
+    if (other is InterpretedClass) {
+      other = other.classCell?.current ?? other;
+    }
     // A concrete class satisfies a type parameter exactly when it satisfies the
     // parameter's bound; an unbounded `T` (implicitly `T extends Object?`)
     // accepts anything. Without this, a generic function whose type argument is
@@ -1835,18 +1855,19 @@ class InterpretedClass implements Callable, RuntimeType {
     // placeholder `T` ("A value of type 'MediaType' can't be returned ...").
     if (other is TypeParameter) {
       final bound = other.bound;
-      return bound == null || isSubtypeOf(bound, value: value);
+      return bound == null || self.isSubtypeOf(bound, value: value);
     }
     if (other is AppliedRuntimeType) {
       final base = other.baseType;
       if (base is InterpretedClass) {
+        final currentBase = base.classCell?.current ?? base;
         final selfArgs =
-            value is InterpretedInstance && value.klass.isSameClassAs(this)
+            value is InterpretedInstance && value.klass.isSameClassAs(self)
             ? value.typeArguments
             : null;
-        final resolvedArgs = isSameClassAs(base)
+        final resolvedArgs = self.isSameClassAs(currentBase)
             ? selfArgs
-            : resolveSuperTypeArgs(base, selfArgs);
+            : self.resolveSuperTypeArgs(currentBase, selfArgs);
         if (resolvedArgs != null &&
             resolvedArgs.length == other.typeArguments.length) {
           for (int i = 0; i < resolvedArgs.length; i++) {
@@ -1860,31 +1881,39 @@ class InterpretedClass implements Callable, RuntimeType {
           }
           return true;
         }
-        if (isSameClassAs(base)) {
+        if (self.isSameClassAs(currentBase)) {
           return true;
         }
       }
-      return isSubtypeOf(base, value: value);
+      return self.isSubtypeOf(base, value: value);
     }
     if (other is! InterpretedClass && other is! BridgedClass) return false;
     final visited = HashSet<InterpretedClass>.identity();
-    final pending = <InterpretedClass>[this];
+    final pending = <InterpretedClass>[self];
     while (pending.isNotEmpty) {
       final klass = pending.removeLast();
       if (!visited.add(klass)) continue;
+      // Resolve through the ClassCell before expanding successors: a
+      // superclass reached from a stale placeholder (e.g. `class B extends
+      // A` where B was deleted but A was reshaped to `A extends X extends
+      // C`) must contribute its CURRENT superclass chain, not the frozen
+      // edges of the generation that built the placeholder. This matches
+      // the VM's reshaped class hierarchy for live instances.
+      final current = klass.classCell?.current ?? klass;
+      if (!identical(current, klass)) visited.add(current);
       // Declaration identity, not instance identity: after a hot reload the
       // same declaration is (moduleUri, name), and a live instance's `klass`
       // resolves to the current version through its ClassCell (Phase 4).
       if (other is InterpretedClass
-          ? klass.isSameClassAs(other)
-          : identical(klass, other)) {
+          ? current.isSameClassAs(other)
+          : identical(current, other)) {
         return true;
       }
       if (other is BridgedClass) {
         for (final bridged in [
-          ?klass.bridgedSuperclass,
-          ...klass.bridgedMixins,
-          ...klass.bridgedInterfaces,
+          ?current.bridgedSuperclass,
+          ...current.bridgedMixins,
+          ...current.bridgedInterfaces,
         ]) {
           if (identical(bridged, other) || bridged.isSubtypeOf(other)) {
             return true;
@@ -1892,9 +1921,9 @@ class InterpretedClass implements Callable, RuntimeType {
         }
       }
       pending
-        ..addAll(klass.interfaces)
-        ..addAll(klass.mixins);
-      if (klass.superclass case final superclass?) pending.add(superclass);
+        ..addAll(current.interfaces)
+        ..addAll(current.mixins);
+      if (current.superclass case final superclass?) pending.add(superclass);
     }
     return false;
   }
@@ -2067,8 +2096,43 @@ class InterpretedInstance implements RuntimeValue {
 
   /// Structural identity check for `const` instance canonicalization.
   /// Flushes any fast slots into `_fields` before comparing.
-  bool isConstIdenticalTo(InterpretedInstance other) {
-    if (!identical(klass, other.klass)) return false;
+  /// Snapshot of the field names currently stored on this instance, after
+  /// flushing fast slots. Used to remember a canonical const instance's
+  /// creation-time shape across hot reloads.
+  Set<String> get fieldNamesSnapshot {
+    _flushSlotsIfNeeded();
+    return {...?_fieldsRaw?.keys};
+  }
+
+  /// Order-independent structural hash of this instance's stored fields for
+  /// O(1) const canonicalization bucketing.
+  int get constCanonicalHash {
+    _flushSlotsIfNeeded();
+    final map = _fieldsRaw;
+    if (map == null || map.isEmpty) return 0;
+    var h = map.length;
+    for (final e in map.entries) {
+      final v = e.value;
+      final vh = (v == null || v is num || v is bool || v is String)
+          ? v.hashCode
+          : identityHashCode(v);
+      h ^= Object.hash(e.key, vh);
+    }
+    return h;
+  }
+
+  bool isConstIdenticalTo(
+    InterpretedInstance other, {
+    Set<String>? onlyFields,
+  }) {
+    // Across a hot reload the same declaration is rebuilt as a fresh class
+    // object, so identity must be by declaration (module + name), not by
+    // object. This only ever pairs instances canonicalized by code of the
+    // same generation (see the per-generation const buckets), so the
+    // relaxed check cannot fuse instances of differently-shaped classes.
+    if (!identical(klass, other.klass) && !klass.isSameClassAs(other.klass)) {
+      return false;
+    }
     final myArgs = typeArguments;
     final otherArgs = other.typeArguments;
     if ((myArgs?.length ?? 0) != (otherArgs?.length ?? 0)) return false;
@@ -2083,9 +2147,14 @@ class InterpretedInstance implements RuntimeValue {
     other._flushSlotsIfNeeded();
     final myFields = _fieldsRaw;
     final otherFields = other._fieldsRaw;
-    if ((myFields?.length ?? 0) != (otherFields?.length ?? 0)) return false;
+    // Fields present only in [other] are ignored: after a hot reload adds a
+    // field to a const class, a `const` literal in pre-reload code creates
+    // an instance carrying the new field's initializer value, but must
+    // still canonicalize to the pre-reload instance (which lacks the slot).
+    // Every field this instance has must match exactly.
     if (myFields != null && otherFields != null) {
       for (final entry in myFields.entries) {
+        if (onlyFields != null && !onlyFields.contains(entry.key)) continue;
         if (!otherFields.containsKey(entry.key)) return false;
         if (!identical(entry.value, otherFields[entry.key])) return false;
       }
@@ -2173,6 +2242,34 @@ class InterpretedInstance implements RuntimeValue {
       return defaultToStringOver(native) ?? native.toString();
     }
     return _diagnosticString;
+  }
+
+  /// The VM's default `Object.toString()` spelling for this instance:
+  /// `Instance of 'B'` (generic arguments inside the quotes). This is what
+  /// a script's explicit `obj.toString()` / `super.toString()` answers when
+  /// no class in the hierarchy overrides it; the host-facing [_diagnosticString]
+  /// form above stays for internal diagnostics.
+  String get _vmDefaultString {
+    if (typeArguments != null && typeArguments!.isNotEmpty) {
+      final args = typeArguments!.map((t) => t.name).join(', ');
+      return "Instance of '${klass.name}<$args>'";
+    }
+    return "Instance of '${klass.name}'";
+  }
+
+  /// [_defaultString] with the VM spelling: a native Error/Map/Iterable
+  /// super-object that overrides `toString` still answers its own string;
+  /// one that merely inherits `Object`'s default answers this instance's
+  /// VM default, as `super.toString()` does in Dart.
+  String get _guestDefaultString {
+    final native = collectionShape(null);
+    if (native != null &&
+        (native is Error || native is Map || native is Iterable)) {
+      return _isObjectDefaultToString(native)
+          ? _vmDefaultString
+          : native.toString();
+    }
+    return _vmDefaultString;
   }
 
   // Store a native proxy that wraps this instance (e.g., _InterpretedTickerProviderState).
@@ -2606,8 +2703,9 @@ class InterpretedInstance implements RuntimeValue {
         return NativeFunction(
           // ghissues77: with a native shape (a collection base's receiver
           // proxy, a bridged map or iterable super-object) the shape's own
-          // string, as interpolation answers.
-          (v, positionalArgs, namedArgs, typeArgs) => _defaultString,
+          // string, as interpolation answers. A script call to `toString()`
+          // itself answers the VM default spelling (`Instance of 'B'`).
+          (v, positionalArgs, namedArgs, typeArgs) => _guestDefaultString,
           arity: 0,
           name: 'toString',
         );
@@ -2732,10 +2830,48 @@ class InterpretedInstance implements RuntimeValue {
   /// Validates that an existing field value still satisfies the field's
   /// declared type after a hot reload changed the field's type (e.g.
   /// `existing_field_changes_type_no_initializer`).
-  void _checkReloadedFieldType(InterpretedClass k, String name, Object? value) {
+  ///
+  /// When this instance was created under an older class object than the
+  /// one it now dispatches through (its class was republished by a reload
+  /// since creation), the full structural check runs — generic applied
+  /// types (`List<A>`), function typedefs, and subtype relations the
+  /// hierarchy change may have broken (`B` no longer extends `A`). An
+  /// instance still dispatching through its creation class version keeps
+  /// the narrower primitive check below, exactly as before.
+  void _checkReloadedFieldType(
+    InterpretedClass k,
+    String name,
+    Object? value, [
+    InterpreterVisitor? visitor,
+  ]) {
     final found = _findInstanceFieldDeclaration(k, name);
     if (found == null) return;
     final typeAnnotation = found.fieldDecl.fields?.type;
+    if (typeAnnotation != null &&
+        visitor != null &&
+        !identical(_classObject, k)) {
+      // Bind the current class's type parameters to this instance's written
+      // type arguments so a generic field's annotation (`List<T>`, a typedef
+      // over `T`, ...) is checked against the instantiated type rather than
+      // the raw declaration environment where `T` resolves to `dynamic`.
+      Environment fieldEnv = found.declClass.classDefinitionEnvironment;
+      final typeArgs = typeArguments;
+      final typeParams = k.typeParameterNames;
+      if (typeArgs != null && typeArgs.isNotEmpty) {
+        final bound = Environment(enclosing: fieldEnv);
+        for (var i = 0; i < typeParams.length && i < typeArgs.length; i++) {
+          bound.define(typeParams[i], typeArgs[i]);
+        }
+        fieldEnv = bound;
+      }
+      final message = visitor.typeMismatchForReloadedRead(
+        typeAnnotation,
+        value,
+        fieldEnv,
+      );
+      if (message != null) throw D4rtTypeError("$message of '$name'");
+      return;
+    }
     if (typeAnnotation is! SNamedType) return;
     final typeName = typeAnnotation.name?.name;
     if (typeName == null ||
@@ -2963,7 +3099,14 @@ class InterpretedInstance implements RuntimeValue {
     if (identical(_slotKlass, k)) {
       final slot = k.fastFieldSlotOf(name);
       if (slot != null) {
-        return _slotValues![slot];
+        final slotValue = _slotValues![slot];
+        // Slots were established under the current class version, but this
+        // instance may predate a reload that changed the field's declared
+        // type — the map path below re-validates, so the slot path must too.
+        if (!identical(_classObject, k)) {
+          _checkReloadedFieldType(k, name, slotValue, visitor);
+        }
+        return slotValue;
       }
     } else if (_slotKlass != null) {
       _flushStaleFastSlots(k);
@@ -2978,27 +3121,38 @@ class InterpretedInstance implements RuntimeValue {
           k.getters.containsKey(name) &&
           !k.declaresInstanceField(name);
       if (!overridden) {
-        if (fieldValue is LateVariable) {
+        // A field REMOVED by a hot reload (this instance predates the
+        // reload, and the current class hierarchy no longer declares the
+        // field) is gone: fall through to the miss path so the read throws
+        // NoSuchMethodError instead of resurrecting the stale slot
+        // (`change_instance_format2`). Instances still dispatching through
+        // their creation class keep their fields, as before.
+        final removedByReload =
+            !identical(_classObject, k) &&
+            _findInstanceFieldDeclaration(k, name) == null;
+        if (!removedByReload) {
+          if (fieldValue is LateVariable) {
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[Instance.get] Found late field '$name', accessing value...",
+              );
+            }
+            final val = fieldValue.value;
+            if (k.classCell != null && k.classCell!.version > 0) {
+              _checkReloadedFieldType(k, name, val, visitor);
+            }
+            return val;
+          }
+          if (k.classCell != null && k.classCell!.version > 0) {
+            _checkReloadedFieldType(k, name, fieldValue, visitor);
+          }
           if (Logger.isDebug) {
             Logger.debug(
-              "[Instance.get] Found late field '$name', accessing value...",
+              "[Instance.get] Found field '$name' with value: $fieldValue",
             );
           }
-          final val = fieldValue.value;
-          if (k.classCell != null && k.classCell!.version > 0) {
-            _checkReloadedFieldType(k, name, val);
-          }
-          return val;
+          return fieldValue;
         }
-        if (k.classCell != null && k.classCell!.version > 0) {
-          _checkReloadedFieldType(k, name, fieldValue);
-        }
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[Instance.get] Found field '$name' with value: $fieldValue",
-          );
-        }
-        return fieldValue;
       }
     } else if (visitor != null &&
         !(k.getters.isNotEmpty &&
@@ -3063,8 +3217,12 @@ class InterpretedInstance implements RuntimeValue {
 
       final method = currentClass.findInstanceMethod(name);
       if (method != null && !_forwardsToNoSuchMethod(method)) {
-        // Perf S2: cached tear-off — bind once, reuse on subsequent accesses.
-        return bindMethodCached(method); // Bound to the *original* 'this'
+        // Fresh tear-off per access, as the VM does: two evaluations of
+        // `obj.method` are `==` (same receiver + same declaration, see
+        // InterpretedFunction.==) but NOT identical. The cached binding
+        // (bindMethodCached) is kept only for immediate-call fast paths
+        // where the returned object's identity is unobservable.
+        return method.bind(this); // Bound to the *original* 'this'
       }
 
       // Bug-45 (narrowed): widget access on State<T> subclass instances
@@ -3235,8 +3393,8 @@ class InterpretedInstance implements RuntimeValue {
 
       final method = mixin.findInstanceMethod(name);
       if (method != null) {
-        // Perf S2: cached tear-off — see [_boundMethodCache].
-        return bindMethodCached(method);
+        // Fresh tear-off per access — see the findInstanceMethod site above.
+        return method.bind(this);
       }
     }
 
@@ -5166,6 +5324,87 @@ class InterpretedGenericType implements Type {
 
   @override
   int get hashCode => Object.hash(klass, toString());
+}
+
+/// The carrier [value] answers identity questions with, in guest terms:
+/// the object a script's `identical()` / `identityHashCode()` compares.
+///
+/// A native proxy and the interpreted instance behind it are one object to
+/// a script. A bare bridged CLASS NAME and the native `Type` it denotes are
+/// one object too (`String` evaluates to its BridgedClass, `'x'.runtimeType`
+/// is the native `Type`, and Dart answers that pair identical true).
+///
+/// An interpreted TYPE is likewise one object in Dart — the VM canonicalises
+/// Type values, so `identical(T, T)` holds and a type captured before a hot
+/// reload stays identical to the same type after it. The interpreter instead
+/// rebuilds the InterpretedClass (and every AppliedRuntimeType over it) per
+/// generation, so the objects themselves differ. Answer with a canonical
+/// token keyed by the declaration the type denotes, which is exactly the
+/// identity a script can observe: two carriers of the same type share a
+/// token, different types never do.
+Object? d4rtIdentityCarrier(Object? value) {
+  final behind = D4.interpretedBehind(value);
+  if (behind != null) return behind;
+  if (value is BridgedClass) return value.nativeType;
+  if (value is InterpretedClass ||
+      value is AppliedRuntimeType ||
+      value is InterpretedGenericType ||
+      value is WrittenCollectionType) {
+    return _typeIdentityToken(_typeIdentityKeyOfValue(value as Object));
+  }
+  return value;
+}
+
+/// Guest `identical(a, b)`, for embedders that compare script values from
+/// host code (a `package:expect` shim reimplementing `Expect.identical`
+/// must ask this, not host `identical`, or cross-generation Type values
+/// and proxy carriers compare unequal where Dart says identical).
+bool d4rtGuestIdentical(Object? a, Object? b) =>
+    identical(d4rtIdentityCarrier(a), d4rtIdentityCarrier(b));
+
+/// Guest `identityHashCode(value)`; see [d4rtGuestIdentical].
+int d4rtGuestIdentityHashCode(Object? value) =>
+    identityHashCode(d4rtIdentityCarrier(value));
+
+/// Canonical identity tokens for interpreted types, keyed by the structural
+/// key [_typeIdentityKeyOfValue] derives. Process-wide because identity is
+/// only ever compared between values of one script run; a token minted for
+/// one run answering for another run's identical spelling is harmless.
+final Map<String, Object> _typeIdentityTokens = {};
+
+Object _typeIdentityToken(String key) =>
+    _typeIdentityTokens.putIfAbsent(key, Object.new);
+
+String _typeIdentityKeyOfValue(Object value) {
+  if (value is InterpretedGenericType) {
+    return 'applied:${_typeIdentityKey(value.klass)}<'
+        '${value.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  if (value is WrittenCollectionType) {
+    return 'applied:bridged:${value.className}<'
+        '${value.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  return _typeIdentityKey(value as RuntimeType);
+}
+
+String _typeIdentityKey(RuntimeType type) {
+  if (type is InterpretedClass) {
+    return 'class:${type.declarationIdentity}';
+  }
+  if (type is AppliedRuntimeType) {
+    return 'applied:${_typeIdentityKey(type.baseType)}<'
+        '${type.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  if (type is BridgedClass) return 'bridged:${type.name}';
+  if (type is NullableRuntimeType) {
+    return 'nullable:${_typeIdentityKey(type.inner)}?';
+  }
+  if (type is FutureOrRuntimeType) {
+    return 'futureor:${_typeIdentityKey(type.inner)}';
+  }
+  // Function/record/named structural types: the name is their full
+  // structural spelling, so equal spellings are the same type.
+  return '${type.runtimeType}:${type.name}';
 }
 
 /// Native [Iterator] driving an interpreted `iterator` object through its

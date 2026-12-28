@@ -1,5 +1,27 @@
 import 'package:tom_d4rt_ast/runtime.dart';
 
+/// Generation stamp per AST node, recorded when a function body is
+/// published by [DeclarationRegistry.stabilizeFunction].
+///
+/// Hot-reload const canonicalization needs to tell code belonging to an
+/// older generation (a suspended frame resumed after reload) apart from
+/// code belonging to the current one: the older code's `const` literals
+/// still denote the pre-reload canonical instances, while the new code's
+/// denote instances of the reshaped class. AST nodes carry no generation
+/// field of their own, so the registry keeps this side table.
+final Expando<int> _astNodeGenerations = Expando<int>('d4rtAstNodeGeneration');
+
+class _AstGenerationTagger extends SAstVisitor<void> {
+  final int generation;
+  _AstGenerationTagger(this.generation);
+
+  @override
+  void visitNode(SAstNode node) {
+    _astNodeGenerations[node] = generation;
+    node.visitChildren(this);
+  }
+}
+
 /// Stable identity of a swappable declaration.
 ///
 /// [moduleUri] scopes the name (so `a/foo.dart#Bar#baz` and
@@ -254,7 +276,9 @@ SFormalParameterList? _sanitizeTombstoneParameters(
       SRegularFormalParameter(
         offset: 0,
         length: 0,
-        name: param.name ?? SSimpleIdentifier(offset: 0, length: 0, name: '_p$index'),
+        name:
+            param.name ??
+            SSimpleIdentifier(offset: 0, length: 0, name: '_p$index'),
         isNamed: param.isNamed,
         isRequired: param.isRequired,
       ),
@@ -310,6 +334,16 @@ class FunctionCell {
   Environment? _home;
   bool _tombstoned = false;
 
+  /// The last real payload before this cell was tombstoned.
+  ///
+  /// A frame that was active (suspended at an `await`) when the reload
+  /// retired this cell still calls through it in the VM and executes the
+  /// pre-reload code, so the retired payload is retained for that one
+  /// dispatch path. Fresh calls observe only the tombstone.
+  FunctionCode? _preTombstoneCode;
+
+  FunctionCode? get preTombstoneCode => _preTombstoneCode;
+
   /// The canonical unbound shell for this cell. Bound copies are transient and
   /// are not registered here.
   late InterpretedFunction shell;
@@ -362,18 +396,21 @@ class FunctionCell {
     _home = home;
     this.version = version;
     _tombstoned = tombstoned;
+    if (!tombstoned) _preTombstoneCode = null;
   }
 
   /// Replaces the payload with a tombstoned stub that throws
   /// [NoSuchMethodError] when invoked, without bumping [version] (a retired
   /// cell keeps its last published version).
   void tombstone(FunctionCode tombstoneCode) {
+    if (!_tombstoned) _preTombstoneCode = _current;
     _current = tombstoneCode;
     _tombstoned = true;
   }
 
   void publish(FunctionCode next, {Environment? home, int? generation}) {
     _tombstoned = false;
+    _preTombstoneCode = null;
     if (generation != null) next.generation = generation;
     if (!identical(next, _current)) {
       _current = next;
@@ -429,6 +466,26 @@ class VariableCell {
   String? _tombstoneMessage;
   bool _initializing = false;
 
+  /// Read-time declared-type check installed when a hot reload adopts a new
+  /// declared type over a value stored by an earlier generation
+  /// (`existing_static_field_changes_type*`): the stored value is kept (VM
+  /// rule), but reading it through the new declaration must throw when it
+  /// provably no longer inhabits the type. Null / not enforced in the
+  /// generation that created the cell — writes were checked (or not) then,
+  /// and a read check would only duplicate that with worse information.
+  Object? Function(Object? value)? _readTypeCheck;
+  bool _enforceReadTypeCheck = false;
+
+  Object? Function(Object? value)? get readTypeCheck => _readTypeCheck;
+
+  bool get enforceReadTypeCheck => _enforceReadTypeCheck;
+
+  /// Installs [check] as the enforced read-time declared-type check.
+  void installReadTypeCheck(Object? Function(Object? value) check) {
+    _readTypeCheck = check;
+    _enforceReadTypeCheck = true;
+  }
+
   /// Generation that last wrote [_value]. Diagnostics only.
   int generation = 0;
 
@@ -482,6 +539,9 @@ class VariableCell {
     String? initializerKey,
     bool tombstoned = false,
     String? tombstoneMessage,
+    bool restoreTypeCheck = false,
+    Object? Function(Object? value)? readTypeCheck,
+    bool enforceReadTypeCheck = false,
   }) {
     _value = value;
     _initialized = initialized;
@@ -490,6 +550,16 @@ class VariableCell {
     if (initializerKey != null) _initializerKey = initializerKey;
     _tombstoned = tombstoned;
     _tombstoneMessage = tombstoneMessage;
+    if (restoreTypeCheck) {
+      _readTypeCheck = readTypeCheck;
+      _enforceReadTypeCheck = enforceReadTypeCheck;
+    }
+  }
+
+  Object? _checkedValue(Object? value) {
+    final check = _readTypeCheck;
+    if (!_enforceReadTypeCheck || check == null) return value;
+    return check(value);
   }
 
   bool get hasInitializer => _initializer != null || _initializerNode != null;
@@ -519,7 +589,7 @@ class VariableCell {
         } finally {
           _initializing = false;
         }
-        return _value;
+        return _checkedValue(_value);
       }
       if (isLate) {
         throw LateInitializationError(
@@ -528,7 +598,7 @@ class VariableCell {
         );
       }
     }
-    return _value;
+    return _checkedValue(_value);
   }
 
   /// Writes [next]. Throws on a second write to a `final` cell, matching Dart.
@@ -1084,7 +1154,8 @@ class DeclarationRegistry {
               hasConstCtor = true;
             } else if (member is SFieldDeclaration && !member.isStatic) {
               for (final variable
-                  in member.fields?.variables ?? const <SVariableDeclaration>[]) {
+                  in member.fields?.variables ??
+                      const <SVariableDeclaration>[]) {
                 final fieldName = variable.name?.name;
                 if (fieldName != null && fieldName.isNotEmpty) {
                   instanceFields.add(fieldName);
@@ -1126,7 +1197,8 @@ class DeclarationRegistry {
           for (final member in decl.body.members) {
             if (member is SFieldDeclaration && !member.isStatic) {
               for (final variable
-                  in member.fields?.variables ?? const <SVariableDeclaration>[]) {
+                  in member.fields?.variables ??
+                      const <SVariableDeclaration>[]) {
                 final fieldName = variable.name?.name;
                 if (fieldName != null && fieldName.isNotEmpty) {
                   instanceFields.add(fieldName);
@@ -1229,7 +1301,9 @@ class DeclarationRegistry {
       }
       if (previous.hasConstConstructor &&
           previous.hasConstInstances &&
-          !previous.instanceFieldNames.every(next.instanceFieldNames.contains)) {
+          !previous.instanceFieldNames.every(
+            next.instanceFieldNames.contains,
+          )) {
         throw RuntimeD4rtException(
           "Const class cannot remove fields: "
           "Library:'${next.moduleUri}' Class: ${next.name}",
@@ -1397,14 +1471,12 @@ class DeclarationRegistry {
     });
     if (previous != null && !previous.every(memberKeys.contains)) {
       final removedOrChanged = previous.difference(memberKeys);
-      final classCell = _classCells[DeclarationKey(moduleUri, className, 'class')];
+      final classCell =
+          _classCells[DeclarationKey(moduleUri, className, 'class')];
       for (final entry in removedOrChanged) {
         final parsed = _parseShapeEntry(moduleUri, className, entry);
         if (parsed == null) continue;
-        _retireAndTombstoneFunctionCell(
-          parsed.key,
-          isStatic: parsed.isStatic,
-        );
+        _retireAndTombstoneFunctionCell(parsed.key, isStatic: parsed.isStatic);
         if (classCell != null && !parsed.isStatic) {
           final bucket = switch (parsed.key.kind) {
             'method' => '@methods',
@@ -1613,9 +1685,7 @@ class DeclarationRegistry {
           _classVariableKeys.putIfAbsent(classKey, () => {}).add(key);
         });
         if (kind == 'variable' || kind == 'static') {
-          cell.tombstone(
-            _tombstoneMessage(key, isStatic: kind == 'static'),
-          );
+          cell.tombstone(_tombstoneMessage(key, isStatic: kind == 'static'));
         }
       }
     }
@@ -1632,6 +1702,12 @@ class DeclarationRegistry {
     InterpretedFunction fresh, {
     Environment? home,
   }) {
+    if (_journalOpen) {
+      // Stamp every node of the freshly published body with the current
+      // generation so const canonicalization can later tell which bundle
+      // generation an executing `const` literal belongs to.
+      fresh.body.accept<void>(_AstGenerationTagger(generation));
+    }
     if (_journalOpen) {
       if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
       _publishedFunctionsInGen.add(key);
@@ -1714,11 +1790,7 @@ class DeclarationRegistry {
         tombstoned: previousTombstoned,
       );
     });
-    existing.publish(
-      fresh.currentCode,
-      home: home,
-      generation: generation,
-    );
+    existing.publish(fresh.currentCode, home: home, generation: generation);
     hits++;
     swaps++;
     return existing.shell;
@@ -1726,6 +1798,11 @@ class DeclarationRegistry {
 
   /// Live cell for [key], or null. Diagnostics / tests only.
   FunctionCell? cellFor(DeclarationKey key) => _cells[key];
+
+  /// The bundle generation that published [node]'s enclosing function
+  /// body, or 0 when the node was never stamped (registry-less embedders,
+  /// nodes outside any stabilized function body).
+  int astNodeGeneration(SAstNode node) => _astNodeGenerations[node] ?? 0;
 
   final Map<DeclarationKey, VariableCell> _variableCells = {};
   final Map<DeclarationKey, ClassCell> _classCells = {};
@@ -1789,10 +1866,7 @@ class DeclarationRegistry {
 
   /// Returns the stable class cell for [key], creating it with [initial] the
   /// first time the declaration is seen.
-  ClassCell classCellFor(
-    DeclarationKey key,
-    InterpretedClass initial,
-  ) {
+  ClassCell classCellFor(DeclarationKey key, InterpretedClass initial) {
     if (_journalOpen) {
       if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
       _publishedClassesInGen.add('${key.moduleUri}#${key.qualifiedName}');
@@ -1858,8 +1932,9 @@ class DeclarationRegistry {
   void adoptLateInitializer(
     DeclarationKey key,
     Object? Function() initializer,
-    SAstNode? initializerNode,
-  ) {
+    SAstNode? initializerNode, {
+    Object? Function(Object? value)? readTypeCheck,
+  }) {
     if (_journalOpen) {
       if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
       _publishedVariablesInGen.add(key);
@@ -1873,6 +1948,8 @@ class DeclarationRegistry {
     final previousInitialized = cell.isInitialized;
     final previousTombstoned = cell.isTombstoned;
     final previousTombstoneMsg = cell.tombstoneMessage;
+    final previousReadTypeCheck = cell.readTypeCheck;
+    final previousEnforceReadTypeCheck = cell.enforceReadTypeCheck;
     journalUndo(() {
       cell.restore(
         value: previousValue,
@@ -1882,8 +1959,12 @@ class DeclarationRegistry {
         initializerKey: previousKey,
         tombstoned: previousTombstoned,
         tombstoneMessage: previousTombstoneMsg,
+        restoreTypeCheck: true,
+        readTypeCheck: previousReadTypeCheck,
+        enforceReadTypeCheck: previousEnforceReadTypeCheck,
       );
     });
+    if (readTypeCheck != null) cell.installReadTypeCheck(readTypeCheck);
     cell.adoptInitializer(initializer, initializerNode);
   }
 
@@ -1935,8 +2016,9 @@ class DeclarationRegistry {
   bool adoptVariableInitializer(
     DeclarationKey key,
     Object? Function() initializer,
-    SAstNode? initializerNode,
-  ) {
+    SAstNode? initializerNode, {
+    Object? Function(Object? value)? readTypeCheck,
+  }) {
     if (_journalOpen) {
       if (key.moduleUri.isNotEmpty) _redeclaredModules.add(key.moduleUri);
       _publishedVariablesInGen.add(key);
@@ -1950,6 +2032,8 @@ class DeclarationRegistry {
     final previousInitialized = cell.isInitialized;
     final previousTombstoned = cell.isTombstoned;
     final previousTombstoneMsg = cell.tombstoneMessage;
+    final previousReadTypeCheck = cell.readTypeCheck;
+    final previousEnforceReadTypeCheck = cell.enforceReadTypeCheck;
     journalUndo(() {
       cell.restore(
         value: previousValue,
@@ -1959,8 +2043,12 @@ class DeclarationRegistry {
         initializerKey: previousKey,
         tombstoned: previousTombstoned,
         tombstoneMessage: previousTombstoneMsg,
+        restoreTypeCheck: true,
+        readTypeCheck: previousReadTypeCheck,
+        enforceReadTypeCheck: previousEnforceReadTypeCheck,
       );
     });
+    if (readTypeCheck != null) cell.installReadTypeCheck(readTypeCheck);
     final kept = cell.adoptInitializer(initializer, initializerNode);
     if (!kept) swaps++;
     return kept;
@@ -1999,9 +2087,7 @@ class DeclarationRegistry {
         }
       });
       if (key.kind == 'variable' || key.kind == 'static') {
-        cell.tombstone(
-          _tombstoneMessage(key, isStatic: key.kind == 'static'),
-        );
+        cell.tombstone(_tombstoneMessage(key, isStatic: key.kind == 'static'));
       }
     }
   }
