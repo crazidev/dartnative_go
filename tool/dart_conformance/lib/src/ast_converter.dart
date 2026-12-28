@@ -81,6 +81,58 @@ class ConformanceAstConverter extends AstConverter {
     if (node is analyzer.FunctionTypeAlias) {
       return _convertFunctionTypeAlias(node);
     }
+    if (node is analyzer.CastPattern) {
+      // Upstream casts the cast-pattern type to SNamedType, which rejects
+      // record types (`_ as (int,)`) and function types (`_ as int Function()`).
+      return SCastPattern(
+        offset: node.offset,
+        length: node.length,
+        pattern: convert(node.pattern) as SDartPattern,
+        type: convert(node.type) as STypeAnnotation,
+      );
+    }
+    if (node is analyzer.ForElement && node.awaitKeyword != null) {
+      // Upstream drops the `await` keyword on collection-literal for elements
+      // (it only propagates it for ForStatement), so `[await for (x in s) x]`
+      // was treated as a synchronous for-in over a Stream.
+      final converted = super.convert(node);
+      if (converted is SForElement) {
+        final parts = converted.forLoopParts;
+        SForLoopParts? awaitParts = parts;
+        if (parts is SForEachPartsWithDeclaration) {
+          awaitParts = SForEachPartsWithDeclaration(
+            offset: parts.offset,
+            length: parts.length,
+            loopVariable: parts.loopVariable,
+            iterable: parts.iterable,
+            isAwait: true,
+          );
+        } else if (parts is SForEachPartsWithIdentifier) {
+          awaitParts = SForEachPartsWithIdentifier(
+            offset: parts.offset,
+            length: parts.length,
+            identifier: parts.identifier,
+            iterable: parts.iterable,
+            isAwait: true,
+          );
+        } else if (parts is SForEachPartsWithPattern) {
+          awaitParts = SForEachPartsWithPattern(
+            offset: parts.offset,
+            length: parts.length,
+            pattern: parts.pattern,
+            iterable: parts.iterable,
+            isAwait: true,
+            isFinal: parts.isFinal,
+          );
+        }
+        return SForElement(
+          offset: converted.offset,
+          length: converted.length,
+          forLoopParts: awaitParts,
+          body: converted.body,
+        );
+      }
+    }
     if (node is analyzer.PrimaryConstructorBody) {
       return null;
     }
