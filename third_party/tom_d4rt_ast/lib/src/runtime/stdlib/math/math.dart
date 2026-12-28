@@ -104,6 +104,16 @@ class MathMath {
         name: 'pow',
       ),
     );
+    final numOrderingSignature = FunctionRuntimeType(
+      returnType: TypeParameter('T', bound: const NamedRuntimeType('num')),
+      positionalParameterTypes: [
+        TypeParameter('T', bound: const NamedRuntimeType('num')),
+        TypeParameter('T', bound: const NamedRuntimeType('num')),
+      ],
+      typeParameterNames: const ['T'],
+      typeParameterBounds: const [NamedRuntimeType('num')],
+      typeParameterCount: 1,
+    );
     environment.define(
       'max',
       NativeFunction(
@@ -111,6 +121,7 @@ class MathMath {
             max(arguments[0] as num, arguments[1] as num),
         arity: 2,
         name: 'max',
+        signature: numOrderingSignature,
       ),
     );
     environment.define(
@@ -120,6 +131,7 @@ class MathMath {
             min(arguments[0] as num, arguments[1] as num),
         arity: 2,
         name: 'min',
+        signature: numOrderingSignature,
       ),
     );
   }

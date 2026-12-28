@@ -983,6 +983,16 @@ bool _valueMatchesRuntimeType(
       }
     }
   }
+  if (targetType is AppliedRuntimeType ||
+      targetType is NullableRuntimeType ||
+      targetType is FunctionRuntimeType ||
+      targetType is RecordRuntimeType ||
+      targetType is FutureOrRuntimeType) {
+    final valueType =
+        visitor.environment.appliedRuntimeTypeOf(value) ??
+        visitor.environment.getRuntimeType(value);
+    return valueType != null && isDartSubtype(valueType, targetType);
+  }
   final valueType = visitor.environment.getRuntimeType(value);
   return valueType?.isSubtypeOf(targetType, value: value) ?? false;
 }

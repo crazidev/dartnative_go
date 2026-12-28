@@ -2410,7 +2410,7 @@ class D4rtRunner {
       Object? functionCallable;
       if (executionEnvironment.findDefiningEnvironment(name) != null) {
         functionCallable = executionEnvironment.get(name);
-      } else if (moduleContext != null && entryLibraryUri != null) {
+      } else if (entryLibraryUri != null) {
         for (final directive in compilationUnit.directives) {
           if (directive is! SExportDirective) continue;
           final uriLiteral = directive.uri;

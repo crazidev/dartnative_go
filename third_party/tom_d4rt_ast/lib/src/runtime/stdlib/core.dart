@@ -34,6 +34,7 @@ import 'package:tom_d4rt_ast/src/runtime/stdlib/core/uri_data.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/core/stack_trace.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/core/regexp.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/core/function.dart';
+import 'package:tom_d4rt_ast/src/runtime/stdlib/core/record.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/core/weak_reference.dart';
 
 export 'package:tom_d4rt_ast/src/runtime/environment.dart';
@@ -61,6 +62,7 @@ export 'package:tom_d4rt_ast/src/runtime/stdlib/core/uri_data.dart';
 export 'package:tom_d4rt_ast/src/runtime/stdlib/core/stack_trace.dart';
 export 'package:tom_d4rt_ast/src/runtime/stdlib/core/regexp.dart';
 export 'package:tom_d4rt_ast/src/runtime/stdlib/core/function.dart';
+export 'package:tom_d4rt_ast/src/runtime/stdlib/core/record.dart';
 export 'package:tom_d4rt_ast/src/runtime/stdlib/core/exceptions.dart';
 
 class CoreStdlib {
@@ -93,6 +95,7 @@ class CoreStdlib {
     environment.defineBridge(RegExpCore.definition);
     environment.defineBridge(RegExpMatchCore.definition);
     environment.defineBridge(FunctionCore.definition);
+    environment.defineBridge(RecordCore.definition);
     environment.defineBridge(FormatExceptionCore.definition);
     environment.defineBridge(ExceptionCore.definition);
     environment.defineBridge(ObjectCore.definition);
