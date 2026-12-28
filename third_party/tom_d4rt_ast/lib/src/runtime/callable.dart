@@ -478,10 +478,16 @@ class InterpretedFunction implements Callable {
           }
 
           // Use dynamic resolution to look up the bound type in the environment
+          final boundNode = typeParam.bound!;
           bound = _resolveTypeAnnotationDynamic(
-            typeParam.bound!,
+            boundNode,
             boundEnv,
           );
+          if (boundNode is SNamedType &&
+              boundNode.isNullable &&
+              bound is! NullableRuntimeType) {
+            bound = NullableRuntimeType(bound);
+          }
 
           if (Logger.isDebug) {
             Logger.debug(
@@ -2540,6 +2546,21 @@ class InterpretedFunction implements Callable {
     // If the type argument is the same as the bound, it satisfies the constraint
     if (typeArg == bound || typeArg.name == bound.name) {
       return true;
+    }
+
+    if (typeArg.name == 'Never') {
+      return true;
+    }
+
+    if (typeArg is NullableRuntimeType) {
+      if (bound is NullableRuntimeType) {
+        return _checkTypeSatisfiesBound(typeArg.inner, bound.inner);
+      }
+      return bound.name == 'dynamic' || bound.name == 'void';
+    }
+    if (bound is NullableRuntimeType) {
+      if (typeArg.name == 'Null') return true;
+      return _checkTypeSatisfiesBound(typeArg, bound.inner);
     }
 
     // Special handling for common native types

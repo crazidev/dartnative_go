@@ -894,6 +894,17 @@ class InterpretedClass implements Callable, RuntimeType {
       return true;
     }
 
+    if (typeArg is NullableRuntimeType) {
+      if (bound is NullableRuntimeType) {
+        return _checkTypeSatisfiesBound(typeArg.inner, bound.inner);
+      }
+      return bound.name == 'dynamic' || bound.name == 'void';
+    }
+    if (bound is NullableRuntimeType) {
+      if (typeArg.name == 'Null') return true;
+      return _checkTypeSatisfiesBound(typeArg, bound.inner);
+    }
+
     // Special handling for common native types
     if (bound.name == 'num') {
       // Check if typeArg is a numeric type
@@ -1008,7 +1019,15 @@ class InterpretedClass implements Callable, RuntimeType {
     for (int i = 0; i < effective.length; i++) {
       final typeArg = effective[i];
       final paramName = typeParameterNames[i];
-      final bound = typeParameterBounds[paramName];
+      var bound = typeParameterBounds[paramName];
+      if (bound is TypeParameter) {
+        final siblingIdx = typeParameterNames.indexOf(bound.name);
+        if (siblingIdx >= 0 && siblingIdx < effective.length) {
+          bound = effective[siblingIdx];
+        } else {
+          continue;
+        }
+      }
       if (bound != null) {
         bool satisfiesBound = _checkTypeSatisfiesBound(typeArg, bound);
         if (!satisfiesBound) {
@@ -5016,6 +5035,17 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
       return method.bind(this);
     }
 
+    final rep = representationValue;
+    if (rep is InterpretedExtensionTypeInstance) {
+      return rep.get(propertyName, visitor);
+    }
+    if (rep is InterpretedInstance &&
+        (rep.klass.declaresInstanceField(propertyName) ||
+            rep.klass.findInstanceGetter(propertyName) != null ||
+            rep.klass.findInstanceMethod(propertyName) != null)) {
+      return rep.get(propertyName, visitor: visitor);
+    }
+
     throw RuntimeD4rtException.resolutionFailure(
       "Extension type '${extensionType.name}' has no property '$propertyName'",
     );
@@ -5053,6 +5083,24 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
     final setter = extensionType.setters[name];
     if (setter != null && visitor != null) {
       setter.bind(this).call(visitor, [value], {});
+      return;
+    }
+    final rep = representationValue;
+    if (rep is InterpretedExtensionTypeInstance) {
+      rep.set(name, value, visitor);
+      return;
+    }
+    if (rep is InterpretedInstance &&
+        (rep.klass.findInstanceSetter(name) != null ||
+            rep.klass.declaresInstanceField(name))) {
+      if (visitor != null) {
+        final instanceSetter = rep.klass.findInstanceSetter(name);
+        if (instanceSetter != null) {
+          instanceSetter.bind(rep).call(visitor, [value], {});
+          return;
+        }
+      }
+      rep.set(name, value, visitor);
       return;
     }
     throw RuntimeD4rtException.resolutionFailure(
@@ -5160,6 +5208,9 @@ class _SinglePassIterable extends Iterable<Object?> {
 /// [InterpretedIteratorFacade]. Returns null when the value is not iterable,
 /// letting each call site raise its own established error.
 Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
+  while (value is InterpretedExtensionTypeInstance) {
+    value = value.representationValue;
+  }
   final native = value is BridgedInstance ? value.nativeObject : value;
   if (native is Iterable) return native.cast<Object?>();
   if (value is InterpretedInstance) {

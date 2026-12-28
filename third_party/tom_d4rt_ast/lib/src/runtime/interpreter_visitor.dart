@@ -2817,6 +2817,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       } on ReturnException catch (e) {
         // If get() executes a getter that throws ReturnException
         return e.value;
+      } on RuntimeD4rtException {
+        final ext = environment.findExtensionMember(
+          extensionInstance,
+          memberName,
+        );
+        if (ext is ExtensionMemberCallable) {
+          if (ext.isGetter) {
+            return ext.call(this, [extensionInstance], {});
+          }
+          return BoundExtensionCallable(extensionInstance, ext);
+        }
+        rethrow;
       }
     } else if (prefixValue is BridgedEnum) {
       if (Logger.isDebug) {
@@ -7767,7 +7779,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // DFUB4: property access on an extension-type instance (e.g. chained
       // `Value(5).double().val`). get() resolves the representation field,
       // calls a getter, or returns a bound method.
-      return target.get(propertyName, this);
+      try {
+        return target.get(propertyName, this);
+      } on RuntimeD4rtException {
+        final ext = environment.findExtensionMember(target, propertyName);
+        if (ext is ExtensionMemberCallable) {
+          if (ext.isGetter) {
+            return ext.call(this, [target], {});
+          }
+          return BoundExtensionCallable(target, ext);
+        }
+        rethrow;
+      }
     } else if (target is InterpretedEnumValue) {
       try {
         // Get should execute the getter or return the field/bound method

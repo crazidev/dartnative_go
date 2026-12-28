@@ -2304,6 +2304,11 @@ class D4rtRunner {
         }
       }
       _visitor!.runDeferredStaticInitializers();
+      // Cluster EXTTYPE: Register extension type declarations before functions
+      // so top-level function signatures and bodies can resolve them.
+      visitLibraryDeclarations(
+        (declaration) => declaration is SExtensionTypeDeclaration,
+      );
       visitLibraryDeclarations(
         (declaration) => declaration is SFunctionDeclaration,
       );
@@ -2320,12 +2325,6 @@ class D4rtRunner {
       visitLibraryDeclarations(
         (declaration) => declaration is SExtensionDeclaration,
       );
-      // Cluster EXTTYPE: Extension type declarations (Dart 3.3+). Without
-      // this pass the wrapper class is never registered and `main()`
-      // cannot resolve the constructor.
-      visitLibraryDeclarations(
-        (declaration) => declaration is SExtensionTypeDeclaration,
-      );
       visitLibraryDeclarations(
         (declaration) => declaration is STopLevelVariableDeclaration,
       );
@@ -2341,7 +2340,33 @@ class D4rtRunner {
       }
 
       Logger.debug("[_executeInEnvironment] Looking for $name function");
-      final functionCallable = executionEnvironment.get(name);
+      Object? functionCallable;
+      if (executionEnvironment.findDefiningEnvironment(name) != null) {
+        functionCallable = executionEnvironment.get(name);
+      } else if (moduleContext != null && entryLibraryUri != null) {
+        for (final directive in compilationUnit.directives) {
+          if (directive is! SExportDirective) continue;
+          final uriLiteral = directive.uri;
+          if (uriLiteral is! SSimpleStringLiteral) continue;
+          final exportUri = Uri.parse(uriLiteral.value);
+          final resolvedUri = exportUri.hasScheme
+              ? exportUri
+              : entryLibraryUri.resolveUri(exportUri);
+          try {
+            final loaded = moduleContext.loadModule(resolvedUri);
+            if (loaded.exportedEnvironment.findDefiningEnvironment(name) !=
+                null) {
+              functionCallable = loaded.exportedEnvironment.get(name);
+              break;
+            }
+          } catch (_) {
+            // Fall through to standard undefined-variable error below.
+          }
+        }
+        functionCallable ??= executionEnvironment.get(name);
+      } else {
+        functionCallable = executionEnvironment.get(name);
+      }
       if (functionCallable is Callable) {
         List<Object?> interpreterArgs = positionalArgs ?? [];
         final Map<String, Object?> interpreterNamedArgs = namedArgs ?? {};
