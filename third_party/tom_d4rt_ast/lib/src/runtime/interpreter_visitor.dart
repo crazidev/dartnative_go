@@ -11681,6 +11681,116 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return key;
   }
 
+  /// `await for` inside a collection literal: `[await for (x in stream) x]`.
+  ///
+  /// The stream is drained asynchronously on the first pass, and its items are
+  /// cached against the [SForElement] node in
+  /// [AsyncExecutionState.resolvedAwaitResults] so the statement replay that
+  /// follows resumption can process them synchronously.
+  AsyncSuspensionRequest? _processAwaitForCollectionElement(
+    SForElement element,
+    SForEachParts loopParts,
+    Object collection, {
+    required bool isMap,
+  }) {
+    final state = currentAsyncState;
+    if (state == null) {
+      throw RuntimeD4rtException(
+        "'await for' can only be used inside an async function",
+      );
+    }
+
+    final Iterable<Object?> items;
+    final cachedItems = state.resolvedAwaitResults[element];
+    if (cachedItems is Iterable) {
+      items = cachedItems.cast<Object?>();
+    } else {
+      final SAstNode? iterableExpression = switch (loopParts) {
+        SForEachPartsWithDeclaration() => loopParts.iterable,
+        SForEachPartsWithIdentifier() => loopParts.iterable,
+        SForEachPartsWithPattern() => loopParts.iterable,
+        _ => null,
+      };
+      final streamResult = iterableExpression!.accept<Object?>(this);
+      if (streamResult is AsyncSuspensionRequest) return streamResult;
+
+      Object? streamValue;
+      if (toBridgedInstance(streamResult).$2) {
+        final bridgedInstance = toBridgedInstance(streamResult).$1!;
+        if (bridgedInstance.nativeObject is Stream) {
+          streamValue = bridgedInstance.nativeObject;
+        } else {
+          throw RuntimeD4rtException(
+            'Value used in await for-in loop must be a Stream, but got BridgedInstance containing ${bridgedInstance.nativeObject.runtimeType}',
+          );
+        }
+      } else if (streamResult is Stream) {
+        streamValue = streamResult;
+      } else {
+        throw RuntimeD4rtException(
+          'Value used in await for-in loop must be a Stream, but got ${streamResult?.runtimeType}',
+        );
+      }
+
+      return AsyncSuspensionRequest(
+        (streamValue as Stream).cast<Object?>().toList(),
+        state,
+        awaitNode: element,
+      );
+    }
+
+    final previousEnvironment = environment;
+    try {
+      if (loopParts is SForEachPartsWithPattern) {
+        for (final item in items) {
+          final iterationEnv = Environment(enclosing: previousEnvironment);
+          environment = iterationEnv;
+          _matchAndBind(
+            loopParts.pattern!,
+            item,
+            iterationEnv,
+            irrefutable: true,
+          );
+          final suspended = _processCollectionElement(
+            element.body!,
+            collection,
+            isMap: isMap,
+          );
+          if (suspended != null) return suspended;
+        }
+      } else {
+        final SAstNode? loopVariableNode =
+            loopParts is SForEachPartsWithDeclaration
+            ? loopParts.loopVariable
+            : (loopParts as SForEachPartsWithIdentifier).identifier;
+        final loopEnvironment = Environment(enclosing: previousEnvironment);
+        environment = loopEnvironment;
+        for (final item in items) {
+          if (loopVariableNode is SDeclaredIdentifier) {
+            environment = Environment(enclosing: loopEnvironment)
+              ..define(loopVariableNode.identifier!.name, item);
+          } else if (loopVariableNode is SSimpleIdentifier) {
+            environment = loopEnvironment;
+            loopEnvironment.assign(loopVariableNode.name, item);
+          } else {
+            throw StateD4rtException(
+              'Unexpected for-in loop variable type: ${loopVariableNode.runtimeType}',
+            );
+          }
+          final suspended = _processCollectionElement(
+            element.body!,
+            collection,
+            isMap: isMap,
+          );
+          if (suspended != null) return suspended;
+        }
+      }
+    } finally {
+      environment = previousEnvironment;
+    }
+    return null;
+  }
+
   AsyncSuspensionRequest? _processCollectionElement(
     SAstNode element,
     Object collection, {
@@ -11854,6 +11964,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return null;
       }
       final loopParts = element.forLoopParts;
+      final isAwaitFor = switch (loopParts) {
+        SForEachPartsWithDeclaration() => loopParts.isAwait,
+        SForEachPartsWithIdentifier() => loopParts.isAwait,
+        SForEachPartsWithPattern() => loopParts.isAwait,
+        _ => false,
+      };
+      if (isAwaitFor) {
+        return _processAwaitForCollectionElement(
+          element,
+          loopParts as SForEachParts,
+          collection,
+          isMap: isMap,
+        );
+      }
       if (loopParts is SForEachPartsWithDeclaration ||
           loopParts is SForEachPartsWithIdentifier) {
         final iterableExpression = loopParts is SForEachPartsWithDeclaration
@@ -20057,6 +20181,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     collect(pattern);
     return names.toList();
+  }
+
+  /// Bind an irrefutable pattern (for example a `for`-in loop pattern) into
+  /// [environment]. Exposed for the async state machine in callable.dart, which
+  /// drives `await for (var (x) in stream)` itself.
+  void bindIrrefutablePattern(
+    SDartPattern pattern,
+    Object? value,
+    Environment environment,
+  ) {
+    _matchAndBind(pattern, value, environment, irrefutable: true);
   }
 
   void _matchAndBind(
