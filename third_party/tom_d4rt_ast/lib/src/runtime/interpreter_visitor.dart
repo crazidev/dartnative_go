@@ -5500,9 +5500,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             return rhsValue;
           }
 
+          _noteOperatorReceiver(target, lhs.prefix, lhs);
           final extensionSetter = environment.findExtensionMember(
             target,
             propertyName,
+            setter: true,
           );
           if (extensionSetter is ExtensionMemberCallable &&
               extensionSetter.isSetter) {
@@ -5551,7 +5553,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           return rhsValue; // Simple Assignment returns RHS value
         } else {
           // Compound assignment: target.property op= rhsValue
-          final currentValue = target.get(propertyName, visitor: this);
+          Object? currentValue;
+          var viaExtension = false;
+          try {
+            currentValue = target.get(propertyName, visitor: this);
+          } on UndefinedMemberD4rtException catch (e) {
+            if (e.memberName != propertyName) rethrow;
+            _noteOperatorReceiver(target, lhs.prefix, lhs);
+            final extensionGetter = environment.findExtensionMember(
+              target,
+              propertyName,
+            );
+            if (extensionGetter is ExtensionMemberCallable &&
+                extensionGetter.isGetter) {
+              currentValue = extensionGetter.call(this, [target], const {});
+              viaExtension = true;
+            } else {
+              rethrow;
+            }
+          }
           Object? newValue = computeCompoundValue(
             currentValue,
             rhsValue,
@@ -5561,14 +5581,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             target.klass,
             propertyName,
           );
+          ExtensionMemberCallable? extensionSetter;
+          if (setter == null) {
+            _noteOperatorReceiver(target, lhs.prefix, lhs);
+            final found = environment.findExtensionMember(
+              target,
+              propertyName,
+              setter: true,
+            );
+            if (found is ExtensionMemberCallable) extensionSetter = found;
+          }
           if (setter != null) {
             setter.bind(target).call(this, [newValue], {});
-          } else if (target.klass.hasNonTrivialNoSuchMethod &&
+          } else if (extensionSetter != null) {
+            _noteOperatorReceiver(target, lhs.prefix, lhs);
+            extensionSetter.call(this, [target, newValue], const {});
+          } else if (!viaExtension &&
+              target.klass.hasNonTrivialNoSuchMethod &&
               !target.klass.getInstanceFieldNames().contains(propertyName) &&
               !target.klass.bridgedProvides(propertyName, this)) {
             target.invokeNoSuchMethod(
               this,
               Invocation.setter(Symbol('$propertyName='), newValue),
+            );
+          } else if (viaExtension) {
+            throw D4rtNoSuchMethodError(
+              "Class '${target.klass.name}' has no instance setter '$propertyName='.",
             );
           } else {
             target.set(propertyName, newValue, this);
@@ -5834,7 +5872,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
             }
           }
-          // No setter adapter found and no script-defined fallback.
+          // No setter adapter found and no script-defined fallback: an
+          // extension setter may still apply (`extension on Object?`).
+          final viaExtension = _tryExtensionPropertyAssign(
+            target,
+            propertyName,
+            operatorType,
+            rhsValue,
+            lhs.prefix,
+            lhs,
+          );
+          if (viaExtension.$1) return viaExtension.$2;
           throw RuntimeD4rtException(
             "Cannot assign to property '$propertyName' on bridged instance of '${bridgedInstance.bridgedClass.name}': No setter adapter found.",
           );
@@ -5918,11 +5966,90 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // null — index and value are not evaluated. (Mirrors the read path
         // in visitIndexExpression.)
         if (targetValue == null && lhs.isNullAware) return null;
+        if (targetValue is ExtensionOverrideValue &&
+            targetValue.receiver == null &&
+            lhs.isNullAware) {
+          return null;
+        }
         final rawIndexValue = lhs.index!.accept<Object?>(this);
         // Unwrap BridgedEnumValue for Map key operations
         final indexValue = rawIndexValue is BridgedEnumValue
             ? rawIndexValue.nativeValue
             : rawIndexValue;
+
+        // ghissues53: `E(x)[i] op= v` - the extension's own `[]`/`[]=`.
+        if (targetValue is ExtensionOverrideValue) {
+          final writeMember = targetValue.extension.findMember('[]=');
+          if (writeMember is! ExtensionMemberCallable) {
+            throw RuntimeD4rtException(
+              "The extension '${targetValue.extensionName}' does not declare an index-set operator '[]='.",
+            );
+          }
+          if (operatorType == '=') {
+            _callOverrideMember(targetValue, writeMember, [
+              indexValue,
+              rhsValue,
+            ]);
+            return rhsValue;
+          }
+          final readMember = targetValue.extension.findMember('[]');
+          if (readMember is! ExtensionMemberCallable) {
+            throw RuntimeD4rtException(
+              "The extension '${targetValue.extensionName}' does not declare an index operator '[]'.",
+            );
+          }
+          final current = _callOverrideMember(targetValue, readMember, [
+            indexValue,
+          ]);
+          final newValue = computeCompoundValue(
+            current,
+            rhsValue,
+            operatorType,
+          );
+          _callOverrideMember(targetValue, writeMember, [indexValue, newValue]);
+          return newValue;
+        }
+
+        // ghissues70: the LHS fact names the extension for `[]=`.
+        if (_extensionFactOf(lhs) != null) {
+          _noteOperatorReceiver(targetValue, lhs.target, lhs);
+          final writeMember = environment.findExtensionMember(
+            targetValue,
+            '[]=',
+          );
+          if (writeMember is ExtensionMemberCallable &&
+              writeMember.isOperator) {
+            if (operatorType == '=') {
+              writeMember.call(this, [targetValue, indexValue, rhsValue], const {});
+              return rhsValue;
+            }
+            final readMember = environment.findExtensionMember(
+              targetValue,
+              '[]',
+            );
+            if (readMember is ExtensionMemberCallable &&
+                readMember.isOperator) {
+              _noteOperatorReceiver(targetValue, lhs.target, lhs);
+              final current = readMember.call(
+                this,
+                [targetValue, indexValue],
+                const {},
+              );
+              final newValue = computeCompoundValue(
+                current,
+                rhsValue,
+                operatorType,
+              );
+              _noteOperatorReceiver(targetValue, lhs.target, lhs);
+              writeMember.call(
+                this,
+                [targetValue, indexValue, newValue],
+                const {},
+              );
+              return newValue;
+            }
+          }
+        }
 
         // Determine the value to actually assign
         Object? finalValueToAssign;
@@ -5957,6 +6084,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             } else {
               // No class operator found, try extensions
               try {
+                _noteOperatorReceiver(targetValue, lhs.target, lhs);
                 final extensionGetter = environment.findExtensionMember(
                   targetValue,
                   '[]',
@@ -6047,6 +6175,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
           } else {
             try {
+              _noteOperatorReceiver(targetValue, lhs.target, lhs);
               final extensionGetter = environment.findExtensionMember(
                 targetValue,
                 '[]',
@@ -6124,6 +6253,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // No class operator found, try extensions
             const operatorName = '[]=';
             try {
+              _noteOperatorReceiver(targetValue, lhs.target, lhs);
               final extensionSetter = environment.findExtensionMember(
                 targetValue,
                 operatorName,
@@ -6248,6 +6378,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         } else {
           const operatorName = '[]=';
           try {
+            _noteOperatorReceiver(targetValue, lhs.target, lhs);
             final extensionSetter = environment.findExtensionMember(
               targetValue,
               operatorName,
