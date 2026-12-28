@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T17:24:39.147547Z",
+  "updatedAt": "2026-12-28T16:08:38.170196Z",
   "packages": {
     "pub.dev/characters": {
       "name": "characters",
@@ -35,13 +35,13 @@
           "kind": "example",
           "file": "example/example.dart",
           "status": "fail",
-          "durationMs": 3822,
+          "durationMs": 1386,
           "errorCategory": "parser_gap",
           "error": "FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart:\n  This requires the 'primary-constructors' language feature to be enabled. (offset 1536)\n  This requires the 'primary-constructors' language feature to be enabled. (offset 4216)",
-          "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:745:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:567:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:576:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:450:5)\n<asynchronous suspension>\n#6      main (file:///home/antigravity/crazidev/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
+          "stack": "#0      AstBundler._parseSourceCode (package:tom_ast_generator/src/bundler/ast_bundler.dart:768:7)\n#1      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:580:31)\n<asynchronous suspension>\n#2      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:589:11)\n<asynchronous suspension>\n#3      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:589:11)\n<asynchronous suspension>\n#4      AstBundler._resolveImports (package:tom_ast_generator/src/bundler/ast_bundler.dart:589:11)\n<asynchronous suspension>\n#5      AstBundler.createFromFile (package:tom_ast_generator/src/bundler/ast_bundler.dart:462:5)\n<asynchronous suspension>\n#6      main (file:///home/runner/work/dartnative_go/dartnative_go/tool/pkg_compat/bin/run_entry.dart:33:20)"
         }
       ],
-      "checkedAt": "2026-12-22T17:21:37.864858Z"
+      "checkedAt": "2026-12-28T16:08:35.933287Z"
     },
     "pub.dev/cron": {
       "name": "cron",

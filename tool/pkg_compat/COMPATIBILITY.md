@@ -7,7 +7,7 @@ Auto-updated by the `Package Compatibility Check` workflow (`tool/pkg_compat/bin
 | Package | Registry | Version | Status | Entries | Error Category | Summary | Checked (UTC) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [characters](https://pub.dev/packages/characters) | `pub.dev` | `1.4.1` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
-| [code_builder](https://pub.dev/packages/code_builder) | `pub.dev` | `4.13.0` | FAIL | `0/1` | `parser_gap` | 0/1 passed; parser_gap: FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart: | `2026-12-22` |
+| [code_builder](https://pub.dev/packages/code_builder) | `pub.dev` | `4.13.0` | FAIL | `0/1` | `parser_gap` | 0/1 passed; parser_gap: FormatException: Parse errors in package:analyzer/src/dart/analysis/experiments.dart: | `2026-12-28` |
 | [cron](https://pub.dev/packages/cron) | `pub.dev` | `0.6.3` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
 | [decimal](https://pub.dev/packages/decimal) | `pub.dev` | `3.2.7` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
 | [email_validator](https://pub.dev/packages/email_validator) | `pub.dev` | `3.0.0` | PASS | `1/1` | `-` | All 1/1 example run(s) passed | `2026-12-22` |
