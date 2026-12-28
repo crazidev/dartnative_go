@@ -2526,6 +2526,10 @@ class Environment {
         final slot = _slotIndex![name];
         if (slot != null) _slots![slot] = value;
       }
+      final snapshotOwner = staticFieldSnapshotOwner;
+      if (snapshotOwner != null && holdsStaticFieldSnapshot(name)) {
+        snapshotOwner.setStaticField(name, value);
+      }
       return value;
     }
 
