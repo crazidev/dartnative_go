@@ -396,20 +396,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return null;
   }
 
-  InterpretedFunction? _findConcreteSuperMethod(
-    InterpretedClass? startClass,
-    String name,
-  ) {
-    InterpretedClass? current = startClass;
-    while (current != null) {
-      current = current.classCell?.current ?? current;
-      final method = _findConcreteLocalOrMixinMethod(current, name);
-      if (method != null) return method;
-      current = current.superclass;
-    }
-    return null;
-  }
-
   List<InterpretedClass> _superLookupChain(BoundSuper boundSuper) {
     if (boundSuper is _LexicalBoundSuper) {
       return boundSuper.superLookupChain;
@@ -2290,7 +2276,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return thisInstance.get(name, this);
       }
       throw RuntimeD4rtException(
-        "Undefined variable: $name (this exists as native type ${thisInstance?.runtimeType}",
+        "Undefined variable: $name (this exists as native type ${thisInstance.runtimeType}",
       );
     } on RuntimeD4rtException catch (thisErr) {
       // Plan H: rethrow LateInitializationError directly (without wrapping
@@ -2307,73 +2293,64 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           thisErr.memberName == name) {
         if (Logger.isDebug) {
           Logger.debug(
-            "[SSimpleIdentifier] Direct access failed for '$name' via implicit 'this'. Trying extension lookup on ${thisInstance?.runtimeType}.",
+            "[SSimpleIdentifier] Direct access failed for '$name' via implicit 'this'. Trying extension lookup on ${thisInstance.runtimeType}.",
           );
         }
-        if (thisInstance != null) {
-          // Check that 'this' exists before searching
-          try {
-            final extensionMember = environment.findExtensionMember(
-              thisInstance,
-              name,
-            );
+        // Check that 'this' exists before searching
+        try {
+          final extensionMember = environment.findExtensionMember(
+            thisInstance,
+            name,
+          );
 
-            if (extensionMember is ExtensionMemberCallable) {
-              if (extensionMember.isGetter) {
-                if (Logger.isDebug) {
-                  Logger.debug(
-                    "[SSimpleIdentifier] Found extension getter '$name' via implicit 'this'. Calling...",
-                  );
-                }
-                // Extension getters are called with the instance as the only positional argument
-                final extensionPositionalArgs = [thisInstance];
-                try {
-                  return extensionMember.call(
-                    this,
-                    extensionPositionalArgs,
-                    {},
-                  );
-                } on ReturnException catch (e) {
-                  return e.value;
-                } catch (e) {
-                  throw RuntimeD4rtException(
-                    "Error executing extension getter '$name' via implicit 'this': $e",
-                  );
-                }
-              } else if (!extensionMember.isOperator &&
-                  !extensionMember.isSetter) {
-                // Return the extension method itself (not bound)
-                if (Logger.isDebug) {
-                  Logger.debug(
-                    "[SSimpleIdentifier] Found extension method '$name' via implicit 'this'. Returning callable.",
-                  );
-                }
-                // Return a bound instance instead of the raw method.
-                return BoundExtensionCallable(thisInstance, extensionMember);
+          if (extensionMember is ExtensionMemberCallable) {
+            if (extensionMember.isGetter) {
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[SSimpleIdentifier] Found extension getter '$name' via implicit 'this'. Calling...",
+                );
               }
-              // Operators/setters are generally not accessible directly via a simple identifier
+              // Extension getters are called with the instance as the only positional argument
+              final extensionPositionalArgs = [thisInstance];
+              try {
+                return extensionMember.call(
+                  this,
+                  extensionPositionalArgs,
+                  {},
+                );
+              } on ReturnException catch (e) {
+                return e.value;
+              } catch (e) {
+                throw RuntimeD4rtException(
+                  "Error executing extension getter '$name' via implicit 'this': $e",
+                );
+              }
+            } else if (!extensionMember.isOperator && !extensionMember.isSetter) {
+              // Return the extension method itself (not bound)
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[SSimpleIdentifier] Found extension method '$name' via implicit 'this'. Returning callable.",
+                );
+              }
+              // Return a bound instance instead of the raw method.
+              return BoundExtensionCallable(thisInstance, extensionMember);
             }
-            // No suitable extension member found, fall through to final error
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[SSimpleIdentifier] No suitable extension member found for '$name' via implicit 'this'.",
-              );
-            }
-          } on RuntimeD4rtException catch (findError) {
-            // Error during extension lookup itself
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[SSimpleIdentifier] Error during extension lookup for '$name' via implicit 'this': ${findError.message}",
-              );
-            }
-            // Fall through to final error
+            // Operators/setters are generally not accessible directly via a simple identifier
           }
-        } else {
+          // No suitable extension member found, fall through to final error
           if (Logger.isDebug) {
             Logger.debug(
-              "[SSimpleIdentifier] Cannot search extension for '$name' because implicit 'this' is null.",
+              "[SSimpleIdentifier] No suitable extension member found for '$name' via implicit 'this'.",
             );
           }
+        } on RuntimeD4rtException catch (findError) {
+          // Error during extension lookup itself
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[SSimpleIdentifier] Error during extension lookup for '$name' via implicit 'this': ${findError.message}",
+            );
+          }
+          // Fall through to final error
         }
       }
       // Relaunch the error if the member was not merely absent, or if
@@ -9964,6 +9941,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               // Sync initializer: Use the computed value (applying declared-type
               // coercions like `double` widening and empty `{}` -> Set).
               initValue = ResolvedBinding.fieldValue(node.type, result);
+              initValue = checkAssignmentType(
+                node.type,
+                initValue,
+                name: variableName,
+              );
               if (node.type != null &&
                   initValue is InterpretedFunction &&
                   initValue.typeParameterNames.isNotEmpty) {
@@ -10897,7 +10879,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     Object? targetValue,
     SPropertyAccess node,
   ) {
-    final propertyName = node.propertyName!.name;
     final isNullAware = node.operator == '?.' || node.operator == '?..';
 
     if (targetValue == null && isNullAware) {
@@ -14490,7 +14471,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // Sibling access inside an initializer must see the authoritative storage,
     // so the eval env shares the cells rather than copying values.
     klass.staticCells.forEach((name, cell) {
-      if (cell is VariableCell) staticFieldEvalEnv.defineCell(name, cell);
+      staticFieldEvalEnv.defineCell(name, cell);
     });
     // Unqualified names in a static initializer also resolve against the
     // class's own static methods and getters (Dart class scope). Member
@@ -15810,6 +15791,35 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  /// Strict applied-type check when the value's own type arguments are known
+  /// (recorded written collection arguments, bridged constructor arguments, or
+  /// homogeneous element inference). Returns null when they are not
+  /// determinable, so the caller keeps its permissive fallback.
+  bool? _strictAppliedTypeCheck(
+    Object? expressionValue,
+    RuntimeType base,
+    List<SAstNode> typeArgNodes,
+  ) {
+    final valueType = environment.appliedRuntimeTypeOf(expressionValue);
+    if (valueType == null) return null;
+    final resolvedArgs = <RuntimeType>[];
+    for (final node in typeArgNodes) {
+      try {
+        resolvedArgs.add(
+          _resolveTypeAnnotationWithEnvironment(
+            node,
+            environment,
+            preserveTypeArguments: true,
+          ),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+    final target = AppliedRuntimeType(base, resolvedArgs);
+    return valueType.isSubtypeOf(target, value: expressionValue);
+  }
+
   /// Check if a List matches the expected generic type argument
   bool _checkGenericListType(List list, SAstNode elementTypeNode) {
     // If list is empty, we can't verify element types
@@ -16813,11 +16823,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // No type arguments specified, just check if it's a List
             result = true;
           } else {
-            // Check generic type arguments
-            result = _checkGenericListType(
-              shapeValue,
-              typeNode.typeArguments!.arguments[0],
-            );
+            final typeArgs = typeNode.typeArguments!.arguments;
+            final base = environment.getRuntimeType(shapeValue);
+            final strict = base == null
+                ? null
+                : _strictAppliedTypeCheck(
+                    expressionValue,
+                    base,
+                    [typeArgs[0]],
+                  );
+            // Prefer recorded/inferred arguments, falling back to element
+            // inspection when the collection carries no determinable type.
+            result =
+                strict ??
+                _checkGenericListType(shapeValue, typeArgs[0]);
           }
           break;
         case 'Map':
@@ -16831,11 +16850,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // Check generic type arguments
             final typeArgs = typeNode.typeArguments!.arguments;
             if (typeArgs.length >= 2) {
-              result = _checkGenericMapType(
-                shapeValue,
-                typeArgs[0],
-                typeArgs[1],
-              );
+              final base = environment.getRuntimeType(shapeValue);
+              final strict = base == null
+                  ? null
+                  : _strictAppliedTypeCheck(
+                      expressionValue,
+                      base,
+                      [typeArgs[0], typeArgs[1]],
+                    );
+              result =
+                  strict ??
+                  _checkGenericMapType(shapeValue, typeArgs[0], typeArgs[1]);
             } else {
               result = true; // Partial generic, just accept
             }
@@ -16864,7 +16889,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           try {
             final targetType = environment.get(typeName);
 
+            var handledApplied = false;
             if (targetType is BridgedClass) {
+              final typeArgNodes = typeNode.typeArguments?.arguments;
+              if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+                final strict = _strictAppliedTypeCheck(
+                  expressionValue,
+                  targetType,
+                  typeArgNodes,
+                );
+                if (strict != null) {
+                  result = strict;
+                  handledApplied = true;
+                }
+              }
+            }
+
+            if (!handledApplied && targetType is BridgedClass) {
               // Resolve `is BridgedX` for any operand shape:
               //   • BridgedInstance     — try the registered supertype walk,
               //                            fall through to the native `is`
@@ -17052,10 +17093,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   targetType.name == 'Never') {
                 result = false;
               } else {
-                final valueType = environment.getRuntimeType(expressionValue);
+                final valueType =
+                    environment.appliedRuntimeTypeOf(expressionValue) ??
+                    environment.getRuntimeType(expressionValue);
                 result =
                     valueType != null &&
-                    valueType.isSubtypeOf(targetType, value: expressionValue);
+                    isDartSubtype(valueType, targetType);
               }
             } else if (targetType is Callable) {
               // SCC64: a callable is never a type, so this is a diagnosis
@@ -17554,6 +17597,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // Need a representation for dynamic. Using a placeholder for now.
           // Ideally, have a predefined DynamicRuntimeType() instance.
           return const NamedRuntimeType('dynamic');
+        }
+        if (typeName == 'Record') {
+          return _wrapNullableType(
+            typeNode,
+            BridgedClass(nativeType: Record, name: 'Record'),
+          );
+        }
+        if (typeName == 'Function') {
+          return _wrapNullableType(
+            typeNode,
+            BridgedClass(nativeType: Function, name: 'Function'),
+          );
         }
         throw RuntimeD4rtException("Type '$typeName' not found.");
       }
@@ -19018,7 +19073,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final labelName = (label is SLabel)
             ? label.name.name
             : (label as SAstNode).toString();
-        if (labelName != null) labelToIndex[labelName] = i;
+        labelToIndex[labelName] = i;
       }
     }
 

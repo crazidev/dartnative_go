@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:tom_d4rt_ast/runtime.dart';
 
-import 'call_stack.dart';
 import 'declaration_registry.dart';
 import 'environment.dart';
 import 'runtime_types.dart';
@@ -589,6 +588,18 @@ class InterpretedFunction implements Callable {
       // bind a same-named local class, or fail and leave the binding
       // unchecked.
       final prefix = typeNode.importPrefix?.name;
+      if (prefix == null && typeName == 'Record') {
+        return _wrapNullableType(
+          typeNode,
+          BridgedClass(nativeType: Record, name: 'Record'),
+        );
+      }
+      if (prefix == null && typeName == 'Function') {
+        return _wrapNullableType(
+          typeNode,
+          BridgedClass(nativeType: Function, name: 'Function'),
+        );
+      }
       final resolved = env.get(prefix == null ? typeName : '$prefix.$typeName');
       if (resolved is FunctionTypedefType) {
         final typeArgNodes = typeNode.typeArguments?.arguments;
@@ -2072,7 +2083,7 @@ class InterpretedFunction implements Callable {
       }
       if (ownerEnum.staticCells.isNotEmpty) {
         ownerEnum.staticCells.forEach((name, cell) {
-          if (cell is VariableCell) executionEnvironment.defineCell(name, cell);
+          executionEnvironment.defineCell(name, cell);
         });
       }
       if (ownerEnum.staticFields.isNotEmpty) {
@@ -2111,9 +2122,7 @@ class InterpretedFunction implements Callable {
       }
       if (ownerClass.staticCells.isNotEmpty) {
         ownerClass.staticCells.forEach((fieldName, cell) {
-          if (cell is VariableCell) {
-            executionEnvironment.defineCell(fieldName, cell);
-          }
+          executionEnvironment.defineCell(fieldName, cell);
         });
       }
       if (ownerClass.staticFields.isNotEmpty) {

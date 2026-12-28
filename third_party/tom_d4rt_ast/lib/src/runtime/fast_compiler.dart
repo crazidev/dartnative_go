@@ -1355,6 +1355,10 @@ class AstFastCompiler {
     if (node is SVariableDeclarationStatement) {
       final list = node.variables;
       if (list == null || list.isLate || list.isConst) return null;
+      // A declared local type is checked on initialization by the interpreter
+      // (`checkAssignmentType`); the fast path stores the initializer
+      // unchecked, so let the interpreter handle typed declarations.
+      if (list.type != null) return null;
       if (list.type is SNamedType &&
           (list.type as SNamedType).typeArguments?.arguments.isNotEmpty ==
               true &&

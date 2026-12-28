@@ -18,6 +18,10 @@ abstract class AppliedSubtypeSupport {
     AppliedRuntimeType other,
     List<RuntimeType> selfArgs,
   );
+
+  /// The type arguments a raw use of this class stands for
+  /// (instantiate-to-bounds for an interpreted generic class).
+  List<RuntimeType> get defaultAppliedTypeArguments;
 }
 
 /// True for the names that denote a TOP TYPE — one every value inhabits.
@@ -1142,11 +1146,12 @@ bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
     return isDartSubtype(sub, sup.inner);
   }
   // A nullable type is only a subtype of a top type (or another nullable
-  // handled above). `FutureOr<T?>` is handled in the FutureOr branches below.
+  // handled above). It is a subtype of `FutureOr<T>` only when that union
+  // itself includes null.
   if (sub is NullableRuntimeType) {
     if (sup is FutureOrRuntimeType) {
-      return isDartSubtype(sub, sup.inner) ||
-          isDartSubtype(sub.inner, sup.inner);
+      return _typeIncludesNull(sup) &&
+          isDartSubtype(sub.inner, sup);
     }
     return false;
   }
@@ -1177,11 +1182,16 @@ bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
     return false;
   }
   if (sub is FutureOrRuntimeType) {
-    if (isDartSubtype(sub.inner, sup)) return true;
-    if (sub.inner is AppliedRuntimeType) {
-      return isDartSubtype(sub.inner, sup);
+    if (sup is FutureOrRuntimeType) {
+      return isDartSubtype(sub.inner, sup.inner);
     }
-    return false;
+    // `FutureOr<T>` is the union `T | Future<T>`; every member must satisfy
+    // the target. It is NOT a subtype merely because `T` is.
+    return isDartSubtype(sub.inner, sup) &&
+        isDartSubtype(
+          AppliedRuntimeType(canonicalFutureType, [sub.inner]),
+          sup,
+        );
   }
   if (sub is TypeParameter) {
     final bound = sub.bound;
@@ -1217,6 +1227,16 @@ bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
     return isDartSubtype(sub.baseType, sup);
   }
   if (sup is AppliedRuntimeType) {
+    // A raw interpreted class is a subtype of an applied nominal target only
+    // when the arguments it passes to that supertype satisfy the target's
+    // arguments (`class B extends A<K>` is not an `A<String>`).
+    if (sub is AppliedSubtypeSupport) {
+      final support = sub as AppliedSubtypeSupport;
+      return support.isSubtypeOfApplied(
+        sup,
+        support.defaultAppliedTypeArguments,
+      );
+    }
     // Raw nominal source versus applied target. Core primitives implement a
     // handful of well-known generic interfaces with known arguments; answer
     // those precisely, otherwise fall back to the base hierarchy.

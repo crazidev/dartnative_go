@@ -445,7 +445,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
 
           if (Logger.isDebug) {
             Logger.debug(
-              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound?.name}",
+              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound.name}",
             );
           }
         } catch (e) {
@@ -1959,6 +1959,10 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
   /// Resolves the type arguments this class passes to [other.baseType] through
   /// extends / mixins / implements and compares them soundly.
   @override
+  List<RuntimeType> get defaultAppliedTypeArguments =>
+      instantiateToBoundsTypeArguments();
+
+  @override
   bool isSubtypeOfApplied(
     AppliedRuntimeType other,
     List<RuntimeType> selfArgs,
@@ -3095,7 +3099,7 @@ class InterpretedInstance implements RuntimeValue {
       enclosing: declClass.classDefinitionEnvironment,
     );
     declClass.staticCells.forEach((sName, cell) {
-      if (cell is VariableCell) fieldInitEnv.defineCell(sName, cell);
+      fieldInitEnv.defineCell(sName, cell);
     });
     declClass.staticFields.forEach((sName, sVal) {
       if (!fieldInitEnv.isDefinedLocally(sName)) {
