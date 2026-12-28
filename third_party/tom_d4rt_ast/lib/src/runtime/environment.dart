@@ -176,6 +176,16 @@ class Environment {
   /// Cell-backed bindings (Phase 3), lazily allocated so function/block/loop
   /// frames never allocate or probe a cells map. Deliberately disjoint from
   /// [_values]: a name lives in exactly one of the two maps.
+  Map<String, STypeAnnotation>? _declaredTypeNodes;
+
+  /// Records the declared type annotation for [name] in this frame (used only
+  /// when `InterpreterVisitor.checkedImplicitDowncasts` is enabled).
+  void setDeclaredType(String name, STypeAnnotation type) {
+    (_declaredTypeNodes ??= <String, STypeAnnotation>{})[name] = type;
+  }
+
+  /// Returns the declared type annotation for [name] in this frame, if any.
+  STypeAnnotation? getDeclaredType(String name) => _declaredTypeNodes?[name];
   Map<String, VariableCell>? _cellsRaw;
   Map<String, VariableCell> get _cells =>
       _cellsRaw ?? const <String, VariableCell>{};
@@ -2516,6 +2526,10 @@ class Environment {
         final slot = _slotIndex![name];
         if (slot != null) _slots![slot] = value;
       }
+      final snapshotOwner = staticFieldSnapshotOwner;
+      if (snapshotOwner != null && holdsStaticFieldSnapshot(name)) {
+        snapshotOwner.setStaticField(name, value);
+      }
       return value;
     }
 
@@ -2555,6 +2569,26 @@ class Environment {
   // Check if a variable is defined in *this* specific scope
   bool isDefinedLocally(String name) {
     return _values.containsKey(name);
+  }
+
+  Map<String, STypedefDeclaration>? _typeAliasesRaw;
+
+  /// Records a generic or parameterized named-type alias AST declaration
+  /// (e.g. `typedef T = C<num>;` or `typedef T<Y, X> = C<X, Y>;`) so
+  /// constructor call sites can expand and substitute type arguments.
+  void defineTypeAlias(String name, STypedefDeclaration decl) {
+    (_typeAliasesRaw ??= {})[name] = decl;
+  }
+
+  /// Looks up a named-type alias declaration registered in this environment
+  /// chain.
+  STypedefDeclaration? lookupTypeAlias(String name) {
+    final map = _typeAliasesRaw;
+    if (map != null) {
+      final hit = map[name];
+      if (hit != null) return hit;
+    }
+    return _enclosing?.lookupTypeAlias(name);
   }
 
   /// Whether [name] is bound here to a class, mixin or enum that an import
@@ -2815,6 +2849,18 @@ class Environment {
     RuntimeType extensionOnType, {
     Object? value,
   }) {
+    if (extensionOnType is NullableRuntimeType) {
+      return _matchesExtensionType(
+        targetType,
+        extensionOnType.inner,
+        value: value,
+      );
+    }
+    if (extensionOnType.name == 'Object' ||
+        extensionOnType.name == 'Object?' ||
+        extensionOnType.name == 'dynamic') {
+      return true;
+    }
     // First try the normal subtype check. Pass the value through so types
     // that need a runtime hierarchy probe (e.g. BridgedEnum.isSubtypeOf
     // checking the underlying native enum against an interface like
@@ -2858,15 +2904,35 @@ class Environment {
 
   // Placeholder helper to get RuntimeType - needs actual implementation
   RuntimeType? getRuntimeType(Object? value) {
+    if (value is InterpretedExtensionTypeInstance) {
+      // The interpreter models extension-type values as wrappers; their
+      // runtime type is the extension type itself (which knows how to compare
+      // as a subtype of its representation type).
+      return value.extensionType;
+    }
     if (value is InterpretedInstance) {
-      return value.klass; // InterpretedClass is a RuntimeType
+      final args = value.typeArguments;
+      if (args == null || args.isEmpty) {
+        return value.klass;
+      }
+      return normalizeRuntimeType(
+        resolveTypeParameterPlaceholders(value.valueType),
+      );
+    }
+    if (value is InterpretedExtensionTypeInstance) {
+      return value.extensionType;
     }
     if (value is BridgedInstance) {
-      return value.bridgedClass; // BridgedClass is a RuntimeType
+      if (value.typeArguments.isNotEmpty) {
+        return normalizeRuntimeType(
+          AppliedRuntimeType(value.bridgedClass, value.typeArguments),
+        );
+      }
+      return value.bridgedClass;
     }
     // G-DOV2-7 FIX: Handle InterpretedEnumValue - return its parent enum as the type
     if (value is InterpretedEnumValue) {
-      return value.parentEnum; // InterpretedEnum is a RuntimeType
+      return value.parentEnum;
     }
     // Bucket #4 fix: Handle BridgedEnumValue so extension lookups against the
     // enum's parent BridgedEnum can succeed (e.g. WidgetStateOperators on a
@@ -2892,7 +2958,21 @@ class Environment {
     // `is FunctionType` checks and function return-type validation compare real
     // parameter/return shapes instead of collapsing to plain `Function`.
     if (value is InterpretedFunction) {
-      return value.callableRuntimeType;
+      return normalizeRuntimeType(value.callableRuntimeType);
+    }
+    if (value is InstantiatedCallable) {
+      final target = value.target;
+      if (target is InterpretedFunction) {
+        return normalizeRuntimeType(
+          target.instantiateCallableRuntimeType(value.typeArguments),
+        );
+      }
+    }
+    if (value is Callable &&
+        value is! RuntimeType &&
+        value is! BridgedMethodCallable &&
+        value is! BridgedStaticMethodCallable) {
+      return const NamedRuntimeType('Function');
     }
     // DFUB5: derive a structural record type from the record's live field
     // values so `is RecordType` and record return-type validation see the real
@@ -2907,9 +2987,11 @@ class Environment {
         named[key] =
             getRuntimeType(fieldValue) ?? const NamedRuntimeType('dynamic');
       });
-      return RecordRuntimeType(
-        positionalFieldTypes: positional,
-        namedFieldTypes: named,
+      return normalizeRuntimeType(
+        RecordRuntimeType(
+          positionalFieldTypes: positional,
+          namedFieldTypes: named,
+        ),
       );
     }
     // Handle Dart primitive/core types by looking them up in the environment

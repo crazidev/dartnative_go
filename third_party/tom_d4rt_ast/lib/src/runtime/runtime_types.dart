@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:tom_d4rt_ast/runtime.dart';
+
 import 'bridge/bridged_types.dart' as bridge;
 import 'declaration_registry.dart';
 import 'frozen_name_map.dart';
@@ -93,6 +94,70 @@ class InterpretedClass implements Callable, RuntimeType {
   List<RuntimeType> onClauseTypes;
   List<InterpretedClass> mixins;
 
+  /// Direct generic type argument AST nodes for each interpreted superclass,
+  /// mixin, or interface declared in `extends` / `with` / `implements`.
+  Map<InterpretedClass, List<STypeAnnotation>>? directSuperTypeArgNodes;
+
+  /// Resolves the type arguments supplied to [target] when viewing an instance
+  /// of `this` instantiated with [selfTypeArgs].
+  List<RuntimeType>? resolveSuperTypeArgs(
+    InterpretedClass target,
+    List<RuntimeType>? selfTypeArgs, {
+    Set<InterpretedClass>? visited,
+  }) {
+    final seen = visited ?? HashSet<InterpretedClass>.identity();
+    if (!seen.add(this)) return null;
+
+    final direct = directSuperTypeArgNodes;
+    Environment? typeEnv;
+    Environment getTypeEnv() {
+      if (typeEnv != null) return typeEnv!;
+      final env = Environment(enclosing: classDefinitionEnvironment);
+      final args = selfTypeArgs ?? const <RuntimeType>[];
+      for (int i = 0; i < typeParameterNames.length; i++) {
+        final paramName = typeParameterNames[i];
+        final arg = i < args.length
+            ? args[i]
+            : const NamedRuntimeType('dynamic');
+        env.define(paramName, arg);
+      }
+      return typeEnv = env;
+    }
+
+    final candidates = <InterpretedClass>[
+      ?superclass,
+      ...mixins,
+      ...interfaces,
+    ];
+    for (final superKlass in candidates) {
+      final argNodes = direct?[superKlass];
+      List<RuntimeType>? resolved;
+      if (argNodes != null && argNodes.isNotEmpty) {
+        final env = getTypeEnv();
+        resolved = <RuntimeType>[
+          for (final node in argNodes)
+            InterpretedFunction.resolveTypeAnnotationDynamic(
+              node,
+              env,
+              preserveTypeArguments: true,
+            ),
+        ];
+      }
+      if (superKlass.isSameClassAs(target)) {
+        return resolved;
+      }
+      final transitive = superKlass.resolveSuperTypeArgs(
+        target,
+        resolved,
+        visited: seen,
+      );
+      if (transitive != null) {
+        return transitive;
+      }
+    }
+    return null;
+  }
+
   /// ghissues32: the instance fields declared `double` / `double?` in this
   /// class, its superclasses and its mixins - the fields an `int` widens in.
   /// Computed on first use (instances are created after every class of the
@@ -107,6 +172,38 @@ class InterpretedClass implements Callable, RuntimeType {
           variable.name?.name ?? '',
   };
   Set<String>? _doubleFieldNames;
+
+  Map<String, STypeAnnotation>? _fieldDeclaredTypes;
+
+  /// Returns the declared type annotation for instance field [name] on this
+  /// class (searching superclasses and mixins), cached lazily.
+  STypeAnnotation? fieldDeclaredTypeOf(String name) {
+    var cache = _fieldDeclaredTypes;
+    if (cache == null) {
+      cache = <String, STypeAnnotation>{};
+      _collectFieldDeclaredTypes(cache);
+      _fieldDeclaredTypes = cache;
+    }
+    return cache[name];
+  }
+
+  void _collectFieldDeclaredTypes(Map<String, STypeAnnotation> out) {
+    superclass?._collectFieldDeclaredTypes(out);
+    for (final mixin in mixins) {
+      mixin._collectFieldDeclaredTypes(out);
+    }
+    for (final declaration in fieldDeclarations) {
+      if (declaration.isStatic) continue;
+      final type = declaration.fields?.type;
+      if (type == null) continue;
+      for (final variable in declaration.fields?.variables ?? const []) {
+        final fieldName = variable.name?.name;
+        if (fieldName != null) {
+          out[fieldName] = type;
+        }
+      }
+    }
+  }
 
   // Dense hidden-class field-slot layout for O(1) array-backed field access.
   // Eligible fields are non-static, non-late instance fields on classes with
@@ -348,7 +445,7 @@ class InterpretedClass implements Callable, RuntimeType {
 
           if (Logger.isDebug) {
             Logger.debug(
-              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound.name}",
+              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound?.name}",
             );
           }
         } catch (e) {
@@ -648,19 +745,21 @@ class InterpretedClass implements Callable, RuntimeType {
     if (cached != null) return cached;
 
     final local = setters[name];
-    if (local != null) return _setterResolutionCache[name] = local;
+    if (local != null && !local.isAbstract) {
+      return _setterResolutionCache[name] = local;
+    }
 
     // Check applied mixins in reverse order
     for (int i = mixins.length - 1; i >= 0; i--) {
       final mixinSetter = mixins[i].findInstanceSetter(name);
-      if (mixinSetter != null) {
+      if (mixinSetter != null && !mixinSetter.isAbstract) {
         return _setterResolutionCache[name] = mixinSetter;
       }
     }
 
     if (superclass != null) {
       final superSetter = superclass!.findInstanceSetter(name);
-      if (superSetter != null) {
+      if (superSetter != null && !superSetter.isAbstract) {
         return _setterResolutionCache[name] = superSetter;
       }
       return null;
@@ -762,7 +861,7 @@ class InterpretedClass implements Callable, RuntimeType {
       return fieldValue;
     }
     throw RuntimeD4rtException.resolutionFailure(
-      "Undefined static field '$name' on class '$this.name'.",
+      "Undefined static field '$name' on class '${this.name}'.",
     );
   }
 
@@ -790,6 +889,21 @@ class InterpretedClass implements Callable, RuntimeType {
     // If the type argument is the same as the bound, it satisfies the constraint
     if (typeArg == bound || typeArg.name == bound.name) {
       return true;
+    }
+
+    if (typeArg.name == 'Never') {
+      return true;
+    }
+
+    if (typeArg is NullableRuntimeType) {
+      if (bound is NullableRuntimeType) {
+        return _checkTypeSatisfiesBound(typeArg.inner, bound.inner);
+      }
+      return bound.name == 'dynamic' || bound.name == 'void';
+    }
+    if (bound is NullableRuntimeType) {
+      if (typeArg.name == 'Null') return true;
+      return _checkTypeSatisfiesBound(typeArg, bound.inner);
     }
 
     // Special handling for common native types
@@ -892,7 +1006,7 @@ class InterpretedClass implements Callable, RuntimeType {
       // there is not checked either.
       return List.generate(
         typeParameterNames.length,
-        (_) => BridgedClass(nativeType: Object, name: 'dynamic'),
+        (_) => const NamedRuntimeType('dynamic'),
       );
     } else if (providedTypeArguments.length != typeParameterNames.length) {
       throw RuntimeD4rtException(
@@ -906,7 +1020,15 @@ class InterpretedClass implements Callable, RuntimeType {
     for (int i = 0; i < effective.length; i++) {
       final typeArg = effective[i];
       final paramName = typeParameterNames[i];
-      final bound = typeParameterBounds[paramName];
+      var bound = typeParameterBounds[paramName];
+      if (bound is TypeParameter) {
+        final siblingIdx = typeParameterNames.indexOf(bound.name);
+        if (siblingIdx >= 0 && siblingIdx < effective.length) {
+          bound = effective[siblingIdx];
+        } else {
+          continue;
+        }
+      }
       if (bound != null) {
         bool satisfiesBound = _checkTypeSatisfiesBound(typeArg, bound);
         if (!satisfiesBound) {
@@ -924,6 +1046,17 @@ class InterpretedClass implements Callable, RuntimeType {
     InterpreterVisitor visitor,
     List<RuntimeType>? typeArguments,
   ) {
+    // Hot reload: an older generation's class placeholder can be the
+    // object a suspended frame resolves `B()` through, while its
+    // ClassCell already publishes the new generation's class. Field
+    // initializers (including mixins applied by the new `with` clause)
+    // must come from the published class, not the stale placeholder —
+    // matching the VM, where a post-reload allocation is an instance of
+    // the reloaded class. Pre-reload instances keep their stored values.
+    final cell = classCell;
+    if (cell != null && cell.hasCurrent && !identical(cell.current, this)) {
+      return cell.current.createAndInitializeInstance(visitor, typeArguments);
+    }
     // Prevent direct instantiation of abstract classes
     if (isAbstract) {
       throw RuntimeD4rtException("Cannot instantiate abstract class '$name'.");
@@ -976,16 +1109,23 @@ class InterpretedClass implements Callable, RuntimeType {
       // "Type 'T' not found". Names are matched against the instantiated
       // class's parameters; a superclass parameter the subclass doesn't re-use
       // falls back to a bound placeholder.
+      final classTypeArgs = klassInHierarchy == this
+          ? effectiveTypeArgs
+          : resolveSuperTypeArgs(klassInHierarchy, effectiveTypeArgs);
       for (var i = 0; i < klassInHierarchy.typeParameterNames.length; i++) {
         final paramName = klassInHierarchy.typeParameterNames[i];
-        final selfIndex = typeParameterNames.indexOf(paramName);
-        final RuntimeType resolved =
-            (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
-            ? effectiveTypeArgs[selfIndex]
-            : TypeParameter(
-                paramName,
-                bound: klassInHierarchy.typeParameterBounds[paramName],
-              );
+        final RuntimeType resolved;
+        if (classTypeArgs != null && i < classTypeArgs.length) {
+          resolved = classTypeArgs[i];
+        } else {
+          final selfIndex = typeParameterNames.indexOf(paramName);
+          resolved = (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+              ? effectiveTypeArgs[selfIndex]
+              : TypeParameter(
+                  paramName,
+                  bound: klassInHierarchy.typeParameterBounds[paramName],
+                );
+        }
         fieldInitEnv.define(paramName, resolved);
       }
 
@@ -1075,16 +1215,22 @@ class InterpretedClass implements Callable, RuntimeType {
           mixinFieldInitEnv.define('this', instance);
           // Mixins on a generic class can also spell the class's type
           // parameters in their field initializers; bind them the same way.
+          final mixinTypeArgs = resolveSuperTypeArgs(mixin, effectiveTypeArgs);
           for (var i = 0; i < mixin.typeParameterNames.length; i++) {
             final paramName = mixin.typeParameterNames[i];
-            final selfIndex = typeParameterNames.indexOf(paramName);
-            final RuntimeType resolved =
-                (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
-                ? effectiveTypeArgs[selfIndex]
-                : TypeParameter(
-                    paramName,
-                    bound: mixin.typeParameterBounds[paramName],
-                  );
+            final RuntimeType resolved;
+            if (mixinTypeArgs != null && i < mixinTypeArgs.length) {
+              resolved = mixinTypeArgs[i];
+            } else {
+              final selfIndex = typeParameterNames.indexOf(paramName);
+              resolved =
+                  (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+                  ? effectiveTypeArgs[selfIndex]
+                  : TypeParameter(
+                      paramName,
+                      bound: mixin.typeParameterBounds[paramName],
+                    );
+            }
             mixinFieldInitEnv.define(paramName, resolved);
           }
 
@@ -1159,17 +1305,24 @@ class InterpretedClass implements Callable, RuntimeType {
     // abstract) this class; it creates and returns its own instance, which is
     // how redirecting factories (`factory X() = Y`) reach the subclass.
     final unnamedConstructor = findConstructor('');
+    // 1. Create and initialize instance using the new helper
+    final effectiveTypeArguments =
+        (typeArguments != null && typeArguments.isNotEmpty)
+        ? typeArguments
+        : visitor.consumeContextTypeArgs(typeParameterNames.length);
     if (unnamedConstructor != null && unnamedConstructor.isFactory) {
       return unnamedConstructor.call(
         visitor,
         positionalArguments,
         namedArguments,
-        typeArguments,
+        effectiveTypeArguments,
       );
     }
 
-    // 1. Create and initialize instance using the new helper
-    final instance = createAndInitializeInstance(visitor, typeArguments);
+    final instance = createAndInitializeInstance(
+      visitor,
+      effectiveTypeArguments,
+    );
 
     // 2. Find the UNNAMED constructor
     var constructor = unnamedConstructor; // Look for the default constructor
@@ -1200,7 +1353,7 @@ class InterpretedClass implements Callable, RuntimeType {
           visitor,
           positionalArguments,
           namedArguments,
-          typeArguments,
+          effectiveTypeArguments,
         );
       } on RuntimeD4rtException catch (e) {
         // SCD34: carry the preserved trace across the re-wrap. This clause is
@@ -1270,7 +1423,10 @@ class InterpretedClass implements Callable, RuntimeType {
     // This should happen *after* field initializers above but *before* constructor body.
     // This logic needs to be added to InterpretedFunction.call for constructors.
 
-    // 4. Return the initialized instance
+    // 4. Return the initialized instance (canonicalized in const context).
+    if (visitor.inConstContext) {
+      return visitor.canonicalizeConstInstance(instance);
+    }
     return instance;
   }
 
@@ -1676,6 +1832,21 @@ class InterpretedClass implements Callable, RuntimeType {
   /// compared.
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
+    // Hot reload may have replaced this declaration (and/or `other`'s) with a
+    // new class object under the same ClassCell. Subtype relations must walk
+    // the CURRENT inheritance graph, not the stale one captured at creation:
+    // `class B extends A` edited to `class B {}` makes a pre-reload B no
+    // longer a subtype of A.
+    final self = classCell?.current ?? this;
+    if (other is InterpretedClass) {
+      other = other.classCell?.current ?? other;
+    }
     // A concrete class satisfies a type parameter exactly when it satisfies the
     // parameter's bound; an unbounded `T` (implicitly `T extends Object?`)
     // accepts anything. Without this, a generic function whose type argument is
@@ -1684,27 +1855,65 @@ class InterpretedClass implements Callable, RuntimeType {
     // placeholder `T` ("A value of type 'MediaType' can't be returned ...").
     if (other is TypeParameter) {
       final bound = other.bound;
-      return bound == null || isSubtypeOf(bound, value: value);
+      return bound == null || self.isSubtypeOf(bound, value: value);
+    }
+    if (other is AppliedRuntimeType) {
+      final base = other.baseType;
+      if (base is InterpretedClass) {
+        final currentBase = base.classCell?.current ?? base;
+        final selfArgs =
+            value is InterpretedInstance && value.klass.isSameClassAs(self)
+            ? value.typeArguments
+            : null;
+        final resolvedArgs = self.isSameClassAs(currentBase)
+            ? selfArgs
+            : self.resolveSuperTypeArgs(currentBase, selfArgs);
+        if (resolvedArgs != null &&
+            resolvedArgs.length == other.typeArguments.length) {
+          for (int i = 0; i < resolvedArgs.length; i++) {
+            final expected = other.typeArguments[i];
+            if (expected.name == 'dynamic' || expected.name == 'Object?') {
+              continue;
+            }
+            if (!resolvedArgs[i].isSubtypeOf(expected)) {
+              return false;
+            }
+          }
+          return true;
+        }
+        if (self.isSameClassAs(currentBase)) {
+          return true;
+        }
+      }
+      return self.isSubtypeOf(base, value: value);
     }
     if (other is! InterpretedClass && other is! BridgedClass) return false;
     final visited = HashSet<InterpretedClass>.identity();
-    final pending = <InterpretedClass>[this];
+    final pending = <InterpretedClass>[self];
     while (pending.isNotEmpty) {
       final klass = pending.removeLast();
       if (!visited.add(klass)) continue;
+      // Resolve through the ClassCell before expanding successors: a
+      // superclass reached from a stale placeholder (e.g. `class B extends
+      // A` where B was deleted but A was reshaped to `A extends X extends
+      // C`) must contribute its CURRENT superclass chain, not the frozen
+      // edges of the generation that built the placeholder. This matches
+      // the VM's reshaped class hierarchy for live instances.
+      final current = klass.classCell?.current ?? klass;
+      if (!identical(current, klass)) visited.add(current);
       // Declaration identity, not instance identity: after a hot reload the
       // same declaration is (moduleUri, name), and a live instance's `klass`
       // resolves to the current version through its ClassCell (Phase 4).
       if (other is InterpretedClass
-          ? klass.isSameClassAs(other)
-          : identical(klass, other)) {
+          ? current.isSameClassAs(other)
+          : identical(current, other)) {
         return true;
       }
       if (other is BridgedClass) {
         for (final bridged in [
-          ?klass.bridgedSuperclass,
-          ...klass.bridgedMixins,
-          ...klass.bridgedInterfaces,
+          ?current.bridgedSuperclass,
+          ...current.bridgedMixins,
+          ...current.bridgedInterfaces,
         ]) {
           if (identical(bridged, other) || bridged.isSubtypeOf(other)) {
             return true;
@@ -1712,9 +1921,9 @@ class InterpretedClass implements Callable, RuntimeType {
         }
       }
       pending
-        ..addAll(klass.interfaces)
-        ..addAll(klass.mixins);
-      if (klass.superclass case final superclass?) pending.add(superclass);
+        ..addAll(current.interfaces)
+        ..addAll(current.mixins);
+      if (current.superclass case final superclass?) pending.add(superclass);
     }
     return false;
   }
@@ -1885,6 +2094,86 @@ class InterpretedInstance implements RuntimeValue {
     }
   }
 
+  /// Structural identity check for `const` instance canonicalization.
+  /// Flushes any fast slots into `_fields` before comparing.
+  /// Snapshot of the field names currently stored on this instance, after
+  /// flushing fast slots. Used to remember a canonical const instance's
+  /// creation-time shape across hot reloads.
+  Set<String> get fieldNamesSnapshot {
+    _flushSlotsIfNeeded();
+    return {...?_fieldsRaw?.keys};
+  }
+
+  /// Order-independent structural hash of this instance's stored fields for
+  /// O(1) const canonicalization bucketing.
+  int get constCanonicalHash {
+    _flushSlotsIfNeeded();
+    final map = _fieldsRaw;
+    if (map == null || map.isEmpty) return 0;
+    var h = map.length;
+    for (final e in map.entries) {
+      final v = e.value;
+      final vh = (v == null || v is num || v is bool || v is String)
+          ? v.hashCode
+          : identityHashCode(v);
+      h ^= Object.hash(e.key, vh);
+    }
+    return h;
+  }
+
+  bool isConstIdenticalTo(
+    InterpretedInstance other, {
+    Set<String>? onlyFields,
+  }) {
+    // Across a hot reload the same declaration is rebuilt as a fresh class
+    // object, so identity must be by declaration (module + name), not by
+    // object. This only ever pairs instances canonicalized by code of the
+    // same generation (see the per-generation const buckets), so the
+    // relaxed check cannot fuse instances of differently-shaped classes.
+    if (!identical(klass, other.klass) && !klass.isSameClassAs(other.klass)) {
+      return false;
+    }
+    final myArgs = typeArguments;
+    final otherArgs = other.typeArguments;
+    if ((myArgs?.length ?? 0) != (otherArgs?.length ?? 0)) return false;
+    if (myArgs != null && otherArgs != null) {
+      for (var i = 0; i < myArgs.length; i++) {
+        if (myArgs[i] != otherArgs[i] && myArgs[i].name != otherArgs[i].name) {
+          return false;
+        }
+      }
+    }
+    _flushSlotsIfNeeded();
+    other._flushSlotsIfNeeded();
+    final myFields = _fieldsRaw;
+    final otherFields = other._fieldsRaw;
+    // Fields present only in [other] are ignored: after a hot reload adds a
+    // field to a const class, a `const` literal in pre-reload code creates
+    // an instance carrying the new field's initializer value, but must
+    // still canonicalize to the pre-reload instance (which lacks the slot).
+    // Every field this instance has must match exactly.
+    if (myFields != null && otherFields != null) {
+      for (final entry in myFields.entries) {
+        if (onlyFields != null && !onlyFields.contains(entry.key)) continue;
+        if (!otherFields.containsKey(entry.key)) return false;
+        if (!identical(entry.value, otherFields[entry.key])) return false;
+      }
+    }
+    return true;
+  }
+
+  void _flushSlotsIfNeeded() {
+    final prevKlass = _slotKlass;
+    final prevSlots = _slotValues;
+    if (prevKlass != null && prevSlots != null) {
+      final prevNames = prevKlass.fastFieldNames;
+      final fields = _fields;
+      for (var i = 0; i < prevNames.length && i < prevSlots.length; i++) {
+        fields[prevNames[i]] = prevSlots[i];
+      }
+    }
+  }
+
   /// Returns the backing [LateVariable] if [name] is a `late` field stored
   /// directly on this instance.
   @pragma('vm:prefer-inline')
@@ -1953,6 +2242,34 @@ class InterpretedInstance implements RuntimeValue {
       return defaultToStringOver(native) ?? native.toString();
     }
     return _diagnosticString;
+  }
+
+  /// The VM's default `Object.toString()` spelling for this instance:
+  /// `Instance of 'B'` (generic arguments inside the quotes). This is what
+  /// a script's explicit `obj.toString()` / `super.toString()` answers when
+  /// no class in the hierarchy overrides it; the host-facing [_diagnosticString]
+  /// form above stays for internal diagnostics.
+  String get _vmDefaultString {
+    if (typeArguments != null && typeArguments!.isNotEmpty) {
+      final args = typeArguments!.map((t) => t.name).join(', ');
+      return "Instance of '${klass.name}<$args>'";
+    }
+    return "Instance of '${klass.name}'";
+  }
+
+  /// [_defaultString] with the VM spelling: a native Error/Map/Iterable
+  /// super-object that overrides `toString` still answers its own string;
+  /// one that merely inherits `Object`'s default answers this instance's
+  /// VM default, as `super.toString()` does in Dart.
+  String get _guestDefaultString {
+    final native = collectionShape(null);
+    if (native != null &&
+        (native is Error || native is Map || native is Iterable)) {
+      return _isObjectDefaultToString(native)
+          ? _vmDefaultString
+          : native.toString();
+    }
+    return _vmDefaultString;
   }
 
   // Store a native proxy that wraps this instance (e.g., _InterpretedTickerProviderState).
@@ -2168,10 +2485,18 @@ class InterpretedInstance implements RuntimeValue {
 
     // Check for exact type matches first
     if (expectedType is BridgedClass) {
-      // For BridgedClass, check if the value's runtime type matches or is a subtype
-      return value.runtimeType == expectedType.nativeType ||
+      final candidate = value is BridgedInstance ? value.nativeObject : value;
+      // For BridgedClass, check exact type match, top types, or native
+      // isAssignable (e.g., `_Map<dynamic, dynamic>` for `Map`).
+      if (candidate.runtimeType == expectedType.nativeType ||
           expectedType.nativeType == Object ||
-          expectedType.nativeType == dynamic;
+          expectedType.nativeType == dynamic ||
+          expectedType.isAssignable?.call(candidate) == true) {
+        return true;
+      }
+      if (expectedType.nativeType == Iterable) return candidate is Iterable;
+      if (expectedType.nativeType == num) return candidate is num;
+      return false;
     }
 
     if (expectedType is InterpretedClass) {
@@ -2285,7 +2610,7 @@ class InterpretedInstance implements RuntimeValue {
         // Validate all elements in the list
         for (int i = 0; i < value.length; i++) {
           if (!_isValueCompatibleWithType(value[i], elementType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add element of type '${_getValueTypeName(value[i])}' at index $i to List<${elementType.name}>",
             );
           }
@@ -2293,7 +2618,7 @@ class InterpretedInstance implements RuntimeValue {
       } else if (fieldName == 'add' || fieldName == 'insert') {
         // Validate single element
         if (!_isValueCompatibleWithType(value, elementType)) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type error: Cannot add element of type '${_getValueTypeName(value)}' to List<${elementType.name}>",
           );
         }
@@ -2312,12 +2637,12 @@ class InterpretedInstance implements RuntimeValue {
       if (value is Map) {
         for (final entry in value.entries) {
           if (!_isValueCompatibleWithType(entry.key, keyType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add key of type '${_getValueTypeName(entry.key)}' to Map<${keyType.name}, ${valueType.name}>",
             );
           }
           if (!_isValueCompatibleWithType(entry.value, valueType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add value of type '${_getValueTypeName(entry.value)}' to Map<${keyType.name}, ${valueType.name}>",
             );
           }
@@ -2336,14 +2661,14 @@ class InterpretedInstance implements RuntimeValue {
       if (fieldName == 'addAll' && value is Iterable) {
         for (final element in value) {
           if (!_isValueCompatibleWithType(element, elementType)) {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "Type error: Cannot add element of type '${_getValueTypeName(element)}' to Set<${elementType.name}>",
             );
           }
         }
       } else if (fieldName == 'add') {
         if (!_isValueCompatibleWithType(value, elementType)) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type error: Cannot add element of type '${_getValueTypeName(value)}' to Set<${elementType.name}>",
           );
         }
@@ -2378,8 +2703,9 @@ class InterpretedInstance implements RuntimeValue {
         return NativeFunction(
           // ghissues77: with a native shape (a collection base's receiver
           // proxy, a bridged map or iterable super-object) the shape's own
-          // string, as interpolation answers.
-          (v, positionalArgs, namedArgs, typeArgs) => _defaultString,
+          // string, as interpolation answers. A script call to `toString()`
+          // itself answers the VM default spelling (`Instance of 'B'`).
+          (v, positionalArgs, namedArgs, typeArgs) => _guestDefaultString,
           arity: 0,
           name: 'toString',
         );
@@ -2435,6 +2761,252 @@ class InterpretedInstance implements RuntimeValue {
   ///
   /// Used by [InterpreterVisitor.visitSimpleIdentifier] so an instance member
   /// can shadow a bridged top-level / library declaration of the same name —
+  /// Active field names currently being lazily initialized on this instance
+  /// (after hot reload added new instance fields), used to detect cyclic
+  /// initializers and throw [StackOverflowError].
+  Set<String>? _initializingFields;
+
+  /// Flushes fast-slot values into `_fields` when the instance's class has
+  /// been reloaded to a new generation (`_slotKlass != klass`), so pre-reload
+  /// field values remain visible after reload.
+  void _flushStaleFastSlots(InterpretedClass k) {
+    final prevKlass = _slotKlass;
+    final prevSlots = _slotValues;
+    if (prevKlass != null && prevSlots != null && !identical(prevKlass, k)) {
+      final prevNames = prevKlass.fastFieldNames;
+      final fieldsMap = _fields;
+      for (var i = 0; i < prevNames.length; i++) {
+        fieldsMap[prevNames[i]] = prevSlots[i];
+      }
+      _slotKlass = null;
+      _slotValues = null;
+    }
+  }
+
+  /// Searches [startClass], its mixins, and its superclass chain for an
+  /// instance field declaration named [fieldName].
+  static ({
+    InterpretedClass declClass,
+    SFieldDeclaration fieldDecl,
+    SVariableDeclaration variable,
+  })?
+  _findInstanceFieldDeclaration(InterpretedClass startClass, String fieldName) {
+    InterpretedClass? current = startClass;
+    while (current != null) {
+      for (final fieldDecl in current.fieldDeclarations) {
+        if (fieldDecl.isStatic) continue;
+        for (final variable
+            in fieldDecl.fields?.variables ?? const <SVariableDeclaration>[]) {
+          if (variable.name?.name == fieldName) {
+            return (
+              declClass: current,
+              fieldDecl: fieldDecl,
+              variable: variable,
+            );
+          }
+        }
+      }
+      for (final mixin in current.mixins.reversed) {
+        for (final fieldDecl in mixin.fieldDeclarations) {
+          if (fieldDecl.isStatic) continue;
+          for (final variable
+              in fieldDecl.fields?.variables ??
+                  const <SVariableDeclaration>[]) {
+            if (variable.name?.name == fieldName) {
+              return (
+                declClass: mixin,
+                fieldDecl: fieldDecl,
+                variable: variable,
+              );
+            }
+          }
+        }
+      }
+      current = current.superclass;
+    }
+    return null;
+  }
+
+  /// Validates that an existing field value still satisfies the field's
+  /// declared type after a hot reload changed the field's type (e.g.
+  /// `existing_field_changes_type_no_initializer`).
+  ///
+  /// When this instance was created under an older class object than the
+  /// one it now dispatches through (its class was republished by a reload
+  /// since creation), the full structural check runs — generic applied
+  /// types (`List<A>`), function typedefs, and subtype relations the
+  /// hierarchy change may have broken (`B` no longer extends `A`). An
+  /// instance still dispatching through its creation class version keeps
+  /// the narrower primitive check below, exactly as before.
+  void _checkReloadedFieldType(
+    InterpretedClass k,
+    String name,
+    Object? value, [
+    InterpreterVisitor? visitor,
+  ]) {
+    final found = _findInstanceFieldDeclaration(k, name);
+    if (found == null) return;
+    final typeAnnotation = found.fieldDecl.fields?.type;
+    if (typeAnnotation != null &&
+        visitor != null &&
+        !identical(_classObject, k)) {
+      // Bind the current class's type parameters to this instance's written
+      // type arguments so a generic field's annotation (`List<T>`, a typedef
+      // over `T`, ...) is checked against the instantiated type rather than
+      // the raw declaration environment where `T` resolves to `dynamic`.
+      Environment fieldEnv = found.declClass.classDefinitionEnvironment;
+      final typeArgs = typeArguments;
+      final typeParams = k.typeParameterNames;
+      if (typeArgs != null && typeArgs.isNotEmpty) {
+        final bound = Environment(enclosing: fieldEnv);
+        for (var i = 0; i < typeParams.length && i < typeArgs.length; i++) {
+          bound.define(typeParams[i], typeArgs[i]);
+        }
+        fieldEnv = bound;
+      }
+      final message = visitor.typeMismatchForReloadedRead(
+        typeAnnotation,
+        value,
+        fieldEnv,
+      );
+      if (message != null) throw D4rtTypeError("$message of '$name'");
+      return;
+    }
+    if (typeAnnotation is! SNamedType) return;
+    final typeName = typeAnnotation.name?.name;
+    if (typeName == null ||
+        typeName == 'dynamic' ||
+        typeName == 'Object' ||
+        typeName == 'void') {
+      return;
+    }
+    if (value == null) {
+      if (!typeAnnotation.isNullable) {
+        throw D4rtTypeError(
+          "type 'Null' is not a subtype of type '$typeName' of '$name'",
+        );
+      }
+      return;
+    }
+    // Check primitive / common Dart types directly, then environment lookup.
+    final resolved = found.declClass.classDefinitionEnvironment.lookup(
+      typeName,
+    );
+    if (resolved is RuntimeType) {
+      if (!_isValueCompatibleWithType(value, resolved)) {
+        throw D4rtTypeError(
+          "type '${_getValueTypeName(value)}' is not a subtype of type '$typeName' of '$name'",
+        );
+      }
+    }
+  }
+
+  /// Lazily evaluates the initializer of an instance field added by hot reload
+  /// on an existing pre-reload instance, matching Dart VM P2.4 semantics.
+  (bool, Object?) _tryLazyInitReloadedField(
+    InterpretedClass k,
+    String name,
+    InterpreterVisitor visitor,
+  ) {
+    final found = _findInstanceFieldDeclaration(k, name);
+    if (found == null) return (false, null);
+
+    final declClass = found.declClass;
+    final fieldDecl = found.fieldDecl;
+    final variable = found.variable;
+    final isLate = fieldDecl.fields?.isLate ?? false;
+    final isFinal = fieldDecl.fields?.isFinal ?? false;
+    final declaredDouble = ResolvedBinding.declaresDouble(
+      fieldDecl.fields?.type,
+    );
+
+    // Build evaluation environment rooted in the declaring class's own scope
+    // (including its static members and this instance's type arguments).
+    final fieldInitEnv = Environment(
+      enclosing: declClass.classDefinitionEnvironment,
+    );
+    declClass.staticCells.forEach((sName, cell) {
+      if (cell is VariableCell) fieldInitEnv.defineCell(sName, cell);
+    });
+    declClass.staticFields.forEach((sName, sVal) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sVal);
+      }
+    });
+    declClass.staticGetters.forEach((sName, sGetter) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sGetter);
+      }
+    });
+    declClass.staticMethods.forEach((sName, sMethod) {
+      if (!fieldInitEnv.isDefinedLocally(sName)) {
+        fieldInitEnv.define(sName, sMethod);
+      }
+    });
+
+    final effectiveTypeArgs = typeArguments ?? const <RuntimeType>[];
+    for (var i = 0; i < declClass.typeParameterNames.length; i++) {
+      final paramName = declClass.typeParameterNames[i];
+      final selfIndex = k.typeParameterNames.indexOf(paramName);
+      final RuntimeType resolved =
+          (selfIndex >= 0 && selfIndex < effectiveTypeArgs.length)
+          ? effectiveTypeArgs[selfIndex]
+          : TypeParameter(
+              paramName,
+              bound: declClass.typeParameterBounds[paramName],
+            );
+      fieldInitEnv.define(paramName, resolved);
+    }
+
+    if (isLate) {
+      fieldInitEnv.define('this', this);
+      final initExpr = variable.initializer;
+      final lateVar = LateVariable(
+        name,
+        initExpr == null
+            ? null
+            : () {
+                final savedEnv = visitor.environment;
+                try {
+                  visitor.environment = fieldInitEnv;
+                  return initExpr.accept<Object?>(visitor);
+                } finally {
+                  visitor.environment = savedEnv;
+                }
+              },
+        isFinal: isFinal,
+        declaredDouble: declaredDouble,
+      );
+      _fields[name] = lateVar;
+      return (true, lateVar.value);
+    }
+
+    final initExpr = variable.initializer;
+    if (initExpr == null) {
+      _fields[name] = null;
+      return (true, null);
+    }
+
+    final active = _initializingFields ??= <String>{};
+    if (!active.add(name)) {
+      throw StackOverflowError();
+    }
+    final savedEnv = visitor.environment;
+    try {
+      visitor.environment = fieldInitEnv;
+      final rawValue = initExpr.accept<Object?>(visitor);
+      final coerced = ResolvedBinding.fieldValue(
+        fieldDecl.fields?.type,
+        rawValue,
+      );
+      _fields[name] = coerced;
+      return (true, coerced);
+    } finally {
+      visitor.environment = savedEnv;
+      active.remove(name);
+    }
+  }
+
   /// Dart's resolution order is locals → instance members → library. Walks the
   /// mixin/superclass chains (via [InterpretedClass.findInstanceGetter] /
   /// [InterpretedClass.findInstanceMethod]); deliberately ignores statics and
@@ -2445,6 +3017,11 @@ class InterpretedInstance implements RuntimeValue {
       return true;
     }
     if (_fieldsRaw != null && _fieldsRaw!.containsKey(name)) return true;
+    if (k.classCell != null &&
+        k.classCell!.version > 0 &&
+        k.getInstanceFieldNames().contains(name)) {
+      return true;
+    }
     if (klass.findInstanceGetter(name) != null) return true;
     if (klass.findInstanceMethod(name) != null) return true;
     return false;
@@ -2522,8 +3099,17 @@ class InterpretedInstance implements RuntimeValue {
     if (identical(_slotKlass, k)) {
       final slot = k.fastFieldSlotOf(name);
       if (slot != null) {
-        return _slotValues![slot];
+        final slotValue = _slotValues![slot];
+        // Slots were established under the current class version, but this
+        // instance may predate a reload that changed the field's declared
+        // type — the map path below re-validates, so the slot path must too.
+        if (!identical(_classObject, k)) {
+          _checkReloadedFieldType(k, name, slotValue, visitor);
+        }
+        return slotValue;
       }
+    } else if (_slotKlass != null) {
+      _flushStaleFastSlots(k);
     }
 
     // Single-probe field lookup (avoids 3× redundant `_fields.containsKey` probes
@@ -2535,20 +3121,48 @@ class InterpretedInstance implements RuntimeValue {
           k.getters.containsKey(name) &&
           !k.declaresInstanceField(name);
       if (!overridden) {
-        if (fieldValue is LateVariable) {
+        // A field REMOVED by a hot reload (this instance predates the
+        // reload, and the current class hierarchy no longer declares the
+        // field) is gone: fall through to the miss path so the read throws
+        // NoSuchMethodError instead of resurrecting the stale slot
+        // (`change_instance_format2`). Instances still dispatching through
+        // their creation class keep their fields, as before.
+        final removedByReload =
+            !identical(_classObject, k) &&
+            _findInstanceFieldDeclaration(k, name) == null;
+        if (!removedByReload) {
+          if (fieldValue is LateVariable) {
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[Instance.get] Found late field '$name', accessing value...",
+              );
+            }
+            final val = fieldValue.value;
+            if (k.classCell != null && k.classCell!.version > 0) {
+              _checkReloadedFieldType(k, name, val, visitor);
+            }
+            return val;
+          }
+          if (k.classCell != null && k.classCell!.version > 0) {
+            _checkReloadedFieldType(k, name, fieldValue, visitor);
+          }
           if (Logger.isDebug) {
             Logger.debug(
-              "[Instance.get] Found late field '$name', accessing value...",
+              "[Instance.get] Found field '$name' with value: $fieldValue",
             );
           }
-          return fieldValue.value;
+          return fieldValue;
         }
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[Instance.get] Found field '$name' with value: $fieldValue",
-          );
-        }
-        return fieldValue;
+      }
+    } else if (visitor != null &&
+        !(k.getters.isNotEmpty &&
+            k.getters.containsKey(name) &&
+            !k.declaresInstanceField(name))) {
+      // P2.4: lazily initialize an instance field added by hot reload on a
+      // pre-reload instance on first read (with cycle detection).
+      final (initialized, value) = _tryLazyInitReloadedField(k, name, visitor);
+      if (initialized) {
+        return value;
       }
     }
 
@@ -2603,8 +3217,12 @@ class InterpretedInstance implements RuntimeValue {
 
       final method = currentClass.findInstanceMethod(name);
       if (method != null && !_forwardsToNoSuchMethod(method)) {
-        // Perf S2: cached tear-off — bind once, reuse on subsequent accesses.
-        return bindMethodCached(method); // Bound to the *original* 'this'
+        // Fresh tear-off per access, as the VM does: two evaluations of
+        // `obj.method` are `==` (same receiver + same declaration, see
+        // InterpretedFunction.==) but NOT identical. The cached binding
+        // (bindMethodCached) is kept only for immediate-call fast paths
+        // where the returned object's identity is unobservable.
+        return method.bind(this); // Bound to the *original* 'this'
       }
 
       // Bug-45 (narrowed): widget access on State<T> subclass instances
@@ -2775,8 +3393,8 @@ class InterpretedInstance implements RuntimeValue {
 
       final method = mixin.findInstanceMethod(name);
       if (method != null) {
-        // Perf S2: cached tear-off — see [_boundMethodCache].
-        return bindMethodCached(method);
+        // Fresh tear-off per access — see the findInstanceMethod site above.
+        return method.bind(this);
       }
     }
 
@@ -3065,6 +3683,17 @@ class InterpretedInstance implements RuntimeValue {
     }
 
     // If not found anywhere in the hierarchy or bridge
+    if (klass.classCell != null && klass.classCell!.version > 0) {
+      final bucket =
+          klass.classCell!.deletedMemberBuckets[name] ??
+          (answerMissWithNoSuchMethod ? '@getters' : '@methods');
+      throw UndefinedMemberD4rtException(
+        "Undefined property '$name' on ${klass.name}. "
+        "(Lookup failed: $name in $bucket in ${klass.name})",
+        memberName: name,
+        receiver: this,
+      );
+    }
     throw UndefinedMemberD4rtException(
       "Undefined property '$name' on ${klass.name}.",
       memberName: name,
@@ -3111,6 +3740,13 @@ class InterpretedInstance implements RuntimeValue {
     if (identical(_slotKlass, k)) {
       final slot = k.fastFieldSlotOf(name);
       if (slot != null) {
+        if (visitor != null && visitor.checkedImplicitDowncasts) {
+          value = visitor.checkAssignmentType(
+            k.fieldDeclaredTypeOf(name),
+            value,
+            name: name,
+          );
+        }
         if (value is int && k.fastFieldIsDouble[slot]) {
           _slotValues![slot] = value.toDouble();
         } else {
@@ -3118,13 +3754,15 @@ class InterpretedInstance implements RuntimeValue {
         }
         return;
       }
+    } else if (_slotKlass != null) {
+      _flushStaleFastSlots(k);
     }
     // Look for a setter in the current class and superclasses
     InterpretedClass? currentClass = klass;
     while (currentClass != null) {
       final setter = currentClass.findInstanceSetter(name);
-      if (setter != null) {
-        // Found a setter, call it on the original instance ('this')
+      if (setter != null && !setter.isAbstract) {
+        // Found a concrete setter, call it on the original instance ('this')
         setter.bind(this).call(visitor!, [value], {});
         return; // Setter called, assignment done
       }
@@ -3174,6 +3812,27 @@ class InterpretedInstance implements RuntimeValue {
       currentClass = currentClass.superclass;
     }
 
+    // No concrete setter found in the hierarchy or bridge. If this instance
+    // does not declare a field of this name, forward to custom noSuchMethod or
+    // throw NoSuchMethodError rather than silently inserting a synthetic field.
+    if (visitor != null &&
+        !_fields.containsKey(name) &&
+        !klass.getInstanceFieldNames().contains(name)) {
+      if (klass.hasNonTrivialNoSuchMethod) {
+        invokeNoSuchMethod(visitor, Invocation.setter(Symbol('$name='), value));
+        return;
+      }
+      if (klass.classCell != null &&
+          klass.classCell!.version > 0 &&
+          klass.bridgedSuperclass == null &&
+          klass.bridgedMixins.isEmpty) {
+        throw D4rtNoSuchMethodError(
+          "NoSuchMethodError: Class '${klass.name}' has no instance setter '$name=' "
+          "(Lookup failed: $name in @setters in ${klass.name}).",
+        );
+      }
+    }
+
     // No setter found in the hierarchy or bridge, assign directly to the field
     if (Logger.isDebug) {
       Logger.debug(
@@ -3185,6 +3844,14 @@ class InterpretedInstance implements RuntimeValue {
     // formals and initializer-list entries land here too.
     if (value is int && klass.doubleFieldNames.contains(name)) {
       value = ResolvedBinding.widen('double', value);
+    }
+
+    if (visitor != null && visitor.checkedImplicitDowncasts) {
+      value = visitor.checkAssignmentType(
+        klass.fieldDeclaredTypeOf(name),
+        value,
+        name: name,
+      );
     }
 
     // Check if it's a late variable
@@ -3211,6 +3878,29 @@ class InterpretedInstance implements RuntimeValue {
         "[Instance.set] Field '$name' set. Fields now: ${_fields.keys}",
       );
     }
+  }
+
+  /// Writes the backing field directly, bypassing any setter (used by
+  /// constructor initializing formals `this.x`).
+  void setField(String name, Object? value) {
+    final k = klass;
+    if (identical(_slotKlass, k)) {
+      final slot = k.fastFieldSlotOf(name);
+      if (slot != null) {
+        if (value is int && k.fastFieldIsDouble[slot]) {
+          _slotValues![slot] = value.toDouble();
+        } else {
+          _slotValues![slot] = value;
+        }
+        return;
+      }
+    }
+    final existing = _fields[name];
+    if (existing is LateVariable) {
+      existing.assign(value);
+      return;
+    }
+    _fields[name] = value;
   }
 
   // Added to allow explicit field access, bypassing getters/methods for super
@@ -3244,17 +3934,24 @@ class InterpretedInstance implements RuntimeValue {
   /// `Box<dynamic>`.
   Object get runtimeTypeValue {
     final arguments = typeArguments;
-    if (arguments == null || arguments.isEmpty) return klass;
+    if (arguments == null || arguments.isEmpty) {
+      return normalizeRuntimeType(klass);
+    }
+    final normalizedArgs = [
+      for (final a in arguments)
+        normalizeRuntimeType(resolveTypeParameterPlaceholders(a)),
+    ];
     final names = klass.typeParameterNames;
-    var defaults = arguments.length == names.length;
+    var defaults = normalizedArgs.length == names.length;
     for (var i = 0; defaults && i < names.length; i++) {
       // Omitted arguments arrive as `dynamic`, bounded or not.
-      final name = arguments[i].name;
+      final name = normalizedArgs[i].name;
       defaults =
           name == 'dynamic' ||
           name == klass.typeParameterBounds[names[i]]?.name;
     }
-    return defaults ? klass : InterpretedGenericType(klass, arguments);
+    if (defaults) return normalizeRuntimeType(klass);
+    return normalizeRuntimeType(AppliedRuntimeType(klass, normalizedArgs));
   }
 
   // Implémentation de RuntimeValue.valueType (précédemment runtimeType)
@@ -3267,7 +3964,7 @@ class InterpretedInstance implements RuntimeValue {
   RuntimeType get valueType {
     final args = typeArguments;
     if (args != null && args.isNotEmpty) {
-      return AppliedRuntimeType(klass, args);
+      return normalizeRuntimeType(AppliedRuntimeType(klass, args));
     }
     return klass;
   }
@@ -3455,6 +4152,9 @@ class InterpretedEnum implements RuntimeType {
   /// different libraries.
   final String? moduleUri;
 
+  /// Stable cell tracking all generations of this enum across hot reloads.
+  EnumCell? enumCell;
+
   bool isSameEnumAs(InterpretedEnum other) =>
       identical(this, other) ||
       (moduleUri != null && moduleUri == other.moduleUri && name == other.name);
@@ -3463,31 +4163,75 @@ class InterpretedEnum implements RuntimeType {
   final Environment declarationEnvironment;
 
   /// List of enum value names (in declaration order).
-  final List<String> valueNames;
+  List<String> valueNames;
 
-  /// Map of enum value names to their runtime instances (populated in interpretation pass).
-  final Map<String, InterpretedEnumValue> values = {};
+  /// Map of enum value names to their runtime instances (populated in
+  /// interpretation pass; supports lazy forward-reference placeholders for
+  /// mutually recursive enums like `enum A { A1(B.B1) }; enum B { B1(A.A1) };`).
+  late Map<String, InterpretedEnumValue> values = _ForwardingEnumValueMap(this);
 
   /// The list of fully resolved enum value instances for the `values` getter.
   List<InterpretedEnumValue>? _valuesListCache;
 
-  final Map<String, InterpretedFunction> methods =
+  void invalidateValuesListCache() {
+    _valuesListCache = null;
+  }
+
+  /// Directly replaces an enum value entry without triggering placeholder
+  /// merging (used by [DeclarationRegistry] to preserve value identity across
+  /// hot reloads).
+  void replaceEnumValue(String valueName, InterpretedEnumValue preserved) {
+    final map = values;
+    if (map is _ForwardingEnumValueMap) {
+      map.replaceDirect(valueName, preserved);
+    } else {
+      map[valueName] = preserved;
+    }
+    _valuesListCache = null;
+  }
+
+  /// Synchronizes this older generation's enum shell with [next] so code
+  /// still running in an earlier generation (e.g. a suspended `main()`)
+  /// observes reloaded enum values, indices, and members.
+  void syncFromReload(InterpretedEnum next) {
+    valueNames = next.valueNames;
+    values = next.values;
+    _valuesListCache = null;
+    methods = next.methods;
+    getters = next.getters;
+    setters = next.setters;
+    staticMethods = next.staticMethods;
+    staticGetters = next.staticGetters;
+    staticSetters = next.staticSetters;
+    staticFields = next.staticFields;
+    staticCells = next.staticCells;
+    constructors = next.constructors;
+    fieldDeclarations = next.fieldDeclarations;
+    mixins = next.mixins;
+    bridgedMixins = next.bridgedMixins;
+    interfaces = next.interfaces;
+    bridgedInterfaces = next.bridgedInterfaces;
+    enumInterfaces = next.enumInterfaces;
+    declaringVisitor = next.declaringVisitor;
+  }
+
+  Map<String, InterpretedFunction> methods =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> getters =
+  Map<String, InterpretedFunction> getters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> setters =
+  Map<String, InterpretedFunction> setters =
       FrozenNameMap<InterpretedFunction>(); // Though unlikely for enums?
-  final Map<String, InterpretedFunction> staticMethods =
+  Map<String, InterpretedFunction> staticMethods =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> staticGetters =
+  Map<String, InterpretedFunction> staticGetters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, InterpretedFunction> staticSetters =
+  Map<String, InterpretedFunction> staticSetters =
       FrozenNameMap<InterpretedFunction>();
-  final Map<String, Object?> staticFields = {};
+  Map<String, Object?> staticFields = {};
 
   /// Cell-backed enum statics (Phase 3c); read through [getStaticFieldValue] /
   /// written through [setStaticFieldValue] so a reload keeps their state.
-  final Map<String, VariableCell> staticCells = {};
+  Map<String, VariableCell> staticCells = {};
 
   /// Reads an enum static, preferring cell-backed storage.
   Object? getStaticFieldValue(String name) {
@@ -3508,10 +4252,10 @@ class InterpretedEnum implements RuntimeType {
     staticFields[name] = value;
   }
 
-  final Map<String, InterpretedFunction> constructors =
+  Map<String, InterpretedFunction> constructors =
       FrozenNameMap<InterpretedFunction>();
 
-  final List<SFieldDeclaration> fieldDeclarations = [];
+  List<SFieldDeclaration> fieldDeclarations = [];
 
   // Mixin support - similar to InterpretedClass
   List<InterpretedClass> mixins;
@@ -3592,8 +4336,9 @@ class InterpretedEnum implements RuntimeType {
   }
 
   /// The interpreted and bridged types of the enum's `implements` clause.
-  final List<InterpretedClass> interfaces = [];
-  final List<BridgedClass> bridgedInterfaces = [];
+  List<InterpretedClass> interfaces = [];
+  List<BridgedClass> bridgedInterfaces = [];
+  List<InterpretedEnum> enumInterfaces = [];
 
   /// An enum is a subtype of itself, of `Enum` and `Object`, and of every
   /// mixin it applies and interface it implements, with their supertypes
@@ -3601,6 +4346,12 @@ class InterpretedEnum implements RuntimeType {
   /// false and a `C` parameter refused `E.a`).
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // Declaration identity, rather than instance identity alone, keeps
     // preserved enum values type-compatible with a re-declared enum after hot
     // reload. URI qualification prevents unrelated same-named enums matching.
@@ -3618,6 +4369,7 @@ class InterpretedEnum implements RuntimeType {
       ...bridgedMixins,
       ...interfaces,
       ...bridgedInterfaces,
+      ...enumInterfaces,
     ]) {
       if (identical(supertype, other) || supertype.isSubtypeOf(other)) {
         return true;
@@ -3627,15 +4379,94 @@ class InterpretedEnum implements RuntimeType {
   }
 }
 
+/// Backing map for [InterpretedEnum.values] that lazily hands out forward
+/// placeholder [InterpretedEnumValue]s when one enum constant references
+/// another enum declared later in the same library (e.g. `enum_retained_hash`,
+/// `enum_with_set`), then merges the fully-constructed fields into the
+/// placeholder when the referenced enum is instantiated.
+class _ForwardingEnumValueMap extends MapBase<String, InterpretedEnumValue> {
+  final InterpretedEnum _owner;
+  final Map<String, InterpretedEnumValue> _instantiated = {};
+  final Map<String, InterpretedEnumValue> _forwardPlaceholders = {};
+
+  _ForwardingEnumValueMap(this._owner);
+
+  void replaceDirect(String key, InterpretedEnumValue value) {
+    _forwardPlaceholders.remove(key);
+    _instantiated[key] = value;
+  }
+
+  @override
+  bool containsKey(Object? key) => _instantiated.containsKey(key);
+
+  @override
+  InterpretedEnumValue? operator [](Object? key) {
+    final existing = _instantiated[key];
+    if (existing != null) return existing;
+    if (key is String) {
+      final idx = _owner.valueNames.indexOf(key);
+      if (idx >= 0) {
+        return _forwardPlaceholders.putIfAbsent(
+          key,
+          () => InterpretedEnumValue(_owner, key, idx),
+        );
+      }
+    }
+    return null;
+  }
+
+  @override
+  void operator []=(String key, InterpretedEnumValue value) {
+    final placeholder = _forwardPlaceholders.remove(key);
+    if (placeholder != null && !identical(placeholder, value)) {
+      placeholder.adoptReloadedState(_owner, value.index, value.rawFields);
+      _instantiated[key] = placeholder;
+      return;
+    }
+    _instantiated[key] = value;
+  }
+
+  @override
+  void clear() {
+    _instantiated.clear();
+    _forwardPlaceholders.clear();
+  }
+
+  @override
+  Iterable<String> get keys => _instantiated.keys;
+
+  @override
+  InterpretedEnumValue? remove(Object? key) {
+    _forwardPlaceholders.remove(key);
+    return _instantiated.remove(key);
+  }
+}
+
 /// Represents a specific value within an enum at runtime.
 class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
   InterpretedEnum parentEnum;
-  final String name;
-  final int index;
+  String _name;
+  int _index;
   final Map<String, Object?> _fields = {};
 
+  /// Stable hash code computed from `(moduleUri, enumName, initialValueName)`
+  /// so it never changes when [parentEnum] is rebound, [index] shifts, or the
+  /// constant is deleted on hot reload (required by `enum_identity_reload`,
+  /// `enum_retained_hash`, `enum_delete`).
+  late final int _stableHashCode = Object.hash(
+    parentEnum.moduleUri ?? '',
+    parentEnum.name,
+    _name,
+  );
+
+  String get name => _name;
+  int get index => _index;
+  Map<String, Object?> get rawFields => _fields;
+
   // Constructor now needs the parent Enum definition
-  InterpretedEnumValue(this.parentEnum, this.name, this.index);
+  InterpretedEnumValue(this.parentEnum, String name, int index)
+    : _name = name,
+      _index = index;
 
   /// The enum's own `toString` override when the script declares one, and
   /// `EnumName.valueName` otherwise.
@@ -3648,7 +4479,7 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
     target: this,
     method: parentEnum.findInstanceMethod('toString'),
     visitor: parentEnum.declaringVisitor,
-    fallback: () => '${parentEnum.name}.$name',
+    fallback: () => '${parentEnum.name}.$_name',
   );
 
   /// Re-points this preserved value at [next]'s enum generation, keeping its
@@ -3658,16 +4489,57 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
     parentEnum = next;
   }
 
+  /// Updates this preserved enum value in place with the reloaded generation's
+  /// [nextParent], [nextIndex], and [nextFields] while preserving object
+  /// identity and [_stableHashCode].
+  void adoptReloadedState(
+    InterpretedEnum nextParent,
+    int nextIndex,
+    Map<String, Object?> nextFields,
+  ) {
+    parentEnum = nextParent;
+    _index = nextIndex;
+    _fields
+      ..clear()
+      ..addAll(nextFields);
+  }
+
+  /// Marks this enum value as deleted after its constant was removed on hot
+  /// reload (Dart VM semantics: `index == -1`,
+  /// `toString() == '<Enum>.Deleted enum value from <Enum>'`).
+  void markDeleted(String enumName, InterpretedEnum nextParent) {
+    parentEnum = nextParent;
+    _index = -1;
+    _name = 'Deleted enum value from $enumName';
+    _fields.clear();
+  }
+
+  /// Restores previously captured state on generation rollback.
+  void restoreState(
+    InterpretedEnum prevParent,
+    String prevName,
+    int prevIndex,
+    Map<String, Object?> prevFields,
+  ) {
+    parentEnum = prevParent;
+    _name = prevName;
+    _index = prevIndex;
+    _fields
+      ..clear()
+      ..addAll(prevFields);
+  }
+
   @override
-  int get hashCode => Object.hash(parentEnum, index);
+  int get hashCode => _stableHashCode;
 
   @override
   bool operator ==(Object other) {
-    // Enums compare by identity (same enum type and same index)
+    // Enums compare by identity (same enum type, same index, same name)
     return identical(this, other) ||
         (other is InterpretedEnumValue &&
             parentEnum.isSameEnumAs(other.parentEnum) &&
-            index == other.index);
+            _index == other._index &&
+            _name == other._name);
   }
 
   // RuntimeValue Implementation (get/set/valueType)
@@ -3677,24 +4549,28 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
   // Get: Field -> Instance Getter (executed) -> Instance Method (bound)
   @override
   Object? get(String memberName, [InterpreterVisitor? visitor]) {
+    // Handle universal Object properties
+    if (memberName == 'hashCode') return hashCode;
+    if (memberName == 'runtimeType') return parentEnum;
+
     // Handle implicit 'name' property
     if (memberName == 'name') {
       if (Logger.isDebug) {
         Logger.debug(
-          " [EnumValue.get] Accessing implicit property 'name'. Returning: $name",
+          " [EnumValue.get] Accessing implicit property 'name'. Returning: $_name",
         );
       }
-      return name; // Return the stored name of the enum value
+      return _name; // Return the stored name of the enum value
     }
 
     // Handle implicit 'index' property
     if (memberName == 'index') {
       if (Logger.isDebug) {
         Logger.debug(
-          " [EnumValue.get] Accessing implicit property 'index'. Returning: $index",
+          " [EnumValue.get] Accessing implicit property 'index'. Returning: $_index",
         );
       }
-      return index;
+      return _index;
     }
 
     // 1. Check instance fields specific to this enum value
@@ -4199,6 +5075,17 @@ class InterpretedExtensionType implements Callable, RuntimeType {
   final Map<String, InterpretedFunction> getters;
   final Map<String, InterpretedFunction> methods;
   final Map<String, InterpretedFunction> setters;
+  final Map<String, InterpretedFunction> staticGetters = {};
+  final Map<String, InterpretedFunction> staticMethods = {};
+  final Map<String, InterpretedFunction> staticSetters = {};
+  final Map<String, Object?> staticFields = {};
+  final Map<String, InterpretedFunction> constructors = {};
+
+  /// The name of the primary constructor (empty string `''` if unnamed).
+  String primaryConstructorName = '';
+
+  /// The primary constructor's representation formal parameter, if any.
+  SFormalParameter? primaryParameter;
 
   InterpretedExtensionType(
     this.name,
@@ -4216,6 +5103,113 @@ class InterpretedExtensionType implements Callable, RuntimeType {
   /// `visitExtensionTypeDeclaration`.
   InterpreterVisitor? declaringVisitor;
 
+  Object? getStaticField(String name) {
+    if (!staticFields.containsKey(name)) {
+      throw RuntimeD4rtException.resolutionFailure(
+        "Extension type '${this.name}' has no static field '$name'.",
+      );
+    }
+    final v = staticFields[name];
+    return v is LateVariable ? v.value : v;
+  }
+
+  /// Instantiates this extension type using [ctorName] (empty string for unnamed).
+  InterpretedExtensionTypeInstance instantiateWith(
+    InterpreterVisitor visitor,
+    String ctorName,
+    List<Object?> positionalArgs, [
+    Map<String, Object?> namedArgs = const {},
+    List<RuntimeType>? typeArgs,
+  ]) {
+    if (ctorName == primaryConstructorName && constructors[ctorName] == null) {
+      return call(visitor, positionalArgs, namedArgs, typeArgs)
+          as InterpretedExtensionTypeInstance;
+    }
+    final ctor = constructors[ctorName];
+    if (ctor == null) {
+      if (ctorName.isEmpty) {
+        return call(visitor, positionalArgs, namedArgs, typeArgs)
+            as InterpretedExtensionTypeInstance;
+      }
+      throw RuntimeD4rtException(
+        "Extension type '$name' has no constructor named '$ctorName'.",
+      );
+    }
+    // If this constructor redirects (`: this._(expr)`) or initializes the
+    // representation field (`: _ = expr`), evaluate that initializer clause
+    // instead of guessing `repValue` from the caller's arguments.
+    final inits = ctor.currentCode.constructorInitializers;
+    if (inits != null && inits.isNotEmpty) {
+      for (final init in inits) {
+        if (init is SRedirectingConstructorInvocation &&
+            init.argumentList != null) {
+          final targetName = init.constructorName?.name ?? '';
+          final targetPos = <Object?>[];
+          final targetNamed = <String, Object?>{};
+          final savedEnv = visitor.environment;
+          final initEnv = Environment(enclosing: ctor.closure);
+          final params = ctor.currentCode.parameters?.parameters ?? const [];
+          var pIdx = 0;
+          for (final p in params) {
+            final pName = p.name?.name ?? '';
+            if (pName.isEmpty) continue;
+            final val = p.isNamed
+                ? namedArgs[pName]
+                : (pIdx < positionalArgs.length ? positionalArgs[pIdx] : null);
+            if (!p.isNamed) pIdx++;
+            initEnv.define(pName, val);
+          }
+          visitor.environment = initEnv;
+          try {
+            for (final arg in init.argumentList!.arguments) {
+              final argVal = arg.accept<Object?>(visitor);
+              if (arg is SNamedArgument) {
+                targetNamed[arg.name.name] = argVal;
+              } else {
+                targetPos.add(argVal);
+              }
+            }
+          } finally {
+            visitor.environment = savedEnv;
+          }
+          return instantiateWith(
+            visitor,
+            targetName,
+            targetPos,
+            targetNamed,
+            typeArgs,
+          );
+        }
+      }
+    }
+    // Extract the representation value from positional/named args matching the
+    // constructor's formal parameters (field formal `this.x` or first arg).
+    Object? repValue;
+    final params = ctor.currentCode.parameters?.parameters ?? const [];
+    var posIdx = 0;
+    for (final p in params) {
+      final pName = p.name?.name ?? '';
+      final isFieldFormal = p is SFieldFormalParameter;
+      Object? argVal;
+      if (p.isNamed) {
+        argVal = namedArgs[pName];
+      } else {
+        argVal = posIdx < positionalArgs.length ? positionalArgs[posIdx] : null;
+        posIdx++;
+      }
+      if (isFieldFormal || pName == representationFieldName) {
+        repValue = argVal;
+        break;
+      }
+    }
+    if (repValue == null &&
+        positionalArgs.isNotEmpty &&
+        params.every((p) => p is! SFieldFormalParameter)) {
+      repValue = positionalArgs.first;
+    }
+    return InterpretedExtensionTypeInstance(this, repValue);
+  }
+
   @override
   int get arity => 1; // Extension types take one positional argument (the wrapped value)
 
@@ -4227,17 +5221,49 @@ class InterpretedExtensionType implements Callable, RuntimeType {
     Map<String, Object?>? namedArgs,
     List<RuntimeType>? typeArguments,
   ]) {
-    if (positionalArgs.isEmpty) {
-      throw RuntimeD4rtException(
-        "Extension type '$name' requires exactly one positional argument",
+    if (positionalArgs.isNotEmpty) {
+      return InterpretedExtensionTypeInstance(this, positionalArgs[0]);
+    }
+    if (namedArgs != null && namedArgs.containsKey(representationFieldName)) {
+      return InterpretedExtensionTypeInstance(
+        this,
+        namedArgs[representationFieldName],
       );
     }
-    final representationValue = positionalArgs[0];
-    return InterpretedExtensionTypeInstance(this, representationValue);
+    final p = primaryParameter;
+    if (p != null && (p.isOptionalPositional || (p.isNamed && !p.isRequiredNamed))) {
+      final defaultExpr = p.defaultClause?.value;
+      final repValue = defaultExpr != null
+          ? defaultExpr.accept<Object?>(visitor)
+          : null;
+      return InterpretedExtensionTypeInstance(this, repValue);
+    }
+    final ctor = constructors[primaryConstructorName] ?? constructors[''];
+    if (ctor != null) {
+      final params = ctor.currentCode.parameters?.parameters ?? const [];
+      for (final p in params) {
+        if (p.name?.name == representationFieldName) {
+          final defaultExpr = p.defaultClause?.value;
+          final repValue = defaultExpr != null
+              ? defaultExpr.accept<Object?>(visitor)
+              : null;
+          return InterpretedExtensionTypeInstance(this, repValue);
+        }
+      }
+    }
+    throw RuntimeD4rtException(
+      "Extension type '$name' requires exactly one positional argument",
+    );
   }
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // Extension types are subtypes of their representation type
     if (other is TypeParameter) {
       final bound = other.bound;
@@ -4268,6 +5294,18 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
   @override
   RuntimeType get valueType => extensionType;
 
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    final rhs = other is InterpretedExtensionTypeInstance
+        ? other.representationValue
+        : other;
+    return representationValue == rhs;
+  }
+
+  @override
+  int get hashCode => representationValue.hashCode;
+
   /// Get a property (field or getter) on this extension type instance
   @override
   Object? get(String propertyName, [InterpreterVisitor? visitor]) {
@@ -4289,6 +5327,17 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
     if (method != null) {
       // Return the bound method for later invocation
       return method.bind(this);
+    }
+
+    final rep = representationValue;
+    if (rep is InterpretedExtensionTypeInstance) {
+      return rep.get(propertyName, visitor);
+    }
+    if (rep is InterpretedInstance &&
+        (rep.klass.declaresInstanceField(propertyName) ||
+            rep.klass.findInstanceGetter(propertyName) != null ||
+            rep.klass.findInstanceMethod(propertyName) != null)) {
+      return rep.get(propertyName, visitor: visitor);
     }
 
     throw RuntimeD4rtException.resolutionFailure(
@@ -4328,6 +5377,24 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
     final setter = extensionType.setters[name];
     if (setter != null && visitor != null) {
       setter.bind(this).call(visitor, [value], {});
+      return;
+    }
+    final rep = representationValue;
+    if (rep is InterpretedExtensionTypeInstance) {
+      rep.set(name, value, visitor);
+      return;
+    }
+    if (rep is InterpretedInstance &&
+        (rep.klass.findInstanceSetter(name) != null ||
+            rep.klass.declaresInstanceField(name))) {
+      if (visitor != null) {
+        final instanceSetter = rep.klass.findInstanceSetter(name);
+        if (instanceSetter != null) {
+          instanceSetter.bind(rep).call(visitor, [value], {});
+          return;
+        }
+      }
+      rep.set(name, value, visitor);
       return;
     }
     throw RuntimeD4rtException.resolutionFailure(
@@ -4371,6 +5438,87 @@ class InterpretedGenericType implements Type {
 
   @override
   int get hashCode => Object.hash(klass, toString());
+}
+
+/// The carrier [value] answers identity questions with, in guest terms:
+/// the object a script's `identical()` / `identityHashCode()` compares.
+///
+/// A native proxy and the interpreted instance behind it are one object to
+/// a script. A bare bridged CLASS NAME and the native `Type` it denotes are
+/// one object too (`String` evaluates to its BridgedClass, `'x'.runtimeType`
+/// is the native `Type`, and Dart answers that pair identical true).
+///
+/// An interpreted TYPE is likewise one object in Dart — the VM canonicalises
+/// Type values, so `identical(T, T)` holds and a type captured before a hot
+/// reload stays identical to the same type after it. The interpreter instead
+/// rebuilds the InterpretedClass (and every AppliedRuntimeType over it) per
+/// generation, so the objects themselves differ. Answer with a canonical
+/// token keyed by the declaration the type denotes, which is exactly the
+/// identity a script can observe: two carriers of the same type share a
+/// token, different types never do.
+Object? d4rtIdentityCarrier(Object? value) {
+  final behind = D4.interpretedBehind(value);
+  if (behind != null) return behind;
+  if (value is BridgedClass) return value.nativeType;
+  if (value is InterpretedClass ||
+      value is AppliedRuntimeType ||
+      value is InterpretedGenericType ||
+      value is WrittenCollectionType) {
+    return _typeIdentityToken(_typeIdentityKeyOfValue(value as Object));
+  }
+  return value;
+}
+
+/// Guest `identical(a, b)`, for embedders that compare script values from
+/// host code (a `package:expect` shim reimplementing `Expect.identical`
+/// must ask this, not host `identical`, or cross-generation Type values
+/// and proxy carriers compare unequal where Dart says identical).
+bool d4rtGuestIdentical(Object? a, Object? b) =>
+    identical(d4rtIdentityCarrier(a), d4rtIdentityCarrier(b));
+
+/// Guest `identityHashCode(value)`; see [d4rtGuestIdentical].
+int d4rtGuestIdentityHashCode(Object? value) =>
+    identityHashCode(d4rtIdentityCarrier(value));
+
+/// Canonical identity tokens for interpreted types, keyed by the structural
+/// key [_typeIdentityKeyOfValue] derives. Process-wide because identity is
+/// only ever compared between values of one script run; a token minted for
+/// one run answering for another run's identical spelling is harmless.
+final Map<String, Object> _typeIdentityTokens = {};
+
+Object _typeIdentityToken(String key) =>
+    _typeIdentityTokens.putIfAbsent(key, Object.new);
+
+String _typeIdentityKeyOfValue(Object value) {
+  if (value is InterpretedGenericType) {
+    return 'applied:${_typeIdentityKey(value.klass)}<'
+        '${value.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  if (value is WrittenCollectionType) {
+    return 'applied:bridged:${value.className}<'
+        '${value.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  return _typeIdentityKey(value as RuntimeType);
+}
+
+String _typeIdentityKey(RuntimeType type) {
+  if (type is InterpretedClass) {
+    return 'class:${type.declarationIdentity}';
+  }
+  if (type is AppliedRuntimeType) {
+    return 'applied:${_typeIdentityKey(type.baseType)}<'
+        '${type.typeArguments.map(_typeIdentityKey).join(',')}>';
+  }
+  if (type is BridgedClass) return 'bridged:${type.name}';
+  if (type is NullableRuntimeType) {
+    return 'nullable:${_typeIdentityKey(type.inner)}?';
+  }
+  if (type is FutureOrRuntimeType) {
+    return 'futureor:${_typeIdentityKey(type.inner)}';
+  }
+  // Function/record/named structural types: the name is their full
+  // structural spelling, so equal spellings are the same type.
+  return '${type.runtimeType}:${type.name}';
 }
 
 /// Native [Iterator] driving an interpreted `iterator` object through its
@@ -4435,6 +5583,9 @@ class _SinglePassIterable extends Iterable<Object?> {
 /// [InterpretedIteratorFacade]. Returns null when the value is not iterable,
 /// letting each call site raise its own established error.
 Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
+  while (value is InterpretedExtensionTypeInstance) {
+    value = value.representationValue;
+  }
   final native = value is BridgedInstance ? value.nativeObject : value;
   if (native is Iterable) return native.cast<Object?>();
   if (value is InterpretedInstance) {
@@ -4455,4 +5606,291 @@ Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
     return null;
   }
   return null;
+}
+
+/// Resolves the structural function type of a legacy function-typed formal
+/// parameter such as `void f(int)` or generic `T f<T>(T)`, whose node carries
+/// its `(...)` suffix separately from the return type in `param.type`.
+///
+/// Returns null when [param] is not function-typed. Nested function-typed
+/// parameters resolve recursively. Unresolvable annotations fall back to
+/// `dynamic`, matching the other dynamic resolvers.
+RuntimeType? functionTypedFormalParameterRuntimeType(
+  SFormalParameter param,
+  Environment env,
+  RuntimeType Function(SAstNode node, Environment env) resolve,
+) {
+  final suffix = param.functionTypedSuffix;
+  if (suffix == null) return null;
+
+  RuntimeType safeResolve(SAstNode? node, Environment e) {
+    if (node == null) return const NamedRuntimeType('dynamic');
+    try {
+      return resolve(node, e);
+    } catch (_) {
+      return const NamedRuntimeType('dynamic');
+    }
+  }
+
+  final tps = suffix.typeParameters?.typeParameters ?? const <STypeParameter>[];
+  final fnEnv = tps.isEmpty ? env : Environment(enclosing: env);
+  final tpNames = <String>[];
+  final tpBounds = <RuntimeType?>[];
+  if (tps.isNotEmpty) {
+    // Placeholders first so mutually recursive / F-bounded bounds resolve.
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      tpNames.add(n);
+      if (n.isNotEmpty) fnEnv.define(n, TypeParameter(n));
+    }
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      if (n.isEmpty) continue;
+      RuntimeType? bound;
+      if (tp.bound != null) {
+        try {
+          bound = resolve(tp.bound!, fnEnv);
+        } catch (_) {
+          bound = null;
+        }
+      }
+      fnEnv.define(n, TypeParameter(n, bound: bound));
+    }
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      final binding = n.isEmpty ? null : fnEnv.readBinding(n);
+      tpBounds.add(binding is TypeParameter ? binding.bound : null);
+    }
+  }
+
+  final returnType = safeResolve(param.type, fnEnv);
+  final positional = <RuntimeType>[];
+  final optionalPositional = <RuntimeType>[];
+  final named = <String, RuntimeType>{};
+  final requiredNamed = <String>{};
+  for (final p in suffix.formalParameters.parameters) {
+    final nested = functionTypedFormalParameterRuntimeType(p, fnEnv, resolve);
+    final paramType = nested ?? safeResolve(p.type, fnEnv);
+    if (p.isNamed) {
+      final name = p.name?.name ?? '';
+      named[name] = paramType;
+      if (p.isRequired) requiredNamed.add(name);
+    } else if (p.isOptional) {
+      optionalPositional.add(paramType);
+    } else {
+      positional.add(paramType);
+    }
+  }
+
+  final fn = normalizeRuntimeType(
+    FunctionRuntimeType(
+      returnType: returnType,
+      positionalParameterTypes: positional,
+      optionalPositionalParameterTypes: optionalPositional,
+      namedParameterTypes: named,
+      requiredNamedParameters: requiredNamed,
+      typeParameterNames: tpNames,
+      typeParameterBounds: tpBounds,
+      typeParameterCount: tpNames.length,
+    ),
+  );
+  if (!suffix.isNullable) return fn;
+  if (fn is NullableRuntimeType) return fn;
+  final n = fn.name;
+  if (n == 'dynamic' || n == 'void' || n == 'Null' || n.endsWith('?')) {
+    return fn;
+  }
+  return normalizeRuntimeType(NullableRuntimeType(fn));
+}
+
+/// Runtime representation of a function typedef declaration
+/// (`typedef F<T> = R Function(...);` or desugared legacy `typedef R F<T>(...);`).
+///
+/// Preserves the typedef's type parameter names, [SGenericFunctionType] AST, and
+/// declaring [Environment] so usages like `f is F1<int>` vs `f is F1<bool>` can
+/// instantiate the typedef with concrete type arguments and perform structural
+/// [FunctionRuntimeType] subtype checks.
+class FunctionTypedefType implements RuntimeType {
+  @override
+  final String name;
+  final List<String> typeParameterNames;
+  final List<STypeParameter> typeParameterDeclarations;
+  final SGenericFunctionType functionType;
+  final Environment declaringEnvironment;
+  final int requiredPositional;
+  final int maxPositional;
+
+  FunctionTypedefType({
+    required this.name,
+    required this.typeParameterNames,
+    this.typeParameterDeclarations = const [],
+    required this.functionType,
+    required this.declaringEnvironment,
+    required this.requiredPositional,
+    required this.maxPositional,
+  });
+
+  /// Instantiates this typedef's function signature with [typeArgs], binding
+  /// any missing type arguments to `dynamic`.
+  FunctionRuntimeType resolveWithArgs(
+    List<RuntimeType> typeArgs, {
+    required RuntimeType Function(SAstNode?, Environment) resolver,
+  }) {
+    final innerTps = functionType.typeParameters?.typeParameters;
+    final env =
+        (typeParameterNames.isEmpty && (innerTps == null || innerTps.isEmpty))
+        ? declaringEnvironment
+        : Environment(enclosing: declaringEnvironment);
+    RuntimeType safeResolve(SAstNode? node) {
+      if (node == null) return const NamedRuntimeType('dynamic');
+      try {
+        return resolver(node, env);
+      } catch (_) {
+        return const NamedRuntimeType('dynamic');
+      }
+    }
+
+    // Instantiate missing typedef type arguments to their declared bounds
+    // (Dart's instantiate-to-bounds), with sibling placeholders in scope.
+    final outerBounds = <RuntimeType?>[];
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      env.define(typeParameterNames[i], TypeParameter(typeParameterNames[i]));
+    }
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final tp = i < typeParameterDeclarations.length
+          ? typeParameterDeclarations[i]
+          : null;
+      final bound = tp?.bound == null ? null : safeResolve(tp!.bound);
+      outerBounds.add(bound);
+      env.define(
+        typeParameterNames[i],
+        TypeParameter(typeParameterNames[i], bound: bound),
+      );
+    }
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final arg = i < typeArgs.length
+          ? typeArgs[i]
+          : outerBounds[i] ?? const NamedRuntimeType('dynamic');
+      env.define(typeParameterNames[i], arg);
+    }
+
+    final innerNames = <String>[];
+    final innerBounds = <RuntimeType?>[];
+    if (innerTps != null) {
+      // First define all placeholders so bounds can refer to siblings (and to
+      // themselves, for F-bounded parameters).
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name ?? '';
+        innerNames.add(tpName);
+        if (tpName.isNotEmpty) {
+          env.define(tpName, TypeParameter(tpName));
+        }
+      }
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name ?? '';
+        if (tpName.isEmpty) continue;
+        final bound = tp.bound != null ? safeResolve(tp.bound) : null;
+        env.define(tpName, TypeParameter(tpName, bound: bound));
+      }
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name ?? '';
+        final binding = tpName.isEmpty ? null : env.readBinding(tpName);
+        innerBounds.add(binding is TypeParameter ? binding.bound : null);
+      }
+    }
+
+    final returnType = safeResolve(functionType.returnType);
+    final positional = <RuntimeType>[];
+    final optionalPositional = <RuntimeType>[];
+    final named = <String, RuntimeType>{};
+    final requiredNamed = <String>{};
+    for (final param
+        in functionType.parameters?.parameters ?? const <SFormalParameter>[]) {
+      final paramType =
+          (param is SRegularFormalParameter
+              ? functionTypedFormalParameterRuntimeType(
+                  param,
+                  env,
+                  (node, e) => resolver(node, e),
+                )
+              : null) ??
+          safeResolve(param.type);
+      if (param.isNamed) {
+        final name = param.name?.name ?? '';
+        named[name] = paramType;
+        if (param.isRequired) requiredNamed.add(name);
+      } else if (param.isOptionalPositional) {
+        optionalPositional.add(paramType);
+      } else {
+        positional.add(paramType);
+      }
+    }
+    return normalizeRuntimeType(
+      FunctionRuntimeType(
+        returnType: returnType,
+        positionalParameterTypes: positional,
+        optionalPositionalParameterTypes: optionalPositional,
+        namedParameterTypes: named,
+        requiredNamedParameters: requiredNamed,
+        typeParameterNames: innerNames,
+        typeParameterBounds: innerBounds,
+        typeParameterCount: innerNames.length,
+      ),
+    ) as FunctionRuntimeType;
+  }
+
+  /// Resolves this typedef to the structural function type it stands for,
+  /// instantiating any generic parameters with `dynamic`.
+  FunctionRuntimeType _resolvedFunctionType() => resolveWithArgs(
+    const [],
+    resolver: (node, env) => node == null
+        ? const NamedRuntimeType('dynamic')
+        : InterpretedFunction.resolveTypeAnnotationDynamic(
+            node,
+            env,
+            preserveTypeArguments: true,
+          ),
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is FunctionTypedefType) {
+      if (name == other.name) return true;
+      return _resolvedFunctionType() == other._resolvedFunctionType();
+    }
+    if (other is FunctionRuntimeType) {
+      return _resolvedFunctionType() == other;
+    }
+    if (other is NullableRuntimeType) {
+      return other == this;
+    }
+    return false;
+  }
+
+  @override
+  int get hashCode => _resolvedFunctionType().hashCode;
+
+  @override
+  bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
+    if (isTopTypeName(other.name) || other.name == 'Function') return true;
+    if (other is FunctionRuntimeType) {
+      return _resolvedFunctionType().isSubtypeOf(other, value: value);
+    }
+    if (other is BridgedClass && other.nativeType == Function) {
+      final req = other.typedefRequiredPositional;
+      if (req == null) return true;
+      return requiredPositional <= req && req <= maxPositional;
+    }
+    return name == other.name;
+  }
+
+  @override
+  String toString() => name;
 }

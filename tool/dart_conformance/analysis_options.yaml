@@ -1,0 +1,7 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    - ".sdk_cache/**"
+    - ".vm_tmp/**"
+    - "reports/**"

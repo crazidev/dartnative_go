@@ -244,11 +244,22 @@ void main() {
         reason: 'changed parameter lists must retire their cells',
       );
 
-      // The old tear-off keeps the old 1-parameter shape: the generation-1
-      // instance still answers `bump(5)` and the stale call site does not blow
-      // up (I5 policy — in-flight callers keep a coherent signature).
-      (_columnOf(rootV1).children[1] as Button).onPressed!();
-      expect(logs.last, 'value=10');
+      // Per Dart VM hot-reload semantics
+      // (hot_reload/tear_off_add_arguments), the changed signature retires
+      // the old cell: the stale generation-1 call site passes only one
+      // argument while the reloaded `bump` requires two, so the call throws.
+      expect(
+        () => (_columnOf(rootV1).children[1] as Button).onPressed!(),
+        throwsA(
+          predicate((error) {
+            final message = error.toString();
+            return message.contains('Missing required') &&
+                message.contains('argument') &&
+                message.contains('times') &&
+                message.contains('bump');
+          }, 'signature-change retirement error for bump(by, times)'),
+        ),
+      );
     });
 
     test(

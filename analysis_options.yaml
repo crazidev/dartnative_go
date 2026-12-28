@@ -14,6 +14,8 @@ analyzer:
     # Vendored upstream package (see third_party/riverpod/pubspec.yaml); its
     # lints are upstream's, not ours.
     - third_party/**
+    # Standalone conformance harness package with its own pubspec.yaml and CI.
+    - tool/dart_conformance/**
   errors:
     depend_on_referenced_packages: ignore
     invalid_use_of_internal_member: ignore

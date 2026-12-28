@@ -587,45 +587,80 @@ class AmbiguousBridgedNameException extends D4rtException {
 }
 
 /// Exception for state-related errors in D4rt components.
-class StateD4rtException extends D4rtException {
+class StateD4rtException extends D4rtException implements StateError {
   /// Creates a new state error with the given message.
   StateD4rtException(super.message);
+
+  @override
+  StackTrace? get stackTrace => trackedStackTrace;
 
   @override
   String toString() => 'State Error: $message';
 }
 
 /// Exception for argument-related errors in D4rt components.
-class ArgumentD4rtException extends D4rtException {
+class ArgumentD4rtException extends D4rtException implements ArgumentError {
   /// Creates a new argument error with the given message.
   ArgumentD4rtException(super.message);
+
+  @override
+  dynamic get invalidValue => null;
+
+  @override
+  String? get name => null;
+
+  @override
+  StackTrace? get stackTrace => trackedStackTrace;
 
   @override
   String toString() => 'Argument Error: $message';
 }
 
 /// Exception for range-related errors in D4rt components.
-class Ranged4rtException extends D4rtException {
+class Ranged4rtException extends D4rtException implements RangeError {
   /// Creates a new range error with the given message.
   Ranged4rtException(super.message);
+
+  @override
+  num? get start => null;
+
+  @override
+  num? get end => null;
+
+  @override
+  num? get invalidValue => null;
+
+  @override
+  String? get name => null;
+
+  @override
+  StackTrace? get stackTrace => trackedStackTrace;
 
   @override
   String toString() => 'Range Error: $message';
 }
 
 /// Exception for unsupported operations in D4rt components.
-class UnsupportedD4rtException extends D4rtException {
+class UnsupportedD4rtException extends D4rtException
+    implements UnsupportedError {
   /// Creates a new unsupported error with the given message.
   UnsupportedD4rtException(super.message);
+
+  @override
+  StackTrace? get stackTrace => trackedStackTrace;
 
   @override
   String toString() => 'Unsupported Error: $message';
 }
 
 /// Exception for unimplemented features in D4rt components.
-class UnimplementedD4rtException extends D4rtException {
+class UnimplementedD4rtException extends D4rtException
+    implements UnimplementedError {
   /// Creates a new unimplemented error with the given message.
   UnimplementedD4rtException(super.message);
+
+  @override
+  StackTrace? get stackTrace => trackedStackTrace;
 
   @override
   String toString() => 'Unimplemented Error: $message';

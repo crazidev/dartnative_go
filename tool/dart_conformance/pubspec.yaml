@@ -1,0 +1,24 @@
+name: dart_conformance
+description: >-
+  Dart SDK language and hot-reload conformance test suite for tom_d4rt_ast,
+  with differential comparison against the host Dart VM.
+publish_to: none
+
+environment:
+  sdk: ^3.10.4
+
+dependencies:
+  analyzer: any
+  args: ^2.5.0
+  path: ^1.9.0
+  tom_ast_generator: ^0.2.11
+  tom_ast_model: ^0.3.3
+  tom_d4rt_ast: any
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
+
+dependency_overrides:
+  tom_d4rt_ast:
+    path: ../../third_party/tom_d4rt_ast

@@ -145,6 +145,8 @@ void main() {
         reason: 'an edit to b.dart must render after reload',
       );
 
+      // Per Dart VM hot-reload semantics, changing an already-initialized
+      // non-const static field initializer (`Shared.tag`) preserves 'a'.
       final v3 = await build('b', '!', 'v3');
       await runner.evaluateAstBundleAs<Widget>(
         v3.bytes,
@@ -165,8 +167,10 @@ void main() {
             wrapAstInterpretedWidget(rebuiltV3, visitor: visitorV3)!,
           ),
         ),
-        ['b:b!'],
-        reason: 'an edit to a.dart must render after reload',
+        ['a:a!'],
+        reason:
+            'already-initialized static field Shared.tag must keep its value '
+            'across hot reload per Dart VM spec',
       );
     });
   });

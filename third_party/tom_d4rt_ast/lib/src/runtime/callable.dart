@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:tom_d4rt_ast/runtime.dart';
 
 import 'call_stack.dart';
@@ -50,13 +51,22 @@ abstract class Callable {
 /// with its type arguments when called; native code cannot see them as a Dart
 /// generic instantiation.
 class InstantiatedCallable implements Callable {
-  InstantiatedCallable(this.target, this.typeArguments);
+  InstantiatedCallable(this.target, this.typeArguments)
+    : _sourceTypeParameterCount = target is InterpretedFunction
+          ? target.typeParameterNames.length
+          : -1;
 
   /// The referenced callable.
   final Callable target;
 
   /// The resolved type arguments, `?` and nesting kept.
   final List<RuntimeType> typeArguments;
+
+  /// Generic arity of [target] when this instantiation was created. Hot
+  /// reload can shrink a class method's type-parameter list in place; an
+  /// instantiation that was valid then must keep working, while an
+  /// over-instantiated non-generic target must still throw.
+  final int _sourceTypeParameterCount;
 
   @override
   int get arity => target.arity;
@@ -69,17 +79,28 @@ class InstantiatedCallable implements Callable {
     List<RuntimeType>? typeArguments,
   ]) {
     if (typeArguments != null && typeArguments.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         'An instantiated generic function cannot take type arguments again '
         '(it is already instantiated with '
         '<${this.typeArguments.map((t) => t.name).join(', ')}>).',
+      );
+    }
+    var effectiveTypeArguments = this.typeArguments;
+    final currentTarget = target;
+    if (currentTarget is InterpretedFunction &&
+        effectiveTypeArguments.length >
+            currentTarget.typeParameterNames.length &&
+        _sourceTypeParameterCount >= effectiveTypeArguments.length) {
+      effectiveTypeArguments = effectiveTypeArguments.sublist(
+        0,
+        currentTarget.typeParameterNames.length,
       );
     }
     return target.call(
       visitor,
       positionalArguments,
       namedArguments,
-      this.typeArguments,
+      effectiveTypeArguments,
     );
   }
 
@@ -162,6 +183,7 @@ class InterpretedFunction implements Callable {
     SConstructorName? redirectedFactoryTarget,
     RuntimeType? declaredReturnType,
     AppliedRuntimeType? declaredReturnTypeApplied,
+    STypeAnnotation? returnTypeNode,
     bool isNullable = false,
     List<String> typeParameterNames = const [],
     Map<String, RuntimeType?> typeParameterBounds = const {},
@@ -185,6 +207,7 @@ class InterpretedFunction implements Callable {
          ownerType: ownerType,
          declaredReturnType: declaredReturnType,
          declaredReturnTypeApplied: declaredReturnTypeApplied,
+         returnTypeNode: returnTypeNode,
          typeParameterNames: typeParameterNames,
          typeParameterBounds: typeParameterBounds,
        ) {
@@ -206,6 +229,11 @@ class InterpretedFunction implements Callable {
 
   static final Object _kBoundThisUnresolved = Object();
   Object? _cachedBoundThis = _kBoundThisUnresolved;
+
+  /// The unbound shell this bound copy was made from, for registry-less
+  /// (detached) binds where there is no [FunctionCell] to share. Cell-backed
+  /// bound copies compare by cell instead (see [operator ==]).
+  InterpretedFunction? _boundSource;
 
   /// The executable payload currently backing this shell.
   FunctionCode get currentCode {
@@ -419,15 +447,34 @@ class InterpretedFunction implements Callable {
     STypeParameterList? typeParameters,
     Environment? resolveEnvironment, {
     bool lenient = false,
+    List<String> enclosingTypeParameterNames = const [],
   }) {
     final bounds = <String, RuntimeType?>{};
     if (typeParameters == null) return bounds;
+
+    Environment? boundEnv = resolveEnvironment;
+    if (resolveEnvironment != null &&
+        (typeParameters.typeParameters.isNotEmpty ||
+            enclosingTypeParameterNames.isNotEmpty)) {
+      boundEnv = Environment(enclosing: resolveEnvironment);
+      for (final name in enclosingTypeParameterNames) {
+        if (name.isNotEmpty) {
+          boundEnv.define(name, TypeParameter(name));
+        }
+      }
+      for (final tp in typeParameters.typeParameters) {
+        final name = tp.name?.name ?? '';
+        if (name.isNotEmpty) {
+          boundEnv.define(name, TypeParameter(name));
+        }
+      }
+    }
 
     for (final typeParam in typeParameters.typeParameters) {
       final paramName = typeParam.name?.name ?? '';
       RuntimeType? bound;
 
-      if (typeParam.bound != null && resolveEnvironment != null) {
+      if (typeParam.bound != null && boundEnv != null) {
         // Use dynamic type resolution instead of static hard-coded types
         try {
           if (Logger.isDebug) {
@@ -437,10 +484,17 @@ class InterpretedFunction implements Callable {
           }
 
           // Use dynamic resolution to look up the bound type in the environment
+          final boundNode = typeParam.bound!;
           bound = _resolveTypeAnnotationDynamic(
-            typeParam.bound!,
-            resolveEnvironment,
+            boundNode,
+            boundEnv,
+            preserveTypeArguments: true,
           );
+          if (boundNode is SNamedType &&
+              boundNode.isNullable &&
+              bound is! NullableRuntimeType) {
+            bound = NullableRuntimeType(bound);
+          }
 
           if (Logger.isDebug) {
             Logger.debug(
@@ -465,11 +519,46 @@ class InterpretedFunction implements Callable {
     return bounds;
   }
 
+  /// Public wrapper around [_resolveTypeAnnotationDynamic] for cross-file callers.
+  static RuntimeType resolveTypeAnnotationDynamic(
+    SAstNode typeNode,
+    Environment env, {
+    bool preserveTypeArguments = false,
+  }) => _resolveTypeAnnotationDynamic(
+    typeNode,
+    env,
+    preserveTypeArguments: preserveTypeArguments,
+  );
+
+  /// Wraps [resolved] in a [NullableRuntimeType] when [typeNode] was
+  /// written with `?` — the mirror of the visitor resolver's helper.
+  /// Stored types (type arguments, bounds, applied arguments) must carry
+  /// their nullability; a direct binding re-reads the node's `?` itself
+  /// and unwraps this again in [resolveBinding].
+  static RuntimeType _wrapNullableType(
+    STypeAnnotation? typeNode,
+    RuntimeType resolved,
+  ) {
+    if (typeNode == null || !typeNode.isNullable) {
+      return normalizeRuntimeType(resolved);
+    }
+    if (resolved is NullableRuntimeType) return normalizeRuntimeType(resolved);
+    final name = resolved.name;
+    if (name == 'dynamic' ||
+        name == 'void' ||
+        name == 'Null' ||
+        name.endsWith('?')) {
+      return normalizeRuntimeType(resolved);
+    }
+    return normalizeRuntimeType(NullableRuntimeType(resolved));
+  }
+
   // Helper method for dynamic type resolution (similar to InterpreterVisitor logic)
   static RuntimeType _resolveTypeAnnotationDynamic(
     SAstNode typeNode,
-    Environment env,
-  ) {
+    Environment env, {
+    bool preserveTypeArguments = false,
+  }) {
     if (typeNode is SNamedType) {
       final typeName = typeNode.name?.name ?? '';
 
@@ -479,18 +568,84 @@ class InterpretedFunction implements Callable {
         );
       }
 
+      if (typeName == 'void') return canonicalVoidType;
+      if (typeName == 'dynamic') return const NamedRuntimeType('dynamic');
+      if (typeName == 'FutureOr') {
+        final typeArgs = typeNode.typeArguments?.arguments;
+        final inner = (typeArgs != null && typeArgs.isNotEmpty)
+            ? _resolveTypeAnnotationDynamic(
+                typeArgs.first,
+                env,
+                preserveTypeArguments: true,
+              )
+            : const NamedRuntimeType('dynamic');
+        return _wrapNullableType(
+          typeNode,
+          normalizeRuntimeType(FutureOrRuntimeType(inner)),
+        );
+      }
+
       // PR #8: `p.Name` is looked up through its prefix; the bare name would
       // bind a same-named local class, or fail and leave the binding
       // unchecked.
       final prefix = typeNode.importPrefix?.name;
       final resolved = env.get(prefix == null ? typeName : '$prefix.$typeName');
+      if (resolved is FunctionTypedefType) {
+        final typeArgNodes = typeNode.typeArguments?.arguments;
+        final resolvedArgs = <RuntimeType>[
+          if (typeArgNodes != null)
+            for (final argNode in typeArgNodes)
+              _resolveTypeAnnotationDynamic(
+                argNode,
+                env,
+                preserveTypeArguments: true,
+              ),
+        ];
+        return _wrapNullableType(
+          typeNode,
+          resolved.resolveWithArgs(
+            resolvedArgs,
+            resolver: (node, e) => node == null
+                ? const NamedRuntimeType('dynamic')
+                : _resolveTypeAnnotationDynamic(
+                    node,
+                    e,
+                    preserveTypeArguments: true,
+                  ),
+          ),
+        );
+      }
       if (resolved is RuntimeType) {
+        if (preserveTypeArguments &&
+            (resolved is BridgedClass || resolved is InterpretedClass)) {
+          final typeArgNodes = typeNode.typeArguments?.arguments;
+          if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+            final resolvedArgs = <RuntimeType>[];
+            for (final argNode in typeArgNodes) {
+              try {
+                resolvedArgs.add(
+                  _resolveTypeAnnotationDynamic(
+                    argNode,
+                    env,
+                    preserveTypeArguments: true,
+                  ),
+                );
+              } catch (_) {
+                resolvedArgs.add(const NamedRuntimeType('dynamic'));
+              }
+            }
+            return _wrapNullableType(
+              typeNode,
+              AppliedRuntimeType(resolved, resolvedArgs),
+            );
+          }
+        }
         if (Logger.isDebug) {
           Logger.debug(
             "[InterpretedFunction._resolveTypeAnnotationDynamic] Resolved from environment to RuntimeType: ${resolved.name}",
           );
         }
-        return resolved;
+        return _wrapNullableType(typeNode, resolved);
       } else {
         throw RuntimeD4rtException(
           "Symbol '$typeName' resolved to non-type value: $resolved",
@@ -509,35 +664,89 @@ class InterpretedFunction implements Callable {
           env,
         );
       }
-      return RecordRuntimeType(
-        positionalFieldTypes: positional,
-        namedFieldTypes: named,
+      return _wrapNullableType(
+        typeNode,
+        RecordRuntimeType(
+          positionalFieldTypes: positional,
+          namedFieldTypes: named,
+        ),
       );
     } else if (typeNode is SGenericFunctionType) {
       // DFUB5: structural function type.
+      final tps = typeNode.typeParameters?.typeParameters;
+      final fnEnv = (tps != null && tps.isNotEmpty)
+          ? Environment(enclosing: env)
+          : env;
+      final tpNames = <String>[];
+      if (tps != null) {
+        // Register all placeholders first so mutually-recursive/F-bounded
+        // bounds can resolve their sibling parameters.
+        for (final tp in tps) {
+          final tpName = tp.name?.name ?? '';
+          tpNames.add(tpName);
+          if (tpName.isNotEmpty) {
+            fnEnv.define(tpName, TypeParameter(tpName));
+          }
+        }
+        for (final tp in tps) {
+          final tpName = tp.name?.name ?? '';
+          if (tpName.isEmpty) continue;
+          RuntimeType? bound;
+          if (tp.bound != null) {
+            try {
+              bound = _resolveTypeAnnotationDynamic(
+                tp.bound!,
+                fnEnv,
+                preserveTypeArguments: true,
+              );
+            } catch (_) {
+              bound = null;
+            }
+          }
+          fnEnv.define(tpName, TypeParameter(tpName, bound: bound));
+        }
+      }
+      final tpBounds = <RuntimeType?>[
+        for (final name in tpNames)
+          (fnEnv.readBinding(name) as TypeParameter?)?.bound,
+      ];
       final returnTypeNode = typeNode.returnType;
       final returnType = returnTypeNode == null
           ? const NamedRuntimeType('dynamic')
-          : _resolveTypeAnnotationDynamic(returnTypeNode, env);
+          : _resolveTypeAnnotationDynamic(
+              returnTypeNode,
+              fnEnv,
+              preserveTypeArguments: true,
+            );
       final positional = <RuntimeType>[];
       final optionalPositional = <RuntimeType>[];
       final named = <String, RuntimeType>{};
+      final requiredNamed = <String>{};
       final params = typeNode.parameters?.parameters ?? const [];
       for (final param in params) {
-        final paramType = _paramRuntimeType(param, env);
+        final paramType = _paramRuntimeType(param, fnEnv);
         if (param.isNamed) {
-          named[param.name?.name ?? ''] = paramType;
+          final name = param.name?.name ?? '';
+          named[name] = paramType;
+          if (param.isRequired) requiredNamed.add(name);
         } else if (param.isOptionalPositional) {
           optionalPositional.add(paramType);
         } else {
           positional.add(paramType);
         }
       }
-      return FunctionRuntimeType(
-        returnType: returnType,
-        positionalParameterTypes: positional,
-        optionalPositionalParameterTypes: optionalPositional,
-        namedParameterTypes: named,
+      return _wrapNullableType(
+        typeNode,
+        FunctionRuntimeType(
+          returnType: returnType,
+          positionalParameterTypes: positional,
+          optionalPositionalParameterTypes: optionalPositional,
+          namedParameterTypes: named,
+          requiredNamedParameters: requiredNamed,
+          typeParameterNames: tpNames,
+          typeParameterBounds: tpBounds,
+          typeParameterCount: tpNames.length,
+        ),
       );
     } else {
       throw RuntimeD4rtException(
@@ -560,8 +769,11 @@ class InterpretedFunction implements Callable {
     final typeNode = field.type;
     if (typeNode == null) return const NamedRuntimeType('dynamic');
     final resolved = _resolveTypeAnnotationDynamic(typeNode, env);
-    // ghissues23: a field keeps its `?` (NullableRuntimeType).
-    return typeNode.isNullable ? NullableRuntimeType(resolved) : resolved;
+    // ghissues23: a field keeps its `?` (NullableRuntimeType). The resolver
+    // now wraps a nullable node itself, so only wrap when it did not.
+    return typeNode.isNullable && resolved is! NullableRuntimeType
+        ? NullableRuntimeType(resolved)
+        : resolved;
   }
 
   /// DFUB5: resolve a single formal parameter's declared type, falling back to
@@ -571,19 +783,74 @@ class InterpretedFunction implements Callable {
     Environment env,
   ) {
     // A function-typed parameter (`int cb(String)`) carries its RETURN type in
-    // `type`, so it has no single annotation to resolve here.
-    final STypeAnnotation? typeNode =
-        param is SRegularFormalParameter && param.functionTypedSuffix != null
-        ? null
-        : param.type;
+    // `type` and its signature in `functionTypedSuffix`.
+    if (param is SRegularFormalParameter && param.functionTypedSuffix != null) {
+      return functionTypedFormalParameterRuntimeType(
+            param,
+            env,
+            (node, e) => _resolveTypeAnnotationDynamic(
+              node,
+              e,
+              preserveTypeArguments: true,
+            ),
+          ) ??
+          const NamedRuntimeType('dynamic');
+    }
+    final STypeAnnotation? typeNode = param.type;
     if (typeNode == null) {
       return const NamedRuntimeType('dynamic');
     }
     try {
-      return _resolveTypeAnnotationDynamic(typeNode, env);
+      return _resolveTypeAnnotationDynamic(
+        typeNode,
+        env,
+        preserveTypeArguments: true,
+      );
     } catch (_) {
       return const NamedRuntimeType('dynamic');
     }
+  }
+
+  static bool _runtimeTypeMentionsTypeParameter(RuntimeType type) {
+    if (type is TypeParameter) return true;
+    if (type is NullableRuntimeType) {
+      return _runtimeTypeMentionsTypeParameter(type.inner);
+    }
+    if (type is AppliedRuntimeType) {
+      if (_runtimeTypeMentionsTypeParameter(type.baseType)) return true;
+      return type.typeArguments.any(_runtimeTypeMentionsTypeParameter);
+    }
+    if (type is FutureOrRuntimeType) {
+      return _runtimeTypeMentionsTypeParameter(type.inner);
+    }
+    if (type is FunctionRuntimeType) {
+      if (_runtimeTypeMentionsTypeParameter(type.returnType)) return true;
+      if (type.positionalParameterTypes.any(
+        _runtimeTypeMentionsTypeParameter,
+      )) {
+        return true;
+      }
+      if (type.optionalPositionalParameterTypes.any(
+        _runtimeTypeMentionsTypeParameter,
+      )) {
+        return true;
+      }
+      if (type.namedParameterTypes.values.any(
+        _runtimeTypeMentionsTypeParameter,
+      )) {
+        return true;
+      }
+      return type.typeParameterBounds.any(
+        (b) => b != null && _runtimeTypeMentionsTypeParameter(b),
+      );
+    }
+    if (type is RecordRuntimeType) {
+      if (type.positionalFieldTypes.any(_runtimeTypeMentionsTypeParameter)) {
+        return true;
+      }
+      return type.namedFieldTypes.values.any(_runtimeTypeMentionsTypeParameter);
+    }
+    return false;
   }
 
   /// The value to bind to [paramName], after checking it against the declared
@@ -604,10 +871,40 @@ class InterpretedFunction implements Callable {
     String paramName,
     Object? value,
   ) {
-    // A function-typed parameter (`void f(int cb(String))`) is a structural
-    // shape, handled like the annotation check's own structural exits.
+    // A function-typed parameter (`void f(int cb(String))`) carries its
+    // signature in `functionTypedSuffix`; check it structurally, just as a
+    // `void Function(int)` annotation is checked.
     if (param is SRegularFormalParameter && param.functionTypedSuffix != null) {
-      return value;
+      final declared = functionTypedFormalParameterRuntimeType(
+        param,
+        env,
+        (node, e) =>
+            _resolveTypeAnnotationDynamic(node, e, preserveTypeArguments: true),
+      );
+      if (declared == null) return value;
+      if (value == null) {
+        if (declared is NullableRuntimeType ||
+            declared.name == 'dynamic' ||
+            declared.name == 'void' ||
+            declared.name == 'Object' ||
+            declared.name == 'Object?') {
+          return value;
+        }
+        throw D4rtTypeError(
+          "type 'Null' is not a subtype of type '${declared.name}' of '$paramName'",
+        );
+      }
+      // An unresolved generic type parameter in the declared signature (e.g.
+      // `IntFunc f(T x)` before call-site inference binds `T`) cannot be
+      // checked reliably; keep the permissive legacy behaviour there.
+      if (_runtimeTypeMentionsTypeParameter(declared)) return value;
+      final valueType = env.getRuntimeType(value);
+      if (valueType == null || valueType.isSubtypeOf(declared, value: value)) {
+        return value;
+      }
+      throw D4rtTypeError(
+        "type '${valueType.name}' is not a subtype of type '${declared.name}' of '$paramName'",
+      );
     }
     return checkBindingType(env, param.type, value, describedAs: paramName);
   }
@@ -727,6 +1024,26 @@ class InterpretedFunction implements Callable {
         null,
       );
     }
+    // Structural function types: keep the permissive signature policy (the
+    // interpreter does not infer closure parameter/return types), but reject
+    // `null` for a non-nullable function type such as `T Function<T>()`.
+    if (typeNode is SGenericFunctionType) {
+      final RuntimeType declaredType;
+      try {
+        declaredType = _resolveTypeAnnotationDynamic(typeNode, env);
+      } catch (_) {
+        return null;
+      }
+      if (typeNode.isNullable) return null;
+      return ResolvedBinding._(
+        declaredType,
+        declaredType.name,
+        false,
+        describedAs == null ? '' : " of '$describedAs'",
+        null,
+        true,
+      );
+    }
     // Function annotations stay unchecked: the interpreter infers no context
     // type for a closure literal, so `(x) => x + 1` passed where an
     // `int Function(int)` is declared has the runtime type
@@ -748,10 +1065,34 @@ class InterpretedFunction implements Callable {
       // does.
       return null;
     }
-    // A type parameter stands for a type that is not bound at this point, so a
-    // comparison would be against the placeholder rather than against what the
-    // caller actually supplied.
-    if (declaredType is TypeParameter) return null;
+    // A bounded type parameter is checked against its declared bound when the
+    // bound is a simple nominal type; structural/generic recursive bounds stay
+    // permissive (the interpreter has no full F-bound subtype solver here).
+    if (declaredType is TypeParameter) {
+      final bound = declaredType.bound;
+      if (bound == null || !_isCheckableTypeParameterBound(bound)) {
+        return null;
+      }
+      var effective = bound;
+      var nullable = typeNode.isNullable;
+      if (effective is NullableRuntimeType) {
+        nullable = true;
+        effective = effective.inner;
+      }
+      if (effective.name == 'dynamic' ||
+          effective.name == 'void' ||
+          effective.name == 'Null' ||
+          effective.name == 'Object?') {
+        nullable = true;
+      }
+      return ResolvedBinding._(
+        effective,
+        effective.name,
+        nullable,
+        describedAs == null ? '' : " of '$describedAs'",
+        null,
+      );
+    }
 
     // ghissues48: a type parameter bound to a nullable type - `T` with
     // `T = int?` from `g<int?>(...)` or `typeOf<int?>` - resolves to a
@@ -759,7 +1100,20 @@ class InterpretedFunction implements Callable {
     // the inner type, as a written `int?` annotation does.
     if (declaredType is NullableRuntimeType) {
       final inner = declaredType.inner;
-      if (inner is TypeParameter) return null;
+      if (inner is TypeParameter) {
+        final bound = inner.bound;
+        if (bound == null || !_isCheckableTypeParameterBound(bound)) {
+          return null;
+        }
+        final effective = bound is NullableRuntimeType ? bound.inner : bound;
+        return ResolvedBinding._(
+          effective,
+          effective.name,
+          true,
+          describedAs == null ? '' : " of '$describedAs'",
+          null,
+        );
+      }
       return ResolvedBinding._(
         inner,
         inner.name,
@@ -881,37 +1235,398 @@ class InterpretedFunction implements Callable {
   static bool _isUncheckableTypeName(String name) =>
       name == 'dynamic' || name == 'void';
 
+  /// Whether a type-parameter bound is simple enough to enforce in a
+  /// parameter binding check. Applied/structural recursive bounds like
+  /// `U extends B<U?>` are left permissive.
+  static bool _isCheckableTypeParameterBound(RuntimeType bound) {
+    if (bound is NullableRuntimeType) {
+      return _isCheckableTypeParameterBound(bound.inner);
+    }
+    return bound is BridgedClass ||
+        bound is NamedRuntimeType ||
+        bound is InterpretedClass ||
+        bound is InterpretedEnum ||
+        bound is BridgedEnum;
+  }
+
   // DFUB5: cached structural function type for this function.
   FunctionRuntimeType? _cachedCallableRuntimeType;
+
+  /// True if [typeNode] mentions any type parameter name in [names] (used to
+  /// detect covariant-by-class parameters on bound instance method tear-offs,
+  /// whose runtime type is widened to `Object?` per the Dart specification).
+  static bool _mentionsAnyTypeParam(
+    STypeAnnotation? typeNode,
+    Set<String> names,
+  ) {
+    if (typeNode == null || names.isEmpty) return false;
+    if (typeNode is SNamedType) {
+      if (typeNode.importPrefix == null &&
+          names.contains(typeNode.name?.name)) {
+        return true;
+      }
+      final args = typeNode.typeArguments?.arguments;
+      if (args != null) {
+        for (final arg in args) {
+          if (_mentionsAnyTypeParam(arg, names)) return true;
+        }
+      }
+      return false;
+    }
+    if (typeNode is SGenericFunctionType) {
+      final shadowed = <String>{
+        for (final tp
+            in typeNode.typeParameters?.typeParameters ??
+                const <STypeParameter>[])
+          if (tp.name?.name case final tpName?) tpName,
+      };
+      final active = shadowed.isEmpty ? names : names.difference(shadowed);
+      if (active.isEmpty) return false;
+      if (_mentionsAnyTypeParam(typeNode.returnType, active)) return true;
+      for (final param
+          in typeNode.parameters?.parameters ?? const <SFormalParameter>[]) {
+        if (_mentionsAnyTypeParam(param.type, active)) return true;
+      }
+      return false;
+    }
+    if (typeNode is SRecordTypeAnnotation) {
+      for (final f in typeNode.positionalFields) {
+        if (_mentionsAnyTypeParam(f.type, names)) return true;
+      }
+      for (final f in typeNode.namedFields) {
+        if (_mentionsAnyTypeParam(f.type, names)) return true;
+      }
+    }
+    return false;
+  }
+
+  static RuntimeType _substituteTypeParams(
+    RuntimeType type,
+    Map<String, RuntimeType> subst,
+  ) {
+    if (subst.isEmpty) return type;
+    if (type is TypeParameter) {
+      return subst[type.name] ?? type;
+    }
+    if (type is NullableRuntimeType) {
+      final inner = _substituteTypeParams(type.inner, subst);
+      return identical(inner, type.inner) ? type : NullableRuntimeType(inner);
+    }
+    if (type is FutureOrRuntimeType) {
+      final inner = _substituteTypeParams(type.inner, subst);
+      return identical(inner, type.inner) ? type : FutureOrRuntimeType(inner);
+    }
+    if (type is AppliedRuntimeType) {
+      final base = _substituteTypeParams(type.baseType, subst);
+      final args = [
+        for (final a in type.typeArguments) _substituteTypeParams(a, subst),
+      ];
+      return AppliedRuntimeType(base, args);
+    }
+    if (type is FunctionRuntimeType) {
+      final innerSubst = Map<String, RuntimeType>.of(subst);
+      for (final name in type.typeParameterNames) {
+        innerSubst.remove(name);
+      }
+      return FunctionRuntimeType(
+        returnType: _substituteTypeParams(type.returnType, innerSubst),
+        positionalParameterTypes: [
+          for (final p in type.positionalParameterTypes)
+            _substituteTypeParams(p, innerSubst),
+        ],
+        optionalPositionalParameterTypes: [
+          for (final p in type.optionalPositionalParameterTypes)
+            _substituteTypeParams(p, innerSubst),
+        ],
+        namedParameterTypes: {
+          for (final e in type.namedParameterTypes.entries)
+            e.key: _substituteTypeParams(e.value, innerSubst),
+        },
+        requiredNamedParameters: type.requiredNamedParameters,
+        typeParameterNames: type.typeParameterNames,
+        typeParameterBounds: [
+          for (final bound in type.typeParameterBounds)
+            bound == null ? null : _substituteTypeParams(bound, innerSubst),
+        ],
+        typeParameterCount: type.typeParameterCount,
+        isUntyped: false,
+        returnTypeIsUnknown: type.returnTypeIsUnknown,
+      );
+    }
+    if (type is RecordRuntimeType) {
+      return RecordRuntimeType(
+        positionalFieldTypes: [
+          for (final f in type.positionalFieldTypes)
+            _substituteTypeParams(f, subst),
+        ],
+        namedFieldTypes: {
+          for (final e in type.namedFieldTypes.entries)
+            e.key: _substituteTypeParams(e.value, subst),
+        },
+      );
+    }
+    return type;
+  }
+
+  static RuntimeType _tryResolveTypeAnnotation(
+    STypeAnnotation node,
+    Environment env,
+  ) {
+    try {
+      return _resolveTypeAnnotationDynamic(
+        node,
+        env,
+        preserveTypeArguments: true,
+      );
+    } catch (_) {
+      return const NamedRuntimeType('dynamic');
+    }
+  }
 
   /// DFUB5: the structural function type of this callable, used by `is`/`as`
   /// and return-type checks against `T Function(...)` annotations.
   RuntimeType get callableRuntimeType {
     final cached = _cachedCallableRuntimeType;
     if (cached != null) return cached;
-    final returnType = declaredReturnType ?? const NamedRuntimeType('dynamic');
+    final Environment typeEnv;
+    if (typeParameterNames.isNotEmpty) {
+      typeEnv = Environment(enclosing: _closure);
+      for (final tpName in typeParameterNames) {
+        var bound = typeParameterBounds[tpName];
+        if (bound != null) {
+          // Method type-parameter bounds may mention class type parameters
+          // (e.g. `void f<Y extends X>()`); substitute the receiver's actual
+          // type arguments for those names.
+          final subst = <String, RuntimeType>{};
+          void collectParams(RuntimeType t) {
+            if (t is TypeParameter) {
+              final actual = _closure.readBinding(t.name);
+              if (actual is RuntimeType && actual is! TypeParameter) {
+                subst[t.name] = actual;
+              }
+            } else if (t is NullableRuntimeType) {
+              collectParams(t.inner);
+            } else if (t is FutureOrRuntimeType) {
+              collectParams(t.inner);
+            } else if (t is RecordRuntimeType) {
+              for (final f in t.positionalFieldTypes) {
+                collectParams(f);
+              }
+              for (final f in t.namedFieldTypes.values) {
+                collectParams(f);
+              }
+            } else if (t is AppliedRuntimeType) {
+              collectParams(t.baseType);
+              for (final a in t.typeArguments) {
+                collectParams(a);
+              }
+            } else if (t is FunctionRuntimeType) {
+              collectParams(t.returnType);
+              for (final p in t.positionalParameterTypes) {
+                collectParams(p);
+              }
+              for (final p in t.optionalPositionalParameterTypes) {
+                collectParams(p);
+              }
+              for (final p in t.namedParameterTypes.values) {
+                collectParams(p);
+              }
+            }
+          }
+
+          collectParams(bound);
+          if (subst.isNotEmpty) {
+            bound = _substituteTypeParams(bound, subst);
+          }
+        }
+        typeEnv.define(tpName, TypeParameter(tpName, bound: bound));
+      }
+    } else {
+      typeEnv = _closure;
+    }
+    final rawReturnTypeNode = currentCode.returnTypeNode;
+    final hasExplicitReturnType =
+        declaredReturnTypeApplied != null ||
+        rawReturnTypeNode != null ||
+        (declaredReturnType != null && declaredReturnType!.name != 'dynamic');
+    var returnType =
+        declaredReturnTypeApplied ??
+        declaredReturnType ??
+        (rawReturnTypeNode != null
+            ? _tryResolveTypeAnnotation(rawReturnTypeNode, typeEnv)
+            : const NamedRuntimeType('dynamic'));
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
     final named = <String, RuntimeType>{};
+    final requiredNamed = <String>{};
     final params = _parameters?.parameters;
-    if (params != null) {
-      for (final param in params) {
-        final paramType = _paramRuntimeType(param, _closure);
-        if (param.isNamed) {
-          named[param.name?.name ?? ''] = paramType;
-        } else if (param.isOptionalPositional) {
-          optionalPositional.add(paramType);
-        } else {
-          positional.add(paramType);
+    Set<String>? covariantClassTypeParams;
+    final self = boundThis;
+    // Covariant class-type-parameter widening models method members of a
+    // generic class. A local function or closure created while a bound method
+    // runs is not itself a member: its signature carries the receiver's
+    // instantiated type arguments (`C<int>().m1` is `void Function(int?)`).
+    final isClassMember = ownerType is InterpretedClass;
+    if (isClassMember &&
+        self is InterpretedInstance &&
+        self.klass.typeParameterNames.isNotEmpty) {
+      covariantClassTypeParams = self.klass.typeParameterNames.toSet();
+      if (typeParameterNames.isNotEmpty) {
+        covariantClassTypeParams.removeAll(typeParameterNames);
+      }
+      if (covariantClassTypeParams.isEmpty) {
+        covariantClassTypeParams = null;
+      } else {
+        final subst = <String, RuntimeType>{};
+        for (final tpName in covariantClassTypeParams) {
+          final bound = _closure.readBinding(tpName);
+          if (bound is RuntimeType && bound is! TypeParameter) {
+            subst[tpName] = bound;
+          }
+        }
+        if (subst.isNotEmpty) {
+          returnType = _substituteTypeParams(returnType, subst);
         }
       }
     }
-    return _cachedCallableRuntimeType = FunctionRuntimeType(
-      returnType: returnType,
-      positionalParameterTypes: positional,
-      optionalPositionalParameterTypes: optionalPositional,
-      namedParameterTypes: named,
-    );
+    final covariantPositional = <int>{};
+    final covariantNamed = <String>{};
+    final methodName = _name;
+    if (isClassMember &&
+        self is InterpretedInstance &&
+        methodName != null &&
+        methodName.isNotEmpty) {
+      final visited = <InterpretedClass>{};
+      void collectCovariant(InterpretedClass klass) {
+        if (!visited.add(klass)) return;
+        final m = klass.methods[methodName];
+        final mParams = m?._parameters?.parameters;
+        if (mParams != null) {
+          Set<String>? klassTps;
+          if (klass.typeParameterNames.isNotEmpty) {
+            klassTps = klass.typeParameterNames.toSet();
+            if (m != null && m.typeParameterNames.isNotEmpty) {
+              klassTps.removeAll(m.typeParameterNames);
+            }
+            if (klassTps.isEmpty) klassTps = null;
+          }
+          var posIdx = 0;
+          for (final mp in mParams) {
+            final isCov =
+                mp.isCovariant ||
+                (klassTps != null && _mentionsAnyTypeParam(mp.type, klassTps));
+            if (mp.isNamed) {
+              if (isCov && mp.name?.name != null) {
+                covariantNamed.add(mp.name!.name);
+              }
+            } else {
+              if (isCov) covariantPositional.add(posIdx);
+              posIdx++;
+            }
+          }
+        }
+        if (klass.superclass != null) collectCovariant(klass.superclass!);
+        for (final mx in klass.mixins) {
+          collectCovariant(mx);
+        }
+        for (final iface in klass.interfaces) {
+          collectCovariant(iface);
+        }
+      }
+
+      collectCovariant(self.klass);
+    }
+    if (params != null) {
+      var posIdx = 0;
+      for (final param in params) {
+        final paramName = param.name?.name ?? '';
+        final isInheritedCovariant = param.isNamed
+            ? covariantNamed.contains(paramName)
+            : covariantPositional.contains(posIdx);
+        final RuntimeType paramType;
+        if (param.isCovariant ||
+            isInheritedCovariant ||
+            (covariantClassTypeParams != null &&
+                _mentionsAnyTypeParam(param.type, covariantClassTypeParams))) {
+          paramType = const NamedRuntimeType('Object?');
+        } else {
+          paramType = _paramRuntimeType(param, typeEnv);
+        }
+        if (param.isNamed) {
+          named[paramName] = paramType;
+          if (param.isRequired) requiredNamed.add(paramName);
+        } else if (param.isOptionalPositional) {
+          optionalPositional.add(paramType);
+          posIdx++;
+        } else {
+          positional.add(paramType);
+          posIdx++;
+        }
+      }
+    }
+    final tpNames = List<String>.unmodifiable(typeParameterNames);
+    final tpBounds = <RuntimeType?>[
+      for (final name in tpNames)
+        (typeEnv.readBinding(name) as TypeParameter?)?.bound,
+    ];
+    return _cachedCallableRuntimeType = normalizeRuntimeType(
+      FunctionRuntimeType(
+        returnType: returnType,
+        positionalParameterTypes: positional,
+        optionalPositionalParameterTypes: optionalPositional,
+        namedParameterTypes: named,
+        requiredNamedParameters: requiredNamed,
+        typeParameterNames: tpNames,
+        typeParameterBounds: tpBounds,
+        typeParameterCount: tpNames.length,
+        returnTypeIsUnknown: !hasExplicitReturnType,
+      ),
+    ) as FunctionRuntimeType;
+  }
+
+  /// The structural runtime type of this callable after binding its generic
+  /// type parameters to [typeArgs] (used for instantiated tear-offs).
+  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) {
+    final base = callableRuntimeType;
+    if (typeParameterNames.isEmpty) return base;
+    final subst = <String, RuntimeType>{};
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      subst[typeParameterNames[i]] = i < typeArgs.length
+          ? typeArgs[i]
+          : const NamedRuntimeType('dynamic');
+    }
+    final RuntimeType substituted;
+    if (base is FunctionRuntimeType) {
+      // Substitute the callable's own type parameters before `_substituteTypeParams`
+      // treats them as nested function-type parameters (which it shadows).
+      final outer = FunctionRuntimeType(
+        returnType: base.returnType,
+        positionalParameterTypes: base.positionalParameterTypes,
+        optionalPositionalParameterTypes:
+            base.optionalPositionalParameterTypes,
+        namedParameterTypes: base.namedParameterTypes,
+        requiredNamedParameters: base.requiredNamedParameters,
+        returnTypeIsUnknown: base.returnTypeIsUnknown,
+      );
+      substituted = _substituteTypeParams(outer, subst);
+    } else {
+      substituted = _substituteTypeParams(base, subst);
+    }
+    if (substituted is FunctionRuntimeType) {
+      return normalizeRuntimeType(
+        FunctionRuntimeType(
+          returnType: substituted.returnType,
+          positionalParameterTypes: substituted.positionalParameterTypes,
+          optionalPositionalParameterTypes:
+              substituted.optionalPositionalParameterTypes,
+          namedParameterTypes: substituted.namedParameterTypes,
+          requiredNamedParameters: substituted.requiredNamedParameters,
+          typeParameterCount: 0,
+          returnTypeIsUnknown: substituted.returnTypeIsUnknown,
+        ),
+      );
+    }
+    return normalizeRuntimeType(substituted);
   }
 
   // Private constructor for bind
@@ -933,6 +1648,7 @@ class InterpretedFunction implements Callable {
     SConstructorName? redirectedFactoryTarget,
     RuntimeType? declaredReturnType,
     AppliedRuntimeType? declaredReturnTypeApplied,
+    STypeAnnotation? returnTypeNode,
     bool isNullable = false,
     List<String> typeParameterNames = const [],
     Map<String, RuntimeType?> typeParameterBounds = const {},
@@ -954,6 +1670,7 @@ class InterpretedFunction implements Callable {
          redirectedFactoryTarget: redirectedFactoryTarget,
          declaredReturnType: declaredReturnType,
          declaredReturnTypeApplied: declaredReturnTypeApplied,
+         returnTypeNode: returnTypeNode,
          isNullable: isNullable,
          typeParameterNames: typeParameterNames,
          typeParameterBounds: typeParameterBounds,
@@ -1026,6 +1743,13 @@ class InterpretedFunction implements Callable {
         ),
       );
 
+  /// Records the hot-reload generation that created this detached closure so
+  /// calls made by pre-reload code can be recognised after a reload.
+  void stampDetachedGeneration(int generation) {
+    final code = _detachedCode;
+    if (code != null) code.generation = generation;
+  }
+
   // Constructor for methods
   // [lenientBounds]: see [resolveTypeParameterBounds].
   InterpretedFunction.method(
@@ -1049,6 +1773,7 @@ class InterpretedFunction implements Callable {
          isAsyncGenerator:
              _isBodyAsync(declaration.body) &&
              _isBodyGenerator(declaration.body), // Pass async generator flag
+         returnTypeNode: declaration.returnType,
          typeParameterNames: _extractTypeParameterNames(
            declaration.typeParameters,
          ),
@@ -1056,6 +1781,9 @@ class InterpretedFunction implements Callable {
            declaration.typeParameters,
            closure,
            lenient: lenientBounds,
+           enclosingTypeParameterNames: owner is InterpretedClass
+               ? owner.typeParameterNames
+               : const [],
          ),
        );
 
@@ -1188,12 +1916,22 @@ class InterpretedFunction implements Callable {
     // Define class type parameters in bound environment
     if (instance is InterpretedInstance && ownerType is InterpretedClass) {
       final klass = ownerType as InterpretedClass;
-      final instTypeArgs = instance.typeArguments ?? [];
+      final List<RuntimeType> instTypeArgs;
+      if (klass.isSameClassAs(instance.klass)) {
+        instTypeArgs = instance.typeArguments ?? const [];
+      } else {
+        instTypeArgs =
+            instance.klass.resolveSuperTypeArgs(
+              klass,
+              instance.typeArguments,
+            ) ??
+            const [];
+      }
       for (int i = 0; i < klass.typeParameterNames.length; i++) {
         final paramName = klass.typeParameterNames[i];
         final typeArg = i < instTypeArgs.length
             ? instTypeArgs[i]
-            : TypeParameter(paramName);
+            : const NamedRuntimeType('dynamic');
         boundEnvironment.define(paramName, typeArg);
       }
     }
@@ -1242,11 +1980,55 @@ class InterpretedFunction implements Callable {
       redirectedFactoryTarget: redirectedFactoryTarget, // Copy redirect target
       declaredReturnType: declaredReturnType,
       declaredReturnTypeApplied: declaredReturnTypeApplied,
+      returnTypeNode: currentCode.returnTypeNode,
       typeParameterNames: typeParameterNames, // Copy type parameter names
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
     );
     boundFunction._cachedBoundThis = instance;
+    boundFunction._boundSource = this;
     return boundFunction;
+  }
+
+  /// Function equality, as Dart defines it for tear-offs: two bound method
+  /// tear-offs are equal iff they tear off the same declaration for the
+  /// identical receiver. Equality is NOT identity — the VM mints a fresh
+  /// tear-off object per evaluation, so `identical(obj.m, obj.m)` is false
+  /// while `obj.m == obj.m` is true (this is what lets a fresh tear-off
+  /// deduplicate in a guest `Set` and `remove` an earlier one).
+  ///
+  /// Everything else — canonical shells, closures, static/top-level
+  /// tear-offs (the shared shell itself) — keeps plain identity equality:
+  /// a second evaluation returns the very same shell object, so the
+  /// [identical] fast path above already answers true for those.
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! InterpretedFunction) return false;
+    if (_cell != null &&
+        other._cell != null &&
+        _boundClosure != null &&
+        other._boundClosure != null) {
+      return identical(_cell, other._cell) &&
+          identical(boundThis, other.boundThis);
+    }
+    final source = _boundSource;
+    if (source != null && other._boundSource != null) {
+      return identical(source, other._boundSource) &&
+          identical(boundThis, other.boundThis);
+    }
+    return false;
+  }
+
+  @override
+  int get hashCode {
+    if (_cell != null && _boundClosure != null) {
+      return Object.hash(identityHashCode(_cell), identityHashCode(boundThis));
+    }
+    final source = _boundSource;
+    if (source != null) {
+      return Object.hash(identityHashCode(source), identityHashCode(boundThis));
+    }
+    return identityHashCode(this);
   }
 
   /// Helper to setup environment, bind args, and run initializers.
@@ -1255,8 +2037,9 @@ class InterpretedFunction implements Callable {
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
     Map<String, Object?> namedArguments,
-    List<RuntimeType>? typeArguments,
-  ) {
+    List<RuntimeType>? typeArguments, {
+    bool skipParameterTypeChecks = false,
+  }) {
     final executionEnvironment = Environment(enclosing: _closure);
 
     // For static methods, add static members of the owner class to the execution environment.
@@ -1346,15 +2129,24 @@ class InterpretedFunction implements Callable {
       }
     }
 
+    final effectiveTypeParameterNames =
+        (typeParameterNames.isEmpty &&
+            isFactory &&
+            ownerType is InterpretedClass &&
+            (ownerType as InterpretedClass).typeParameterNames.isNotEmpty)
+        ? (ownerType as InterpretedClass).typeParameterNames
+        : typeParameterNames;
+
     // Handle type parameters (generics) if provided
     if (typeArguments != null && typeArguments.isNotEmpty) {
-      // Use the stored type parameter names from the declaration
+      // Use the stored type parameter names from the declaration (or enclosing
+      // class for factory constructors).
       for (
         int i = 0;
-        i < typeArguments.length && i < typeParameterNames.length;
+        i < typeArguments.length && i < effectiveTypeParameterNames.length;
         i++
       ) {
-        final paramName = typeParameterNames[i];
+        final paramName = effectiveTypeParameterNames[i];
         final typeArg = typeArguments[i];
 
         // Define the type parameter in the execution environment
@@ -1369,18 +2161,21 @@ class InterpretedFunction implements Callable {
     }
 
     // Also handle declared type parameters without explicit type arguments
-    // (needed for cases where a method has type parameters but no explicit type args are provided)
-    if (typeParameterNames.isNotEmpty) {
-      for (final paramName in typeParameterNames) {
+    // (needed for cases where a method or factory constructor has type
+    // parameters but no explicit type args are provided)
+    if (effectiveTypeParameterNames.isNotEmpty) {
+      for (final paramName in effectiveTypeParameterNames) {
         // Only define if not already defined by type arguments above
         if (!executionEnvironment.isDefinedLocally(paramName)) {
-          // Create a placeholder TypeParameter
-          final typeParam = TypeParameter(paramName);
-          executionEnvironment.define(paramName, typeParam);
+          // No explicit type argument: keep an unresolved type parameter
+          // placeholder carrying the declared bound.
+          final declaredBound = typeParameterBounds[paramName];
+          final fallback = TypeParameter(paramName, bound: declaredBound);
+          executionEnvironment.define(paramName, fallback);
 
           if (Logger.isDebug) {
             Logger.debug(
-              "[InterpretedFunction._prepareExecutionEnvironment] Defined placeholder type parameter '$paramName'",
+              "[InterpretedFunction._prepareExecutionEnvironment] Defined default type parameter '$paramName' = ${fallback.name}",
             );
           }
         }
@@ -1446,6 +2241,15 @@ class InterpretedFunction implements Callable {
           if (providedNamedArgs.containsKey(paramName)) {
             valueToDefine = providedNamedArgs[paramName];
             argumentProvided = true;
+          } else if (actualParam is SFieldFormalParameter &&
+              paramName.startsWith('_') &&
+              paramName.length > 1) {
+            final publicName = paramName.substring(1);
+            if (providedNamedArgs.containsKey(publicName)) {
+              valueToDefine = providedNamedArgs[publicName];
+              argumentProvided = true;
+              processedParamNames?.add(publicName);
+            }
           }
         } else {
           // This should not happen if logic above is correct
@@ -1466,7 +2270,7 @@ class InterpretedFunction implements Callable {
               visitor.environment = previousVisitorEnv;
             }
           } else if (isRequired || isRequiredNamed) {
-            throw RuntimeD4rtException(
+            throw _ArityMismatchError(
               "Missing required ${isNamed ? 'named' : ''} argument for '$paramName' in function '${_name ?? '<anonymous>'}'.",
             );
           } else {
@@ -1481,7 +2285,7 @@ class InterpretedFunction implements Callable {
         // the check. This is the one point every call shape funnels through, so
         // direct, dynamic, method, constructor and closure calls are all
         // covered by the single site.
-        if (argumentProvided) {
+        if (argumentProvided && !skipParameterTypeChecks) {
           valueToDefine = _checkArgumentType(
             executionEnvironment,
             actualParam,
@@ -1531,7 +2335,13 @@ class InterpretedFunction implements Callable {
               "[_prepareEnv] Attempting to set this.$paramName = $valueToDefine for instance ${thisValue.hashCode}",
             );
           }
-          thisValue.set(paramName, valueToDefine);
+          if (!_isFieldShadowedBySubclass(ownerType, thisValue, paramName)) {
+            if (thisValue is InterpretedInstance) {
+              thisValue.setField(paramName, valueToDefine);
+            } else {
+              thisValue.set(paramName, valueToDefine);
+            }
+          }
         } else {
           // It's a regular parameter. Define it in the execution environment.
           executionEnvironment.define(paramName, valueToDefine);
@@ -1545,21 +2355,21 @@ class InterpretedFunction implements Callable {
 
       // Final Validation
       if (positionalArgIndex < positionalArguments.length) {
-        throw RuntimeD4rtException(
+        throw _ArityMismatchError(
           "Too many positional arguments. Expected at most $maxPositionalArity, got ${positionalArguments.length}.",
         );
       }
       if (processedParamNames != null) {
         for (final providedName in providedNamedArgs.keys) {
           if (!processedParamNames.contains(providedName)) {
-            throw RuntimeD4rtException(
+            throw _ArityMismatchError(
               "Function '${_name ?? '<anonymous>'}' does not have a parameter named '$providedName'.",
             );
           }
         }
       }
     } else if (positionalArguments.isNotEmpty || providedNamedArgs.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw _ArityMismatchError(
         "Function '${_name ?? '<anonymous>'}' takes no arguments, but arguments were provided.",
       );
     }
@@ -1602,10 +2412,20 @@ class InterpretedFunction implements Callable {
                   "static Future<${ownerType?.name ?? 'YourClass'}> create() async { /* await initialization */ }",
                 );
               }
-              thisValue.set(
+              if (!_isFieldShadowedBySubclass(
+                ownerType,
+                thisValue,
                 fieldName,
-                value,
-              ); // No visitor needed for direct field init
+              )) {
+                if (thisValue is InterpretedInstance) {
+                  thisValue.setField(fieldName, value);
+                } else {
+                  thisValue.set(
+                    fieldName,
+                    value,
+                  ); // No visitor needed for direct field init
+                }
+              }
             } else if (initializer is SSuperConstructorInvocation) {
               // Handles: super(...) or super.named(...)
               if (explicitSuperCalled) {
@@ -1634,9 +2454,25 @@ class InterpretedFunction implements Callable {
                   initializer.constructorName?.name ?? '';
 
               if (dartSuperClass != null) {
-                final superConstructor = dartSuperClass.findConstructor(
-                  superConstructorName,
-                );
+                InterpretedFunction? superConstructor = dartSuperClass
+                    .findConstructor(superConstructorName);
+                if (superConstructor == null &&
+                    superConstructorName.isEmpty &&
+                    dartSuperClass.constructors.isEmpty) {
+                  InterpretedClass? cur = dartSuperClass.superclass;
+                  while (cur != null) {
+                    final found = cur.findConstructor('');
+                    if (found != null) {
+                      superConstructor = found;
+                      break;
+                    }
+                    if (cur.constructors.isNotEmpty) break;
+                    cur = cur.superclass;
+                  }
+                  if (superConstructor == null) {
+                    continue;
+                  }
+                }
                 if (superConstructor == null) {
                   throw RuntimeD4rtException(
                     "Superclass '${dartSuperClass.name}' does not have a constructor named '$superConstructorName'.",
@@ -1665,12 +2501,11 @@ class InterpretedFunction implements Callable {
                         ..addAll(superPositionalArgs));
                 final mergedNamed = superNamedForwards == null
                     ? superNamedArgs
-                    : (Map<String, Object?>.from(superNamedArgs)
-                        ..addEntries(
-                          superNamedForwards.entries.where(
-                            (e) => !superNamedArgs.containsKey(e.key),
-                          ),
-                        ));
+                    : (Map<String, Object?>.from(superNamedArgs)..addEntries(
+                        superNamedForwards.entries.where(
+                          (e) => !superNamedArgs.containsKey(e.key),
+                        ),
+                      ));
                 // Call Dart super constructor (existing logic)
                 final superCallResult = superConstructor
                     .bind(thisValue)
@@ -1862,6 +2697,12 @@ class InterpretedFunction implements Callable {
                 targetConstructor = ownerClass.findConstructor(
                   targetConstructorName,
                 );
+              } else if (ownerType is InterpretedEnum) {
+                targetConstructor = (ownerType as InterpretedEnum)
+                    .constructors[targetConstructorName];
+              } else if (ownerType is InterpretedExtensionType) {
+                targetConstructor = (ownerType as InterpretedExtensionType)
+                    .constructors[targetConstructorName];
               }
               if (targetConstructor == null) {
                 throw RuntimeD4rtException(
@@ -2035,6 +2876,31 @@ class InterpretedFunction implements Callable {
     return _ExecutionPreparationResult(executionEnvironment, redirected);
   }
 
+  static bool _isFieldShadowedBySubclass(
+    RuntimeType? ownerType,
+    RuntimeValue thisValue,
+    String fieldName,
+  ) {
+    if (ownerType is! InterpretedClass ||
+        thisValue is! InterpretedInstance ||
+        identical(thisValue.klass, ownerType)) {
+      return false;
+    }
+    InterpretedClass? cur = thisValue.klass;
+    while (cur != null && !identical(cur, ownerType)) {
+      if (cur.fieldDeclarations.any(
+        (fd) =>
+            !fd.isStatic &&
+            (fd.fields?.variables.any((v) => v.name?.name == fieldName) ??
+                false),
+      )) {
+        return true;
+      }
+      cur = cur.superclass;
+    }
+    return false;
+  }
+
   /// Validate type arguments for generic functions/methods
   void _validateTypeArguments(
     List<RuntimeType>? typeArguments,
@@ -2053,7 +2919,7 @@ class InterpretedFunction implements Callable {
 
     // Validate that the number of type arguments matches the number of type parameters
     if (typeArguments.length > typeParameterNames.length) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Too many type arguments for function '${_name ?? '<anonymous>'}'. Expected at most ${typeParameterNames.length}, got ${typeArguments.length}.",
       );
     }
@@ -2083,7 +2949,7 @@ class InterpretedFunction implements Callable {
     ) {
       final typeArg = typeArguments[i];
       final paramName = typeParameterNames[i];
-      final bound = typeParameterBounds[paramName];
+      var bound = typeParameterBounds[paramName];
 
       if (Logger.isDebug) {
         Logger.debug(
@@ -2091,12 +2957,23 @@ class InterpretedFunction implements Callable {
         );
       }
 
+      if (bound is TypeParameter) {
+        final siblingIdx = typeParameterNames.indexOf(bound.name);
+        if (siblingIdx >= 0 && siblingIdx < typeArguments.length) {
+          bound = typeArguments[siblingIdx];
+        } else {
+          // Enclosing class/unresolved type parameter bound: don't reject
+          // against the uninstantiated placeholder name.
+          continue;
+        }
+      }
+
       if (bound != null) {
         // Check if the type argument satisfies the bound constraint
         bool satisfiesBound = _checkTypeSatisfiesBound(typeArg, bound);
 
         if (!satisfiesBound) {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Type argument '${typeArg.name}' for type parameter '$paramName' does not satisfy bound '${bound.name}' in function '${_name ?? '<anonymous>'}'",
           );
         }
@@ -2130,6 +3007,24 @@ class InterpretedFunction implements Callable {
     // If the type argument is the same as the bound, it satisfies the constraint
     if (typeArg == bound || typeArg.name == bound.name) {
       return true;
+    }
+    if (bound is AppliedRuntimeType) {
+      return _checkTypeSatisfiesBound(typeArg, bound.baseType);
+    }
+
+    if (typeArg.name == 'Never') {
+      return true;
+    }
+
+    if (typeArg is NullableRuntimeType) {
+      if (bound is NullableRuntimeType) {
+        return _checkTypeSatisfiesBound(typeArg.inner, bound.inner);
+      }
+      return bound.name == 'dynamic' || bound.name == 'void';
+    }
+    if (bound is NullableRuntimeType) {
+      if (typeArg.name == 'Null') return true;
+      return _checkTypeSatisfiesBound(typeArg, bound.inner);
     }
 
     // Special handling for common native types
@@ -2254,11 +3149,44 @@ class InterpretedFunction implements Callable {
       final compiled = AstFastCompiler.tryGetCompiledFunction(this);
       if (compiled != null &&
           positionalArguments.length == compiled.paramCount) {
-        final fastResult = compiled.tryInvokeExternal(
-          visitor,
-          this,
-          positionalArguments,
-        );
+        final registry = visitor.declarationRegistry;
+        final codeGeneration = currentCode.generation;
+        // Only stale pre-reload closures need to expose themselves as the
+        // active function while executing, so calls they make observe the old
+        // caller generation against reloaded callees.
+        final exposeStaleCaller =
+            registry != null &&
+            codeGeneration > 0 &&
+            codeGeneration < registry.generation;
+        Object? fastResult;
+        // Keep the call-stack depth honest across the fast path: nested
+        // calls observe a depth that grows per interpreted frame, exactly
+        // as on the slow path (the active-segment dispatch in `_callImpl`
+        // and error traces both rely on it).
+        visitor.callStack.enter(_name ?? '<anonymous>');
+        try {
+          if (exposeStaleCaller) {
+            final fastPreviousFunction = visitor.currentFunction;
+            visitor.currentFunction = this;
+            try {
+              fastResult = compiled.tryInvokeExternal(
+                visitor,
+                this,
+                positionalArguments,
+              );
+            } finally {
+              visitor.currentFunction = fastPreviousFunction;
+            }
+          } else {
+            fastResult = compiled.tryInvokeExternal(
+              visitor,
+              this,
+              positionalArguments,
+            );
+          }
+        } finally {
+          visitor.callStack.exit();
+        }
         if (!identical(fastResult, AstFastCompiler.kNotHandled)) {
           return fastResult;
         }
@@ -2290,6 +3218,24 @@ class InterpretedFunction implements Callable {
     // 0.260 runtime tracks its own `D4rtCallStack` for error snapshots, but a
     // guest trace also needs the member/module/current-node triple.
     final previousFunction = visitor.currentFunction;
+    // A resumed async segment executes the code generation that STARTED
+    // the frame, even though the function's cell may already publish a
+    // newer generation. Prefer the invocation generation captured in the
+    // async state for direct calls out of such a segment.
+    final asyncState = visitor.currentAsyncState;
+    // Depth-based directness: `callStack.enter` above already pushed this
+    // call's frame, so a call made directly by the segment's own code sits
+    // exactly one frame deeper than the segment frame recorded in the
+    // async state. Identity of `currentFunction` cannot be used — the
+    // fast-compiler path does not maintain it across nested calls.
+    final isActiveSegmentCall =
+        asyncState != null &&
+        asyncState.invocationGeneration > 0 &&
+        asyncState.segmentDepth >= 0 &&
+        callStack.depth == asyncState.segmentDepth + 1;
+    final callerGeneration = isActiveSegmentCall
+        ? asyncState.invocationGeneration
+        : previousFunction?.currentCode.generation ?? 0;
     visitor.pushCallFrame(this, initialNode: _body);
     try {
       visitor.currentFunction = this;
@@ -2298,6 +3244,8 @@ class InterpretedFunction implements Callable {
         positionalArguments,
         namedArguments,
         typeArguments,
+        callerGeneration: callerGeneration,
+        isActiveSegmentCall: isActiveSegmentCall,
       );
     } catch (error) {
       callStack.recordEscape(error);
@@ -2316,8 +3264,81 @@ class InterpretedFunction implements Callable {
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
     Map<String, Object?> namedArguments,
-    List<RuntimeType>? typeArguments,
-  ) {
+    List<RuntimeType>? typeArguments, {
+    int callerGeneration = 0,
+    bool isActiveSegmentCall = false,
+  }) {
+    // Hot reload, active-frame dispatch: a frame that was suspended at an
+    // `await` when the reload retired this function's cell (signature
+    // change or deletion) still dispatches through its stale shell in the
+    // VM. When the declaration was re-published with a new shape, the call
+    // runs the NEW body against the old call site's arguments (parameter
+    // type checks are skipped via [callerGeneration] below); when it was
+    // deleted outright, the pre-reload body still runs. Calls from frames
+    // started after the reload (including stale closures invoked fresh)
+    // keep the tombstone semantics: NoSuchMethodError.
+    final registry = visitor.declarationRegistry;
+    final cell = _cell;
+    if (cell != null &&
+        cell.isTombstoned &&
+        registry != null &&
+        isActiveSegmentCall &&
+        callerGeneration > 0 &&
+        callerGeneration < registry.generation) {
+      final successor = registry.cellFor(cell.key);
+      if (successor != null &&
+          !identical(successor, cell) &&
+          !successor.isTombstoned) {
+        return successor.shell._callImpl(
+          visitor,
+          positionalArguments,
+          namedArguments,
+          typeArguments,
+          callerGeneration: callerGeneration,
+        );
+      }
+      final preTombstoneCode = cell.preTombstoneCode;
+      if (preTombstoneCode != null) {
+        final tombstoneCode = cell.current;
+        final version = cell.version;
+        cell.restore(preTombstoneCode, version: version, tombstoned: false);
+        try {
+          return _callImpl(
+            visitor,
+            positionalArguments,
+            namedArguments,
+            typeArguments,
+            callerGeneration: callerGeneration,
+          );
+        } finally {
+          // `tombstone` re-captures the pre-reload payload from `_current`
+          // (which the restore above set to it) before swapping the stub
+          // back in.
+          cell.tombstone(tombstoneCode);
+        }
+      }
+    }
+    // Unbound generative-constructor tear-off (`C.new`, `Check<int>.new`):
+    // a direct `C()` call binds a fresh instance before invoking the
+    // constructor, but a tear-off value reaches _callImpl unbound and the
+    // initializer path would read `this` out of a closure that has none.
+    // Create + bind here, exactly as instance creation does; the bound
+    // call then runs initializers/body and returns the instance. The
+    // type arguments on a constructor tear-off are the CLASS's (Dart
+    // constructors declare no type parameters of their own), which is
+    // what createAndInitializeInstance expects.
+    if (isInitializer &&
+        !isFactory &&
+        boundThis == null &&
+        ownerType is InterpretedClass) {
+      final klass = ownerType as InterpretedClass;
+      final instance = klass.createAndInitializeInstance(
+        visitor,
+        typeArguments,
+      );
+      return bind(instance)
+          .call(visitor, positionalArguments, namedArguments, typeArguments);
+    }
     // Fast path: synchronous 0-parameter expression-body getter/method
     // (e.g. `double get _w => widget.width;`). Needs no per-call Environment
     // or parameter binding — runs directly in `_closure`.
@@ -2328,6 +3349,7 @@ class InterpretedFunction implements Callable {
         !isInitializer &&
         !isAbstract &&
         hasNoParameters &&
+        typeParameterNames.isEmpty &&
         positionalArguments.isEmpty &&
         namedArguments.isEmpty &&
         (typeArguments == null || typeArguments.isEmpty) &&
@@ -2378,15 +3400,49 @@ class InterpretedFunction implements Callable {
           visitor,
           positionalArguments,
           namedArguments,
+          typeArguments,
         );
       }
 
-      final preparationResult = _prepareExecutionEnvironment(
-        visitor,
-        positionalArguments,
-        namedArguments,
-        typeArguments,
-      );
+      // A call site compiled in an older hot-reload generation binds
+      // parameters against that old shape; the VM runs the new body without
+      // re-checking parameter types on stale calls, so the body's own
+      // operations fail instead of a binding TypeError.
+      final skipParameterTypeChecks =
+          callerGeneration > 0 && callerGeneration < currentCode.generation;
+      final _ExecutionPreparationResult preparationResult;
+      try {
+        preparationResult = _prepareExecutionEnvironment(
+          visitor,
+          positionalArguments,
+          namedArguments,
+          typeArguments,
+          skipParameterTypeChecks: skipParameterTypeChecks,
+        );
+      } on _ArityMismatchError {
+        final methodName = _name;
+        if (ownerType is InterpretedClass &&
+            !isInitializer &&
+            !isGetter &&
+            !isSetter &&
+            methodName != null &&
+            methodName != 'noSuchMethod') {
+          final closureThis = _closure.lookup('this');
+          if (closureThis is InterpretedInstance &&
+              closureThis.klass.hasNonTrivialNoSuchMethod) {
+            final invocation = Invocation.method(
+              Symbol(methodName),
+              positionalArguments,
+              {
+                for (final entry in namedArguments.entries)
+                  Symbol(entry.key): entry.value,
+              },
+            );
+            return closureThis.invokeNoSuchMethod(visitor, invocation);
+          }
+        }
+        rethrow;
+      }
 
       // Validate generic type arguments if provided
       _validateTypeArguments(
@@ -2449,6 +3505,7 @@ class InterpretedFunction implements Callable {
             completer: completer,
             nextStateIdentifier: initialStateIdentifier,
             function: this,
+            invocationGeneration: currentCode.generation,
           );
 
           // Handle cases where the function completes immediately
@@ -2594,8 +3651,9 @@ class InterpretedFunction implements Callable {
   Object? _instantiateRedirectedFactory(
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
-    Map<String, Object?> namedArguments,
-  ) {
+    Map<String, Object?> namedArguments, [
+    List<RuntimeType>? factoryTypeArgs,
+  ]) {
     final target = redirectedFactoryTarget!;
     final SNamedType? typeNode = target.type;
     if (typeNode == null) {
@@ -2644,8 +3702,50 @@ class InterpretedFunction implements Callable {
 
     if (typeValue is InterpretedClass) {
       final klass = typeValue;
+      List<RuntimeType>? targetTypeArgs;
+      final targetArgNodes = typeNode.typeArguments?.arguments;
+      if (targetArgNodes != null && targetArgNodes.isNotEmpty) {
+        final subEnv = Environment(enclosing: _closure);
+        if (ownerType is InterpretedClass &&
+            factoryTypeArgs != null &&
+            factoryTypeArgs.isNotEmpty) {
+          final ownerParams =
+              (ownerType as InterpretedClass).typeParameterNames;
+          for (
+            var i = 0;
+            i < ownerParams.length && i < factoryTypeArgs.length;
+            i++
+          ) {
+            subEnv.define(ownerParams[i], factoryTypeArgs[i]);
+          }
+        }
+        final resolved = <RuntimeType>[];
+        var ok = true;
+        for (final a in targetArgNodes) {
+          try {
+            resolved.add(_resolveTypeAnnotationDynamic(a, subEnv));
+          } catch (_) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok && resolved.length == klass.typeParameterNames.length) {
+          targetTypeArgs = resolved;
+        }
+      } else if (factoryTypeArgs != null &&
+          factoryTypeArgs.length == klass.typeParameterNames.length) {
+        targetTypeArgs = factoryTypeArgs;
+      }
       final targetConstructor = klass.findConstructor(namedCtorPart);
       if (targetConstructor == null) {
+        if (namedCtorPart.isEmpty && klass.constructors.isEmpty) {
+          if (positionalArguments.isNotEmpty || namedArguments.isNotEmpty) {
+            throw RuntimeD4rtException(
+              "Implicit default constructor for '${klass.name}' accepts 0 arguments.",
+            );
+          }
+          return klass.createAndInitializeInstance(visitor, targetTypeArgs);
+        }
         throw RuntimeD4rtException.resolutionFailure(
           "Redirecting factory target '$className' has no constructor named '$namedCtorPart'.",
         );
@@ -2655,11 +3755,20 @@ class InterpretedFunction implements Callable {
           visitor,
           positionalArguments,
           namedArguments,
+          targetTypeArgs,
         );
       }
-      final instance = klass.createAndInitializeInstance(visitor, null);
+      final instance = klass.createAndInitializeInstance(
+        visitor,
+        targetTypeArgs,
+      );
       final boundConstructor = targetConstructor.bind(instance);
-      boundConstructor.call(visitor, positionalArguments, namedArguments);
+      boundConstructor.call(
+        visitor,
+        positionalArguments,
+        namedArguments,
+        targetTypeArgs,
+      );
       return instance;
     } else if (typeValue is BridgedClass) {
       final bridgedClass = typeValue;
@@ -2707,6 +3816,7 @@ class InterpretedFunction implements Callable {
   ) {
     final callStack = visitor.callStack;
     callStack.enter(currentState.function._name ?? '<anonymous>');
+    currentState.segmentDepth = callStack.depth;
     try {
       return _runStateMachineSegment(visitor, currentState);
     } finally {
@@ -2941,19 +4051,27 @@ class InterpretedFunction implements Callable {
           // and will be handled by the suspension logic below.
         } else if (currentNode is SForStatement &&
             (currentNode.forLoopParts is SForEachPartsWithDeclaration ||
-                currentNode.forLoopParts is SForEachPartsWithIdentifier)) {
+                currentNode.forLoopParts is SForEachPartsWithIdentifier ||
+                (currentNode.forLoopParts is SForEachPartsWithPattern &&
+                    (currentNode.forLoopParts as SForEachPartsWithPattern)
+                        .isAwait))) {
           final forNode = currentNode;
           final parts = forNode.forLoopParts!;
-          // Extract the iterable from the parts (both types have it)
-          final SAstNode? partsIterable =
-              (parts is SForEachPartsWithDeclaration)
-              ? parts.iterable
-              : (parts as SForEachPartsWithIdentifier).iterable;
+          // Extract the iterable from the parts (all types have it)
+          final SAstNode? partsIterable = switch (parts) {
+            SForEachPartsWithDeclaration() => parts.iterable,
+            SForEachPartsWithIdentifier() => parts.iterable,
+            SForEachPartsWithPattern() => parts.iterable,
+            _ => null,
+          };
 
           // Check if this is an await for loop
-          final bool isAwaitFor =
-              (parts is SForEachPartsWithDeclaration && parts.isAwait) ||
-              (parts is SForEachPartsWithIdentifier && parts.isAwait);
+          final bool isAwaitFor = switch (parts) {
+            SForEachPartsWithDeclaration() => parts.isAwait,
+            SForEachPartsWithIdentifier() => parts.isAwait,
+            SForEachPartsWithPattern() => parts.isAwait,
+            _ => false,
+          };
           if (isAwaitFor) {
             // This is an await for loop - handle it natively in the state machine
             if (Logger.isDebug) {
@@ -3087,6 +4205,29 @@ class InterpretedFunction implements Callable {
                   visitor.environment.assign(
                     parts.identifier!.name,
                     currentItem,
+                  );
+                } else if (parts is SForEachPartsWithPattern) {
+                  // A pattern-declared loop gets a fresh iteration scope so
+                  // closures in the body capture this iteration's bindings.
+                  // Replace the persistent loop environment at the slot the
+                  // loop reserved, keeping its enclosing scope.
+                  final depths = currentState.loopEntryDepths[forNode];
+                  if (depths != null &&
+                      depths.environments <
+                          currentState.loopEnvironmentStack.length) {
+                    final previousLoopEnv = currentState
+                        .loopEnvironmentStack[depths.environments];
+                    final iterationEnvironment = Environment(
+                      enclosing: previousLoopEnv.enclosing,
+                    );
+                    currentState.loopEnvironmentStack[depths.environments] =
+                        iterationEnvironment;
+                    visitor.environment = iterationEnvironment;
+                  }
+                  visitor.bindIrrefutablePattern(
+                    parts.pattern!,
+                    currentItem,
+                    visitor.environment,
                   );
                 }
 
@@ -3534,8 +4675,7 @@ class InterpretedFunction implements Callable {
             // Do NOT restore the environment here, we will need it for the condition
             // visitor.environment = currentState.environment;
             // After the updaters (or if there are no updaters), we go to the condition
-            cameFromBody =
-                false; // Do NOT consider we came from the body for the condition
+            cameFromBody = false; // Do NOT consider we came from the body for the condition
           }
 
           // Condition (if initialized and not suspended during init/updater)\
@@ -3583,7 +4723,7 @@ class InterpretedFunction implements Callable {
               } else {
                 // Restore the environment before throwing the error
                 visitor.environment = currentState.environment;
-                throw RuntimeD4rtException(
+                throw D4rtTypeError(
                   "For loop condition must be a boolean, but got ${lastResult?.runtimeType}",
                 );
               }
@@ -4464,9 +5604,8 @@ class InterpretedFunction implements Callable {
     final budget = asyncSliceBudgetMicros;
     final nowMicros = _asyncSliceClock.elapsedMicroseconds;
     if (budget <= 0 || nowMicros - _asyncSliceTurnStartMicros < budget) {
-      Future.microtask(
-        () => _runStateMachine(visitor, state),
-      ).catchError(onUncaught);
+      Future.microtask(() => _runStateMachine(visitor, state))
+          .catchError(onUncaught);
       return;
     }
 
@@ -6628,7 +7767,7 @@ class InterpretedFunction implements Callable {
             );
           }
           if (awaitResult is! bool) {
-            final error = RuntimeD4rtException(
+            final error = D4rtTypeError(
               "For loop condition (after await) must be a boolean, but got ${awaitResult?.runtimeType}",
             );
             if (!state.completer.isCompleted) {
@@ -6747,6 +7886,9 @@ class InterpretedFunction implements Callable {
                     .isAwait) ||
             (awaitContextNode.forLoopParts is SForEachPartsWithIdentifier &&
                 (awaitContextNode.forLoopParts as SForEachPartsWithIdentifier)
+                    .isAwait) ||
+            (awaitContextNode.forLoopParts is SForEachPartsWithPattern &&
+                (awaitContextNode.forLoopParts as SForEachPartsWithPattern)
                     .isAwait))) {
       if (Logger.isDebug) {
         Logger.debug(
@@ -7307,6 +8449,7 @@ class InterpretedFunction implements Callable {
       completer: completer,
       nextStateIdentifier: first,
       function: this,
+      invocationGeneration: currentCode.generation,
     );
     visitor.currentAsyncState = state;
     try {
@@ -7327,14 +8470,74 @@ class InterpretedFunction implements Callable {
   ) {
     if (Logger.isDebug) {
       Logger.debug(
-        "[_startAsyncStateMachine] Scheduling state machine run for initial state: ${initialState.nextStateIdentifier?.runtimeType}",
+        "[_startAsyncStateMachine] Running state machine initial segment synchronously: ${initialState.nextStateIdentifier?.runtimeType}",
       );
     }
-    _scheduleStateMachineRun(visitor, initialState);
+    // Dart runs an async function's body synchronously until its first
+    // await (or completion). The state-machine segment likewise runs
+    // synchronously until it suspends or finishes, so invoking it here —
+    // rather than deferring to a microtask — preserves that observable
+    // ordering (side effects before the first await are visible to the
+    // caller immediately, as in the VM).
+    _runStateMachine(visitor, initialState).catchError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      if (!initialState.completer.isCompleted) {
+        Logger.error(
+          "[StateMachine] Uncaught async error in initial segment: $error\n$stackTrace",
+        );
+        initialState.completer.completeError(error, stackTrace);
+      }
+    });
   }
 
+  /// This function value spelled as the VM spells its type:
+  /// `(A) => bool`. When the declared return type is `dynamic` (an
+  /// unannotated closure — `(A a) => true`), the return type is inferred
+  /// from a literal expression body, as the VM's closure type does.
+  String get vmFunctionTypeName {
+    final rt = callableRuntimeType;
+    if (rt is FunctionRuntimeType) {
+      var ret = rt.returnType;
+      if (ret.name == 'dynamic') {
+        ret = _inferLiteralReturnType() ?? ret;
+      }
+      final parts = <String>[
+        ...rt.positionalParameterTypes.map(vmRuntimeTypeName),
+        if (rt.optionalPositionalParameterTypes.isNotEmpty)
+          '[${rt.optionalPositionalParameterTypes.map(vmRuntimeTypeName).join(', ')}]',
+        if (rt.namedParameterTypes.isNotEmpty)
+          '{${rt.namedParameterTypes.entries.map((e) => '${vmRuntimeTypeName(e.value)} ${e.key}').join(', ')}}',
+      ];
+      return '(${parts.join(', ')}) => ${vmRuntimeTypeName(ret)}';
+    }
+    return vmRuntimeTypeName(rt);
+  }
+
+  RuntimeType? _inferLiteralReturnType() {
+    final body = _body;
+    if (body is SExpressionFunctionBody) {
+      final e = body.expression;
+      if (e is SBooleanLiteral) return const NamedRuntimeType('bool');
+      if (e is SIntegerLiteral) return const NamedRuntimeType('int');
+      if (e is SDoubleLiteral) return const NamedRuntimeType('double');
+      if (e is SSimpleStringLiteral) return const NamedRuntimeType('String');
+      if (e is SNullLiteral) return const NamedRuntimeType('Null');
+    }
+    return null;
+  }
+
+  /// What a script sees from `someFunction.toString()` / interpolation:
+  /// the VM's `Closure: (A) => bool` spelling, not an internal debug form.
   @override
-  String toString() => '<fn ${_name ?? '<anonymous>'}>';
+  String toString() {
+    try {
+      return 'Closure: $vmFunctionTypeName';
+    } catch (_) {
+      return '<fn ${_name ?? '<anonymous>'}>';
+    }
+  }
 
   // Helper to recursively search for invocations with await in arguments
   static SAstNode? _findInvocationWithAwaitInArguments(SAstNode node) {
@@ -7557,6 +8760,7 @@ class InterpretedFunction implements Callable {
       completer: completer,
       nextStateIdentifier: initialStateIdentifier,
       function: this,
+      invocationGeneration: currentCode.generation,
       generatorStreamController: controller, // Enable generator mode
       generatorGate: gate,
     );
@@ -7794,7 +8998,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
           bridgedInstance.$1?.nativeObject is bool) {
         conditionResult = bridgedInstance.$1!.nativeObject as bool;
       } else {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "The condition of a 'while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
         );
       }
@@ -7899,7 +9103,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
             bridgedInstance.$1?.nativeObject is bool) {
           conditionResult = bridgedInstance.$1!.nativeObject as bool;
         } else {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "The condition of a 'for' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
           );
         }
@@ -8006,12 +9210,18 @@ class ResolvedBinding {
     this._declaredName,
     this._isNullable,
     this._suffix,
-    this._appliedDeclared,
-  );
+    this._appliedDeclared, [
+    this._acceptAnyNonNull = false,
+  ]);
 
   final RuntimeType _declaredType;
   final String _declaredName;
   final bool _isNullable;
+
+  /// Structural function annotations are otherwise checked permissively (the
+  /// interpreter does not infer closure parameter/return types), but a
+  /// non-nullable one must still reject `null`.
+  final bool _acceptAnyNonNull;
 
   /// SCD92: the declared type with its written type arguments, when they are
   /// checkable. Null means the annotation is raw, or carries only arguments the
@@ -8056,14 +9266,92 @@ class ResolvedBinding {
   static bool declaresDouble(STypeAnnotation? type) =>
       type is SNamedType && type.name?.name == 'double';
 
+  /// Implicit `.call` tear-off for an instance [value] bound to a function
+  /// context of type [declaredType]. Returns [value] unchanged when no tear-off
+  /// applies or when the torn-off signature does not satisfy a specific
+  /// function type.
+  static Object? implicitCallTearOff(
+    Environment env,
+    RuntimeType declaredType,
+    Object? value,
+  ) {
+    if (value is! InterpretedInstance) return value;
+    RuntimeType target = declaredType;
+    while (target is NullableRuntimeType) {
+      target = target.inner;
+    }
+    final bool isFunctionTarget =
+        target is FunctionRuntimeType ||
+        target is FunctionTypedefType ||
+        (target is BridgedClass && target.nativeType == Function);
+    if (!isFunctionTarget) return value;
+    final callMethod = value.klass.findInstanceMethod('call');
+    if (callMethod == null || callMethod.isAbstract) return value;
+    final tornOff = callMethod.bind(value);
+    // `Function` accepts any callable; a concrete function type requires the
+    // torn-off signature to be a subtype of it.
+    if (target is FunctionTypedefType) {
+      try {
+        target = target.resolveWithArgs(
+          const [],
+          resolver: (n, e) => n == null
+              ? const NamedRuntimeType('dynamic')
+              : InterpretedFunction._resolveTypeAnnotationDynamic(
+                  n,
+                  e,
+                  preserveTypeArguments: true,
+                ),
+        );
+      } catch (_) {
+        return tornOff;
+      }
+    }
+    final tornType = env.getRuntimeType(tornOff);
+    if (tornType == null) return tornOff;
+    if (tornType.isSubtypeOf(target, value: tornOff)) return tornOff;
+    return value;
+  }
+
+  /// Whether [value] (whose runtime type is [valueType]) inhabits the
+  /// declared type, modelling `FutureOr<T>` as the union of `T` and futures.
+  bool _declaredAcceptsValue(RuntimeType valueType, Object? value) {
+    var declared = _declaredType;
+    while (declared is NullableRuntimeType) {
+      if (value == null) return true;
+      declared = declared.inner;
+    }
+    if (declared is FutureOrRuntimeType) {
+      return futureOrAcceptsValue(value, valueType, declared.inner) ||
+          valueType.isSubtypeOf(NullableRuntimeType(declared), value: value);
+    }
+    return valueType.isSubtypeOf(_declaredType, value: value);
+  }
+
   /// The value to bind — [value] unchanged, or its `double` widening — or
   /// throws [D4rtTypeError] when [value] cannot inhabit the declared type.
   Object? bind(Environment env, Object? value) {
     if (value == null) {
-      if (_isNullable) return null;
+      if (_isNullable ||
+          _declaredName == 'Null' ||
+          _declaredName == 'dynamic' ||
+          _declaredName == 'void' ||
+          _declaredName == 'Object?') {
+        return null;
+      }
       throw D4rtTypeError(
         "type 'Null' is not a subtype of type '$_displayName'$_suffix",
       );
+    }
+
+    if (_acceptAnyNonNull) return value;
+
+    // Implicit `.call` tear-off: an instance with a concrete `call` method is
+    // a function in a function-typed context. This must run before the
+    // `Function` fast path below, because assigning `C1()` to a `Function`
+    // variable tears off `call` (whereas `C1() is Function` remains false).
+    if (value is InterpretedInstance) {
+      final tornOff = implicitCallTearOff(env, _declaredType, value);
+      if (!identical(tornOff, value)) return tornOff;
     }
 
     // Above the hierarchy the subtype check can express: every non-null value
@@ -8133,8 +9421,16 @@ class ResolvedBinding {
     }
     if (valueType == null || valueType is TypeParameter) return value;
 
-    if (valueType.isSubtypeOf(_declaredType, value: value)) {
+    if (_declaredAcceptsValue(valueType, value)) {
       return _checkTypeArguments(env, value);
+    }
+
+    // Implicit `.call` tear-off: in Dart, an instance with a concrete `call`
+    // method (never a getter or field) implicitly tears off `.call` in a
+    // function-typed context (parameters, setters, constructors).
+    if (value is InterpretedInstance) {
+      final tornOff = implicitCallTearOff(env, _declaredType, value);
+      if (!identical(tornOff, value)) return tornOff;
     }
 
     // SCD119: the value may be a NATIVE PROXY standing in for an interpreted
@@ -8252,9 +9548,8 @@ class ResolvedBinding {
       final behind = <Object?>[
         for (final element in elements) _interpretedBehind(element) ?? element,
       ];
-      final substituted = Iterable<int>.generate(
-        elements.length,
-      ).any((i) => !identical(behind[i], elements[i]));
+      final substituted = Iterable<int>.generate(elements.length)
+          .any((i) => !identical(behind[i], elements[i]));
 
       if (substituted) {
         final Object substitute = value is Set ? behind.toSet() : behind;
@@ -8360,13 +9655,12 @@ class ResolvedBinding {
 }
 
 // Represents a function implemented natively in the interpreter host (Dart)
-typedef NativeFunctionImpl =
-    Object? Function(
-      InterpreterVisitor visitor,
-      List<Object?> arguments,
-      Map<String, Object?> namedArguments,
-      List<RuntimeType>? typeArguments,
-    );
+typedef NativeFunctionImpl = Object? Function(
+  InterpreterVisitor visitor,
+  List<Object?> arguments,
+  Map<String, Object?> namedArguments,
+  List<RuntimeType>? typeArguments,
+);
 
 class NativeFunction implements Callable, RuntimeType {
   final NativeFunctionImpl _function;
@@ -8397,6 +9691,12 @@ class NativeFunction implements Callable, RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     final f1 = _function;
     if (other is NativeFunction) {
       final f2 = other._function;
@@ -8806,7 +10106,7 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
               visitor.environment = previousVisitorEnv;
             }
           } else if (isRequired || isRequiredNamed) {
-            throw RuntimeD4rtException(
+            throw D4rtNoSuchMethodError(
               "Missing required ${isNamed ? 'named' : ''} argument for '$paramName' in extension method '${declaration.name!.name}'.",
             );
           } else {
@@ -8827,19 +10127,19 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
           .where((p) => p.isPositional)
           .length;
       if (positionalArgIndex < positionalArguments.length) {
-        throw RuntimeD4rtException(
+        throw D4rtNoSuchMethodError(
           "Too many positional arguments for extension method '${declaration.name!.name}'. Expected at most $totalPositionalDeclared, got ${positionalArguments.length}.",
         );
       }
       for (final providedName in providedNamedArgs.keys) {
         if (!processedParamNames.contains(providedName)) {
-          throw RuntimeD4rtException(
+          throw D4rtNoSuchMethodError(
             "Extension method '${declaration.name!.name}' does not have a parameter named '$providedName'.",
           );
         }
       }
     } else if (positionalArguments.isNotEmpty || providedNamedArgs.isNotEmpty) {
-      throw RuntimeD4rtException(
+      throw D4rtNoSuchMethodError(
         "Extension method '${declaration.name!.name}' takes no arguments (besides 'this'), but arguments were provided.",
       );
     }
@@ -9022,4 +10322,13 @@ class NativeExtensionCallable implements ExtensionMemberCallable {
       typeArguments,
     ]);
   }
+}
+
+/// Private [D4rtNoSuchMethodError] subtype raised for arity and named-argument
+/// mismatches in [InterpretedFunction._prepareExecutionEnvironment], allowing
+/// `_callImpl` to forward only genuine call-shape mismatches to an instance's
+/// custom `noSuchMethod` without intercepting errors thrown inside default
+/// value expressions.
+class _ArityMismatchError extends D4rtNoSuchMethodError {
+  _ArityMismatchError(super.message);
 }

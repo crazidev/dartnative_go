@@ -1069,9 +1069,7 @@ class AstModuleLoader implements ModuleContext {
         // in lib/main.dart) resolves against the reused module's URI and fails
         // to load.
         currentLibrary = previousLibrary;
-        Logger.debug(
-          '[AstModuleLoader] Reusing unchanged module: $uri',
-        );
+        Logger.debug('[AstModuleLoader] Reusing unchanged module: $uri');
         return cached;
       }
     }
@@ -1143,8 +1141,10 @@ class AstModuleLoader implements ModuleContext {
     // incomplete closure at decl time and must arrive via replay.
     for (final entry in moduleEnv.values.entries) {
       // Private names stay library-local (see the export filter below); only
-      // public placeholders are published for cyclic importers.
-      if (entry.value is RuntimeType && !entry.key.startsWith('_')) {
+      // public type placeholders and typedef aliases are published early for
+      // cyclic importers.
+      if ((entry.value is RuntimeType || entry.value is GlobalGetter) &&
+          !entry.key.startsWith('_')) {
         try {
           exportedEnv.define(entry.key, entry.value);
         } catch (_) {
@@ -1284,6 +1284,9 @@ class AstModuleLoader implements ModuleContext {
             showNames: showNames,
             hideNames: hideNames,
           );
+          if (directive.isDeferred) {
+            filteredEnv.markDeferred(prefix);
+          }
           moduleEnv.definePrefixedImport(prefix, filteredEnv);
         });
       } else {
@@ -1398,8 +1401,8 @@ class AstModuleLoader implements ModuleContext {
   /// Runs the interpreter visitor across declarations in the correct order.
   ///
   /// Order:
-  /// 1. Enums (so const values referencing enums work)
-  /// 2. Classes and mixins (so constructor bodies are populated)
+  /// 1. Classes and mixins (so constructor bodies are populated)
+  /// 2. Enums (so const values can invoke class constructors)
   /// 3. Functions (so top-level function bodies are ready)
   /// 4. Extensions (so extension methods are available)
   /// 5. Top-level variables (may reference any of the above)
@@ -1416,21 +1419,25 @@ class AstModuleLoader implements ModuleContext {
       }
     }
 
-    visitDeclarations((decl) => decl is SEnumDeclaration);
-    // Bug-43 / forward-class-reference FIX (mirrors D4rtRunner): defer
-    // every class's static-field initializer evaluation until ALL class and
-    // mixin members have been registered. Without this, a `static const`
-    // list that uses a class defined later in source order fails with
-    // "does not have an unnamed constructor that accepts arguments" because
-    // the referenced class's constructors have not been populated yet.
+    // Classes/mixins BEFORE enums, mirroring D4rtRunner's entry path: an
+    // enum constant's arguments can invoke const constructors of classes
+    // declared in the same library (`enum_referent_shape_change_add`),
+    // which on a hot reload only exist in their new shape once the class
+    // pass has run — visiting enums first fails the whole reload with
+    // "does not have an unnamed constructor" against the stale shape.
+    // Class static-field initializers stay deferred (Bug-43 below) and are
+    // drained after the enum pass, so statics referencing enum values
+    // still resolve.
     interpreter.deferStaticFieldInits = true;
     try {
       visitDeclarations(
         (decl) => decl is SClassDeclaration || decl is SMixinDeclaration,
       );
+      visitDeclarations((decl) => decl is SEnumDeclaration);
     } finally {
       interpreter.deferStaticFieldInits = false;
     }
+    visitDeclarations((decl) => decl is SEnumDeclaration);
     interpreter.runDeferredStaticInitializers();
     visitDeclarations((decl) => decl is SFunctionDeclaration);
     visitDeclarations((decl) => decl is SExtensionDeclaration);
