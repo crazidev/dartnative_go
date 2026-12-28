@@ -8799,11 +8799,30 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
   @override
   bool moveNext() {
     _nativeIterator ??= _createLazyGenerator().iterator;
-    if (_nativeIterator!.moveNext()) {
-      _current = _nativeIterator!.current;
-      return true;
+    // The shared visitor may have been used by the caller (e.g. the outer
+    // `for-in` loop) while this generator was suspended. Re-establish the
+    // generator's execution state for the duration of the resumed step, and
+    // restore the caller's state when the generator yields or finishes.
+    final previousVisitorEnv = visitor.environment;
+    final previousCurrentFunction = visitor.currentFunction;
+    final previousSyncGeneratorValues = visitor.syncGeneratorValues;
+    final previousLazySyncContext = visitor.isLazySyncGeneratorContext;
+    try {
+      visitor.environment = executionEnvironment;
+      visitor.currentFunction = function;
+      visitor.syncGeneratorValues = null;
+      visitor.isLazySyncGeneratorContext = true;
+      if (_nativeIterator!.moveNext()) {
+        _current = _nativeIterator!.current;
+        return true;
+      }
+      return false;
+    } finally {
+      visitor.environment = previousVisitorEnv;
+      visitor.currentFunction = previousCurrentFunction;
+      visitor.syncGeneratorValues = previousSyncGeneratorValues;
+      visitor.isLazySyncGeneratorContext = previousLazySyncContext;
     }
-    return false;
   }
 
   /// Creates a lazy generator using Dart's native sync*
