@@ -286,7 +286,8 @@ class InterpretedFunction implements Callable {
   bool get isGenerator => currentCode.isGenerator;
   bool get isAsyncGenerator => currentCode.isAsyncGenerator;
   bool get isFactory => currentCode.isFactory;
-  bool get isNullable => currentCode.isNullable;
+  bool get isNullable =>
+      currentCode.isNullable || declaredReturnType is NullableRuntimeType;
   RuntimeType? get ownerType => currentCode.ownerType;
   SConstructorName? get redirectedFactoryTarget =>
       currentCode.redirectedFactoryTarget;
@@ -303,8 +304,25 @@ class InterpretedFunction implements Callable {
   AppliedRuntimeType? _deferredDeclaredReturnTypeApplied;
 
   /// The declared return type; null for none (dynamic).
-  RuntimeType? get declaredReturnType =>
-      _deferredDeclaredReturnType ?? currentCode.declaredReturnType;
+  RuntimeType? get declaredReturnType {
+    final deferred = _deferredDeclaredReturnType;
+    if (deferred != null) return deferred;
+    final declared = currentCode.declaredReturnType;
+    if (declared != null) return declared;
+    // Methods keep only their return-type annotation in [FunctionCode]; resolve
+    // it against the bound closure so class type arguments are substituted.
+    final returnTypeNode = currentCode.returnTypeNode;
+    if (returnTypeNode == null) return null;
+    if (_boundClosure != null) {
+      return _cachedMethodDeclaredReturnType ??= _tryResolveTypeAnnotation(
+        returnTypeNode,
+        _closure,
+      );
+    }
+    return _tryResolveTypeAnnotation(returnTypeNode, _closure);
+  }
+
+  RuntimeType? _cachedMethodDeclaredReturnType;
 
   /// DFUB6: the declared return type with its applied type arguments preserved
   /// (e.g. `Box<int>` / `List<String>`), when the return type is a generic
@@ -1478,12 +1496,16 @@ class InterpretedFunction implements Callable {
       typeEnv = _closure;
     }
     final rawReturnTypeNode = currentCode.returnTypeNode;
+    // Prefer the raw annotation resolved in [typeEnv] (which also binds this
+    // method's own type parameters); the lazy declaredReturnType getter exists
+    // for return-value validation on bound method copies.
     var returnType =
         declaredReturnTypeApplied ??
-        declaredReturnType ??
         (rawReturnTypeNode != null
             ? _tryResolveTypeAnnotation(rawReturnTypeNode, typeEnv)
-            : const NamedRuntimeType('dynamic'));
+            : null) ??
+        declaredReturnType ??
+        const NamedRuntimeType('dynamic');
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
     final named = <String, RuntimeType>{};
@@ -2327,8 +2349,8 @@ class InterpretedFunction implements Callable {
       isAsyncGenerator: isAsyncGenerator,
       isFactory: isFactory, // Copy the factory flag
       redirectedFactoryTarget: redirectedFactoryTarget, // Copy redirect target
-      declaredReturnType: declaredReturnType,
-      declaredReturnTypeApplied: declaredReturnTypeApplied,
+      declaredReturnType: currentCode.declaredReturnType,
+      declaredReturnTypeApplied: currentCode.declaredReturnTypeApplied,
       returnTypeNode: currentCode.returnTypeNode,
       typeParameterNames: typeParameterNames, // Copy type parameter names
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
@@ -3570,6 +3592,47 @@ class InterpretedFunction implements Callable {
 
   bool _parentMapBuilt = false;
 
+  /// Validates an expression-bodied synchronous return against the declared
+  /// return type. Block-bodied functions check in visitReturnStatement, but
+  /// arrow bodies evaluate directly here.
+  Object? _checkSyncExpressionReturn(
+    InterpreterVisitor visitor,
+    Object? value,
+  ) {
+    var declaredType = declaredReturnType;
+    if (declaredType == null) return value;
+    final declaredName = declaredType.name;
+    if (declaredName == 'dynamic' || declaredName == 'void') return value;
+    if (declaredType is TypeParameter) {
+      final bound = declaredType.bound;
+      if (bound == null) return value;
+      declaredType = bound;
+    }
+    if (value == null) {
+      if (isNullable || declaredType is NullableRuntimeType) return value;
+      throw D4rtTypeError(
+        "A value of type 'Null' can't be returned from the function "
+        "'${_name ?? '<anonymous>'}' because it has a return type of "
+        "'${declaredType.name}'.",
+      );
+    }
+    if (declaredType.name == 'Object' ||
+        declaredType is FutureOrRuntimeType) {
+      return value;
+    }
+    if (declaredType.name == 'double' && value is int) {
+      return value.toDouble();
+    }
+    final valueType = visitor.environment.getRuntimeType(value);
+    if (valueType == null) return value;
+    if (valueType.isSubtypeOf(declaredType, value: value)) return value;
+    throw D4rtTypeError(
+      "A value of type '${valueType.name}' can't be returned from the "
+      "function '${_name ?? '<anonymous>'}' because it has a return type of "
+      "'${declaredType.name}'.",
+    );
+  }
+
   Object? _callImpl(
     InterpreterVisitor visitor,
     List<Object?> positionalArguments,
@@ -3671,9 +3734,10 @@ class InterpretedFunction implements Callable {
         visitor.environment = _closure;
         visitor.currentFunction = this;
         try {
-          return expr.accept<Object?>(visitor);
+          final value = expr.accept<Object?>(visitor);
+          return _checkSyncExpressionReturn(visitor, value);
         } on ReturnException catch (e) {
-          return e.value;
+          return _checkSyncExpressionReturn(visitor, e.value);
         } finally {
           visitor.environment = prevEnv;
           visitor.currentFunction = prevFn;
@@ -3883,7 +3947,10 @@ class InterpretedFunction implements Callable {
               } else if (bodyToExecute is SExpressionFunctionBody) {
                 visitor.syncReturnActive = false;
                 visitor.environment = executionEnvironment;
-                syncResult = bodyToExecute.expression!.accept<Object?>(visitor);
+                syncResult = _checkSyncExpressionReturn(
+                  visitor,
+                  bodyToExecute.expression!.accept<Object?>(visitor),
+                );
               } else if (bodyToExecute is SEmptyFunctionBody) {
                 if (!isInitializer && _name != null) {
                   throw RuntimeD4rtException(

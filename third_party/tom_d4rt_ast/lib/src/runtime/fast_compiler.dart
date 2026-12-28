@@ -239,6 +239,11 @@ class AstFastCompiler {
     if (code.redirectedFactoryTarget != null) return null;
     if (code.typeParameterNames.isNotEmpty) return null;
     if (code.declaredReturnTypeApplied != null) return null;
+    // Methods store only their return-type annotation; the interpreter resolves
+    // it (including bound class type arguments) and enforces the return check.
+    if (code.declaredReturnType == null && code.returnTypeNode != null) {
+      return null;
+    }
 
     final body = code.body;
     final bool isExprBody;
