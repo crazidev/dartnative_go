@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
   final testPath = args[0];
-  final sdkCache = p.normalize(p.absolute('tool/dart_conformance/.sdk_cache'));
+  final sdkCache = p.normalize(p.absolute('.sdk_cache'));
   final bundler = ConformanceBundler(sdkCacheDir: sdkCache);
   final source = File(testPath).readAsStringSync();
   final compiled = bundler.compileLanguageTest(entryFilePath: testPath, entrySource: source);
