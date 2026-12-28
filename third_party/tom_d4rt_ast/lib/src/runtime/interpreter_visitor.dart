@@ -1481,7 +1481,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return value;
     }
     if (!ok) {
-      if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+      if (value is GenericCallable && value.typeParameterNames.isNotEmpty) {
         final instantiated = _maybeInstantiateGenericCallable(typeNode, value);
         if (!identical(instantiated, value)) return instantiated;
       }
@@ -1505,11 +1505,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return value;
   }
 
-  /// Implicitly instantiates a generic [InterpretedFunction] for a non-generic
-  /// function target type (e.g. `Fun f = genericFn;`).
+  /// Implicitly instantiates a generic callable for a non-generic function
+  /// target type (e.g. `Fun f = genericFn;`).
   Object? _maybeInstantiateGenericCallable(
     STypeAnnotation typeNode,
-    InterpretedFunction fn,
+    GenericCallable fn,
   ) {
     if (fn.typeParameterNames.isEmpty) return fn;
     if (InterpretedFunction.isMarkedNoImplicitInstantiation(fn)) return fn;
@@ -1876,7 +1876,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           : rawTypeName;
       final isNullable = typeNode.isNullable;
       if (typeName == 'dynamic' || typeName == 'void') {
-        if (value is InterpretedFunction) {
+        if (value is Callable) {
           InterpretedFunction.markNoImplicitInstantiation(value);
         }
         return value;
@@ -4237,6 +4237,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       Environment? definingEnv = environment.findDefiningEnvironment(
         variableName,
       );
+      if (definingEnv != null && operatorType == '=') {
+        // For `var f = (int x) => x; f = genericFn;` Dart infers the
+        // variable's static function type from the initializer and implicitly
+        // instantiates `genericFn` at the assignment.
+        final inferredType = checkedImplicitDowncasts
+            ? definingEnv.getInferredType(variableName)
+            : null;
+        if (inferredType != null) {
+          rhsValue = InterpretedFunction.maybeImplicitlyInstantiateGenericCallable(
+            rhsValue,
+            inferredType,
+          );
+        }
+      }
 
       if (definingEnv == null) {
         final setterKey = Environment.setterKey(variableName);
@@ -10044,7 +10058,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 name: variableName,
               );
               if (node.type != null &&
-                  initValue is InterpretedFunction &&
+                  initValue is GenericCallable &&
                   initValue.typeParameterNames.isNotEmpty) {
                 initValue = _maybeInstantiateGenericCallable(
                   node.type!,
@@ -10084,6 +10098,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 );
               }
               def(initValue);
+              if (node.type == null &&
+                  (initValue is InterpretedFunction ||
+                      initValue is NativeFunction ||
+                      initValue is InstantiatedCallable)) {
+                final inferredType = environment.getRuntimeType(initValue);
+                if (inferredType != null) {
+                  environment.setInferredType(variableName, inferredType);
+                }
+              }
             }
           } else {
             // No initializer: Define as null
@@ -12110,7 +12133,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // Use the temp environment (if any) for type resolution, otherwise use the normal environment
     final resolveEnvironment = tempEnvironment ?? environment;
 
-    final declaredReturnType = tempEnvironment != null
+    final declaredReturnType = node.returnType == null
+        ? null
+        : tempEnvironment != null
         ? _resolveTypeAnnotationWithEnvironment(
             node.returnType,
             resolveEnvironment,

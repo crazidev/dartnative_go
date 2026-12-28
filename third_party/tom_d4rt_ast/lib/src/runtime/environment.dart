@@ -186,6 +186,32 @@ class Environment {
 
   /// Returns the declared type annotation for [name] in this frame, if any.
   STypeAnnotation? getDeclaredType(String name) => _declaredTypeNodes?[name];
+
+  /// Finds the declared type annotation of [name] in the nearest enclosing
+  /// frame that binds it, or null when it has no written type.
+  STypeAnnotation? declaredTypeNodeOf(String name) {
+    for (Environment? env = this; env != null; env = env._enclosing) {
+      final annotation = env._declaredTypeNodes?[name];
+      if (annotation != null) return annotation;
+      if (env._values.containsKey(name) ||
+          (env._cellsRaw?.containsKey(name) ?? false) ||
+          (env._slotIndex?.containsKey(name) ?? false)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// Runtime types inferred from unannotated local initializers. Used to
+  /// instantiate generic function values on later assignments, as Dart does
+  /// from the variable's inferred static type.
+  Map<String, RuntimeType>? _inferredTypes;
+
+  void setInferredType(String name, RuntimeType type) {
+    (_inferredTypes ??= <String, RuntimeType>{})[name] = type;
+  }
+
+  RuntimeType? getInferredType(String name) => _inferredTypes?[name];
   Map<String, VariableCell>? _cellsRaw;
   Map<String, VariableCell> get _cells =>
       _cellsRaw ?? const <String, VariableCell>{};
@@ -545,6 +571,7 @@ class Environment {
       }
     }
     if (sourceUri != null) _bridgeSourceUrisOrNew[name] = sourceUri;
+    _inferredTypes?.remove(name);
     _values[name] = value;
     if (name == 'this') {
       _thisBinding = value;
@@ -569,6 +596,7 @@ class Environment {
     _slotIndex?.clear();
     _declaredTypes?.clear();
     _declaredAnnotations?.clear();
+    _inferredTypes?.clear();
   }
 
   /// Writes [value] into this frame's slot array at [slot] and records the
@@ -2939,9 +2967,12 @@ class Environment {
     if (value is InterpretedFunction) {
       return normalizeRuntimeType(value.callableRuntimeType);
     }
+    if (value is NativeFunction && value.typeParameterNames.isNotEmpty) {
+      return normalizeRuntimeType(value.callableRuntimeType);
+    }
     if (value is InstantiatedCallable) {
       final target = value.target;
-      if (target is InterpretedFunction) {
+      if (target is GenericCallable) {
         return normalizeRuntimeType(
           target.instantiateCallableRuntimeType(value.typeArguments),
         );

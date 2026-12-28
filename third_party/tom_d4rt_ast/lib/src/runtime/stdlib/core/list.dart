@@ -285,7 +285,10 @@ class ListCore {
       },
       'map': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'List.map', atMost: 1);
-        final toElement = positionalArgs[0] as Callable;
+        final toElement = D4.requireNonGenericCallback(
+          positionalArgs[0] as Callable,
+          'List.map',
+        );
         final fast = AstFastCompiler.tryBuildCallback1(visitor, toElement);
         if (fast != null) return (target as List).map(fast);
         return (target as List).map(

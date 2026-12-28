@@ -19,6 +19,7 @@ import '../execution_run.dart';
 import '../interpreter_visitor.dart';
 import '../runtime_interfaces.dart';
 import '../runtime_types.dart';
+import '../sdk_errors.dart';
 
 /// GEN-079: Factory callback for creating typed wrappers.
 ///
@@ -2549,6 +2550,26 @@ class D4 {
   /// and why it was not collapsed. `stdlib_d4_boundary_test` keeps it stated.
   ///
   /// [memberDescription] is the `Class.member` the script author called.
+  /// Validates that a callback argument to a bridged method is usable as a
+  /// non-generic function value. A generic function tear-off like
+  /// `bar<T>(x) => x as T` is not a subtype of `(Object) => dynamic`; it must
+  /// already be implicitly or explicitly instantiated before being passed to
+  /// native code.
+  static Callable requireNonGenericCallback(
+    Callable callback,
+    String memberDescription, {
+    String parameter = 'f',
+  }) {
+    if (callback is GenericCallable &&
+        callback.typeParameterNames.isNotEmpty) {
+      throw D4rtTypeError(
+        "type '${callback.callableRuntimeType}' is not a subtype of type "
+        "'dynamic Function(dynamic)' of '$parameter' in $memberDescription",
+      );
+    }
+    return callback;
+  }
+
   static void checkArity(
     List<Object?> positional,
     String memberDescription, {

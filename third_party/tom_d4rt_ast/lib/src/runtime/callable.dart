@@ -37,6 +37,17 @@ abstract class Callable {
   ]);
 }
 
+/// A callable that carries function-level generic type parameters and can be
+/// implicitly instantiated for a concrete function-typed context.
+abstract interface class GenericCallable implements Callable {
+  List<String> get typeParameterNames;
+  Map<String, RuntimeType?> get typeParameterBounds;
+  RuntimeType get callableRuntimeType;
+  List<RuntimeType> instantiateToBoundsTypeArguments({bool rejectCycles = false});
+  InstantiatedCallable? tryInstantiateForTarget(RuntimeType target);
+  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs);
+}
+
 /// ghissues48 (GitHub #15): a generic function, method or bridged function
 /// referenced with explicit type arguments - `typeOf<List<int?>>`,
 /// `obj.m<int>` - without being called. A call runs [target] with
@@ -51,7 +62,7 @@ abstract class Callable {
 /// generic instantiation.
 class InstantiatedCallable implements Callable {
   InstantiatedCallable(this.target, this.typeArguments)
-    : _sourceTypeParameterCount = target is InterpretedFunction
+    : _sourceTypeParameterCount = target is GenericCallable
           ? target.typeParameterNames.length
           : -1;
 
@@ -139,7 +150,7 @@ class _ChildCollectorVisitor extends SAstVisitor<void> {
 }
 
 // Represents a function or method defined by the user
-class InterpretedFunction implements Callable {
+class InterpretedFunction implements Callable, GenericCallable {
   /// DARTNATIVE (hot-reload generations): a function object is a STABLE SHELL
   /// that reads its executable payload from a [FunctionCell] on every access.
   /// Publishing a new [FunctionCode] into the cell is a body swap every
@@ -950,6 +961,7 @@ class InterpretedFunction implements Callable {
       // `IntFunc f(T x)` before call-site inference binds `T`) cannot be
       // checked reliably; keep the permissive legacy behaviour there.
       if (_runtimeTypeMentionsTypeParameter(declared)) return value;
+      value = maybeImplicitlyInstantiateGenericCallable(value, declared);
       final valueType = env.getRuntimeType(value);
       if (valueType == null || valueType.isSubtypeOf(declared, value: value)) {
         return value;
@@ -1812,7 +1824,22 @@ class InterpretedFunction implements Callable {
   /// function target type, inferring type arguments structurally from the
   /// target signature (e.g. `int Function(int) f = genericId;` -> `<int>`).
   /// Returns null when no valid instantiation fits [target].
-  InstantiatedCallable? tryInstantiateForTarget(RuntimeType target) {
+  InstantiatedCallable? tryInstantiateForTarget(RuntimeType target) =>
+      tryInstantiateGenericCallableForTarget(
+        this,
+        callableRuntimeType,
+        typeParameterNames,
+        typeParameterBounds,
+        target,
+      );
+
+  static InstantiatedCallable? tryInstantiateGenericCallableForTarget(
+    Callable source,
+    RuntimeType templateType,
+    List<String> typeParameterNames,
+    Map<String, RuntimeType?> typeParameterBounds,
+    RuntimeType target,
+  ) {
     if (typeParameterNames.isEmpty) return null;
     RuntimeType resolvedTarget = target;
     while (resolvedTarget is NullableRuntimeType) {
@@ -1838,7 +1865,7 @@ class InterpretedFunction implements Callable {
         resolvedTarget.typeParameterCount != 0) {
       return null;
     }
-    final template = callableRuntimeType;
+    final template = templateType;
     if (template is! FunctionRuntimeType ||
         template.typeParameterCount != typeParameterNames.length) {
       return null;
@@ -1948,13 +1975,20 @@ class InterpretedFunction implements Callable {
       bound = _substituteTypeParams(bound, subst);
       if (!_typeArgumentSatisfiesBound(args[i], bound)) return null;
     }
-    final instantiated = InstantiatedCallable(this, args);
-    final instantiatedType = instantiateCallableRuntimeType(args);
+    final instantiated = InstantiatedCallable(source, args);
+    final instantiatedType = instantiateGenericCallableRuntimeType(
+      template,
+      typeParameterNames,
+      args,
+    );
     if (!instantiatedType.isSubtypeOf(resolvedTarget)) return null;
     return instantiated;
   }
 
-  bool _typeArgumentSatisfiesBound(RuntimeType typeArg, RuntimeType bound) {
+  static bool _typeArgumentSatisfiesBound(
+    RuntimeType typeArg,
+    RuntimeType bound,
+  ) {
     if (bound.name == 'dynamic' || isTopTypeName(bound.name)) return true;
     if (typeArg.name == 'Never') return true;
     try {
@@ -1967,8 +2001,18 @@ class InterpretedFunction implements Callable {
 
   /// The structural runtime type of this callable after binding its generic
   /// type parameters to [typeArgs] (used for instantiated tear-offs).
-  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) {
-    final base = callableRuntimeType;
+  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) =>
+      instantiateGenericCallableRuntimeType(
+        callableRuntimeType,
+        typeParameterNames,
+        typeArgs,
+      );
+
+  static RuntimeType instantiateGenericCallableRuntimeType(
+    RuntimeType base,
+    List<String> typeParameterNames,
+    List<RuntimeType> typeArgs,
+  ) {
     if (typeParameterNames.isEmpty) return base;
     final subst = <String, RuntimeType>{};
     for (var i = 0; i < typeParameterNames.length; i++) {
@@ -1998,6 +2042,20 @@ class InterpretedFunction implements Callable {
       );
     }
     return normalizeRuntimeType(_substituteTypeParams(base, subst));
+  }
+
+  /// Implicitly instantiates a generic function value for a non-generic
+  /// function-typed context, unless the value was erased by an explicit
+  /// `as dynamic` / `as void` cast and must be rejected there instead.
+  static Object? maybeImplicitlyInstantiateGenericCallable(
+    Object? value,
+    RuntimeType target,
+  ) {
+    if (value is! GenericCallable) return value;
+    if (value.typeParameterNames.isEmpty) return value;
+    if (isMarkedNoImplicitInstantiation(value)) return value;
+    final instantiated = value.tryInstantiateForTarget(target);
+    return instantiated ?? value;
   }
 
   // Private constructor for bind
@@ -3327,7 +3385,7 @@ class InterpretedFunction implements Callable {
   }
 
   /// Check if a type argument satisfies a bound constraint
-  bool _checkTypeSatisfiesBound(RuntimeType typeArg, RuntimeType bound) {
+  static bool _checkTypeSatisfiesBound(RuntimeType typeArg, RuntimeType bound) {
     // If the type argument is the same as the bound, it satisfies the constraint
     if (typeArg == bound || typeArg.name == bound.name) {
       return true;
@@ -8957,6 +9015,19 @@ class InterpretedFunction implements Callable {
           final base = NamedRuntimeType(n!);
           return t.isNullable ? NullableRuntimeType(base) : base;
         }
+        // A local generic function's body often casts to its own type
+        // parameter (`h<T>(a) => a as T`), which the VM reflects as the
+        // closure's return type. Resolve through the function's type scope.
+        try {
+          final resolved = _resolveTypeAnnotationDynamic(
+            t,
+            typeEnv,
+            preserveTypeArguments: true,
+          );
+          if (resolved.name != 'dynamic') return resolved;
+        } catch (_) {
+          // Unknown type in an inferred body: leave the return dynamic.
+        }
       }
       return null;
     }
@@ -9848,6 +9919,11 @@ class ResolvedBinding {
 
     if (_acceptAnyNonNull) return value;
 
+    value = InterpretedFunction.maybeImplicitlyInstantiateGenericCallable(
+      value,
+      _declaredType,
+    );
+
     // Implicit `.call` tear-off: an instance with a concrete `call` method is
     // a function in a function-typed context. This must run before the
     // `Function` fast path below, because assigning `C1()` to a `Function`
@@ -10165,14 +10241,23 @@ typedef NativeFunctionImpl = Object? Function(
   List<RuntimeType>? typeArguments,
 );
 
-class NativeFunction implements Callable, RuntimeType {
+class NativeFunction implements Callable, RuntimeType, GenericCallable {
   final NativeFunctionImpl _function;
   @override
   final int arity;
   final String _name;
 
-  NativeFunction(this._function, {required this.arity, String? name})
-    : _name = name ?? "<native>";
+  /// Optional structural generic signature for native functions such as
+  /// `dart:math`'s `min<T extends num>(T, T) => T`.
+  final FunctionRuntimeType? _genericSignature;
+
+  NativeFunction(
+    this._function, {
+    required this.arity,
+    String? name,
+    FunctionRuntimeType? signature,
+  }) : _name = name ?? "<native>",
+       _genericSignature = signature;
 
   @override
   Object? call(
@@ -10188,6 +10273,59 @@ class NativeFunction implements Callable, RuntimeType {
       typeArguments,
     );
   }
+
+  @override
+  List<String> get typeParameterNames =>
+      _genericSignature?.typeParameterNames ?? const <String>[];
+
+  @override
+  Map<String, RuntimeType?> get typeParameterBounds {
+    final signature = _genericSignature;
+    if (signature == null) return const <String, RuntimeType?>{};
+    return <String, RuntimeType?>{
+      for (var i = 0; i < signature.typeParameterNames.length; i++)
+        signature.typeParameterNames[i]:
+            i < signature.typeParameterBounds.length
+            ? signature.typeParameterBounds[i]
+            : null,
+    };
+  }
+
+  @override
+  RuntimeType get callableRuntimeType =>
+      _genericSignature ?? FunctionRuntimeType.untyped();
+
+  @override
+  List<RuntimeType> instantiateToBoundsTypeArguments({
+    bool rejectCycles = false,
+  }) {
+    if (typeParameterNames.isEmpty) return const <RuntimeType>[];
+    final bounds = typeParameterBounds;
+    return <RuntimeType>[
+      for (final name in typeParameterNames)
+        bounds[name] ?? const NamedRuntimeType('dynamic'),
+    ];
+  }
+
+  @override
+  InstantiatedCallable? tryInstantiateForTarget(RuntimeType target) {
+    if (typeParameterNames.isEmpty) return null;
+    return InterpretedFunction.tryInstantiateGenericCallableForTarget(
+      this,
+      callableRuntimeType,
+      typeParameterNames,
+      typeParameterBounds,
+      target,
+    );
+  }
+
+  @override
+  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) =>
+      InterpretedFunction.instantiateGenericCallableRuntimeType(
+        callableRuntimeType,
+        typeParameterNames,
+        typeArgs,
+      );
 
   @override
   String toString() => '<native fn $_name>';
