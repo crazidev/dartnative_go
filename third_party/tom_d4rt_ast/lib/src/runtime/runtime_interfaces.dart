@@ -1170,6 +1170,12 @@ bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
   final subName = sub.name;
   final supName = sup.name;
   if (subName == 'Never') return true;
+  // Top types on the right accept anything (including nullable types like
+  // `Object? <: void`). `Object` is deliberately NOT here: it is the
+  // non-nullable top, so `null`/`T?` are not subtypes of it.
+  if (supName == 'dynamic' || supName == 'Object?' || supName == 'void') {
+    return true;
+  }
   // Nullable supertype: unwrap the right-hand side and keep nullability.
   if (sup is NullableRuntimeType) {
     if (sub is NullableRuntimeType) {
@@ -1187,11 +1193,6 @@ bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
           isDartSubtype(sub.inner, sup);
     }
     return false;
-  }
-  // Top types on the right accept anything. `Object` is deliberately NOT here:
-  // it is the non-nullable top, so `null`/`T?` are not subtypes of it.
-  if (supName == 'dynamic' || supName == 'Object?' || supName == 'void') {
-    return true;
   }
   // Top types on the left are only subtypes of top types (already handled).
   if (subName == 'dynamic' || subName == 'void' || subName == 'Object?') {
@@ -1376,6 +1377,83 @@ RuntimeType substituteRuntimeType(
   return type;
 }
 
+/// Replaces uninferred [TypeParameter] placeholders with their declared bound
+/// (or `dynamic` when unbounded), leaving a generic [FunctionRuntimeType]'s
+/// own bound type parameters untouched.
+RuntimeType eraseTypeParametersToBounds(
+  RuntimeType type, [
+  Set<String> boundNames = const <String>{},
+]) {
+  if (type is TypeParameter) {
+    if (boundNames.contains(type.name)) return type;
+    final b = type.bound;
+    return b == null
+        ? const NamedRuntimeType('dynamic')
+        : eraseTypeParametersToBounds(b, boundNames);
+  }
+  if (type is NullableRuntimeType) {
+    final inner = eraseTypeParametersToBounds(type.inner, boundNames);
+    return identical(inner, type.inner)
+        ? type
+        : normalizeRuntimeType(NullableRuntimeType(inner));
+  }
+  if (type is FutureOrRuntimeType) {
+    final inner = eraseTypeParametersToBounds(type.inner, boundNames);
+    return identical(inner, type.inner)
+        ? type
+        : normalizeRuntimeType(FutureOrRuntimeType(inner));
+  }
+  if (type is AppliedRuntimeType) {
+    final args = [
+      for (final a in type.typeArguments)
+        eraseTypeParametersToBounds(a, boundNames),
+    ];
+    return AppliedRuntimeType(type.baseType, args);
+  }
+  if (type is FunctionRuntimeType) {
+    final innerBound = type.typeParameterNames.isEmpty
+        ? boundNames
+        : {...boundNames, ...type.typeParameterNames};
+    return FunctionRuntimeType(
+      returnType: eraseTypeParametersToBounds(type.returnType, innerBound),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes)
+          eraseTypeParametersToBounds(p, innerBound),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes)
+          eraseTypeParametersToBounds(p, innerBound),
+      ],
+      namedParameterTypes: {
+        for (final e in type.namedParameterTypes.entries)
+          e.key: eraseTypeParametersToBounds(e.value, innerBound),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final b in type.typeParameterBounds)
+          b == null ? null : eraseTypeParametersToBounds(b, innerBound),
+      ],
+      typeParameterCount: type.typeParameterCount,
+      isUntyped: type._isUntyped,
+      returnTypeIsUnknown: type.returnTypeIsUnknown,
+    );
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes)
+          eraseTypeParametersToBounds(f, boundNames),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: eraseTypeParametersToBounds(e.value, boundNames),
+      },
+    );
+  }
+  return type;
+}
+
 class AppliedRuntimeType implements RuntimeType {
   final RuntimeType baseType;
   final List<RuntimeType> typeArguments;
@@ -1395,7 +1473,7 @@ class AppliedRuntimeType implements RuntimeType {
     if (other is NullableRuntimeType) {
       return isSubtypeOf(other.inner, value: value);
     }
-    if (other is AppliedRuntimeType) {
+    if (other is AppliedRuntimeType || other is FutureOrRuntimeType) {
       return isDartSubtype(this, other);
     }
     // Comparing an applied type against a raw base / structural type: match on
@@ -1697,6 +1775,13 @@ bool futureOrAcceptsValue(
   RuntimeType? valueType,
   RuntimeType inner,
 ) {
+  if (value == null) {
+    return inner is NullableRuntimeType ||
+        isTopTypeName(inner.name) ||
+        inner.name == 'Null' ||
+        (inner is FutureOrRuntimeType &&
+            futureOrAcceptsValue(null, valueType, inner.inner));
+  }
   final futureBase = valueType is AppliedRuntimeType
       ? valueType.baseType
       : valueType;
@@ -1721,9 +1806,17 @@ bool futureOrAcceptsValue(
     // a future type (e.g. `FutureOr<Future<void>>`), the value may satisfy the
     // union directly as a `T` even though its awaited type argument differs.
     final futureType = AppliedRuntimeType(canonicalFutureType, args);
-    if (futureType.isSubtypeOf(inner, value: value)) return true;
-    return args.first.isSubtypeOf(inner, value: value);
+    if (isDartSubtype(futureType, inner) ||
+        futureType.isSubtypeOf(inner, value: value)) {
+      return true;
+    }
+    return isDartSubtype(args.first, inner) ||
+        args.first.isSubtypeOf(inner, value: value);
   }
   if (valueType == null) return true;
-  return valueType.isSubtypeOf(inner, value: value);
+  if (inner is FutureOrRuntimeType) {
+    return futureOrAcceptsValue(value, valueType, inner.inner);
+  }
+  return isDartSubtype(valueType, inner) ||
+      valueType.isSubtypeOf(inner, value: value);
 }

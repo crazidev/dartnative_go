@@ -116,6 +116,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
       final args = selfTypeArgs ?? const <RuntimeType>[];
       for (int i = 0; i < typeParameterNames.length; i++) {
         final paramName = typeParameterNames[i];
+        if (paramName == '_') continue;
         final arg = i < args.length
             ? args[i]
             : const NamedRuntimeType('dynamic');
@@ -478,31 +479,45 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
   /// Called from pass 2's `visitClassDeclaration`, after imports and the type
   /// alias fixpoint. A bound that still does not resolve throws HERE, which is
   /// what keeps a genuinely undefined bound reportable.
+  /// Per-index resolved type parameter bounds (distinguishes multiple
+  /// wildcard `_` type parameters such as `class B<_, _ extends AA>`).
+  List<RuntimeType?>? typeParameterBoundsByIndex;
+
   void resolveDeferredTypeParameterBounds(
     STypeParameterList? typeParameters,
     Environment enclosing,
   ) {
     if (typeParameters == null) return;
     Environment? scope;
-    for (final typeParam in typeParameters.typeParameters) {
+    final byIndex = List<RuntimeType?>.filled(
+      typeParameters.typeParameters.length,
+      null,
+    );
+    for (var i = 0; i < typeParameters.typeParameters.length; i++) {
+      final typeParam = typeParameters.typeParameters[i];
       final boundNode = typeParam.bound;
       if (boundNode == null) continue;
       final paramName = typeParam.name?.name ?? '';
-      if (typeParameterBounds[paramName] != null) continue;
+      if (paramName != '_' && typeParameterBounds[paramName] != null) {
+        byIndex[i] = typeParameterBounds[paramName];
+        continue;
+      }
       // The class's own parameters must be visible to a bound that names one
-      // (`class P<A, B extends A>`), exactly as in pass 1.
+      // (`class P<A, B extends A>`), exactly as in pass 1. Wildcard `_` is
+      // non-binding in Dart 3.7 and must not shadow an enclosing `typedef _`.
       if (scope == null) {
         scope = Environment(enclosing: enclosing);
         for (final p in typeParameters.typeParameters) {
           final n = p.name?.name ?? '';
+          if (n.isEmpty || n == '_') continue;
           scope.define(n, TypeParameter(n));
         }
       }
-      typeParameterBounds[paramName] = resolveTypeAnnotationDynamic(
-        boundNode,
-        scope,
-      );
+      final resolved = resolveTypeAnnotationDynamic(boundNode, scope);
+      byIndex[i] = resolved;
+      typeParameterBounds[paramName] = resolved;
     }
+    typeParameterBoundsByIndex = byIndex;
   }
 
   // Helper method for dynamic type resolution
@@ -1140,8 +1155,17 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
       return t;
     };
     return <RuntimeType>[
-      for (final name in typeParameterNames)
-        normalizeRuntimeType(resolveParam(name)),
+      for (var i = 0; i < typeParameterNames.length; i++)
+        if (typeParameterNames[i] == '_' &&
+            typeParameterBoundsByIndex != null &&
+            i < typeParameterBoundsByIndex!.length)
+          normalizeRuntimeType(
+            typeParameterBoundsByIndex![i] == null
+                ? const NamedRuntimeType('dynamic')
+                : resolveType(typeParameterBoundsByIndex![i]!),
+          )
+        else
+          normalizeRuntimeType(resolveParam(typeParameterNames[i])),
     ];
   }
 
@@ -1448,6 +1472,149 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     return instance;
   }
 
+  /// Infers omitted class type arguments from constructor arguments (e.g.,
+  /// `Pair(-2, -3)` -> `Pair<int, int>`, `StaticMember(1)` -> `StaticMember<int>`).
+  /// Returns null when no type parameter could be inferred from arguments.
+  List<RuntimeType>? inferConstructorTypeArguments(
+    InterpreterVisitor visitor,
+    InterpretedFunction? constructor,
+    List<Object?> positionalArgs,
+    Map<String, Object?> namedArgs,
+  ) {
+    if (typeParameterNames.isEmpty || constructor == null) return null;
+    final params = constructor.currentCode.parameters?.parameters;
+    if (params == null || params.isEmpty) return null;
+    final tpSet = typeParameterNames.toSet();
+    final inferred = <String, RuntimeType>{};
+    STypeAnnotation? fieldTypeAnnotation(String fieldName) {
+      for (final f in fieldDeclarations) {
+        final fields = f.fields;
+        if (fields == null) continue;
+        for (final v in fields.variables) {
+          if (v.name?.name == fieldName) return fields.type;
+        }
+      }
+      return null;
+    }
+
+    STypeAnnotation? superParamTypeAnnotation(
+      String paramName,
+      int positionalIndex,
+      bool isNamed,
+    ) {
+      final sup = superclass;
+      if (sup == null) return null;
+      final supCtor = sup.findConstructor('');
+      final supParams = supCtor?.currentCode.parameters?.parameters;
+      if (supParams == null) return null;
+      STypeAnnotation? rawType;
+      var sPos = 0;
+      for (final sp in supParams) {
+        final spName = sp.name?.name ?? '';
+        final match = isNamed ? (sp.isNamed && spName == paramName) : (!sp.isNamed && sPos == positionalIndex);
+        if (!sp.isNamed) sPos++;
+        if (match) {
+          rawType = sp.type;
+          if (rawType == null && sp is SFieldFormalParameter) {
+            for (final f in sup.fieldDeclarations) {
+              final fields = f.fields;
+              if (fields == null) continue;
+              for (final v in fields.variables) {
+                if (v.name?.name == spName) rawType = fields.type;
+              }
+            }
+          }
+          break;
+        }
+      }
+      if (rawType is SNamedType && rawType.importPrefix == null) {
+        final supParamIdx = sup.typeParameterNames.indexOf(
+          rawType.name?.name ?? '',
+        );
+        final superArgNodes = directSuperTypeArgNodes?[sup];
+        if (supParamIdx >= 0 &&
+            superArgNodes != null &&
+            supParamIdx < superArgNodes.length) {
+          return superArgNodes[supParamIdx];
+        }
+      }
+      return rawType;
+    }
+
+    void unifyTypeNode(STypeAnnotation? typeNode, RuntimeType argType) {
+      if (typeNode is! SNamedType || typeNode.importPrefix != null) return;
+      final tName = typeNode.name?.name;
+      if (tName == null) return;
+      if (tpSet.contains(tName) && tName != '_') {
+        inferred.putIfAbsent(tName, () => argType);
+        return;
+      }
+      final nodeArgs = typeNode.typeArguments?.arguments;
+      if (nodeArgs == null || nodeArgs.isEmpty) return;
+      final unwrapped = argType is NullableRuntimeType ? argType.inner : argType;
+      if (unwrapped is AppliedRuntimeType &&
+          unwrapped.typeArguments.length == nodeArgs.length) {
+        for (var i = 0; i < nodeArgs.length; i++) {
+          unifyTypeNode(nodeArgs[i], unwrapped.typeArguments[i]);
+        }
+      }
+    }
+
+    var posIdx = 0;
+    for (final param in params) {
+      final paramName = param.name?.name ?? '';
+      final bool hasArg;
+      final Object? argValue;
+      final int currentPosIdx = posIdx;
+      if (param.isNamed) {
+        hasArg = namedArgs.containsKey(paramName);
+        argValue = namedArgs[paramName];
+      } else {
+        hasArg = posIdx < positionalArgs.length;
+        argValue = hasArg ? positionalArgs[posIdx] : null;
+        posIdx++;
+      }
+      if (!hasArg || argValue == null) continue;
+      final typeNode = param.type ??
+          (param is SFieldFormalParameter
+              ? fieldTypeAnnotation(paramName)
+              : (param is SSuperFormalParameter
+                    ? superParamTypeAnnotation(
+                        paramName,
+                        currentPosIdx,
+                        param.isNamed,
+                      )
+                    : null));
+      if (typeNode != null) {
+        final argType =
+            visitor.environment.appliedRuntimeTypeOf(argValue) ??
+            visitor.environment.getRuntimeType(argValue);
+        if (argType != null) {
+          unifyTypeNode(typeNode, argType);
+        }
+      }
+    }
+    if (inferred.isEmpty) return null;
+    final fallback = instantiateToBoundsTypeArguments();
+    final tentative = <RuntimeType>[
+      for (var i = 0; i < typeParameterNames.length; i++)
+        inferred[typeParameterNames[i]] ?? fallback[i],
+    ];
+    final subst = <String, RuntimeType>{
+      for (var i = 0; i < typeParameterNames.length; i++)
+        typeParameterNames[i]: tentative[i],
+    };
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final rawBound = typeParameterBounds[typeParameterNames[i]];
+      if (rawBound == null) continue;
+      final bound = substituteRuntimeType(rawBound, subst);
+      if (!isDartSubtype(tentative[i], bound)) {
+        tentative[i] = fallback[i];
+      }
+    }
+    return tentative;
+  }
+
   @override
   Object? call(
     InterpreterVisitor visitor,
@@ -1464,7 +1631,13 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     final effectiveTypeArguments =
         (typeArguments != null && typeArguments.isNotEmpty)
         ? typeArguments
-        : visitor.consumeContextTypeArgs(typeParameterNames.length);
+        : (visitor.consumeContextTypeArgs(typeParameterNames.length) ??
+              inferConstructorTypeArguments(
+                visitor,
+                unnamedConstructor,
+                positionalArguments,
+                namedArguments,
+              ));
     if (unnamedConstructor != null && unnamedConstructor.isFactory) {
       return unnamedConstructor.call(
         visitor,

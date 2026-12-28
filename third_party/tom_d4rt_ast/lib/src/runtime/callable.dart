@@ -325,15 +325,20 @@ class InterpretedFunction implements Callable, GenericCallable {
     final returnTypeNode = currentCode.returnTypeNode;
     if (returnTypeNode == null) return null;
     if (_boundClosure != null) {
-      return _cachedMethodDeclaredReturnType ??= _tryResolveTypeAnnotation(
-        returnTypeNode,
-        _closure,
-      );
+      if (!identical(_cachedMethodDeclaredReturnTypeCode, currentCode)) {
+        _cachedMethodDeclaredReturnTypeCode = currentCode;
+        _cachedMethodDeclaredReturnType = _tryResolveTypeAnnotation(
+          returnTypeNode,
+          _closure,
+        );
+      }
+      return _cachedMethodDeclaredReturnType;
     }
     return _tryResolveTypeAnnotation(returnTypeNode, _closure);
   }
 
   RuntimeType? _cachedMethodDeclaredReturnType;
+  FunctionCode? _cachedMethodDeclaredReturnTypeCode;
 
   /// DFUB6: the declared return type with its applied type arguments preserved
   /// (e.g. `Box<int>` / `List<String>`), when the return type is a generic
@@ -1455,11 +1460,27 @@ class InterpretedFunction implements Callable, GenericCallable {
   RuntimeType get callableRuntimeType {
     final cached = _cachedCallableRuntimeType;
     if (cached != null) return cached;
+    final ctorOwnerClass =
+        (isInitializer || isFactory) && ownerType is InterpretedClass
+        ? ownerType as InterpretedClass
+        : null;
+    final effectiveTpNames =
+        typeParameterNames.isNotEmpty
+            ? typeParameterNames
+            : (ctorOwnerClass != null &&
+                    ctorOwnerClass.typeParameterNames.isNotEmpty
+                ? ctorOwnerClass.typeParameterNames
+                : const <String>[]);
+    final effectiveTpBounds = typeParameterNames.isNotEmpty
+        ? typeParameterBounds
+        : (ctorOwnerClass != null
+            ? ctorOwnerClass.typeParameterBounds
+            : const <String, RuntimeType?>{});
     final Environment typeEnv;
-    if (typeParameterNames.isNotEmpty) {
+    if (effectiveTpNames.isNotEmpty) {
       typeEnv = Environment(enclosing: _closure);
-      for (final tpName in typeParameterNames) {
-        var bound = typeParameterBounds[tpName];
+      for (final tpName in effectiveTpNames) {
+        var bound = effectiveTpBounds[tpName];
         if (bound != null) {
           // Method type-parameter bounds may mention class type parameters
           // (e.g. `void f<Y extends X>()`); substitute the receiver's actual
@@ -1512,7 +1533,8 @@ class InterpretedFunction implements Callable, GenericCallable {
       typeEnv = _closure;
     }
     final rawReturnTypeNode = currentCode.returnTypeNode;
-    final hasExplicitReturnType =
+    var hasKnownReturnType =
+        ctorOwnerClass != null ||
         declaredReturnTypeApplied != null ||
         rawReturnTypeNode != null ||
         (declaredReturnType != null && declaredReturnType!.name != 'dynamic');
@@ -1525,7 +1547,17 @@ class InterpretedFunction implements Callable, GenericCallable {
             ? _tryResolveTypeAnnotation(rawReturnTypeNode, typeEnv)
             : null) ??
         declaredReturnType ??
-        const NamedRuntimeType('dynamic');
+        (ctorOwnerClass != null
+            ? (ctorOwnerClass.typeParameterNames.isNotEmpty
+                ? AppliedRuntimeType(ctorOwnerClass, [
+                    for (final n in ctorOwnerClass.typeParameterNames)
+                      TypeParameter(
+                        n,
+                        bound: ctorOwnerClass.typeParameterBounds[n],
+                      ),
+                  ])
+                : ctorOwnerClass)
+            : const NamedRuntimeType('dynamic'));
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
     final named = <String, RuntimeType>{};
@@ -1624,7 +1656,12 @@ class InterpretedFunction implements Callable, GenericCallable {
         } else {
           paramType = _paramRuntimeType(param, typeEnv);
         }
-        if (paramName.isNotEmpty) paramTypesByName[paramName] = paramType;
+        if (paramName.isNotEmpty &&
+            (param.type != null ||
+                (param is SRegularFormalParameter &&
+                    param.functionTypedSuffix != null))) {
+          paramTypesByName[paramName] = paramType;
+        }
         if (param.isNamed) {
           named[paramName] = paramType;
           if (param.isRequired) requiredNamed.add(paramName);
@@ -1648,9 +1685,12 @@ class InterpretedFunction implements Callable, GenericCallable {
         paramTypesByName,
         typeEnv,
       );
-      if (inferred != null) returnType = inferred;
+      if (inferred != null) {
+        returnType = inferred;
+        hasKnownReturnType = true;
+      }
     }
-    final tpNames = List<String>.unmodifiable(typeParameterNames);
+    final tpNames = List<String>.unmodifiable(effectiveTpNames);
     final tpBounds = <RuntimeType?>[
       for (final name in tpNames)
         (typeEnv.readBinding(name) as TypeParameter?)?.bound,
@@ -1665,7 +1705,7 @@ class InterpretedFunction implements Callable, GenericCallable {
         typeParameterNames: tpNames,
         typeParameterBounds: tpBounds,
         typeParameterCount: tpNames.length,
-        returnTypeIsUnknown: !hasExplicitReturnType,
+        returnTypeIsUnknown: !hasKnownReturnType,
       ),
     ) as FunctionRuntimeType;
   }
@@ -2013,12 +2053,19 @@ class InterpretedFunction implements Callable, GenericCallable {
   /// The structural runtime type of this callable after binding its generic
   /// type parameters to [typeArgs] (used for instantiated tear-offs).
   @override
-  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) =>
-      instantiateGenericCallableRuntimeType(
-        callableRuntimeType,
-        typeParameterNames,
-        typeArgs,
-      );
+  RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) {
+    final tpNames =
+        typeParameterNames.isNotEmpty
+            ? typeParameterNames
+            : ((isInitializer || isFactory) && ownerType is InterpretedClass
+                ? (ownerType as InterpretedClass).typeParameterNames
+                : const <String>[]);
+    return instantiateGenericCallableRuntimeType(
+      callableRuntimeType,
+      tpNames,
+      typeArgs,
+    );
+  }
 
   static RuntimeType instantiateGenericCallableRuntimeType(
     RuntimeType base,
@@ -3668,6 +3715,7 @@ class InterpretedFunction implements Callable, GenericCallable {
     // 0.260 runtime tracks its own `D4rtCallStack` for error snapshots, but a
     // guest trace also needs the member/module/current-node triple.
     final previousFunction = visitor.currentFunction;
+    final savedContextTypeArgs = visitor.saveAndClearContextTypeArgs();
     // A resumed async segment executes the code generation that STARTED
     // the frame, even though the function's cell may already publish a
     // newer generation. Prefer the invocation generation captured in the
@@ -3701,6 +3749,7 @@ class InterpretedFunction implements Callable, GenericCallable {
       callStack.recordEscape(error);
       rethrow;
     } finally {
+      visitor.restoreContextTypeArgs(savedContextTypeArgs);
       visitor.currentFunction = previousFunction;
       visitor.popCallFrame();
       callStack.exit();
@@ -3717,17 +3766,26 @@ class InterpretedFunction implements Callable, GenericCallable {
     InterpreterVisitor visitor,
     Object? value,
   ) {
-    var declaredType = declaredReturnType;
+    RuntimeType? declaredType;
+    final returnTypeNode = currentCode.returnTypeNode;
+    if (typeParameterNames.isNotEmpty && returnTypeNode != null) {
+      declaredType = _tryResolveTypeAnnotation(
+        returnTypeNode,
+        visitor.environment,
+      );
+    } else {
+      declaredType = declaredReturnType;
+    }
     if (declaredType == null) return value;
+    declaredType = eraseTypeParametersToBounds(declaredType);
     final declaredName = declaredType.name;
     if (declaredName == 'dynamic' || declaredName == 'void') return value;
-    if (declaredType is TypeParameter) {
-      final bound = declaredType.bound;
-      if (bound == null) return value;
-      declaredType = bound;
-    }
     if (value == null) {
-      if (isNullable || declaredType is NullableRuntimeType) return value;
+      if (isNullable ||
+          declaredType is NullableRuntimeType ||
+          declaredType.name == 'Null') {
+        return value;
+      }
       throw D4rtTypeError(
         "A value of type 'Null' can't be returned from the function "
         "'${_name ?? '<anonymous>'}' because it has a return type of "
@@ -3744,6 +3802,48 @@ class InterpretedFunction implements Callable, GenericCallable {
     final valueType = visitor.environment.getRuntimeType(value);
     if (valueType == null) return value;
     if (valueType.isSubtypeOf(declaredType, value: value)) return value;
+    // Implicitly instantiate a generic callable or tear off `.call` on a
+    // callable class instance when returning into a function return type.
+    if (value is GenericCallable && value.typeParameterNames.isNotEmpty) {
+      final instantiated = maybeImplicitlyInstantiateGenericCallable(
+        value,
+        declaredType,
+      );
+      if (!identical(instantiated, value)) return instantiated;
+    }
+    if (value is InterpretedInstance) {
+      final callMethod = value.klass.findInstanceMethod('call');
+      if (callMethod != null && !callMethod.isAbstract) {
+        final tornOff = callMethod.bind(value);
+        final tornType = visitor.environment.getRuntimeType(tornOff);
+        if (tornType != null &&
+            tornType.isSubtypeOf(declaredType, value: tornOff)) {
+          return tornOff;
+        }
+        final instantiated = maybeImplicitlyInstantiateGenericCallable(
+          tornOff,
+          declaredType,
+        );
+        if (!identical(instantiated, tornOff)) return instantiated;
+      }
+    }
+    // SCD119: a native proxy (e.g. an interpreted StatefulWidget returned from
+    // an expression-bodied helper) reports its bridged base class to
+    // getRuntimeType; check the interpreted instance behind it while returning
+    // the original proxy unchanged.
+    final Object? interpreted = D4.interpretedBehind(value);
+    if (interpreted != null) {
+      RuntimeType? interpretedType;
+      try {
+        interpretedType = visitor.environment.getRuntimeType(interpreted);
+      } catch (_) {
+        interpretedType = null;
+      }
+      if (interpretedType != null &&
+          interpretedType.isSubtypeOf(declaredType, value: interpreted)) {
+        return value;
+      }
+    }
     throw D4rtTypeError(
       "A value of type '${valueType.name}' can't be returned from the "
       "function '${_name ?? '<anonymous>'}' because it has a return type of "

@@ -836,6 +836,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return null;
   }
 
+  (List<RuntimeType>?, String?) saveAndClearContextTypeArgs() {
+    final saved = (_contextTypeArgs, _contextTypeName);
+    _contextTypeArgs = null;
+    _contextTypeName = null;
+    return saved;
+  }
+
+  void restoreContextTypeArgs((List<RuntimeType>?, String?) saved) {
+    _contextTypeArgs = saved.$1;
+    _contextTypeName = saved.$2;
+  }
+
   /// Expands a named-type alias such as `typedef T<Y, X> = C<X, Y>;` or
   /// `typedef T = C<num>;` using [aliasArgs] (explicit or context-inferred),
   /// returning the target class's resolved type arguments.
@@ -1439,8 +1451,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         return value;
       }
+      final checkVal = value is BridgedInstance ? value.nativeObject : value;
       if (typeName == 'int') {
-        if (value is int || (value == null && typeNode.isNullable)) {
+        if (checkVal is int || (value == null && typeNode.isNullable)) {
           return value;
         }
         throw D4rtTypeError(
@@ -1448,16 +1461,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       if (typeName == 'double') {
-        if (value is double || (value == null && typeNode.isNullable)) {
+        if (checkVal is double || (value == null && typeNode.isNullable)) {
           return value;
         }
-        if (value is int) return value.toDouble();
+        if (checkVal is int) return checkVal.toDouble();
         throw D4rtTypeError(
           "type '${value.runtimeType}' is not a subtype of type 'double${typeNode.isNullable ? '?' : ''}'${name != null ? " of '$name'" : ''}",
         );
       }
       if (typeName == 'num') {
-        if (value is num || (value == null && typeNode.isNullable)) {
+        if (checkVal is num || (value == null && typeNode.isNullable)) {
           return value;
         }
         throw D4rtTypeError(
@@ -1465,7 +1478,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       if (typeName == 'String') {
-        if (value is String || (value == null && typeNode.isNullable)) {
+        if (checkVal is String || (value == null && typeNode.isNullable)) {
           return value;
         }
         throw D4rtTypeError(
@@ -1473,7 +1486,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       if (typeName == 'bool') {
-        if (value is bool || (value == null && typeNode.isNullable)) {
+        if (checkVal is bool || (value == null && typeNode.isNullable)) {
           return value;
         }
         throw D4rtTypeError(
@@ -1485,7 +1498,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
     if (value == null) {
-      if (typeNode.isNullable) return null;
+      if (typeNode.isNullable || _valueHasType(typeNode, null)) return null;
       throw D4rtTypeError(
         "type 'Null' is not a subtype of type '${_formatTypeAnnotation(typeNode)}'${name != null ? " of '$name'" : ''}",
       );
@@ -1527,7 +1540,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
       if (value is InterpretedInstance) {
         final callMethod = value.klass.findInstanceMethod('call');
-        if (callMethod != null && !callMethod.isAbstract) {
+        if (callMethod != null &&
+            (!callMethod.isAbstract ||
+                value.klass.findInstanceMethod('noSuchMethod') != null)) {
           final tornOff = callMethod.bind(value);
           bool tornOk = false;
           try {
@@ -2058,8 +2073,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     final pattern = patternDecl.pattern;
     final initializer = patternDecl.expression;
 
-    // Evaluate the right-hand side value
-    final rhsValue = initializer.accept<Object?>(this);
+    // Evaluate the right-hand side value, propagating object-pattern type
+    // arguments as context type args (e.g. `var Box<IntFn>(value: e) = Box(C())`).
+    final savedCtx = saveAndClearContextTypeArgs();
+    if (pattern is SObjectPattern) {
+      final typeArgNodes = pattern.type?.typeArguments?.arguments;
+      if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+        try {
+          _contextTypeArgs = [
+            for (final a in typeArgNodes)
+              _resolveTypeAnnotationWithEnvironment(
+                a,
+                environment,
+                preserveTypeArguments: true,
+              ),
+          ];
+          _contextTypeName = pattern.type?.name?.name;
+        } catch (_) {}
+      }
+    }
+    final Object? rhsValue;
+    try {
+      rhsValue = initializer.accept<Object?>(this);
+    } finally {
+      restoreContextTypeArgs(savedCtx);
+    }
 
     // Match and bind the pattern to the value
     try {
@@ -11157,7 +11195,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             _constListTypeKey(node.typeArguments),
             list,
           );
-          _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+          if (canonical.isNotEmpty) {
+            _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+          }
           _constListCache[node] = canonical;
           return canonical;
         }
@@ -11197,7 +11237,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         _constListTypeKey(node.typeArguments),
         list,
       );
-      _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+      if (canonical.isNotEmpty) {
+        _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+      }
       return canonical;
     }
     for (final element in node.elements) {
@@ -11208,11 +11250,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // If this is a const list, return an unmodifiable version
     if (node.isConst) {
       final result = List.unmodifiable(list);
-      _recordLiteralWrittenTypeArguments(node.typeArguments, result);
+      _recordLiteralWrittenTypeArguments(result, node.typeArguments);
       return result;
     }
 
-    _recordLiteralWrittenTypeArguments(node.typeArguments, list);
+    _recordLiteralWrittenTypeArguments(list, node.typeArguments);
     return list;
   }
 
@@ -13222,8 +13264,38 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // walk up the AST to find the enclosing function declaration.
     final currentCallable = currentFunction;
     if (currentCallable != null) {
-      final bool isNullable = currentCallable.isNullable;
-      final RuntimeType? declaredType = currentCallable.declaredReturnType;
+      bool isNullable = currentCallable.isNullable;
+      RuntimeType? declaredType;
+      final returnTypeNode = currentCallable.currentCode.returnTypeNode;
+      if (currentCallable.typeParameterNames.isNotEmpty &&
+          returnTypeNode != null) {
+        try {
+          declaredType = _resolveTypeAnnotationWithEnvironment(
+            returnTypeNode,
+            environment,
+            preserveTypeArguments: true,
+          );
+        } catch (_) {
+          declaredType = currentCallable.declaredReturnType;
+        }
+      } else {
+        declaredType = currentCallable.declaredReturnType;
+      }
+      if (declaredType != null) {
+        declaredType = eraseTypeParametersToBounds(declaredType);
+        if (currentCallable.isAsync &&
+            declaredType is AppliedRuntimeType &&
+            declaredType.baseType.name == 'Future' &&
+            declaredType.typeArguments.isNotEmpty) {
+          final inner = declaredType.typeArguments.first;
+          declaredType = FutureOrRuntimeType(inner);
+          if (inner is NullableRuntimeType ||
+              isTopTypeName(inner.name) ||
+              inner.name == 'Null') {
+            isNullable = true;
+          }
+        }
+      }
       final bool hasAppliedReturn =
           currentCallable.declaredReturnTypeApplied != null;
       final bool skipAppliedGenericReturn =
@@ -13243,6 +13315,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         if (declaredType == null ||
             declaredType.name == 'dynamic' ||
             (declaredType.name == 'void' && returnValue == null) ||
+            (declaredType.name == 'Null' && returnValue == null) ||
             (declaredType.name == 'Object' && returnValue != null) ||
             (isNullable && returnValue == null)) {
           fastPathMatched = true;
@@ -13325,6 +13398,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               declaredType != null &&
               !isNullable &&
               declaredType.name != 'void' &&
+              declaredType.name != 'Null' &&
               declaredType.name != 'dynamic') {
             final declaredTypeName = declaredType.name;
             throw RuntimeD4rtException(
@@ -13350,12 +13424,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   !valueRuntimeType.isSubtypeOf(
                     declaredType,
                     value: returnValue,
-                  )) {
+                  ) &&
+                  !eraseTypeParametersToBounds(
+                    valueRuntimeType,
+                  ).isSubtypeOf(declaredType, value: returnValue)) {
                 bool showError = true;
                 if (isNullable && returnValue == null) {
                   showError = false;
                 }
-                if (declaredType.name == "void" && returnValue == null) {
+                if ((declaredType.name == "void" ||
+                        declaredType.name == "Null") &&
+                    returnValue == null) {
                   showError = false;
                 }
                 if (declaredType.name == "Object" && returnValue != null) {
@@ -13457,8 +13536,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     String functionName,
     bool isNullable,
   ) {
-    final appliedDeclared = currentCallable.declaredReturnTypeApplied;
+    AppliedRuntimeType? appliedDeclared =
+        currentCallable.declaredReturnTypeApplied;
     if (appliedDeclared == null) return;
+    final returnTypeNode = currentCallable.currentCode.returnTypeNode;
+    if (currentCallable.typeParameterNames.isNotEmpty &&
+        returnTypeNode != null) {
+      appliedDeclared =
+          _resolveAppliedReturnType(returnTypeNode, environment) ??
+          appliedDeclared;
+    }
+    final erased = eraseTypeParametersToBounds(appliedDeclared);
+    if (erased is AppliedRuntimeType) {
+      appliedDeclared = erased;
+    }
 
     final appliedValue = _appliedValueType(returnValue);
     if (appliedValue == null) return;
@@ -18522,8 +18613,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final rep = value is InterpretedExtensionTypeInstance
           ? value.representationValue
           : value;
-      final repType = base.representationType;
-      return repType == null || valueHasRuntimeType(rep, repType);
+      final rawRepType = base.representationType;
+      if (rawRepType == null) return true;
+      final repType = eraseTypeParametersToBounds(rawRepType);
+      return valueHasRuntimeType(rep, repType);
     }
     if (value is InterpretedExtensionTypeInstance) {
       return valueHasRuntimeType(value.representationValue, type);
@@ -18533,7 +18626,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       case 'dynamic':
         return true;
       case 'void':
-        return false;
+        return true;
       case 'Object':
         return value != null;
       case 'Null':
@@ -18737,12 +18830,30 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // `FutureOr<T>` is a union: a `T` value or any future satisfies it.
       if (typeName == 'FutureOr') {
         final argNodes = typeNode.typeArguments?.arguments;
-        final inner = (argNodes != null && argNodes.isNotEmpty)
-            ? _resolveTypeAnnotation(
-                argNodes.first,
-                preserveTypeArguments: true,
-              )
-            : const NamedRuntimeType('dynamic');
+        RuntimeType eraseExt(RuntimeType t) {
+          if (t is InterpretedExtensionType) {
+            final rep = t.representationType;
+            return rep == null
+                ? const NamedRuntimeType('dynamic')
+                : eraseExt(rep);
+          }
+          if (t is NullableRuntimeType) {
+            return normalizeRuntimeType(NullableRuntimeType(eraseExt(t.inner)));
+          }
+          if (t is FutureOrRuntimeType) {
+            return normalizeRuntimeType(FutureOrRuntimeType(eraseExt(t.inner)));
+          }
+          return t;
+        }
+
+        final inner = eraseExt(
+          (argNodes != null && argNodes.isNotEmpty)
+              ? _resolveTypeAnnotation(
+                  argNodes.first,
+                  preserveTypeArguments: true,
+                )
+              : const NamedRuntimeType('dynamic'),
+        );
         return futureOrAcceptsValue(
           expressionValue,
           environment.getRuntimeType(expressionValue),
@@ -19350,32 +19461,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final Object canonical = isMap
           ? _canonicalizeConstMap(typeKey, collection as Map<Object?, Object?>)
           : _canonicalizeConstSet(typeKey, collection as Set<Object?>);
-      _recordLiteralWrittenTypeArguments(node.typeArguments, canonical);
+      if ((canonical is Map && canonical.isNotEmpty) ||
+          (canonical is Set && canonical.isNotEmpty)) {
+        _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+      }
       if (node.isConst) _constCollectionCache[node] = canonical;
       return canonical;
     }
 
-    _recordLiteralWrittenTypeArguments(node.typeArguments, collection);
+    _recordLiteralWrittenTypeArguments(collection, node.typeArguments);
     return collection;
-  }
-
-  void _recordLiteralWrittenTypeArguments(
-    STypeArgumentList? typeArguments,
-    Object? collection,
-  ) {
-    final args = typeArguments?.arguments;
-    if (args == null || args.isEmpty) return;
-    final resolved = <RuntimeType>[];
-    for (final arg in args) {
-      try {
-        resolved.add(
-          _resolveTypeAnnotation(arg, preserveTypeArguments: true),
-        );
-      } catch (_) {
-        return;
-      }
-    }
-    recordWrittenCollectionTypeArguments(collection, resolved);
   }
 
   Map<Object?, Object?> _canonicalizeConstMap(
@@ -20388,9 +20483,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
 
           // Create and initialize the fields, passing the type arguments
+          final effectiveCtorTypeArgs =
+              (evaluatedTypeArguments != null &&
+                  evaluatedTypeArguments.isNotEmpty)
+              ? evaluatedTypeArguments
+              : (consumeContextTypeArgs(klass.typeParameterNames.length) ??
+                    klass.inferConstructorTypeArguments(
+                      this,
+                      constructor,
+                      positionalArgs,
+                      namedArgs,
+                    ));
           final instance = klass.createAndInitializeInstance(
             this,
-            evaluatedTypeArguments,
+            effectiveCtorTypeArgs,
           );
           // Bind 'this' and call the constructor logic
           final boundConstructor = constructor.bind(instance);
@@ -20398,7 +20504,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             this,
             positionalArgs,
             namedArgs,
-            evaluatedTypeArguments,
+            effectiveCtorTypeArgs,
           );
           // The constructor call returns the instance
           return applyInterfaceProxy(instance);
@@ -22994,9 +23100,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // Look up the RuntimeType in the environment (or match an extension type
     // parameter such as `extension E<T> on T` or `extension E<T extends num> on T`).
     RuntimeType onRuntimeType;
-    if (preResolvedOnRuntimeType != null) {
-      onRuntimeType = preResolvedOnRuntimeType;
-    } else {
     final matchedTypeParam = node.typeParameters?.typeParameters
         .where((tp) => tp.name?.name == onTypeName)
         .firstOrNull;
@@ -23124,7 +23227,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         }
       }
-    }
     }
 
     // 2. Process members (methods, getters, setters, operators) - both instance and static

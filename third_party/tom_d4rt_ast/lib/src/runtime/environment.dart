@@ -1347,7 +1347,7 @@ class Environment {
   /// (which captures and formats the full guest stack trace) when [nativeObject]
   /// has no registered bridge.
   BridgedInstance? tryToBridgedInstance(Object? nativeObject) {
-    if (nativeObject == null) {
+    if (nativeObject == null || nativeObject is InterpretedRecord) {
       return null;
     }
     final runtimeType = nativeObject.runtimeType;
@@ -2956,8 +2956,12 @@ class Environment {
     Object? value,
   }) {
     if (extensionOnType is NullableRuntimeType) {
+      if (targetType.name == 'Null') return true;
+      final innerTarget = targetType is NullableRuntimeType
+          ? targetType.inner
+          : targetType;
       return _matchesExtensionType(
-        targetType,
+        innerTarget,
         extensionOnType.inner,
         value: value,
       );
@@ -3333,13 +3337,20 @@ class Environment {
   RuntimeType? _homogeneousElementType(Iterable<Object?> items) {
     RuntimeType? common;
     var read = 0;
+    bool isEnumType(RuntimeType r) =>
+        r is InterpretedEnum || r is BridgedEnum || r.name == 'Enum';
     for (final item in items) {
       final t = getRuntimeType(item);
       if (t == null) return null;
       if (common == null) {
         common = t;
       } else if (common.name != t.name) {
-        return null;
+        if (isEnumType(common) && isEnumType(t)) {
+          common = findBridgedClassByName('Enum') ??
+              const NamedRuntimeType('Enum');
+        } else {
+          return null;
+        }
       }
       // After the element, not before: checking first would still fetch one
       // element past the prefix from the iterator.
