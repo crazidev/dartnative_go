@@ -10193,6 +10193,30 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         .join(',');
   }
 
+  /// Resolves explicit literal type arguments, or null when absent.
+  List<RuntimeType>? _resolveLiteralTypeArguments(STypeArgumentList? typeArgs) {
+    final args = typeArgs?.arguments;
+    if (args == null || args.isEmpty) return null;
+    try {
+      return <RuntimeType>[
+        for (final arg in args)
+          _resolveTypeAnnotation(arg, preserveTypeArguments: true),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _recordLiteralWrittenTypeArguments(
+    Object? collection,
+    STypeArgumentList? typeArgs,
+  ) {
+    final resolved = _resolveLiteralTypeArguments(typeArgs);
+    if (resolved != null) {
+      recordWrittenCollectionTypeArguments(collection, resolved);
+    }
+  }
+
   @override
   Object? visitListLiteral(SListLiteral node) {
     final inConst = node.isConst || _constContextDepth > 0;
@@ -10220,6 +10244,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             _constListTypeKey(node.typeArguments),
             list,
           );
+          _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
           _constListCache[node] = canonical;
           return canonical;
         }
@@ -10234,7 +10259,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         this,
         node.elements.first as SForElement,
       );
-      if (fast != null) return fast;
+      if (fast != null) {
+        _recordLiteralWrittenTypeArguments(fast, node.typeArguments);
+        return fast;
+      }
     }
 
     final List<Object?> list = [];
@@ -10252,10 +10280,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       } finally {
         _constContextDepth--;
       }
-      return _canonicalizeConstList(
+      final canonical = _canonicalizeConstList(
         _constListTypeKey(node.typeArguments),
         list,
       );
+      _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+      return canonical;
     }
     for (final element in node.elements) {
       final suspended = _processCollectionElement(element, list, isMap: false);
@@ -10264,9 +10294,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // If this is a const list, return an unmodifiable version
     if (node.isConst) {
-      return List.unmodifiable(list);
+      final canonical = List.unmodifiable(list);
+      _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
+      return canonical;
     }
 
+    _recordLiteralWrittenTypeArguments(list, node.typeArguments);
     return list;
   }
 
@@ -17264,10 +17297,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final Object canonical = isMap
           ? _canonicalizeConstMap(typeKey, collection as Map<Object?, Object?>)
           : _canonicalizeConstSet(typeKey, collection as Set<Object?>);
+      _recordLiteralWrittenTypeArguments(canonical, node.typeArguments);
       if (node.isConst) _constCollectionCache[node] = canonical;
       return canonical;
     }
 
+    _recordLiteralWrittenTypeArguments(collection, node.typeArguments);
     return collection;
   }
 
@@ -17471,6 +17506,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               return _wrapNullableType(
                 typeNode,
                 AppliedRuntimeType(resolved, resolvedArgs),
+              );
+            }
+            // Dart raw type instantiation: a bare generic class reference
+            // denotes its instantiate-to-bound type (`C` = `C<A>` for
+            // `class C<T extends A>`, `List` = `List<dynamic>`).
+            if (resolved is InterpretedClass &&
+                resolved.typeParameterNames.isNotEmpty) {
+              return _wrapNullableType(
+                typeNode,
+                AppliedRuntimeType(
+                  resolved,
+                  resolved.instantiateToBoundsTypeArguments(),
+                ),
+              );
+            }
+            if (resolved is BridgedClass && resolved.typeParameterCount > 0) {
+              return _wrapNullableType(
+                typeNode,
+                AppliedRuntimeType(
+                  resolved,
+                  List<RuntimeType>.filled(
+                    resolved.typeParameterCount,
+                    const NamedRuntimeType('dynamic'),
+                  ),
+                ),
               );
             }
           }

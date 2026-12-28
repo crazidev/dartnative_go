@@ -639,6 +639,29 @@ class InterpretedFunction implements Callable {
               AppliedRuntimeType(resolved, resolvedArgs),
             );
           }
+          // Raw generic reference: instantiate to bounds (Dart raw type).
+          if (resolved is InterpretedClass &&
+              resolved.typeParameterNames.isNotEmpty) {
+            return _wrapNullableType(
+              typeNode,
+              AppliedRuntimeType(
+                resolved,
+                resolved.instantiateToBoundsTypeArguments(),
+              ),
+            );
+          }
+          if (resolved is BridgedClass && resolved.typeParameterCount > 0) {
+            return _wrapNullableType(
+              typeNode,
+              AppliedRuntimeType(
+                resolved,
+                List<RuntimeType>.filled(
+                  resolved.typeParameterCount,
+                  const NamedRuntimeType('dynamic'),
+                ),
+              ),
+            );
+          }
         }
         if (Logger.isDebug) {
           Logger.debug(

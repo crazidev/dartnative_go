@@ -3095,24 +3095,54 @@ class Environment {
   /// parameter, a for-each variable — decides the same question the same way.
   AppliedRuntimeType? appliedRuntimeTypeOf(Object? value) {
     if (value is InterpretedInstance) {
+      final args = value.typeArguments;
+      if (args != null && args.isNotEmpty) {
+        return AppliedRuntimeType(value.klass, [
+          for (final a in args)
+            normalizeRuntimeType(resolveTypeParameterPlaceholders(a)),
+        ]);
+      }
       final vt = value.valueType;
       return vt is AppliedRuntimeType ? vt : null;
     }
-    if (value is List) {
-      final elem = _homogeneousElementType(value);
+    if (value is BridgedInstance) {
+      final native = value.nativeObject;
+      if (native is List || native is Set || native is Map) {
+        final written = writtenCollectionTypeArgumentsOf(native);
+        final args = written != null && written.isNotEmpty
+            ? written
+            : value.typeArguments;
+        if (args.isNotEmpty) {
+          final base = getRuntimeType(value) ?? value.bridgedClass;
+          return AppliedRuntimeType(base, args);
+        }
+      } else if (value.typeArguments.isNotEmpty) {
+        return AppliedRuntimeType(value.bridgedClass, value.typeArguments);
+      }
+    }
+    final native = value is BridgedInstance ? value.nativeObject : value;
+    if (native is List || native is Set || native is Map) {
+      final written = writtenCollectionTypeArgumentsOf(native);
+      if (written != null && written.isNotEmpty) {
+        final base = getRuntimeType(value);
+        if (base != null) return AppliedRuntimeType(base, written);
+      }
+    }
+    if (native is List) {
+      final elem = _homogeneousElementType(native);
       if (elem == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [elem]);
     }
-    if (value is Set) {
-      final elem = _homogeneousElementType(value);
+    if (native is Set) {
+      final elem = _homogeneousElementType(native);
       if (elem == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [elem]);
     }
-    if (value is Map) {
-      final keyType = _homogeneousElementType(value.keys);
-      final valType = _homogeneousElementType(value.values);
+    if (native is Map) {
+      final keyType = _homogeneousElementType(native.keys);
+      final valType = _homogeneousElementType(native.values);
       if (keyType == null || valType == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [keyType, valType]);
