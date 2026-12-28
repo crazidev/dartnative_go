@@ -454,6 +454,117 @@ class A {
 }
 void main() { A().foo(); }
 '''));
+    out.add(await runSnippet('is-list-int', r'''
+import 'package:expect/expect.dart';
+void main() {
+  var x1 = <int?>[null];
+  Expect.isTrue(x1 is List<int?>);
+  Expect.isFalse(x1 is List<int>);
+  var x3 = <List<int>?>[null];
+  Expect.isTrue(x3 is List<List<int>?>);
+  Expect.isFalse(x3 is List<List<int>>);
+}
+'''));
+    out.add(await runSnippet('is-null-T-nonnull', r'''
+import 'package:expect/expect.dart';
+class A<T> { bool test(Object? v) => v is T; }
+class B<T> extends A<T?> {}
+void main() {
+  var b = B<int>();
+  Expect.isTrue(b.test(null));
+  Expect.isTrue(b.test(3));
+  Expect.isFalse(b.test("s"));
+}
+'''));
+    out.add(await runSnippet('late-global-read', r'''
+import 'package:expect/expect.dart';
+late int v;
+void main() {
+  Expect.throws<Error>(() => v);
+}
+'''));
+    out.add(await runSnippet('late-global-finalassign', r'''
+import 'package:expect/expect.dart';
+late final int fv = 123;
+void main() {
+  Expect.equals(123, fv);
+  Expect.throws<Error>(() { fv = 456; });
+  Expect.equals(123, fv);
+}
+'''));
+    out.add(await runSnippet('late-global-noinit-assign', r'''
+import 'package:expect/expect.dart';
+late int v;
+void main() {
+  Expect.throws<Error>(() => v);
+  v = 456;
+  Expect.equals(456, v);
+}
+'''));
+    out.add(await runSnippet('super-eq', r'''
+import 'package:expect/expect.dart';
+Object? callArg;
+class BaseObject {
+  bool operator ==(Object other) { callArg = other; return false; }
+}
+class DerivedObject extends BaseObject {
+  void test() {
+    Object? nonNull = 0;
+    Expect.isFalse(super == nonNull);
+    Expect.equals(0, callArg);
+    Expect.isFalse(super == null);
+    Expect.equals(0, callArg);
+  }
+}
+void main() { DerivedObject().test(); }
+'''));
+    out.add(await runSnippet('trycatch-var', r'''
+void g() {}
+void main() {
+  int v;
+  try {
+    g();
+    v = 0;
+  } catch (_) {}
+  v;
+}
+'''));
+    out.add(await runSnippet('is-type-literal', r'''
+import 'package:expect/expect.dart';
+class Bar { Type field; Bar(this.field); foo() => field; }
+void main() {
+  dynamic topLevel = Bar(String).foo();
+  Expect.isTrue(topLevel is Type);
+}
+'''));
+    out.add(await runSnippet('late-global-capture', r'''
+import 'package:expect/expect.dart';
+late int v;
+late int w = 42;
+void main() {
+  Object? captured = 'nothing';
+  try { v; } catch (e) { captured = '${e.runtimeType}:$e'; }
+  Expect.equals('nothing', captured);
+}
+'''));
+    out.add(await runSnippet('late-global-capture2', r'''
+import 'package:expect/expect.dart';
+late int v;
+void main() {
+  Object? captured = 'nothing';
+  try { print(v); } catch (e) { captured = '${e.runtimeType}'; }
+  Expect.equals('nothing', captured);
+}
+'''));
+    final unit = ConformanceBundler.parseSource(
+      'late int v;\nlate int w = 42;\nint x;\nlate final int y;\nvoid main() {}\n',
+      pathHint: 'probe.dart',
+    );
+    final dump = unit.declarations.map((d) {
+      final j = d.toJson();
+      return '${d.runtimeType}:${j['variables']?['isLate']}:${j['variables']?['isFinal']}';
+    }).join(' | ');
+    out.add('dump-isLate => $dump');
     expect(out.join('\n'), contains('ALLPASSMARKER'));
   });
 }

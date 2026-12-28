@@ -524,6 +524,24 @@ class InterpretedFunction implements Callable {
         preserveTypeArguments: preserveTypeArguments,
       );
 
+  /// Wraps [resolved] in a [NullableRuntimeType] when [typeNode] was
+  /// written with `?` — the mirror of the visitor resolver's helper.
+  /// Stored types (type arguments, bounds, applied arguments) must carry
+  /// their nullability; a direct binding re-reads the node's `?` itself
+  /// and unwraps this again in [resolveBinding].
+  static RuntimeType _wrapNullableType(
+    STypeAnnotation? typeNode,
+    RuntimeType resolved,
+  ) {
+    if (typeNode == null || !typeNode.isNullable) return resolved;
+    if (resolved is NullableRuntimeType) return resolved;
+    final name = resolved.name;
+    if (name == 'dynamic' || name == 'void' || name == 'Null' || name.endsWith('?')) {
+      return resolved;
+    }
+    return NullableRuntimeType(resolved);
+  }
+
   // Helper method for dynamic type resolution (similar to InterpreterVisitor logic)
   static RuntimeType _resolveTypeAnnotationDynamic(
     SAstNode typeNode,
@@ -558,15 +576,18 @@ class InterpretedFunction implements Callable {
                 preserveTypeArguments: true,
               ),
         ];
-        return resolved.resolveWithArgs(
-          resolvedArgs,
-          resolver: (node, e) => node == null
-              ? const NamedRuntimeType('dynamic')
-              : _resolveTypeAnnotationDynamic(
-                  node,
-                  e,
-                  preserveTypeArguments: true,
-                ),
+        return _wrapNullableType(
+          typeNode,
+          resolved.resolveWithArgs(
+            resolvedArgs,
+            resolver: (node, e) => node == null
+                ? const NamedRuntimeType('dynamic')
+                : _resolveTypeAnnotationDynamic(
+                    node,
+                    e,
+                    preserveTypeArguments: true,
+                  ),
+          ),
         );
       }
       if (resolved is RuntimeType) {
@@ -588,7 +609,10 @@ class InterpretedFunction implements Callable {
                 resolvedArgs.add(const NamedRuntimeType('dynamic'));
               }
             }
-            return AppliedRuntimeType(resolved, resolvedArgs);
+            return _wrapNullableType(
+              typeNode,
+              AppliedRuntimeType(resolved, resolvedArgs),
+            );
           }
         }
         if (Logger.isDebug) {
@@ -596,7 +620,7 @@ class InterpretedFunction implements Callable {
             "[InterpretedFunction._resolveTypeAnnotationDynamic] Resolved from environment to RuntimeType: ${resolved.name}",
           );
         }
-        return resolved;
+        return _wrapNullableType(typeNode, resolved);
       } else {
         throw RuntimeD4rtException(
           "Symbol '$typeName' resolved to non-type value: $resolved",
@@ -615,9 +639,12 @@ class InterpretedFunction implements Callable {
           env,
         );
       }
-      return RecordRuntimeType(
-        positionalFieldTypes: positional,
-        namedFieldTypes: named,
+      return _wrapNullableType(
+        typeNode,
+        RecordRuntimeType(
+          positionalFieldTypes: positional,
+          namedFieldTypes: named,
+        ),
       );
     } else if (typeNode is SGenericFunctionType) {
       // DFUB5: structural function type.
@@ -667,12 +694,15 @@ class InterpretedFunction implements Callable {
           positional.add(paramType);
         }
       }
-      return FunctionRuntimeType(
-        returnType: returnType,
-        positionalParameterTypes: positional,
-        optionalPositionalParameterTypes: optionalPositional,
-        namedParameterTypes: named,
-        typeParameterCount: tps?.length ?? 0,
+      return _wrapNullableType(
+        typeNode,
+        FunctionRuntimeType(
+          returnType: returnType,
+          positionalParameterTypes: positional,
+          optionalPositionalParameterTypes: optionalPositional,
+          namedParameterTypes: named,
+          typeParameterCount: tps?.length ?? 0,
+        ),
       );
     } else {
       throw RuntimeD4rtException(
@@ -695,8 +725,11 @@ class InterpretedFunction implements Callable {
     final typeNode = field.type;
     if (typeNode == null) return const NamedRuntimeType('dynamic');
     final resolved = _resolveTypeAnnotationDynamic(typeNode, env);
-    // ghissues23: a field keeps its `?` (NullableRuntimeType).
-    return typeNode.isNullable ? NullableRuntimeType(resolved) : resolved;
+    // ghissues23: a field keeps its `?` (NullableRuntimeType). The resolver
+    // now wraps a nullable node itself, so only wrap when it did not.
+    return typeNode.isNullable && resolved is! NullableRuntimeType
+        ? NullableRuntimeType(resolved)
+        : resolved;
   }
 
   /// DFUB5: resolve a single formal parameter's declared type, falling back to
@@ -8944,6 +8977,12 @@ class NativeFunction implements Callable, RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     final f1 = _function;
     if (other is NativeFunction) {
       final f2 = other._function;

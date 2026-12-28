@@ -295,6 +295,12 @@ class BridgedClass implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // Any concrete type is a subtype of a type parameter (T)
     if (other is TypeParameter) return true;
 
@@ -653,6 +659,12 @@ class TypeParameter implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // DFUB7: a type parameter is trivially a subtype of another type parameter.
     if (other is TypeParameter) return true;
     // Bounded (`T extends X`): T is a subtype of `other` exactly when its bound

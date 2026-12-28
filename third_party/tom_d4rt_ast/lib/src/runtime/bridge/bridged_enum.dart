@@ -37,6 +37,12 @@ class BridgedEnum implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (other.name == 'Object' || other == this) return true;
     // ghissues21: two BridgedEnum objects over the same native enum are one
     // type (an alias, or a second registration of the enum).

@@ -132,6 +132,12 @@ class NamedRuntimeType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (_isWildcardTypeName(name) || _isWildcardTypeName(other.name)) {
       return true;
     }
@@ -188,6 +194,12 @@ class FunctionRuntimeType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (other is FunctionRuntimeType) {
       // An untyped function type matches any function and vice-versa.
       if (_isUntyped || other._isUntyped) return true;
@@ -305,6 +317,12 @@ class RecordRuntimeType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (other is RecordRuntimeType) {
       if (positionalFieldTypes.length != other.positionalFieldTypes.length) {
         return false;
@@ -361,6 +379,12 @@ class AppliedRuntimeType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (other is AppliedRuntimeType) {
       if (baseType != other.baseType) {
         if (baseType is! BridgedClass && baseType is! AppliedRuntimeType) {
@@ -594,6 +618,12 @@ class FutureOrRuntimeType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (other is FutureOrRuntimeType) {
       return inner.isSubtypeOf(other.inner, value: value);
     }

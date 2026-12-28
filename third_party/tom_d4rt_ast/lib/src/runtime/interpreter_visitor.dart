@@ -16213,6 +16213,26 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
           return _valueHasType(innerArg, null);
         }
+        // `null is T` where `T` is bound to a nullable type (`B<int>`
+        // extends `A<T?>`, so inside A the parameter stands for `int?`):
+        // the annotation node is not itself nullable, but the type it
+        // resolves to is.
+        if (name != null) {
+          try {
+            final resolved = environment.get(
+              typeNode.importPrefix == null
+                  ? name
+                  : '${typeNode.importPrefix!.name}.$name',
+            );
+            if (resolved is NullableRuntimeType) return true;
+            if (resolved is TypeParameter &&
+                resolved.bound is NullableRuntimeType) {
+              return true;
+            }
+          } catch (_) {
+            // Unresolvable name: not nullable.
+          }
+        }
         return false;
       }
       return typeNode?.isNullable ?? false;
@@ -16850,6 +16870,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     );
   }
 
+  /// Wraps [resolved] in a [NullableRuntimeType] when the annotation node
+  /// that produced it was written with `?`.
+  ///
+  /// The resolvers historically returned the bare class a name stands for
+  /// and left each caller to re-read the node's `?` — which works for a
+  /// direct binding (`int? x`) but loses nullability the moment the type
+  /// is stored as a VALUE: a type argument (`f<int?>(null)` bound `T` to
+  /// plain `int` and refused null), an applied argument (`List<int?>`), a
+  /// record field. Carrying the `?` on the type itself (as
+  /// [NullableRuntimeType] was built for) makes those agree. Top types and
+  /// `Null` itself are already nullable and stay unwrapped.
+  RuntimeType _wrapNullableType(STypeAnnotation? typeNode, RuntimeType resolved) {
+    if (typeNode == null || !typeNode.isNullable) return resolved;
+    if (resolved is NullableRuntimeType) return resolved;
+    final name = resolved.name;
+    if (name == 'dynamic' || name == 'void' || name == 'Null' || name.endsWith('?')) {
+      return resolved;
+    }
+    return NullableRuntimeType(resolved);
+  }
+
   // Resolve TypeAnnotation AST node to RuntimeType using a specific environment
   RuntimeType _resolveTypeAnnotationWithEnvironment(
     SAstNode? typeNode,
@@ -16912,12 +16953,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   preserveTypeArguments: true,
                 ),
           ];
-          return resolved.resolveWithArgs(
-            resolvedArgs,
-            resolver: (node, e) => _resolveTypeAnnotationWithEnvironment(
-              node,
-              e,
-              preserveTypeArguments: true,
+          return _wrapNullableType(
+            typeNode,
+            resolved.resolveWithArgs(
+              resolvedArgs,
+              resolver: (node, e) => _resolveTypeAnnotationWithEnvironment(
+                node,
+                e,
+                preserveTypeArguments: true,
+              ),
             ),
           );
         }
@@ -16940,7 +16984,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   resolvedArgs.add(const NamedRuntimeType('dynamic'));
                 }
               }
-              return AppliedRuntimeType(resolved, resolvedArgs);
+              return _wrapNullableType(
+                typeNode,
+                AppliedRuntimeType(resolved, resolvedArgs),
+              );
             }
           }
           if (Logger.isDebug) {
@@ -16948,7 +16995,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[ResolveType]   Resolved to RuntimeType: ${resolved.name}",
             );
           }
-          return resolved;
+          return _wrapNullableType(typeNode, resolved);
         } else {
           throw RuntimeD4rtException(
             "Symbol '$typeName' resolved to non-type value: $resolved",
@@ -16991,9 +17038,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           env,
         );
       }
-      return RecordRuntimeType(
-        positionalFieldTypes: positional,
-        namedFieldTypes: named,
+      return _wrapNullableType(
+        typeNode,
+        RecordRuntimeType(
+          positionalFieldTypes: positional,
+          namedFieldTypes: named,
+        ),
       );
     } else if (typeNode is SGenericFunctionType) {
       // DFUB5: resolve function type annotations like `int Function(int)` into a
@@ -17005,11 +17055,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           "[ResolveType] Resolving SGenericFunctionType: ${typeNode.toString()}",
         );
       }
-      return _functionRuntimeTypeFromParts(
-        typeNode.returnType,
-        typeNode.parameters,
-        env,
-        typeParameters: typeNode.typeParameters,
+      return _wrapNullableType(
+        typeNode,
+        _functionRuntimeTypeFromParts(
+          typeNode.returnType,
+          typeNode.parameters,
+          env,
+          typeParameters: typeNode.typeParameters,
+        ),
       );
     } else {
       Logger.error(

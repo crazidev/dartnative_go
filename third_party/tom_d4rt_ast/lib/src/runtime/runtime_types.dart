@@ -1820,6 +1820,12 @@ class InterpretedClass implements Callable, RuntimeType {
   /// compared.
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // A concrete class satisfies a type parameter exactly when it satisfies the
     // parameter's bound; an unbounded `T` (implicitly `T extends Object?`)
     // accepts anything. Without this, a generic function whose type argument is
@@ -4153,6 +4159,12 @@ class InterpretedEnum implements RuntimeType {
   /// false and a `C` parameter refused `E.a`).
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // Declaration identity, rather than instance identity alone, keeps
     // preserved enum values type-compatible with a re-declared enum after hot
     // reload. URI qualification prevents unrelated same-named enums matching.
@@ -4982,6 +4994,12 @@ class InterpretedExtensionType implements Callable, RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     // Extension types are subtypes of their representation type
     if (other is TypeParameter) {
       final bound = other.bound;
@@ -5323,6 +5341,12 @@ class FunctionTypedefType implements RuntimeType {
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
+    // A concrete (non-null) type is a subtype of `S?` exactly when it is a
+    // subtype of `S`; without this unwrap, every direct comparison against
+    // a stored nullable type argument answered false.
+    if (other is NullableRuntimeType) {
+      return isSubtypeOf(other.inner, value: value);
+    }
     if (isTopTypeName(other.name) || other.name == 'Function') return true;
     if (other is BridgedClass && other.nativeType == Function) {
       final req = other.typedefRequiredPositional;

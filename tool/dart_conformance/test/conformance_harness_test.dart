@@ -280,9 +280,10 @@ Future<void> main() async {
         expect(passDiff.diffOutcome, DiffOutcome.matchPass);
 
         // 2. Test that passes on Dart VM but fails on tom_d4rt_ast -> interpreterGap.
+        // (bool_test used to be this example; the interpreter passes it now.)
         final gapCases = discoverLanguageTests(
           sdkCache,
-          filter: r'^language/bool/bool_test$',
+          filter: r'^language/regress/regress10321_test$',
         );
         expect(gapCases, isNotEmpty);
         final gapInterp = await runLanguageTestOnInterpreter(
