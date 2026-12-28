@@ -1250,6 +1250,34 @@ final Expando<List<RuntimeType>> _writtenCollectionTypeArguments = Expando(
   'd4rt.writtenCollectionTypeArguments',
 );
 
+/// Written type arguments of a native `Future<T>` / `Stream<T>` created by
+/// the interpreter. Native futures and streams are returned unwrapped (so
+/// `await` and stream iteration work directly) and carry erased host type
+/// arguments, so the script's written argument is recorded beside them for
+/// `FutureOr<T>` / generic async checks.
+final Expando<List<RuntimeType>> _writtenAsyncTypeArguments = Expando(
+  'd4rt.writtenAsyncTypeArguments',
+);
+
+void recordWrittenAsyncTypeArguments(
+  Object? value,
+  List<RuntimeType> typeArguments,
+) {
+  if (typeArguments.isEmpty) return;
+  final recorded = List<RuntimeType>.unmodifiable(typeArguments);
+  if (value is Future) {
+    _writtenAsyncTypeArguments[value] = recorded;
+  } else if (value is Stream) {
+    _writtenAsyncTypeArguments[value] = recorded;
+  }
+}
+
+List<RuntimeType>? writtenAsyncTypeArgumentsOf(Object? value) {
+  if (value is Future) return _writtenAsyncTypeArguments[value];
+  if (value is Stream) return _writtenAsyncTypeArguments[value];
+  return null;
+}
+
 /// Records [typeArguments] as the written type arguments of [collection]
 /// (a native `List`, `Set` or `Map`); one argument for a list or set, two for
 /// a map. Any other value, or an argument count that does not fit, records
@@ -1441,7 +1469,11 @@ bool futureOrAcceptsValue(
   if (isFutureValue) {
     if (isTopTypeName(inner.name)) return true;
     List<RuntimeType>? args;
-    if (valueType is AppliedRuntimeType && valueType.typeArguments.isNotEmpty) {
+    final writtenAsync = writtenAsyncTypeArgumentsOf(value);
+    if (writtenAsync != null && writtenAsync.isNotEmpty) {
+      args = writtenAsync;
+    } else if (valueType is AppliedRuntimeType &&
+        valueType.typeArguments.isNotEmpty) {
       args = valueType.typeArguments;
     } else if (value is BridgedInstance && value.typeArguments.isNotEmpty) {
       args = value.typeArguments;

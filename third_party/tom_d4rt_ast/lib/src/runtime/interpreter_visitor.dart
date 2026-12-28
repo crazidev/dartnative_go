@@ -18369,6 +18369,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // null means "fall through to regular constructor"
             if (nativeObject != null) {
               if (nativeObject is Future || nativeObject is Stream) {
+                recordWrittenAsyncTypeArguments(
+                  nativeObject,
+                  evaluatedTypeArguments ?? const [],
+                );
                 return nativeObject;
               }
               if (D4.usageLogEnabled) {
@@ -18441,6 +18445,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 );
               }
               if (nativeObject is Future || nativeObject is Stream) {
+                recordWrittenAsyncTypeArguments(
+                  nativeObject,
+                  evaluatedTypeArguments ?? const [],
+                );
                 return nativeObject;
               }
               recordWrittenCollectionTypeArguments(
@@ -18490,6 +18498,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[InstanceCreation]   Returning native ${nativeObject.runtimeType} directly (not wrapping)",
             );
           }
+          recordWrittenAsyncTypeArguments(
+            nativeObject,
+            evaluatedTypeArguments ?? const [],
+          );
           return nativeObject;
         }
 
@@ -19812,11 +19824,77 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         Logger.debug("[_matchAndBind] List pattern matched successfully.");
       }
     } else if (pattern is SMapPattern) {
-      // Handles: {'key': p1, 'key2': p2, ...}, including rest elements like {'key': p1, ...rest}
-      if (value is! Map) {
+      // Handles: {'key': p1, 'key2': p2, ...}, including rest elements like
+      // {'key': p1, ...rest}. Besides native Maps, a map-like object (e.g. a
+      // script class extending MapBase) is matched through containsKey /
+      // operator [] / keys — never length, which the class may not implement.
+      final Object? mapValue = value is BridgedInstance &&
+              value.nativeObject is Map
+          ? value.nativeObject
+          : value;
+      final bool isNativeMap = mapValue is Map;
+      final bool isMapLike = mapValue is InterpretedInstance;
+      if (!isNativeMap && !isMapLike) {
         throw PatternMatchD4rtException(
           "Expected a Map, but got ${value?.runtimeType}",
         );
+      }
+
+      Object? invokeMapLikeMethod(
+        InterpretedInstance receiver,
+        String name,
+        List<Object?> args,
+      ) {
+        Object? member;
+        try {
+          member = receiver.getForInvocation(name, visitor: this);
+        } catch (_) {
+          member = receiver.get(name, visitor: this);
+        }
+        if (member is ExtensionMemberCallable) {
+          return member.call(this, [receiver, ...args], const {});
+        }
+        if (member is Callable) {
+          return member.call(this, args, const {});
+        }
+        return member;
+      }
+
+      Object? lookupMapValue(Object? key) {
+        if (mapValue is Map) return mapValue[key];
+        final instance = mapValue as InterpretedInstance;
+        final operatorMethod = instance.findOperator('[]');
+        if (operatorMethod != null) {
+          try {
+            return operatorMethod.bind(instance).call(this, [key], const {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+        return invokeMapLikeMethod(instance, '[]', [key]);
+      }
+
+      Iterable<Object?> mapKeys() {
+        if (mapValue is Map) return mapValue.keys;
+        final instance = mapValue as InterpretedInstance;
+        final keys = instance.get('keys', visitor: this);
+        if (keys is Iterable) return keys;
+        if (keys is BridgedInstance && keys.nativeObject is Iterable) {
+          return keys.nativeObject as Iterable;
+        }
+        return const [];
+      }
+
+      bool mapContainsKey(Object? key) {
+        if (mapValue is Map) return mapValue.containsKey(key);
+        final instance = mapValue as InterpretedInstance;
+        try {
+          final result = invokeMapLikeMethod(instance, 'containsKey', [key]);
+          if (result is bool) return result;
+        } catch (_) {
+          // Fall through to a key scan below.
+        }
+        return mapKeys().any((candidate) => candidate == key);
       }
 
       final Set<Object?> matchedKeys = {};
@@ -19832,13 +19910,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
           final keyToLookup = keyPatternExpr.accept<Object?>(this);
 
-          if (!value.containsKey(keyToLookup)) {
+          if (!mapContainsKey(keyToLookup)) {
             throw PatternMatchD4rtException(
               "Map pattern key '$keyToLookup' not found in the map.",
             );
           }
 
-          final subValue = value[keyToLookup];
+          final subValue = lookupMapValue(keyToLookup);
           if (Logger.isDebug) {
             Logger.debug(
               "[_matchAndBind]   Matching map entry '$keyToLookup': ${valuePattern.runtimeType} against ${subValue?.runtimeType}",
@@ -19849,9 +19927,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         } else if (element is SRestPatternElement) {
           // Handle rest element
           final remainingEntries = <Object?, Object?>{};
-          for (final entry in value.entries) {
-            if (!matchedKeys.contains(entry.key)) {
-              remainingEntries[entry.key] = entry.value;
+          if (mapValue is Map) {
+            for (final entry in mapValue.entries) {
+              if (!matchedKeys.contains(entry.key)) {
+                remainingEntries[entry.key] = entry.value;
+              }
+            }
+          } else {
+            for (final key in mapKeys()) {
+              if (!matchedKeys.contains(key)) {
+                remainingEntries[key] = lookupMapValue(key);
+              }
             }
           }
 
