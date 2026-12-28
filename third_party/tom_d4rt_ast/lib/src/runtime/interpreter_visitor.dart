@@ -2072,6 +2072,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             return BoundExtensionCallable(thisValue, member);
           }
         } else {
+          if (ownExtension.staticFields.containsKey(name)) {
+            return ownExtension.staticFields[name];
+          }
           final staticGetter = ownExtension.findStaticGetter(name);
           if (staticGetter != null) {
             return staticGetter.call(this, const [], const {});
@@ -2080,7 +2083,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (staticMethod != null) return staticMethod;
         }
       }
-      final looked = environment.lookupForIdentifier(name);
+      final looked = environment.lookupForIdentifier(
+        name,
+        implicitThisFirst: executingExtension == null,
+      );
       seenThis = Environment.lastSeenThis;
       if (identical(looked, Environment.kImplicitThisHit)) {
         final instance = seenThis as InterpretedInstance;
@@ -4355,9 +4361,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           !_hasLocalAboveExtensionEnv(variableName)) {
         final thisValue = environment.lookup('this');
         final ownSetter = ownExtension.findSetter(variableName);
-        if (variableName.startsWith('setterInGlobalScope')) {
-          Zone.root.print('DBG_OWN ownSetter=$ownSetter name=${ownExtension.name} keys=${ownExtension.setters.keys.toList()}');
-        }
         if (ownSetter is ExtensionMemberCallable) {
           if (operatorType == '=') {
             ownSetter.call(this, [thisValue, rhsValue], const {});
@@ -4391,26 +4394,24 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           ownStaticSetter.call(this, [newValue], const {});
           return newValue;
         }
+        if (ownExtension.staticFields.containsKey(variableName)) {
+          if (operatorType == '=') {
+            ownExtension.staticFields[variableName] = rhsValue;
+            return rhsValue;
+          }
+          final newValue = computeCompoundValue(
+            ownExtension.staticFields[variableName],
+            rhsValue,
+            operatorType,
+          );
+          ownExtension.staticFields[variableName] = newValue;
+          return newValue;
+        }
       }
 
       Environment? definingEnv = environment.findDefiningEnvironment(
         variableName,
       );
-      if (variableName.startsWith('setterInGlobalScope')) {
-        final sk = Environment.setterKey(variableName);
-        final se = environment.findDefiningEnvironment(sk);
-        Zone.root.print('DBG_ASSIGN name=$variableName ownExt=$ownExtension defining=$definingEnv raw=${definingEnv?.getRawValueIfDefined(variableName)} setterEnv=$se setterRaw=${se?.getRawValueIfDefined(sk)} this=${environment.lookup('this')?.runtimeType}');
-        var depth = 0;
-        for (Environment? e2 = environment; e2 != null; e2 = e2.enclosing, depth++) {
-          final hits = e2.bindingNames.where((n) => n.contains('setterInGlobalScope')).toList();
-          if (hits.isNotEmpty) {
-            for (final h in hits) {
-              final v = e2.getRawValueIfDefined(h);
-              Zone.root.print('  scope$depth hit=$h val=$v type=${v?.runtimeType}');
-            }
-          }
-        }
-      }
 
       if (definingEnv == null) {
         final setterKey = Environment.setterKey(variableName);
@@ -4550,6 +4551,53 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         }
       } else {
+        final enclosingOwner = currentFunction?.ownerType;
+        if (enclosingOwner is InterpretedClass) {
+          if (operatorType == '=') {
+            final staticSetter = enclosingOwner.findStaticSetter(variableName);
+            if (staticSetter != null) {
+              staticSetter.call(this, [rhsValue], {});
+              return rhsValue;
+            }
+            if (enclosingOwner.staticCells.containsKey(variableName) ||
+                enclosingOwner.staticFields.containsKey(variableName)) {
+              enclosingOwner.setStaticField(variableName, rhsValue);
+              return rhsValue;
+            }
+          } else {
+            final staticSetter = enclosingOwner.findStaticSetter(variableName);
+            if (staticSetter != null) {
+              Object? current;
+              final staticGetter = enclosingOwner.findStaticGetter(
+                variableName,
+              );
+              if (staticGetter != null) {
+                current = staticGetter.call(this, const [], const {});
+              } else if (enclosingOwner.staticCells.containsKey(variableName) ||
+                  enclosingOwner.staticFields.containsKey(variableName)) {
+                current = enclosingOwner.getStaticField(variableName);
+              }
+              final newValue = computeCompoundValue(
+                current,
+                rhsValue,
+                operatorType,
+              );
+              staticSetter.call(this, [newValue], {});
+              return newValue;
+            }
+            if (enclosingOwner.staticCells.containsKey(variableName) ||
+                enclosingOwner.staticFields.containsKey(variableName)) {
+              final current = enclosingOwner.getStaticField(variableName);
+              final newValue = computeCompoundValue(
+                current,
+                rhsValue,
+                operatorType,
+              );
+              enclosingOwner.setStaticField(variableName, newValue);
+              return newValue;
+            }
+          }
+        }
         try {
           final thisInstance = environment.get('this');
           if (thisInstance is InterpretedInstance) {
@@ -4804,7 +4852,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               return rhsValue;
             }
           }
-          Zone.root.print('DBG_THROW1 $variableName\n${StackTrace.current}');
           throw RuntimeD4rtException(
             "Assigning to undefined variable '$variableName'.",
           );
@@ -17161,6 +17208,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     final known = access == null
         ? null
         : _staticExtensionTypeArgumentsOf(access);
+    if (names.contains('T')) {
+      Zone.root.print('DBG_BIND names=$names target=$target expr=$expression access=${access?.runtimeType} known=$known onType=$onType');
+    }
     if (known != null && known.length == names.length) {
       return {for (var i = 0; i < names.length; i++) names[i]: known[i]};
     }

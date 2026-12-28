@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:async' show Zone;
 
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'package:tom_d4rt_ast/src/runtime/unbridged_reasons.dart';
@@ -2345,7 +2344,10 @@ class Environment {
   ///   locals → instance members → library/imports).
   /// - On [kNotFound], [lastSeenThis] already holds any `'this'` seen along
   ///   the chain, avoiding a second walk or exception from `environment.get('this')`.
-  Object? lookupForIdentifier(String name) {
+  Object? lookupForIdentifier(
+    String name, {
+    bool implicitThisFirst = true,
+  }) {
     Environment? env = this;
     Object? seenThis;
     while (env != null) {
@@ -2412,8 +2414,9 @@ class Environment {
         final thisVal = env._thisBinding;
         if (thisVal != null) {
           seenThis = thisVal;
-          if (thisVal is InterpretedInstance &&
-              thisVal.hasInstanceMember(name)) {
+          if (implicitThisFirst &&
+              thisVal is InterpretedInstance &&
+              thisVal.klass.declaresOwnInstanceMember(name)) {
             lastSeenThis = thisVal;
             return kImplicitThisHit;
           }
@@ -2562,7 +2565,6 @@ class Environment {
         "[Env.assign] Variable '$name' not found for assignment, throwing error.",
       );
     }
-    Zone.root.print('DBG_ASSIGN_NOT_FOUND $name\n${StackTrace.current}');
     throw RuntimeD4rtException.resolutionFailure(
       "Assigning to undefined variable '$name'.",
     );
@@ -2942,11 +2944,23 @@ class Environment {
   /// Whether [a] and [b] are the same declaration once type arguments are
   /// removed: the same type object, or two bridges over the same native type.
   static bool _sameDeclaration(RuntimeType a, RuntimeType b) {
-    while (a is AppliedRuntimeType) {
-      a = a.baseType;
+    while (true) {
+      if (a is AppliedRuntimeType) {
+        a = a.baseType;
+      } else if (a is NullableRuntimeType) {
+        a = a.inner;
+      } else {
+        break;
+      }
     }
-    while (b is AppliedRuntimeType) {
-      b = b.baseType;
+    while (true) {
+      if (b is AppliedRuntimeType) {
+        b = b.baseType;
+      } else if (b is NullableRuntimeType) {
+        b = b.inner;
+      } else {
+        break;
+      }
     }
     if (identical(a, b)) return true;
     return a is BridgedClass &&
@@ -3283,9 +3297,11 @@ class Environment {
       bool include = true;
       final shownAs = _combinatorName(name);
       if (showNames != null) {
-        include = showNames.contains(shownAs);
+        include =
+            showNames.contains(name) || showNames.contains(shownAs);
       } else if (hideNames != null) {
-        include = !hideNames.contains(shownAs);
+        include =
+            !hideNames.contains(name) && !hideNames.contains(shownAs);
       }
       if (include) {
         newEnv._values[name] = value;
@@ -3301,9 +3317,13 @@ class Environment {
     _cellsRaw?.forEach((name, cell) {
       bool include = true;
       if (showNames != null) {
-        include = showNames.contains(name);
+        include =
+            showNames.contains(name) ||
+            showNames.contains(_combinatorName(name));
       } else if (hideNames != null) {
-        include = !hideNames.contains(name);
+        include =
+            !hideNames.contains(name) &&
+            !hideNames.contains(_combinatorName(name));
       }
       if (include) {
         newEnv._cellsOrNew[name] = cell;

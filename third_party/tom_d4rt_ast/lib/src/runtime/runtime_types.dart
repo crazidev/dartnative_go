@@ -706,6 +706,21 @@ class InterpretedClass implements Callable, RuntimeType {
     return false;
   }
 
+  /// Whether THIS class declaration (or one of its applied mixins) declares
+  /// an instance member named [name]. Dart resolves an unqualified identifier
+  /// in an instance method against the lexical scope before inherited
+  /// members: own members shadow library declarations, but inherited ones do
+  /// not (they are only reached via implicit `this` once the lexical walk
+  /// misses).
+  bool declaresOwnInstanceMember(String name) {
+    if (getters.containsKey(name) || methods.containsKey(name)) return true;
+    if (declaresInstanceField(name)) return true;
+    for (final mixin in mixins) {
+      if (mixin.declaresOwnInstanceMember(name)) return true;
+    }
+    return false;
+  }
+
   InterpretedFunction? findInstanceGetter(String name) {
     final cached = _getterResolutionCache[name];
     if (cached != null) return cached;
