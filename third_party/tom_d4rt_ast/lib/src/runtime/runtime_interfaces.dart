@@ -418,6 +418,7 @@ RuntimeType normalizeRuntimeType(RuntimeType type) {
       ],
       typeParameterCount: type._legacyTypeParameterCount,
       isUntyped: false,
+      returnTypeIsUnknown: type.returnTypeIsUnknown,
     );
   }
   return type;
@@ -685,6 +686,11 @@ class FunctionRuntimeType implements RuntimeType {
   final int _legacyTypeParameterCount;
   final bool _isUntyped;
 
+  /// True when the return type comes from an unannotated closure/function
+  /// whose return type the interpreter cannot infer statically. Such a return
+  /// is treated permissively for subtype checks (unlike a declared `dynamic`).
+  final bool returnTypeIsUnknown;
+
   const FunctionRuntimeType({
     required this.returnType,
     this.positionalParameterTypes = const [],
@@ -695,6 +701,7 @@ class FunctionRuntimeType implements RuntimeType {
     this.typeParameterBounds = const [],
     int typeParameterCount = 0,
     bool isUntyped = false,
+    this.returnTypeIsUnknown = false,
   }) : _legacyTypeParameterCount = typeParameterCount,
        _isUntyped = isUntyped;
 
@@ -900,11 +907,16 @@ class FunctionRuntimeType implements RuntimeType {
           return false;
         }
       }
-      // Return type is covariant.
-      if (!_runtimeTypeCompatible(
-        _renameRuntimeTypeParameters(returnType, renameLeft),
-        other.returnType,
-      )) {
+      // Return type is covariant. Unlike record-field compatibility,
+      // `dynamic`/`void` on the left are top types, not wildcards: a
+      // `dynamic Function(dynamic)` does not satisfy `int Function(int)`.
+      // An unannotated closure's return type is unknown, not declared
+      // `dynamic`, and stays permissive.
+      if (!returnTypeIsUnknown &&
+          !_functionParamCompatible(
+            _renameRuntimeTypeParameters(returnType, renameLeft),
+            other.returnType,
+          )) {
         return false;
       }
       // Positional parameters (contravariant):
@@ -1248,6 +1260,34 @@ final Expando<List<RuntimeType>> _writtenCollectionTypeArguments = Expando(
   'd4rt.writtenCollectionTypeArguments',
 );
 
+/// Written type arguments of a native `Future<T>` / `Stream<T>` created by
+/// the interpreter. Native futures and streams are returned unwrapped (so
+/// `await` and stream iteration work directly) and carry erased host type
+/// arguments, so the script's written argument is recorded beside them for
+/// `FutureOr<T>` / generic async checks.
+final Expando<List<RuntimeType>> _writtenAsyncTypeArguments = Expando(
+  'd4rt.writtenAsyncTypeArguments',
+);
+
+void recordWrittenAsyncTypeArguments(
+  Object? value,
+  List<RuntimeType> typeArguments,
+) {
+  if (typeArguments.isEmpty) return;
+  final recorded = List<RuntimeType>.unmodifiable(typeArguments);
+  if (value is Future) {
+    _writtenAsyncTypeArguments[value] = recorded;
+  } else if (value is Stream) {
+    _writtenAsyncTypeArguments[value] = recorded;
+  }
+}
+
+List<RuntimeType>? writtenAsyncTypeArgumentsOf(Object? value) {
+  if (value is Future) return _writtenAsyncTypeArguments[value];
+  if (value is Stream) return _writtenAsyncTypeArguments[value];
+  return null;
+}
+
 /// Records [typeArguments] as the written type arguments of [collection]
 /// (a native `List`, `Set` or `Map`); one argument for a list or set, two for
 /// a map. Any other value, or an argument count that does not fit, records
@@ -1429,7 +1469,33 @@ bool futureOrAcceptsValue(
   RuntimeType? valueType,
   RuntimeType inner,
 ) {
-  if (value is Future) return true;
+  final futureBase = valueType is AppliedRuntimeType
+      ? valueType.baseType
+      : valueType;
+  final isFutureValue =
+      value is Future ||
+      (value is BridgedInstance && value.nativeObject is Future) ||
+      (futureBase != null && futureBase.name == 'Future');
+  if (isFutureValue) {
+    if (isTopTypeName(inner.name)) return true;
+    List<RuntimeType>? args;
+    final writtenAsync = writtenAsyncTypeArgumentsOf(value);
+    if (writtenAsync != null && writtenAsync.isNotEmpty) {
+      args = writtenAsync;
+    } else if (valueType is AppliedRuntimeType &&
+        valueType.typeArguments.isNotEmpty) {
+      args = valueType.typeArguments;
+    } else if (value is BridgedInstance && value.typeArguments.isNotEmpty) {
+      args = value.typeArguments;
+    }
+    if (args == null || args.isEmpty) return true;
+    // A `FutureOr<T>` admits either a `T` or a `Future<T>`. When `T` is itself
+    // a future type (e.g. `FutureOr<Future<void>>`), the value may satisfy the
+    // union directly as a `T` even though its awaited type argument differs.
+    final futureType = AppliedRuntimeType(canonicalFutureType, args);
+    if (futureType.isSubtypeOf(inner, value: value)) return true;
+    return args.first.isSubtypeOf(inner, value: value);
+  }
   if (valueType == null) return true;
   return valueType.isSubtypeOf(inner, value: value);
 }

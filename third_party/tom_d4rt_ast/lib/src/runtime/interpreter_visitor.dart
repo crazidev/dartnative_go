@@ -233,6 +233,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   final Environment globalEnvironment;
   final ModuleContext moduleContext; // Abstract module loading interface
 
+  /// Guards recursive expansion of named-type typedef aliases.
+  final Set<String> _resolvingTypeAliases = <String>{};
+
   /// Hot-reload declaration registry. When set, function declarations resolve
   /// to stable shells whose bodies are swapped in place across generations.
   /// Null disables the mechanism (each generation gets fresh functions).
@@ -1478,9 +1481,194 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return value;
   }
 
-  /// Implicitly instantiates a generic [InterpretedFunction] with `dynamic`
-  /// type arguments when assigned to a non-generic function type (e.g.
-  /// `Fun f = genericFn;`).
+  /// Unifies the type parameters of a generic function type [source] with a
+  /// concrete target function type [target], collecting inferred bindings in
+  /// [inferred].
+  void _unifyFunctionTypeParameters(
+    RuntimeType source,
+    RuntimeType target,
+    Set<String> params,
+    Map<String, RuntimeType> inferred,
+  ) {
+    if (source is TypeParameter && params.contains(source.name)) {
+      final existing = inferred[source.name];
+      if (existing == null || existing.name == 'dynamic') {
+        inferred[source.name] = target;
+      }
+      return;
+    }
+    if (source is NullableRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.inner,
+        target is NullableRuntimeType ? target.inner : target,
+        params,
+        inferred,
+      );
+      return;
+    }
+    if (source is FutureOrRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.inner,
+        target is FutureOrRuntimeType ? target.inner : target,
+        params,
+        inferred,
+      );
+      return;
+    }
+    if (source is AppliedRuntimeType && target is AppliedRuntimeType) {
+      if (source.typeArguments.length == target.typeArguments.length) {
+        for (var i = 0; i < source.typeArguments.length; i++) {
+          _unifyFunctionTypeParameters(
+            source.typeArguments[i],
+            target.typeArguments[i],
+            params,
+            inferred,
+          );
+        }
+      }
+      return;
+    }
+    if (source is RecordRuntimeType && target is RecordRuntimeType) {
+      final count = source.positionalFieldTypes.length <
+              target.positionalFieldTypes.length
+          ? source.positionalFieldTypes.length
+          : target.positionalFieldTypes.length;
+      for (var i = 0; i < count; i++) {
+        _unifyFunctionTypeParameters(
+          source.positionalFieldTypes[i],
+          target.positionalFieldTypes[i],
+          params,
+          inferred,
+        );
+      }
+      for (final entry in source.namedFieldTypes.entries) {
+        final theirs = target.namedFieldTypes[entry.key];
+        if (theirs != null) {
+          _unifyFunctionTypeParameters(
+            entry.value,
+            theirs,
+            params,
+            inferred,
+          );
+        }
+      }
+      return;
+    }
+    if (source is FunctionRuntimeType && target is FunctionRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.returnType,
+        target.returnType,
+        params,
+        inferred,
+      );
+      final posCount = source.positionalParameterTypes.length <
+              target.positionalParameterTypes.length
+          ? source.positionalParameterTypes.length
+          : target.positionalParameterTypes.length;
+      for (var i = 0; i < posCount; i++) {
+        _unifyFunctionTypeParameters(
+          target.positionalParameterTypes[i],
+          source.positionalParameterTypes[i],
+          params,
+          inferred,
+        );
+      }
+      final optCount = source.optionalPositionalParameterTypes.length <
+              target.optionalPositionalParameterTypes.length
+          ? source.optionalPositionalParameterTypes.length
+          : target.optionalPositionalParameterTypes.length;
+      for (var i = 0; i < optCount; i++) {
+        _unifyFunctionTypeParameters(
+          target.optionalPositionalParameterTypes[i],
+          source.optionalPositionalParameterTypes[i],
+          params,
+          inferred,
+        );
+      }
+      for (final entry in source.namedParameterTypes.entries) {
+        final theirs = target.namedParameterTypes[entry.key];
+        if (theirs != null) {
+          _unifyFunctionTypeParameters(
+            theirs,
+            entry.value,
+            params,
+            inferred,
+          );
+        }
+      }
+    }
+  }
+
+  /// Implicitly instantiates a generic [InterpretedFunction] for a concrete
+  /// non-generic [target] function type, inferring the type arguments from
+  /// [target] (falling back to bounds / `dynamic`). Returns [fn] unchanged
+  /// when no instantiation satisfies [target].
+  Object? _instantiateGenericCallableForTarget(
+    InterpretedFunction fn,
+    RuntimeType target,
+  ) {
+    if (fn.typeParameterNames.isEmpty) return fn;
+    var resolvedTarget = target;
+    while (resolvedTarget is NullableRuntimeType) {
+      resolvedTarget = resolvedTarget.inner;
+    }
+    if (resolvedTarget is! FunctionRuntimeType ||
+        resolvedTarget.typeParameterCount != 0) {
+      return fn;
+    }
+    final inferred = <String, RuntimeType>{};
+    final source = fn.callableRuntimeType;
+    if (source is FunctionRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source,
+        resolvedTarget,
+        fn.typeParameterNames.toSet(),
+        inferred,
+      );
+    }
+    final typeArgs = <RuntimeType>[];
+    for (final name in fn.typeParameterNames) {
+      final bound = fn.typeParameterBounds[name];
+      typeArgs.add(
+        inferred[name] ?? bound ?? const NamedRuntimeType('dynamic'),
+      );
+    }
+    final instantiated = InstantiatedCallable(fn, typeArgs);
+    final instType = environment.getRuntimeType(instantiated);
+    if (instType != null &&
+        instType.isSubtypeOf(resolvedTarget, value: instantiated)) {
+      return instantiated;
+    }
+    return fn;
+  }
+
+  /// Applies context-type coercions for a value targeted at a concrete
+  /// [target] type: int-to-double widening, generic function instantiation,
+  /// and implicit `.call` tear-off.
+  Object? _coerceValueForTargetType(Object? value, RuntimeType? target) {
+    if (target == null) return value;
+    var unwrapped = target;
+    while (unwrapped is NullableRuntimeType) {
+      unwrapped = unwrapped.inner;
+    }
+    if (unwrapped.name == 'double' && value is int) {
+      return value.toDouble();
+    }
+    if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+      value = _instantiateGenericCallableForTarget(value, unwrapped);
+    }
+    if (value is InterpretedInstance) {
+      value = ResolvedBinding.implicitCallTearOff(
+        environment,
+        unwrapped,
+        value,
+      );
+    }
+    return value;
+  }
+
+  /// Implicitly instantiates a generic [InterpretedFunction] when assigned to
+  /// a non-generic function type (e.g. `Fun f = genericFn;`).
   Object? _maybeInstantiateGenericCallable(
     STypeAnnotation typeNode,
     InterpretedFunction fn,
@@ -1496,19 +1684,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } catch (_) {
       return fn;
     }
-    if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
-      final typeArgs = List<RuntimeType>.filled(
-        fn.typeParameterNames.length,
-        const NamedRuntimeType('dynamic'),
-      );
-      final instantiated = InstantiatedCallable(fn, typeArgs);
-      final instType = environment.getRuntimeType(instantiated);
-      if (instType != null &&
-          instType.isSubtypeOf(target, value: instantiated)) {
-        return instantiated;
-      }
-    }
-    return fn;
+    return _instantiateGenericCallableForTarget(fn, target);
   }
 
   @override
@@ -1785,7 +1961,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // Match and bind the pattern to the value
     try {
-      _matchAndBind(pattern, rhsValue, environment);
+      _matchAndBind(pattern, rhsValue, environment, irrefutable: true);
     } on PatternMatchD4rtException catch (e) {
       // Convert pattern match failures to standard RuntimeError for now
       throw RuntimeD4rtException("Pattern match failed: ${e.message}");
@@ -8945,13 +9121,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final gp = cc.guardedPattern;
       final pattern = gp.pattern;
       final guard = gp.whenClause?.expression;
+      Object? matchValue = expressionValue;
+      while (matchValue is InterpretedExtensionTypeInstance) {
+        matchValue = matchValue.representationValue;
+      }
 
       // Create a temporary environment for pattern variable bindings
       final caseEnvironment = Environment(enclosing: environment);
 
       try {
         // Attempt to match the pattern against the expression value
-        _matchAndBind(pattern, expressionValue, caseEnvironment);
+        _matchAndBind(pattern, matchValue, caseEnvironment);
         if (Logger.isDebug) {
           Logger.debug(
             "[SIfStatement] Pattern ${pattern.runtimeType} matched value ${expressionValue?.runtimeType}",
@@ -9647,7 +9827,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final iterationEnv = Environment(enclosing: previousEnvironment);
         environment = iterationEnv;
         try {
-          _matchAndBind(pattern, element, iterationEnv);
+          _matchAndBind(
+            pattern,
+            element,
+            iterationEnv,
+            irrefutable: true,
+          );
           body.accept<Object?>(this);
         } on BreakException catch (e) {
           if (e.label == null || labels.contains(e.label)) {
@@ -10264,9 +10449,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // If this is a const list, return an unmodifiable version
     if (node.isConst) {
-      return List.unmodifiable(list);
+      final result = List.unmodifiable(list);
+      _recordLiteralWrittenTypeArguments(node.typeArguments, result);
+      return result;
     }
 
+    _recordLiteralWrittenTypeArguments(node.typeArguments, list);
     return list;
   }
 
@@ -11493,6 +11681,116 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return key;
   }
 
+  /// `await for` inside a collection literal: `[await for (x in stream) x]`.
+  ///
+  /// The stream is drained asynchronously on the first pass, and its items are
+  /// cached against the [SForElement] node in
+  /// [AsyncExecutionState.resolvedAwaitResults] so the statement replay that
+  /// follows resumption can process them synchronously.
+  AsyncSuspensionRequest? _processAwaitForCollectionElement(
+    SForElement element,
+    SForEachParts loopParts,
+    Object collection, {
+    required bool isMap,
+  }) {
+    final state = currentAsyncState;
+    if (state == null) {
+      throw RuntimeD4rtException(
+        "'await for' can only be used inside an async function",
+      );
+    }
+
+    final Iterable<Object?> items;
+    final cachedItems = state.resolvedAwaitResults[element];
+    if (cachedItems is Iterable) {
+      items = cachedItems.cast<Object?>();
+    } else {
+      final SAstNode? iterableExpression = switch (loopParts) {
+        SForEachPartsWithDeclaration() => loopParts.iterable,
+        SForEachPartsWithIdentifier() => loopParts.iterable,
+        SForEachPartsWithPattern() => loopParts.iterable,
+        _ => null,
+      };
+      final streamResult = iterableExpression!.accept<Object?>(this);
+      if (streamResult is AsyncSuspensionRequest) return streamResult;
+
+      Object? streamValue;
+      if (toBridgedInstance(streamResult).$2) {
+        final bridgedInstance = toBridgedInstance(streamResult).$1!;
+        if (bridgedInstance.nativeObject is Stream) {
+          streamValue = bridgedInstance.nativeObject;
+        } else {
+          throw RuntimeD4rtException(
+            'Value used in await for-in loop must be a Stream, but got BridgedInstance containing ${bridgedInstance.nativeObject.runtimeType}',
+          );
+        }
+      } else if (streamResult is Stream) {
+        streamValue = streamResult;
+      } else {
+        throw RuntimeD4rtException(
+          'Value used in await for-in loop must be a Stream, but got ${streamResult?.runtimeType}',
+        );
+      }
+
+      return AsyncSuspensionRequest(
+        (streamValue as Stream).cast<Object?>().toList(),
+        state,
+        awaitNode: element,
+      );
+    }
+
+    final previousEnvironment = environment;
+    try {
+      if (loopParts is SForEachPartsWithPattern) {
+        for (final item in items) {
+          final iterationEnv = Environment(enclosing: previousEnvironment);
+          environment = iterationEnv;
+          _matchAndBind(
+            loopParts.pattern!,
+            item,
+            iterationEnv,
+            irrefutable: true,
+          );
+          final suspended = _processCollectionElement(
+            element.body!,
+            collection,
+            isMap: isMap,
+          );
+          if (suspended != null) return suspended;
+        }
+      } else {
+        final SAstNode? loopVariableNode =
+            loopParts is SForEachPartsWithDeclaration
+            ? loopParts.loopVariable
+            : (loopParts as SForEachPartsWithIdentifier).identifier;
+        final loopEnvironment = Environment(enclosing: previousEnvironment);
+        environment = loopEnvironment;
+        for (final item in items) {
+          if (loopVariableNode is SDeclaredIdentifier) {
+            environment = Environment(enclosing: loopEnvironment)
+              ..define(loopVariableNode.identifier!.name, item);
+          } else if (loopVariableNode is SSimpleIdentifier) {
+            environment = loopEnvironment;
+            loopEnvironment.assign(loopVariableNode.name, item);
+          } else {
+            throw StateD4rtException(
+              'Unexpected for-in loop variable type: ${loopVariableNode.runtimeType}',
+            );
+          }
+          final suspended = _processCollectionElement(
+            element.body!,
+            collection,
+            isMap: isMap,
+          );
+          if (suspended != null) return suspended;
+        }
+      }
+    } finally {
+      environment = previousEnvironment;
+    }
+    return null;
+  }
+
   AsyncSuspensionRequest? _processCollectionElement(
     SAstNode element,
     Object collection, {
@@ -11666,6 +11964,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return null;
       }
       final loopParts = element.forLoopParts;
+      final isAwaitFor = switch (loopParts) {
+        SForEachPartsWithDeclaration() => loopParts.isAwait,
+        SForEachPartsWithIdentifier() => loopParts.isAwait,
+        SForEachPartsWithPattern() => loopParts.isAwait,
+        _ => false,
+      };
+      if (isAwaitFor) {
+        return _processAwaitForCollectionElement(
+          element,
+          loopParts as SForEachParts,
+          collection,
+          isMap: isMap,
+        );
+      }
       if (loopParts is SForEachPartsWithDeclaration ||
           loopParts is SForEachPartsWithIdentifier) {
         final iterableExpression = loopParts is SForEachPartsWithDeclaration
@@ -11783,7 +12095,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // scoped to a single trip through the body.
             final iterationEnv = Environment(enclosing: previousEnvironment);
             environment = iterationEnv;
-            _matchAndBind(pattern!, item, iterationEnv);
+            _matchAndBind(
+              pattern!,
+              item,
+              iterationEnv,
+              irrefutable: true,
+            );
             _processCollectionElement(element.body!, collection, isMap: isMap);
           }
         } finally {
@@ -15100,6 +15417,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    // Interface lookup for enum implements clauses.
+    if (node.implementsClause != null) {
+      for (final interfaceType in node.implementsClause!.interfaces) {
+        final bareName = interfaceType.name!.name;
+        final qualifiedName = interfaceType.importPrefix != null
+            ? '${interfaceType.importPrefix!.name}.$bareName'
+            : bareName;
+        final potentialInterface = environment.get(qualifiedName);
+        if (potentialInterface is InterpretedClass) {
+          enumObj.interfaces.add(potentialInterface);
+        } else if (potentialInterface is BridgedClass) {
+          enumObj.bridgedInterfaces.add(potentialInterface);
+        } else if (potentialInterface is InterpretedEnum) {
+          // Enums can implement other enums only as interface types.
+          if (!enumObj.enumInterfaces.any(potentialInterface.isSameEnumAs)) {
+            enumObj.enumInterfaces.add(potentialInterface);
+          }
+        } else {
+          throw RuntimeD4rtException(
+            "Interface '$bareName' not found for enum '$enumName'. Ensure it's defined.",
+          );
+        }
+      }
+    }
+
     // Process Members (Static and Instance)
     // Members defined in the enum body (methods, getters, fields, constructors)
     final originalVisitorEnv = environment; // Save original environment
@@ -15779,6 +16121,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   /// Check if a List matches the expected generic type argument
   bool _checkGenericListType(List list, SAstNode elementTypeNode) {
+    final written = writtenCollectionTypeArgumentsOf(list);
+    if (written != null && written.length == 1) {
+      try {
+        final expected = _resolveTypeAnnotation(
+          elementTypeNode,
+          preserveTypeArguments: true,
+        );
+        return writtenTypeArgumentIsSubtype(written[0], expected);
+      } catch (_) {
+        // Fall through to the element-wise check.
+      }
+    }
     // If list is empty, we can't verify element types
     if (list.isEmpty) {
       return true; // Accept empty lists for any type
@@ -15799,6 +16153,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     SAstNode keyTypeNode,
     SAstNode valueTypeNode,
   ) {
+    final written = writtenCollectionTypeArgumentsOf(map);
+    if (written != null && written.length == 2) {
+      try {
+        final expectedKey = _resolveTypeAnnotation(
+          keyTypeNode,
+          preserveTypeArguments: true,
+        );
+        final expectedValue = _resolveTypeAnnotation(
+          valueTypeNode,
+          preserveTypeArguments: true,
+        );
+        return writtenTypeArgumentIsSubtype(written[0], expectedKey) &&
+            writtenTypeArgumentIsSubtype(written[1], expectedValue);
+      } catch (_) {
+        // Fall through to the entry-wise check.
+      }
+    }
     // If map is empty, we can't verify key/value types
     if (map.isEmpty) {
       return true; // Accept empty maps for any type
@@ -16510,6 +16881,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
     final base = type is AppliedRuntimeType ? type.baseType : type;
     final args = type is AppliedRuntimeType ? type.typeArguments : null;
+    if (base is InterpretedExtensionType) {
+      if (value is InterpretedExtensionTypeInstance &&
+          identical(value.extensionType, base)) {
+        return true;
+      }
+      final rep = value is InterpretedExtensionTypeInstance
+          ? value.representationValue
+          : value;
+      final repType = base.representationType;
+      return repType == null || valueHasRuntimeType(rep, repType);
+    }
+    if (value is InterpretedExtensionTypeInstance) {
+      return valueHasRuntimeType(value.representationValue, type);
+    }
     final shape = value is BridgedInstance ? value.nativeObject : value;
     switch (base.name) {
       case 'dynamic':
@@ -16679,6 +17064,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             if (candidate is TypeParameter) {
               candidate = candidate.bound ?? const NamedRuntimeType('dynamic');
             }
+            if (candidate is InterpretedExtensionType) {
+              final rep = candidate.representationType;
+              if (rep == null || valueHasRuntimeType(null, rep)) return true;
+            }
             if (valueHasRuntimeType(null, candidate)) return true;
           } catch (_) {
             // Unresolvable name: not nullable.
@@ -16687,6 +17076,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return false;
       }
       return typeNode?.isNullable ?? false;
+    }
+
+    // Extension types are erased to their representation at run time.
+    while (expressionValue is InterpretedExtensionTypeInstance) {
+      expressionValue = expressionValue.representationValue;
+      if (expressionValue == null) {
+        return _valueHasType(typeNode, null);
+      }
     }
 
     bool result = false;
@@ -16828,6 +17225,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           result = typeName == 'dynamic';
           break;
         default:
+          final aliasDecl = environment.lookupTypeAlias(typeName);
+          if (aliasDecl != null && aliasDecl.type is SNamedType) {
+            try {
+              final expanded = _resolveTypeAnnotationWithEnvironment(
+                typeNode,
+                environment,
+                preserveTypeArguments: true,
+              );
+              final valueType = environment.getRuntimeType(expressionValue);
+              result =
+                  valueType != null &&
+                  valueType.isSubtypeOf(expanded, value: expressionValue);
+              break;
+            } catch (_) {
+              // Fall through to the regular lookup below.
+            }
+          }
           try {
             final targetType = environment.get(typeName);
 
@@ -16912,7 +17326,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     );
               }
             } else if (targetType is InterpretedClass) {
-              if (expressionValue is InterpretedInstance) {
+              if (expressionValue is InterpretedEnumValue) {
+                result = expressionValue.parentEnum.isSubtypeOf(
+                  targetType,
+                  value: expressionValue,
+                );
+              } else if (expressionValue is InterpretedInstance) {
                 // DFUB6: when the test carries applied type arguments
                 // (`is Box<int>`), compare the value's applied runtime type
                 // against an `AppliedRuntimeType(targetClass, resolvedArgs)`
@@ -16956,19 +17375,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 );
               }
             } else if (targetType is InterpretedExtensionType) {
-              if (expressionValue is InterpretedExtensionTypeInstance) {
-                result = expressionValue.extensionType.isSubtypeOf(targetType);
-              } else {
-                final repType = targetType.representationType;
-                if (repType != null) {
-                  final valueType = environment.getRuntimeType(expressionValue);
-                  result =
-                      valueType != null &&
-                      valueType.isSubtypeOf(repType, value: expressionValue);
-                } else {
-                  result = false;
-                }
-              }
+              result = valueHasRuntimeType(expressionValue, targetType);
             } else if (targetType is TypeParameter) {
               // `value is T` / `value is! T` where `T` is a type parameter of
               // the enclosing class or function. Without this the operand fell
@@ -16996,6 +17403,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   for (final argNode in typeArgNodes)
                     _resolveTypeAnnotation(argNode),
               ];
+              // An uninstantiated method/function type parameter (no explicit
+              // type arguments at the call site) instantiates to its bound,
+              // or `dynamic` when unbounded, when used as a type argument.
+              for (var i = 0; i < resolvedArgs.length; i++) {
+                var arg = resolvedArgs[i];
+                var guard = 0;
+                while (arg is TypeParameter && guard++ < 16) {
+                  arg = arg.bound ?? const NamedRuntimeType('dynamic');
+                }
+                resolvedArgs[i] = arg;
+              }
               final fnType = targetType.resolveWithArgs(
                 resolvedArgs,
                 resolver: (node, env) => _resolveTypeAnnotationWithEnvironment(
@@ -17264,11 +17682,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final Object canonical = isMap
           ? _canonicalizeConstMap(typeKey, collection as Map<Object?, Object?>)
           : _canonicalizeConstSet(typeKey, collection as Set<Object?>);
+      _recordLiteralWrittenTypeArguments(node.typeArguments, canonical);
       if (node.isConst) _constCollectionCache[node] = canonical;
       return canonical;
     }
 
+    _recordLiteralWrittenTypeArguments(node.typeArguments, collection);
     return collection;
+  }
+
+  void _recordLiteralWrittenTypeArguments(
+    STypeArgumentList? typeArguments,
+    Object? collection,
+  ) {
+    final args = typeArguments?.arguments;
+    if (args == null || args.isEmpty) return;
+    final resolved = <RuntimeType>[];
+    for (final arg in args) {
+      try {
+        resolved.add(
+          _resolveTypeAnnotation(arg, preserveTypeArguments: true),
+        );
+      } catch (_) {
+        return;
+      }
+    }
+    recordWrittenCollectionTypeArguments(collection, resolved);
   }
 
   Map<Object?, Object?> _canonicalizeConstMap(
@@ -17368,6 +17807,77 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return normalizeRuntimeType(NullableRuntimeType(resolved));
   }
 
+  /// Expands a named-type typedef alias (`typedef A<S extends num> = B<S, C>`)
+  /// for a use-site annotation [useNode], substituting explicit type
+  /// arguments or instantiate-to-bounds for omitted ones.
+  RuntimeType? _resolveNamedTypedefAlias(
+    STypedefDeclaration aliasDecl,
+    SNamedType useNode,
+    Environment env, {
+    bool preserveTypeArguments = false,
+  }) {
+    final target = aliasDecl.type;
+    if (target is! SNamedType) return null;
+    final aliasName = aliasDecl.name?.name ?? '';
+    if (aliasName.isNotEmpty && !_resolvingTypeAliases.add(aliasName)) {
+      return null;
+    }
+    try {
+      final params =
+          aliasDecl.typeParameters?.typeParameters ?? const <STypeParameter>[];
+      final useArgs =
+          useNode.typeArguments?.arguments ?? const <STypeAnnotation>[];
+      final aliasEnv = Environment(enclosing: env);
+      // Placeholders first so bounds can reference sibling parameters.
+      for (final tp in params) {
+        final name = tp.name?.name;
+        if (name != null && name.isNotEmpty) {
+          aliasEnv.define(name, TypeParameter(name));
+        }
+      }
+      for (var i = 0; i < params.length; i++) {
+        final tp = params[i];
+        final name = tp.name?.name;
+        if (name == null || name.isEmpty) continue;
+        RuntimeType? bound;
+        if (tp.bound != null) {
+          try {
+            bound = _resolveTypeAnnotationWithEnvironment(
+              tp.bound,
+              aliasEnv,
+              preserveTypeArguments: true,
+            );
+          } catch (_) {
+            bound = null;
+          }
+          aliasEnv.define(name, TypeParameter(name, bound: bound));
+        }
+        RuntimeType arg;
+        if (i < useArgs.length) {
+          try {
+            arg = _resolveTypeAnnotationWithEnvironment(
+              useArgs[i],
+              env,
+              preserveTypeArguments: true,
+            );
+          } catch (_) {
+            arg = bound ?? const NamedRuntimeType('dynamic');
+          }
+        } else {
+          arg = bound ?? const NamedRuntimeType('dynamic');
+        }
+        aliasEnv.define(name, arg);
+      }
+      return _resolveTypeAnnotationWithEnvironment(
+        target,
+        aliasEnv,
+        preserveTypeArguments: true,
+      );
+    } finally {
+      if (aliasName.isNotEmpty) _resolvingTypeAliases.remove(aliasName);
+    }
+  }
+
   // Resolve TypeAnnotation AST node to RuntimeType using a specific environment
   RuntimeType _resolveTypeAnnotationWithEnvironment(
     SAstNode? typeNode,
@@ -17423,6 +17933,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           typeNode,
           normalizeRuntimeType(FutureOrRuntimeType(inner)),
         );
+      }
+      final aliasDecl = env.lookupTypeAlias(typeName);
+      if (aliasDecl != null && aliasDecl.type is SNamedType) {
+        final expanded = _resolveNamedTypedefAlias(
+          aliasDecl,
+          typeNode,
+          env,
+          preserveTypeArguments: preserveTypeArguments,
+        );
+        if (expanded != null) {
+          return _wrapNullableType(typeNode, expanded);
+        }
       }
       try {
         final resolved = env.get(typeName);
@@ -18257,6 +18779,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // null means "fall through to regular constructor"
             if (nativeObject != null) {
               if (nativeObject is Future || nativeObject is Stream) {
+                recordWrittenAsyncTypeArguments(
+                  nativeObject,
+                  evaluatedTypeArguments ?? const [],
+                );
                 return nativeObject;
               }
               if (D4.usageLogEnabled) {
@@ -18329,6 +18855,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 );
               }
               if (nativeObject is Future || nativeObject is Stream) {
+                recordWrittenAsyncTypeArguments(
+                  nativeObject,
+                  evaluatedTypeArguments ?? const [],
+                );
                 return nativeObject;
               }
               recordWrittenCollectionTypeArguments(
@@ -18378,6 +18908,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[InstanceCreation]   Returning native ${nativeObject.runtimeType} directly (not wrapping)",
             );
           }
+          recordWrittenAsyncTypeArguments(
+            nativeObject,
+            evaluatedTypeArguments ?? const [],
+          );
           return nativeObject;
         }
 
@@ -18937,7 +19471,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitSwitchStatement(SSwitchStatement node) {
     final labels = _labelsOf(node);
-    final switchValue = node.expression!.accept<Object?>(this);
+    Object? switchValue = node.expression!.accept<Object?>(this);
+    while (switchValue is InterpretedExtensionTypeInstance) {
+      switchValue = switchValue.representationValue;
+    }
     final switchEnvironment = Environment(enclosing: environment);
     final previousEnvironment = environment;
     environment = switchEnvironment;
@@ -18959,6 +19496,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             ? label.name.name
             : (label as SAstNode).toString();
         if (labelName != null) labelToIndex[labelName] = i;
+      }
+    }
+
+    // Consecutive pattern cases with empty bodies form a shared-body group:
+    // `case A: case B: body;`. The last member of the group owns the body and
+    // all group members share its pattern variables.
+    final groupEndFor = List<int>.generate(node.members.length, (i) => i);
+    final groupSizeFor = List<int>.filled(node.members.length, 1);
+    for (var i = 0; i < node.members.length;) {
+      if (node.members[i] is SSwitchPatternCase) {
+        var end = i;
+        while (end + 1 < node.members.length &&
+            node.members[end] is SSwitchPatternCase &&
+            (node.members[end] as SSwitchPatternCase).statements.isEmpty &&
+            node.members[end + 1] is SSwitchPatternCase) {
+          end++;
+        }
+        final size = end - i + 1;
+        for (var j = i; j <= end; j++) {
+          groupEndFor[j] = end;
+          groupSizeFor[j] = size;
+        }
+        i = end + 1;
+      } else {
+        i++;
       }
     }
 
@@ -19004,123 +19566,101 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
               statementsToExecute = member.statements;
             } else if (member is SSwitchPatternCase) {
-              // Try explicit cast to potentially help the linter
               final gp = member.guardedPattern;
               final pattern = gp.pattern;
-              if (pattern is SConstantPattern) {
-                // This handles 'case <constant>:'
-                if (!matched) {
-                  // Access expression from the SConstantPattern
-                  _constContextDepth++;
-                  final Object? caseValue;
-                  try {
-                    caseValue = pattern.expression.accept<Object?>(this);
-                  } finally {
-                    _constContextDepth--;
-                  }
+              if (!matched) {
+                // Create a temporary environment for pattern matching in switch
+                final tempEnvironment = Environment(enclosing: environment);
+                var patternMatched = false;
+                try {
+                  _matchAndBind(pattern, switchValue, tempEnvironment);
+                  patternMatched = true;
+                } on PatternMatchD4rtException catch (e) {
                   if (Logger.isDebug) {
                     Logger.debug(
-                      "[Switch] Checking pattern case value: $caseValue against $switchValue",
+                      "[Switch] Pattern ${pattern.runtimeType} did not match: ${e.message}",
                     );
                   }
-                  // Cluster-26: see _matchAndBind SConstantPattern — the
-                  // native enum / BridgedEnumValue boundary is asymmetric.
-                  if (switchValue == caseValue ||
-                      (caseValue != null && caseValue == switchValue)) {
-                    matched = true;
-                    execute = true; // Start executing
-                    patternCaseMatchedThisIteration = true;
-                    if (Logger.isDebug) {
-                      Logger.debug("[Switch] Matched pattern case: $caseValue");
-                    }
-                  }
                 }
-                statementsToExecute = member.statements;
-              } else {
-                // Handle other pattern types using our improved _matchAndBind function
-                if (!matched) {
-                  // Create a temporary environment for pattern matching in switch
-                  final tempEnvironment = Environment(enclosing: environment);
-                  try {
-                    _matchAndBind(pattern, switchValue, tempEnvironment);
-                    // If we get here, the pattern matched
-                    matched = true;
-                    // G-DOV-8 FIX: Execute pattern case body in the pattern's own scope
-                    // and do NOT fall through to subsequent cases (Dart 3 semantics).
-                    if (Logger.isDebug) {
-                      Logger.debug(
-                        "[Switch] Matched pattern case: ${pattern.runtimeType}",
-                      );
-                    }
-
-                    // Check guard clause (when)
-                    final gpWhenClause = gp.whenClause;
-                    if (gpWhenClause != null) {
-                      final prevEnv = environment;
-                      environment = tempEnvironment;
-                      try {
-                        final guardResult = gpWhenClause.expression
-                            .accept<Object?>(this);
-                        if (guardResult != true) {
-                          environment = prevEnv;
-                          // Guard failed, pattern doesn't match - reset matched so other cases can try
-                          matched = false;
-                          if (Logger.isDebug) {
-                            Logger.debug(
-                              "[Switch] Guard clause failed, skipping case",
-                            );
-                          }
-                          statementsToExecute = member.statements;
-                          continue; // Skip to next case member
-                        }
-                      } catch (e) {
-                        environment = prevEnv;
-                        rethrow;
-                      }
-                      environment = prevEnv;
-                    }
-
-                    // Execute statements in the pattern environment
+                if (patternMatched) {
+                  if (Logger.isDebug) {
+                    Logger.debug(
+                      "[Switch] Matched pattern case: ${pattern.runtimeType}",
+                    );
+                  }
+                  final gpWhenClause = gp.whenClause;
+                  if (gpWhenClause != null) {
                     final prevEnv = environment;
                     environment = tempEnvironment;
                     try {
-                      for (final statement in member.statements) {
-                        statement.accept<Object?>(this);
-                      }
-                    } on BreakException catch (e) {
+                      patternMatched =
+                          gpWhenClause.expression.accept<Object?>(this) == true;
+                    } finally {
                       environment = prevEnv;
-                      if (e.label == null || labels.contains(e.label)) {
-                        break; // Exit the loop over members
-                      } else {
-                        rethrow;
-                      }
-                    } on ContinueException catch (e) {
-                      environment = prevEnv;
-                      if (e.label != null &&
-                          labelToIndex.containsKey(e.label)) {
-                        startIndex = labelToIndex[e.label]!;
-                        matched = true;
-                        execute = true;
-                        throw ContinueSwitchLabel();
-                      } else {
-                        rethrow;
-                      }
-                    } catch (e) {
-                      environment = prevEnv;
-                      rethrow;
                     }
-                    environment = prevEnv;
-                    // Pattern cases do not fall through - break out
-                    break;
-                  } on PatternMatchD4rtException catch (e) {
-                    if (Logger.isDebug) {
+                    if (!patternMatched && Logger.isDebug) {
                       Logger.debug(
-                        "[Switch] Pattern ${pattern.runtimeType} did not match: ${e.message}",
+                        "[Switch] Guard clause failed, skipping case",
                       );
                     }
-                    // Pattern didn't match, continue to next case
                   }
                 }
+                if (patternMatched) {
+                  matched = true;
+                  final groupEnd = groupEndFor[i];
+                  final groupSize = groupSizeFor[i];
+                  final bodyMember = node.members[groupEnd];
+                  final bodyStatements =
+                      bodyMember is SSwitchPatternCase
+                      ? bodyMember.statements
+                      : member.statements;
+                  Environment bodyEnv = tempEnvironment;
+                  if (groupSize > 1) {
+                    // Shared case variables: the body gets its own binding
+                    // cells, so closures captured by guards do not observe
+                    // assignments made in the body.
+                    bodyEnv = Environment(enclosing: environment);
+                    for (final name in _patternVariableNames(pattern)) {
+                      try {
+                        bodyEnv.define(name, tempEnvironment.get(name));
+                        final declared = tempEnvironment.getDeclaredType(name);
+                        if (declared != null) {
+                          bodyEnv.setDeclaredType(name, declared);
+                        }
+                      } catch (_) {
+                        // Variable not present in this case's pattern.
+                      }
+                    }
+                  }
+                  final prevEnv = environment;
+                  environment = bodyEnv;
+                  try {
+                    for (final statement in bodyStatements) {
+                      statement.accept<Object?>(this);
+                    }
+                  } on BreakException catch (e) {
+                    if (e.label == null || labels.contains(e.label)) {
+                      // Exit the loop over members.
+                    } else {
+                      rethrow;
+                    }
+                  } on ContinueException catch (e) {
+                    if (e.label != null && labelToIndex.containsKey(e.label)) {
+                      startIndex = labelToIndex[e.label]!;
+                      matched = true;
+                      execute = true;
+                      throw ContinueSwitchLabel();
+                    } else {
+                      rethrow;
+                    }
+                  } finally {
+                    environment = prevEnv;
+                  }
+                  i = groupEnd;
+                  // Pattern cases do not fall through - break out.
+                  break;
+                }
+              } else {
                 statementsToExecute = member.statements;
               }
             } else if (member is SSwitchDefault) {
@@ -19338,6 +19878,174 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   /// regardless of the scrutinee. Neither branch had any path that could
   /// throw, which is why a corpus of ~2270 green tests never noticed: every
   /// one of them exercised an arm that was meant to match.
+  Object? _invokePatternGetter(Object? target, Object? member) {
+    if (member is ExtensionMemberCallable) {
+      if (member.isGetter) {
+        return member.call(this, [target], const {});
+      }
+    }
+    if (member is InterpretedFunction && member.isGetter) {
+      return member.call(this, [], const {});
+    }
+    return member;
+  }
+
+  Object? _readPatternField(
+    Object? originalValue,
+    Object? value,
+    String fieldName,
+  ) {
+    // A wrapper's own extension-type getters win over the representation.
+    if (originalValue is InterpretedExtensionTypeInstance) {
+      try {
+        final member = originalValue.get(fieldName, this);
+        return _invokePatternGetter(originalValue, member);
+      } catch (_) {
+        // Fall through to representation.
+      }
+    }
+    if (value == null) {
+      switch (fieldName) {
+        case 'hashCode':
+          return null.hashCode;
+        case 'runtimeType':
+          return Null;
+        case 'toString':
+          return NativeFunction(
+            (_, pos, named, __) => 'null',
+            arity: 0,
+            name: 'toString',
+          );
+      }
+      final ext = environment.findExtensionMember(
+        null,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(null, ext);
+      throw PatternMatchD4rtException(
+        "Object pattern field '$fieldName' not found on 'null'",
+      );
+    }
+    if (value is InterpretedInstance) {
+      try {
+        final member = value.get(fieldName, visitor: this);
+        final result = _invokePatternGetter(value, member);
+        return result;
+      } catch (_) {
+        final ext = environment.findExtensionMember(
+          value,
+          fieldName,
+          visitor: this,
+        );
+        if (ext != null) return _invokePatternGetter(value, ext);
+        throw PatternMatchD4rtException(
+          "Object pattern field '$fieldName' not found on '${value.klass.name}'",
+        );
+      }
+    }
+    if (value is InterpretedEnumValue) {
+      try {
+        final member = value.get(fieldName, this);
+        return _invokePatternGetter(value, member);
+      } catch (_) {
+        final ext = environment.findExtensionMember(
+          value,
+          fieldName,
+          visitor: this,
+        );
+        if (ext != null) return _invokePatternGetter(value, ext);
+      }
+    }
+    if (value is InterpretedRecord) {
+      if (fieldName.startsWith(r'$') && fieldName.length > 1) {
+        final index = int.tryParse(fieldName.substring(1));
+        if (index != null &&
+            index >= 1 &&
+            index <= value.positionalFields.length) {
+          return value.positionalFields[index - 1];
+        }
+      }
+      if (value.namedFields.containsKey(fieldName)) {
+        return value.namedFields[fieldName];
+      }
+      final ext = environment.findExtensionMember(
+        value,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(value, ext);
+    }
+    if (value is Record) {
+      try {
+        return _accessNativeRecordField(value, fieldName);
+      } catch (_) {
+        // Fall through to extension/Object members.
+      }
+    }
+    if (value is Map && value.containsKey(fieldName)) {
+      return value[fieldName];
+    }
+    final bridged = toBridgedInstance(value);
+    if (bridged.$2) {
+      final bridgedInstance = bridged.$1!;
+      final native = bridgedInstance.nativeObject;
+      switch (fieldName) {
+        case 'runtimeType':
+          return native.runtimeType;
+        case 'hashCode':
+          return native.hashCode;
+        case 'toString':
+          return NativeFunction(
+            (_, pos, named, __) => native.toString(),
+            arity: 0,
+            name: 'toString',
+          );
+      }
+      final getterAdapter = bridgedInstance.bridgedClass
+          .findInstanceGetterAdapter(fieldName);
+      if (getterAdapter != null) {
+        return getterAdapter(this, native);
+      }
+      final supertypeMatch = lookupOnBridgedSupertypes(
+        bridgedInstance,
+        fieldName,
+      );
+      if (supertypeMatch.$2) return supertypeMatch.$1;
+      final ext = environment.findExtensionMember(
+        bridgedInstance,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(bridgedInstance, ext);
+    }
+    // Any other value (functions, primitives, lists, enums, types, ...).
+    final ext = environment.findExtensionMember(
+      value,
+      fieldName,
+      visitor: this,
+    );
+    if (ext != null) return _invokePatternGetter(value, ext);
+    switch (fieldName) {
+      case 'hashCode':
+        return value.hashCode;
+      case 'runtimeType':
+        if (value is Callable) {
+          return environment.getRuntimeType(value) ?? value.runtimeType;
+        }
+        return value.runtimeType;
+      case 'toString':
+        return NativeFunction(
+          (_, pos, named, __) => value.toString(),
+          arity: 0,
+          name: 'toString',
+        );
+    }
+    throw PatternMatchD4rtException(
+      "Object pattern field '$fieldName' not found on '${value.runtimeType}'",
+    );
+  }
+
   void _requireDeclaredType(STypeAnnotation? typeNode, Object? value) {
     if (typeNode == null) return;
     if (_valueHasType(typeNode, value)) return;
@@ -19347,7 +20055,158 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     );
   }
 
-  void _matchAndBind(SAstNode pattern, Object? value, Environment environment) {
+  /// Applies the context-type conversions that an irrefutable variable
+  /// pattern declaration performs (int-to-double widening, implicit `.call`
+  /// tear-off, and implicit generic function instantiation). Refutable
+  /// patterns in `if-case`/`switch` must not coerce.
+  Object? _coercePatternBoundValue(
+    Object? value,
+    STypeAnnotation? typeNode,
+    RuntimeType? contextType,
+    String name,
+  ) {
+    if (typeNode != null) {
+      value = ResolvedBinding.fieldValue(typeNode, value);
+      if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+        value = _maybeInstantiateGenericCallable(typeNode, value);
+      }
+      if (value is InterpretedInstance) {
+        try {
+          final declared = _resolveTypeAnnotationWithEnvironment(
+            typeNode,
+            environment,
+            preserveTypeArguments: true,
+          );
+          value = ResolvedBinding.implicitCallTearOff(
+            environment,
+            declared,
+            value,
+          );
+        } catch (_) {
+          // Leave the value alone when the annotation cannot be resolved.
+        }
+      }
+      return value;
+    }
+    if (contextType == null) return value;
+    return _coerceValueForTargetType(value, contextType);
+  }
+
+  /// The context type of an object-pattern field, resolved from the object
+  /// pattern's written type and the field's declared type (with class type
+  /// parameters substituted by the pattern's type arguments).
+  RuntimeType? _patternFieldContextType(
+    SObjectPattern pattern,
+    String fieldName,
+  ) {
+    try {
+      final resolved = _resolveTypeAnnotation(
+        pattern.type,
+        preserveTypeArguments: true,
+      );
+      final base = resolved is AppliedRuntimeType
+          ? resolved.baseType
+          : resolved;
+      final args = resolved is AppliedRuntimeType
+          ? resolved.typeArguments
+          : const <RuntimeType>[];
+      if (base is InterpretedClass) {
+        final fieldTypeNode = base.fieldDeclaredTypeOf(fieldName);
+        if (fieldTypeNode != null) {
+          final fieldEnv = Environment(enclosing: environment);
+          for (var i = 0; i < base.typeParameterNames.length; i++) {
+            fieldEnv.define(
+              base.typeParameterNames[i],
+              i < args.length ? args[i] : const NamedRuntimeType('dynamic'),
+            );
+          }
+          return _resolveTypeAnnotationWithEnvironment(
+            fieldTypeNode,
+            fieldEnv,
+            preserveTypeArguments: true,
+          );
+        }
+      }
+    } catch (_) {
+      // Context type unavailable; leave untyped.
+    }
+    return null;
+  }
+
+  /// Names of variables bound by [pattern], used when a shared case body needs
+  /// its own binding cells distinct from the guard's cells.
+  List<String> _patternVariableNames(SAstNode pattern) {
+    final names = <String>{};
+    void collect(SAstNode node) {
+      if (node is SDeclaredVariablePattern) {
+        if (node.name != '_') names.add(node.name);
+      } else if (node is SObjectPattern) {
+        for (final field in node.fields) {
+          collect(field.pattern);
+        }
+      } else if (node is SRecordPattern) {
+        for (final field in node.fields) {
+          collect(field.pattern);
+        }
+      } else if (node is SListPattern) {
+        for (final element in node.elements) {
+          collect(element);
+        }
+      } else if (node is SMapPattern) {
+        for (final element in node.elements) {
+          if (element is SMapPatternEntry) {
+            collect(element.value);
+          } else {
+            collect(element);
+          }
+        }
+      } else if (node is SRestPatternElement) {
+        if (node.pattern != null) collect(node.pattern!);
+      } else if (node is SLogicalOrPattern) {
+        collect(node.leftOperand);
+        collect(node.rightOperand);
+      } else if (node is SLogicalAndPattern) {
+        collect(node.leftOperand);
+        collect(node.rightOperand);
+      } else if (node is SCastPattern) {
+        collect(node.pattern);
+      } else if (node is SParenthesizedPattern) {
+        collect(node.pattern);
+      } else if (node is SNullCheckPattern) {
+        collect(node.pattern);
+      } else if (node is SNullAssertPattern) {
+        collect(node.pattern);
+      }
+    }
+
+    collect(pattern);
+    return names.toList();
+  }
+
+  /// Bind an irrefutable pattern (for example a `for`-in loop pattern) into
+  /// [environment]. Exposed for the async state machine in callable.dart, which
+  /// drives `await for (var (x) in stream)` itself.
+  void bindIrrefutablePattern(
+    SDartPattern pattern,
+    Object? value,
+    Environment environment,
+  ) {
+    _matchAndBind(pattern, value, environment, irrefutable: true);
+  }
+
+  void _matchAndBind(
+    SAstNode pattern,
+    Object? value,
+    Environment environment, {
+    bool irrefutable = false,
+    RuntimeType? contextType,
+  }) {
+    final Object? originalPatternValue = value;
+    Object? unwrappedValue = value;
+    while (unwrappedValue is InterpretedExtensionTypeInstance) {
+      unwrappedValue = unwrappedValue.representationValue;
+    }
+    value = unwrappedValue;
     if (Logger.isDebug) {
       Logger.debug(
         "[_matchAndBind] Matching pattern ${pattern.runtimeType} against value ${value?.runtimeType}",
@@ -19356,6 +20215,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     if (pattern is SDeclaredVariablePattern) {
       // Handles: var x, final T x, int x
+      if (irrefutable) {
+        value = _coercePatternBoundValue(
+          value,
+          pattern.type,
+          contextType,
+          pattern.name,
+        );
+      }
       _requireDeclaredType(pattern.type, value);
       final name = pattern.name;
       if (name == '_') {
@@ -19365,12 +20232,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         return;
       }
+      if (irrefutable && pattern.type != null) {
+        environment.setDeclaredType(name, pattern.type!);
+      }
       environment.define(name, value);
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] Bound variable '$name' = $value");
       }
     } else if (pattern is SWildcardPattern) {
       // Handles: `_` and `T _` when used as a standalone sub-pattern
+      if (irrefutable) {
+        value = _coercePatternBoundValue(
+          value,
+          pattern.type,
+          contextType,
+          pattern.name,
+        );
+      }
       _requireDeclaredType(pattern.type, value);
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] Wildcard (sub-pattern) match success.");
@@ -19387,6 +20265,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return;
       }
       try {
+        if (irrefutable) {
+          final defining = environment.findDefiningEnvironment(name);
+          final declared = defining?.getDeclaredType(name);
+          if (declared != null) {
+            value = _coercePatternBoundValue(value, declared, null, name);
+            value = checkAssignmentType(declared, value, name: name);
+          }
+        }
         environment.assign(name, value);
         if (Logger.isDebug) {
           Logger.debug("[_matchAndBind] Assigned variable '$name' = $value");
@@ -19459,7 +20345,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $i: ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
       } else {
         // Has rest element: more complex matching
@@ -19485,7 +20376,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $i (before rest): ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
 
         // Handle rest element
@@ -19500,7 +20396,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching rest element: ${restElement.pattern!.runtimeType} against List of ${restValues.length} elements",
             );
           }
-          _matchAndBind(restElement.pattern!, restValues, environment);
+          _matchAndBind(
+            restElement.pattern!,
+            restValues,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
         // If restElement.pattern is null, it's just "..." (anonymous rest), no binding needed
 
@@ -19516,18 +20417,89 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $valueIndex (after rest): ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
       }
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] List pattern matched successfully.");
       }
     } else if (pattern is SMapPattern) {
-      // Handles: {'key': p1, 'key2': p2, ...}, including rest elements like {'key': p1, ...rest}
-      if (value is! Map) {
+      // Handles: {'key': p1, 'key2': p2, ...}, including rest elements like
+      // {'key': p1, ...rest}. Besides native Maps, a map-like object (e.g. a
+      // script class extending MapBase) is matched through containsKey /
+      // operator [] / keys — never length, which the class may not implement.
+      final Object? mapValue = value is BridgedInstance &&
+              value.nativeObject is Map
+          ? value.nativeObject
+          : value;
+      final bool isNativeMap = mapValue is Map;
+      final bool isMapLike = mapValue is InterpretedInstance;
+      if (!isNativeMap && !isMapLike) {
         throw PatternMatchD4rtException(
           "Expected a Map, but got ${value?.runtimeType}",
         );
+      }
+
+      Object? invokeMapLikeMethod(
+        InterpretedInstance receiver,
+        String name,
+        List<Object?> args,
+      ) {
+        Object? member;
+        try {
+          member = receiver.getForInvocation(name, visitor: this);
+        } catch (_) {
+          member = receiver.get(name, visitor: this);
+        }
+        if (member is ExtensionMemberCallable) {
+          return member.call(this, [receiver, ...args], const {});
+        }
+        if (member is Callable) {
+          return member.call(this, args, const {});
+        }
+        return member;
+      }
+
+      Object? lookupMapValue(Object? key) {
+        if (mapValue is Map) return mapValue[key];
+        final instance = mapValue as InterpretedInstance;
+        final operatorMethod = instance.findOperator('[]');
+        if (operatorMethod != null) {
+          try {
+            return operatorMethod.bind(instance).call(this, [key], const {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+        return invokeMapLikeMethod(instance, '[]', [key]);
+      }
+
+      Iterable<Object?> mapKeys() {
+        if (mapValue is Map) return mapValue.keys;
+        final instance = mapValue as InterpretedInstance;
+        final keys = instance.get('keys', visitor: this);
+        if (keys is Iterable) return keys;
+        if (keys is BridgedInstance && keys.nativeObject is Iterable) {
+          return keys.nativeObject as Iterable;
+        }
+        return const [];
+      }
+
+      bool mapContainsKey(Object? key) {
+        if (mapValue is Map) return mapValue.containsKey(key);
+        final instance = mapValue as InterpretedInstance;
+        try {
+          final result = invokeMapLikeMethod(instance, 'containsKey', [key]);
+          if (result is bool) return result;
+        } catch (_) {
+          // Fall through to a key scan below.
+        }
+        return mapKeys().any((candidate) => candidate == key);
       }
 
       final Set<Object?> matchedKeys = {};
@@ -19543,26 +20515,39 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
           final keyToLookup = keyPatternExpr.accept<Object?>(this);
 
-          if (!value.containsKey(keyToLookup)) {
+          if (!mapContainsKey(keyToLookup)) {
             throw PatternMatchD4rtException(
               "Map pattern key '$keyToLookup' not found in the map.",
             );
           }
 
-          final subValue = value[keyToLookup];
+          final subValue = lookupMapValue(keyToLookup);
           if (Logger.isDebug) {
             Logger.debug(
               "[_matchAndBind]   Matching map entry '$keyToLookup': ${valuePattern.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(valuePattern, subValue, environment);
+          _matchAndBind(
+            valuePattern,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
           matchedKeys.add(keyToLookup);
         } else if (element is SRestPatternElement) {
           // Handle rest element
           final remainingEntries = <Object?, Object?>{};
-          for (final entry in value.entries) {
-            if (!matchedKeys.contains(entry.key)) {
-              remainingEntries[entry.key] = entry.value;
+          if (mapValue is Map) {
+            for (final entry in mapValue.entries) {
+              if (!matchedKeys.contains(entry.key)) {
+                remainingEntries[entry.key] = entry.value;
+              }
+            }
+          } else {
+            for (final key in mapKeys()) {
+              if (!matchedKeys.contains(key)) {
+                remainingEntries[key] = lookupMapValue(key);
+              }
             }
           }
 
@@ -19573,7 +20558,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 "[_matchAndBind]   Matching rest element: ${element.pattern!.runtimeType} against Map of ${remainingEntries.length} entries",
               );
             }
-            _matchAndBind(element.pattern!, remainingEntries, environment);
+            _matchAndBind(
+              element.pattern!,
+              remainingEntries,
+              environment,
+              irrefutable: irrefutable,
+            );
           }
           // If element.pattern is null, it's just "..." (anonymous rest), no binding needed
         } else {
@@ -19678,7 +20668,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final fieldPattern = (fieldPatternNode as dynamic).pattern;
 
         // Recursive call, rely on exceptions for failure
-        _matchAndBind(fieldPattern, fieldValue, environment);
+        _matchAndBind(
+          fieldPattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             'DEBUG [_matchAndBind]     Positional field $i match success.',
@@ -19722,7 +20717,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final fieldValue = value.namedFields[fieldName];
 
         // Recursive match on the pattern inside the field
-        _matchAndBind(fieldNode.pattern, fieldValue, environment);
+        _matchAndBind(
+          fieldNode.pattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             'DEBUG [_matchAndBind]     Named field \'$fieldName\' match success.',
@@ -19784,64 +20784,37 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
 
         // Extract the field value from the object
-        Object? fieldValue;
-
-        if (value is InterpretedInstance) {
-          // Use InterpretedInstance.get() to access fields/getters
-          try {
-            fieldValue = value.get(fieldNameStr, visitor: this);
-          } catch (e) {
-            throw PatternMatchD4rtException(
-              "Object pattern field '$fieldNameStr' not found on '${value.klass.name}': $e",
-            );
-          }
-        } else if (value is Map && value.containsKey(fieldNameStr)) {
-          fieldValue = value[fieldNameStr];
-        } else if (toBridgedInstance(value).$2) {
-          // SCC18: `int(isEven: true)` and `String(length: 3)` are ordinary
-          // Dart, but a native operand reached neither branch above and the
-          // pattern failed with "field access is not supported". Reading the
-          // member through the value's bridge — getter adapter first, then the
-          // registered supertype walk — is the same route `value.isEven` takes
-          // in an expression, so the two cannot disagree.
-          final bridgedInstance = toBridgedInstance(value).$1!;
-          final getterAdapter = bridgedInstance.bridgedClass
-              .findInstanceGetterAdapter(fieldNameStr);
-          if (getterAdapter != null) {
-            fieldValue = getterAdapter(this, bridgedInstance.nativeObject);
-          } else {
-            final supertypeMatch = lookupOnBridgedSupertypes(
-              bridgedInstance,
-              fieldNameStr,
-            );
-            if (!supertypeMatch.$2) {
-              throw PatternMatchD4rtException(
-                "Object pattern field '$fieldNameStr' not found on "
-                "'${bridgedInstance.bridgedClass.name}'",
-              );
-            }
-            fieldValue = supertypeMatch.$1;
-          }
-        } else {
-          throw PatternMatchD4rtException(
-            "Object pattern field access '$fieldNameStr' is not supported for type '${value?.runtimeType}'",
-          );
-        }
+        final fieldValue = _readPatternField(
+          originalPatternValue,
+          value,
+          fieldNameStr,
+        );
 
         if (Logger.isDebug) {
           Logger.debug(
             "[_matchAndBind]   Matching object field '$fieldNameStr': ${fieldPattern.runtimeType} against ${fieldValue?.runtimeType}",
           );
         }
-        _matchAndBind(fieldPattern, fieldValue, environment);
+        _matchAndBind(
+          fieldPattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+          contextType: irrefutable
+              ? _patternFieldContextType(pattern, fieldNameStr)
+              : null,
+        );
       }
 
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] Object pattern matched successfully.");
       }
     } else if (pattern is SRelationalPattern) {
-      // G-DOV-3/4 FIX: Handle relational patterns (>= x, <= x, > x, < x, == x, != x)
-      final operand = pattern.operand.accept<Object?>(this);
+      // Handle relational patterns (>= x, <= x, > x, < x, == x, != x).
+      // Dart resolves them through the matched value's operator methods; the
+      // operand sits in the parameter's context type, which performs int to
+      // double conversion and generic function instantiation.
+      var operand = pattern.operand.accept<Object?>(this);
       final operator = pattern.operator;
       if (Logger.isDebug) {
         Logger.debug(
@@ -19849,34 +20822,67 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       bool matches = false;
-      if (value is Comparable && operand is Comparable) {
-        final cmp = value.compareTo(operand);
-        switch (operator) {
-          case '<':
-            matches = cmp < 0;
-          case '<=':
-            matches = cmp <= 0;
-          case '>':
-            matches = cmp > 0;
-          case '>=':
-            matches = cmp >= 0;
-          case '==':
-            matches = value == operand;
-          case '!=':
-            matches = value != operand;
-          default:
-            throw UnimplementedD4rtException(
-              "Relational pattern operator not supported: $operator",
-            );
+      var handledByOperator = false;
+      if (operator != '==' && operator != '!=') {
+        InterpretedFunction? operatorMethod;
+        RuntimeValue? operatorReceiver;
+        if (value is InterpretedInstance) {
+          operatorMethod = value.findOperator(operator);
+          operatorReceiver = value;
+        } else if (value is InterpretedExtensionTypeInstance) {
+          operatorMethod = value.extensionType.methods[operator];
+          operatorReceiver = value;
         }
-      } else if (operator == '==') {
-        matches = value == operand;
-      } else if (operator == '!=') {
-        matches = value != operand;
-      } else {
-        throw PatternMatchD4rtException(
-          "Cannot compare $value ($operator) with $operand - not both Comparable",
-        );
+        if (operatorMethod != null && operatorReceiver != null) {
+          final opType = operatorMethod.callableRuntimeType;
+          if (opType is FunctionRuntimeType &&
+              opType.positionalParameterTypes.isNotEmpty) {
+            operand = _coerceValueForTargetType(
+              operand,
+              opType.positionalParameterTypes.first,
+            );
+          }
+          try {
+            final result = operatorMethod
+                .bind(operatorReceiver)
+                .call(this, [operand], const {});
+            matches = result == true;
+          } on ReturnException catch (e) {
+            matches = e.value == true;
+          }
+          handledByOperator = true;
+        }
+      }
+      if (!handledByOperator) {
+        if (value is Comparable && operand is Comparable) {
+          final cmp = value.compareTo(operand);
+          switch (operator) {
+            case '<':
+              matches = cmp < 0;
+            case '<=':
+              matches = cmp <= 0;
+            case '>':
+              matches = cmp > 0;
+            case '>=':
+              matches = cmp >= 0;
+            case '==':
+              matches = value == operand;
+            case '!=':
+              matches = value != operand;
+            default:
+              throw UnimplementedD4rtException(
+                "Relational pattern operator not supported: $operator",
+              );
+          }
+        } else if (operator == '==') {
+          matches = value == operand;
+        } else if (operator == '!=') {
+          matches = value != operand;
+        } else {
+          throw PatternMatchD4rtException(
+            "Cannot compare $value ($operator) with $operand - not both Comparable",
+          );
+        }
       }
       if (!matches) {
         throw PatternMatchD4rtException(
@@ -19892,7 +20898,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       try {
-        _matchAndBind(pattern.leftOperand, value, environment);
+        _matchAndBind(
+          pattern.leftOperand,
+          value,
+          environment,
+          irrefutable: irrefutable,
+          contextType: contextType,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             "[_matchAndBind] SLogicalOrPattern: left operand matched",
@@ -19906,7 +20918,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             "[_matchAndBind] SLogicalOrPattern: left failed, trying right operand ${pattern.rightOperand.runtimeType}",
           );
         }
-        _matchAndBind(pattern.rightOperand, value, environment);
+        _matchAndBind(
+          pattern.rightOperand,
+          value,
+          environment,
+          irrefutable: irrefutable,
+          contextType: contextType,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             "[_matchAndBind] SLogicalOrPattern: right operand matched",
@@ -19922,13 +20940,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           "[_matchAndBind] SLogicalAndPattern: trying left operand ${pattern.leftOperand.runtimeType}",
         );
       }
-      _matchAndBind(pattern.leftOperand, value, environment);
+      _matchAndBind(
+        pattern.leftOperand,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchAndBind] SLogicalAndPattern: left matched, trying right operand ${pattern.rightOperand.runtimeType}",
         );
       }
-      _matchAndBind(pattern.rightOperand, value, environment);
+      _matchAndBind(
+        pattern.rightOperand,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchAndBind] SLogicalAndPattern: both operands matched",
@@ -19972,24 +21002,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       // Cast succeeded, now match the sub-pattern
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] SCastPattern: matched successfully");
       }
     } else if (pattern is SParenthesizedPattern) {
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else if (pattern is SNullAssertPattern) {
       if (value == null) {
         throw D4rtTypeError('Null check operator used on a null value');
       }
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else if (pattern is SNullCheckPattern) {
       if (value == null) {
         throw PatternMatchD4rtException(
           'Null check pattern did not match null',
         );
       }
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else {
       throw UnimplementedD4rtException(
         "Pattern type not yet supported in _matchAndBind: ${pattern.runtimeType}",
@@ -20032,7 +21086,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // 2. Match the pattern against the value and bind variables
     try {
-      _matchAndBind(node.pattern, rhsValue, environment);
+      _matchAndBind(node.pattern, rhsValue, environment, irrefutable: true);
     } on PatternMatchD4rtException catch (e) {
       // Convert pattern match failures into standard RuntimeErrors for assignment expressions
       throw RuntimeD4rtException("Pattern assignment failed: ${e.message}");
@@ -20047,7 +21101,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   @override
   Object? visitSwitchExpression(SSwitchExpression node) {
-    final switchValue = node.expression.accept<Object?>(this);
+    Object? switchValue = node.expression.accept<Object?>(this);
+    while (switchValue is InterpretedExtensionTypeInstance) {
+      switchValue = switchValue.representationValue;
+    }
     final originalEnvironment = environment; // Backup current environment
 
     for (final caseExpr in node.cases) {
@@ -20157,11 +21214,33 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     // Resolve the type name from the AST node
-    String onTypeName;
-    bool isOnNullableType = false; // G-DOV-10/11: Track nullable on-type
+    String onTypeName = '';
+    bool isOnNullableType = onTypeNode.isNullable; // G-DOV-10/11: Track nullable on-type
+    RuntimeType? preResolvedOnRuntimeType;
     if (onTypeNode is SNamedType) {
       onTypeName = onTypeNode.name!.name;
       isOnNullableType = onTypeNode.isNullable; // Check for 'T?' syntax
+    } else if (onTypeNode is SRecordTypeAnnotation ||
+        onTypeNode is SGenericFunctionType) {
+      // Resolve structural on-types (e.g. extensions on records) with the
+      // extension's own type parameters bound as dynamic wildcards.
+      final extEnv = Environment(enclosing: environment);
+      for (final tp
+          in node.typeParameters?.typeParameters ?? const <STypeParameter>[]) {
+        final tpName = tp.name?.name;
+        if (tpName != null) {
+          extEnv.define(tpName, const NamedRuntimeType('dynamic'));
+        }
+      }
+      try {
+        preResolvedOnRuntimeType = _resolveTypeAnnotationWithEnvironment(
+          onTypeNode,
+          extEnv,
+          preserveTypeArguments: true,
+        );
+      } catch (_) {
+        preResolvedOnRuntimeType = const NamedRuntimeType('dynamic');
+      }
     } else {
       Logger.warn(
         "[visitExtensionDeclaration] Unsupported 'on' type node for resolution: ${onTypeNode.runtimeType}. Skipping extension.",
@@ -20172,6 +21251,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // Look up the RuntimeType in the environment (or match an extension type
     // parameter such as `extension E<T> on T` or `extension E<T extends num> on T`).
     RuntimeType onRuntimeType;
+    if (preResolvedOnRuntimeType != null) {
+      onRuntimeType = preResolvedOnRuntimeType;
+    } else {
     final matchedTypeParam = node.typeParameters?.typeParameters
         .where((tp) => tp.name?.name == onTypeName)
         .firstOrNull;
@@ -20257,6 +21339,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
       }
+    }
     }
 
     // 2. Process members (methods, getters, setters, operators) - both instance and static
@@ -20416,15 +21499,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       );
     }
 
-    // Resolve the representation type
+    // Resolve the representation type (preserving nullability and type args).
     RuntimeType? representationType;
-    if (representationTypeNode is SNamedType) {
-      final representationTypeName = representationTypeNode.name!.name;
+    if (representationTypeNode != null) {
       try {
-        final typeValue = environment.get(representationTypeName);
-        if (typeValue is RuntimeType) {
-          representationType = typeValue;
-        }
+        representationType = _resolveTypeAnnotation(
+          representationTypeNode,
+          preserveTypeArguments: true,
+        );
       } catch (e) {
         // Type not found, leave as null
         if (Logger.isDebug) {
