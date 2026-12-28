@@ -4092,7 +4092,7 @@ class InterpretedFunction implements Callable {
               } else {
                 // Restore the environment before throwing the error
                 visitor.environment = currentState.environment;
-                throw RuntimeD4rtException(
+                throw D4rtTypeError(
                   "For loop condition must be a boolean, but got ${lastResult?.runtimeType}",
                 );
               }
@@ -7137,7 +7137,7 @@ class InterpretedFunction implements Callable {
             );
           }
           if (awaitResult is! bool) {
-            final error = RuntimeD4rtException(
+            final error = D4rtTypeError(
               "For loop condition (after await) must be a boolean, but got ${awaitResult?.runtimeType}",
             );
             if (!state.completer.isCompleted) {
@@ -8303,7 +8303,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
           bridgedInstance.$1?.nativeObject is bool) {
         conditionResult = bridgedInstance.$1!.nativeObject as bool;
       } else {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "The condition of a 'while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
         );
       }
@@ -8408,7 +8408,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
             bridgedInstance.$1?.nativeObject is bool) {
           conditionResult = bridgedInstance.$1!.nativeObject as bool;
         } else {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "The condition of a 'for' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
           );
         }

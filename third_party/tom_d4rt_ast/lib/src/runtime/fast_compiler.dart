@@ -525,14 +525,14 @@ class AstFastCompiler {
         }
         return true;
       } on _BailoutException {
-        if (loaded && hasMutableOuters) {
-          _writeBackMutableOuters(
-            v,
-            frame,
-            mutableOuterEntries,
-            isLexicalMutable,
-          );
-        }
+        // No write-back here: returning false makes the caller re-run the
+        // loop through the interpreter from the environment as it was
+        // before this compiled attempt. Writing frame values back first
+        // would pollute that re-run — `do { if (done) break; done = true; }
+        // while (value)` with a non-bool `value` bailed out after setting
+        // the frame's `done`, the write-back made the re-run see
+        // `done == true`, break immediately, and never re-check the
+        // condition that should have raised.
         return false;
       } catch (_) {
         if (loaded && hasMutableOuters) {
@@ -1689,9 +1689,13 @@ class AstFastCompiler {
       );
       if (cond == null || thenE == null || elseE == null) return null;
       return (v, frame, thisVal) {
-        return cond(v, frame, thisVal) == true
-            ? thenE(v, frame, thisVal)
-            : elseE(v, frame, thisVal);
+        // A non-bool condition (null from a dynamic, a String, ...) is a
+        // TypeError in Dart, not the else branch. Bail out so the
+        // interpreter raises it — the same treatment `||`/`&&` get in
+        // [_compileBinary].
+        final c = cond(v, frame, thisVal);
+        if (c is! bool) throw const _BailoutException();
+        return c ? thenE(v, frame, thisVal) : elseE(v, frame, thisVal);
       };
     }
 

@@ -3056,7 +3056,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final leftValue = node.leftOperand!.accept<Object?>(this);
       if (leftValue is AsyncSuspensionRequest) return leftValue;
       if (leftValue is! bool) {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "Left operand of '||' must be bool, got ${leftValue?.runtimeType}.",
         );
       }
@@ -3066,7 +3066,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final rightValue = node.rightOperand!.accept<Object?>(this);
       if (rightValue is AsyncSuspensionRequest) return rightValue;
       if (rightValue is! bool) {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "Right operand of '||' must be bool, got ${rightValue?.runtimeType}.",
         );
       }
@@ -3078,7 +3078,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final leftValue = node.leftOperand!.accept<Object?>(this);
       if (leftValue is AsyncSuspensionRequest) return leftValue;
       if (leftValue is! bool) {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "Left operand of '&&' must be bool, got ${leftValue?.runtimeType}.",
         );
       }
@@ -3088,7 +3088,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final rightValue = node.rightOperand!.accept<Object?>(this);
       if (rightValue is AsyncSuspensionRequest) return rightValue;
       if (rightValue is! bool) {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "Right operand of '&&' must be bool, got ${rightValue?.runtimeType}.",
         );
       }
@@ -7403,11 +7403,24 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // callable object (`locator<User>()`). Resolve this before extensions so
       // an extension named `call` cannot shadow the instance's own call method.
       if (calleeValue is InterpretedInstance) {
+        // A concrete `call` method first. `get('call')` must not be used to
+        // find it: on a miss `get` answers through `noSuchMethod` with a
+        // GETTER invocation, so a class like `A2 { int noSuchMethod(_) =>
+        // 42; }` (no `call` at all) handed back `42` here and was reported
+        // as having a "non-callable member named 'call'" — instead of the
+        // invocation reaching `noSuchMethod` as a method call (regress
+        // 30121/36084, where `Mock implements Foo` / an nsm-only class is
+        // invoked through a dynamic).
         Object? callMember;
-        try {
-          callMember = calleeValue.get('call', visitor: this);
-        } on UndefinedMemberD4rtException {
-          // It may still be callable through an extension method below.
+        final callMethod = calleeValue.klass.findInstanceMethod('call');
+        if (callMethod != null && !callMethod.isAbstract) {
+          callMember = callMethod.bind(calleeValue);
+        } else {
+          try {
+            callMember = calleeValue.getForInvocation('call', visitor: this);
+          } on UndefinedMemberD4rtException {
+            // It may still be callable through an extension method below.
+          }
         }
 
         if (callMember is Callable) {
@@ -7429,6 +7442,29 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           } on ReturnException catch (e) {
             return e.value;
+          }
+        }
+
+        // No concrete `call`: a non-trivial `noSuchMethod` receives the
+        // invocation as `Invocation.method(#call, ...)` — that is how a
+        // mock (`class MockFoo extends Mock implements Foo`) answers
+        // `foo()`. An abstract `call` declaration forwards the same way.
+        if ((callMember == null || callMember is! Callable) &&
+            calleeValue.klass.hasNonTrivialNoSuchMethod) {
+          final evaluationResult = _evaluateArgumentsAsync(node.argumentList);
+          if (evaluationResult is AsyncSuspensionRequest) {
+            return evaluationResult;
+          }
+          final (positionalArgs, namedArgs) =
+              evaluationResult as (List<Object?>, Map<String, Object?>);
+          final invocation = Invocation.method(
+            Symbol('call'),
+            positionalArgs,
+            namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+          );
+          final answer = calleeValue.invokeNoSuchMethod(this, invocation);
+          if (!identical(answer, InterpretedInstance.noNoSuchMethod)) {
+            return answer;
           }
         }
 
@@ -8575,7 +8611,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
       conditionResult = bridgedInstance.$1!.nativeObject as bool;
     } else {
-      throw RuntimeD4rtException(
+      throw D4rtTypeError(
         "The condition of an 'if' must be a boolean, but was ${expressionValue?.runtimeType}.",
       );
     }
@@ -8607,7 +8643,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
             conditionResult = bridgedInstance.$1!.nativeObject as bool;
           } else {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "The condition of a 'while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
             );
           }
@@ -8697,7 +8733,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
             conditionResult = bridgedInstance.$1!.nativeObject as bool;
           } else {
-            throw RuntimeD4rtException(
+            throw D4rtTypeError(
               "The condition of a 'do-while' loop must be a boolean, but was ${conditionValue?.runtimeType}.",
             );
           }
@@ -8845,7 +8881,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
       return bridgedInstance.$1!.nativeObject as bool;
     }
-    throw RuntimeD4rtException(
+    throw D4rtTypeError(
       "The condition of a 'for' loop must be a boolean, but was ${evalResult?.runtimeType}.",
     );
   }
@@ -9910,7 +9946,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           ? cascadeTarget
           : _resolveCascadeTarget(cascadeTarget, nodeTarget.target!);
       if (base is AsyncSuspensionRequest) return base;
-      return _executeCascadePropertyAccess(base, nodeTarget);
+      // The receiver is already resolved: read the property on it directly
+      // instead of re-resolving nodeTarget.target against it.
+      return _executeCascadePropertyAccessOn(base, nodeTarget);
     }
     if (nodeTarget is SIndexExpression) {
       final base = nodeTarget.target == null
@@ -10411,6 +10449,22 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (actualTarget is AsyncSuspensionRequest) return actualTarget;
     }
 
+    return _executeCascadePropertyAccessOn(actualTarget, node);
+  }
+
+  /// Reads [node]'s property ON [actualTarget] directly, without resolving
+  /// [node.target] again. [_resolveCascadeTarget] already resolved the
+  /// receiver chain (`.._t?.d` resolves `_t` on the cascade target, then
+  /// reads `d` on the result); routing back through
+  /// [_executeCascadePropertyAccess] would re-resolve the inner chain
+  /// against the already-resolved receiver (`_t` on a `D`, not on the
+  /// cascade target) and fail.
+  Object? _executeCascadePropertyAccessOn(
+    Object? actualTarget,
+    SPropertyAccess node,
+  ) {
+    final propertyName = node.propertyName!.name;
+
     if (actualTarget == null) {
       if (propertyName == 'hashCode') return null.hashCode;
       if (propertyName == 'runtimeType') return Null;
@@ -10560,6 +10614,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     final indexValue = node.index!.accept<Object?>(this);
+    if (indexValue is AsyncSuspensionRequest) return indexValue;
     // Perform index access ON targetValue
     if (targetValue is List) {
       if (indexValue is int) {
@@ -10574,6 +10629,49 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return targetValue[indexValue];
     } else if (targetValue is String && indexValue is int) {
       return targetValue[indexValue];
+    } else if (targetValue is InterpretedInstance) {
+      // `..f()!.g()['Hi!']!` / `.._t?[0].f()`: the indexable is whatever the
+      // chain produced, and a user class indexes through its `operator []`
+      // — the same dispatch visitIndexExpression performs.
+      final operatorMethod = targetValue.findOperator('[]');
+      if (operatorMethod != null) {
+        try {
+          return operatorMethod.bind(targetValue).call(this, [indexValue], {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+      throw RuntimeD4rtException(
+        'Unsupported target for index access in cascade: ${targetValue.runtimeType}',
+      );
+    } else if (targetValue is InterpretedExtensionTypeInstance) {
+      final operatorMethod = targetValue.extensionType.methods['[]'];
+      if (operatorMethod != null) {
+        try {
+          return operatorMethod.bind(targetValue).call(this, [indexValue], {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+      throw RuntimeD4rtException(
+        'Unsupported target for index access in cascade: ${targetValue.runtimeType}',
+      );
+    } else if (toBridgedInstance(targetValue).$2) {
+      final bridgedInstance = toBridgedInstance(targetValue).$1!;
+      final getAdapter = bridgedInstance.bridgedClass
+          .findInstanceMethodAdapter('[]');
+      if (getAdapter != null) {
+        return getAdapter(
+          this,
+          bridgedInstance.nativeObject,
+          [indexValue],
+          {},
+          null,
+        );
+      }
+      throw RuntimeD4rtException(
+        'Unsupported target for index access in cascade: ${targetValue.runtimeType}',
+      );
     } else {
       throw RuntimeD4rtException(
         'Unsupported target for index access in cascade: ${targetValue.runtimeType}',
@@ -10692,19 +10790,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // resolve that property on the cascade target first.
       Object? indexTarget = targetValue;
       final lhsTarget = lhs.target;
-      if (lhsTarget != null && lhsTarget is SPropertyAccess) {
-        final propName = lhsTarget.propertyName!.name;
-        if (targetValue is InterpretedInstance) {
-          indexTarget = targetValue.get(propName);
-        } else if (toBridgedInstance(targetValue).$2) {
-          final bridgedInstance = toBridgedInstance(targetValue).$1!;
-          final getter = bridgedInstance.bridgedClass.findInstanceGetterAdapter(
-            propName,
-          );
-          if (getter != null) {
-            indexTarget = getter(this, bridgedInstance.nativeObject);
-          }
-        }
+      if (lhsTarget != null) {
+        // Resolve the whole receiver chain (`..t[0]`, `..m()[0]`, `..a.b[0]`)
+        // against the cascade target, not just a single property hop.
+        indexTarget = _resolveCascadeTarget(targetValue, lhsTarget);
+        if (indexTarget is AsyncSuspensionRequest) return;
       }
 
       Object? newValue;
@@ -10724,6 +10814,40 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           currentValue = indexTarget[indexValue];
         } else if (indexTarget is Map) {
           currentValue = indexTarget[indexValue];
+        } else if (indexTarget is InterpretedInstance) {
+          final getMethod = indexTarget.findOperator('[]');
+          if (getMethod == null) {
+            throw RuntimeD4rtException(
+              "No operator '[]' on ${indexTarget.klass.name} "
+              "for compound index assignment in cascade.",
+            );
+          }
+          try {
+            currentValue = getMethod.bind(indexTarget).call(
+              this,
+              [indexValue],
+              {},
+            );
+          } on ReturnException catch (e) {
+            currentValue = e.value;
+          }
+        } else if (indexTarget is InterpretedExtensionTypeInstance) {
+          final getMethod = indexTarget.extensionType.methods['[]'];
+          if (getMethod == null) {
+            throw RuntimeD4rtException(
+              "No operator '[]' on ${indexTarget.extensionType.name} "
+              "for compound index assignment in cascade.",
+            );
+          }
+          try {
+            currentValue = getMethod.bind(indexTarget).call(
+              this,
+              [indexValue],
+              {},
+            );
+          } on ReturnException catch (e) {
+            currentValue = e.value;
+          }
         } else if (toBridgedInstance(indexTarget).$2) {
           // C13: bridged operator[] for compound assignment in cascade
           // (e.g. dart:foundation BitField<T>).
@@ -10762,6 +10886,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         indexTarget[indexValue] = newValue;
       } else if (indexTarget is Map) {
         indexTarget[indexValue] = newValue;
+      } else if (indexTarget is InterpretedInstance) {
+        final setMethod = indexTarget.findOperator('[]=');
+        if (setMethod == null) {
+          throw RuntimeD4rtException(
+            "No operator '[]=' on ${indexTarget.klass.name} "
+            "for index assignment in cascade.",
+          );
+        }
+        try {
+          setMethod.bind(indexTarget).call(this, [indexValue, newValue], {});
+        } on ReturnException {
+          // Index assignment as a statement discards the value.
+        }
+      } else if (indexTarget is InterpretedExtensionTypeInstance) {
+        final setMethod = indexTarget.extensionType.methods['[]='];
+        if (setMethod == null) {
+          throw RuntimeD4rtException(
+            "No operator '[]=' on ${indexTarget.extensionType.name} "
+            "for index assignment in cascade.",
+          );
+        }
+        try {
+          setMethod.bind(indexTarget).call(this, [indexValue, newValue], {});
+        } on ReturnException {
+          // Index assignment as a statement discards the value.
+        }
       } else if (toBridgedInstance(indexTarget).$2) {
         // C13: bridged operator[]= in cascade (e.g. dart:foundation
         // BitField<T> used via `..[key] = value`).
@@ -10788,14 +10938,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else if (lhs is SPropertyAccess) {
       // Cascade assignment like: target..property = value or target..property += value
-      // Note: targetValue is the original cascade target, NOT lhs.target
+      // The receiver is lhs.target resolved against the cascade target:
+      // plain `..y = v` has a cascade/null target, but `..h()!.y = v`
+      // assigns on whatever `h()` returned, not on the cascade target.
       //
       // Cascade target unwrap — mirror of tom_d4rt's
       // PropertyAccess branch fix. See [_cascadeInterpretedTarget] for
       // the full rationale.
-      final interpretedP = _cascadeInterpretedTarget(targetValue);
+      Object? receiver = targetValue;
+      final lhsTarget = lhs.target;
+      if (lhsTarget != null && lhsTarget is! SCascadeExpression) {
+        receiver = _resolveCascadeTarget(targetValue, lhsTarget);
+        if (receiver is AsyncSuspensionRequest) return;
+        if (receiver == null) return;
+      }
+      final interpretedP = _cascadeInterpretedTarget(receiver);
       final isProxyTargetP =
-          interpretedP != null && !identical(interpretedP, targetValue);
+          interpretedP != null && !identical(interpretedP, receiver);
       final propertyName = lhs.propertyName!.name;
       Object? newValue;
 
@@ -10819,8 +10978,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         }
         if (!resolvedCurrent) {
-          if (toBridgedInstance(targetValue).$2) {
-            final bridgedInstance = toBridgedInstance(targetValue).$1!;
+          if (toBridgedInstance(receiver).$2) {
+            final bridgedInstance = toBridgedInstance(receiver).$1!;
             final getter = bridgedInstance.bridgedClass
                 .findInstanceGetterAdapter(propertyName);
             if (getter == null) {
@@ -10831,7 +10990,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             currentValue = getter(this, bridgedInstance.nativeObject);
           } else {
             throw RuntimeD4rtException(
-              "Cannot get property '$propertyName' for compound assignment on ${targetValue.runtimeType} in cascade.",
+              "Cannot get property '$propertyName' for compound assignment on ${receiver.runtimeType} in cascade.",
             );
           }
         }
@@ -10853,8 +11012,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
       if (!assigned) {
-        if (toBridgedInstance(targetValue).$2) {
-          final bridgedInstance = toBridgedInstance(targetValue).$1!;
+        if (toBridgedInstance(receiver).$2) {
+          final bridgedInstance = toBridgedInstance(receiver).$1!;
           final setter = bridgedInstance.bridgedClass.findInstanceSetterAdapter(
             propertyName,
           );
@@ -10868,7 +11027,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           interpretedP.set(propertyName, newValue, this);
         } else {
           throw RuntimeD4rtException(
-            "Cannot set property '$propertyName' on ${targetValue.runtimeType} in cascade.",
+            "Cannot set property '$propertyName' on ${receiver.runtimeType} in cascade.",
           );
         }
       }
@@ -11051,7 +11210,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             bridgedInstance.$1?.nativeObject is bool) {
           conditionResult = bridgedInstance.$1!.nativeObject as bool;
         } else {
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             'Condition in collection \'if\' must be a boolean, but got ${conditionValue?.runtimeType}',
           );
         }
@@ -11260,7 +11419,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   bridgedInstance.$1?.nativeObject is bool) {
                 conditionResult = bridgedInstance.$1!.nativeObject as bool;
               } else {
-                throw RuntimeD4rtException(
+                throw D4rtTypeError(
                   "The condition of a 'for' loop must be a boolean, but was ${evalResult?.runtimeType}.",
                 );
               }
@@ -11830,7 +11989,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
         conditionResult = bridgedInstance.$1!.nativeObject as bool;
       } else {
-        throw RuntimeD4rtException(
+        throw D4rtTypeError(
           "The condition of a conditional expression must be a boolean, but was ${conditionValue?.runtimeType}.",
         );
       }
@@ -11916,7 +12075,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           return !operand;
         } else {
           // Error uses original value type
-          throw RuntimeD4rtException(
+          throw D4rtTypeError(
             "Operand for '!' must be a boolean, but was ${operandValue?.runtimeType}.",
           );
         }
@@ -14170,7 +14329,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (bridgedInstance.$2 && bridgedInstance.$1?.nativeObject is bool) {
       conditionResult = bridgedInstance.$1!.nativeObject as bool;
     } else {
-      throw RuntimeD4rtException(
+      throw D4rtTypeError(
         "Assertion condition must be a boolean, but was ${conditionValue?.runtimeType}.",
       );
     }
