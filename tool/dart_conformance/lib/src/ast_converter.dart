@@ -1129,6 +1129,19 @@ class ConformanceAstConverter extends AstConverter {
         return _extractNamedTypeContext(cur.returnType, unwrapFuture: isAsync);
       } else if (cur is analyzer.FunctionExpression &&
           cur.parent is! analyzer.FunctionDeclaration) {
+        final p = cur.parent;
+        if (p is analyzer.VariableDeclaration &&
+            identical(p.initializer, cur)) {
+          final list = p.parent;
+          if (list is analyzer.VariableDeclarationList &&
+              list.type is analyzer.GenericFunctionType) {
+            final gft = list.type as analyzer.GenericFunctionType;
+            return _extractNamedTypeContext(
+              gft.returnType,
+              unwrapFuture: isAsync,
+            );
+          }
+        }
         return null;
       }
       cur = cur.parent;
@@ -1531,6 +1544,61 @@ class ConformanceAstConverter extends AstConverter {
           paramList = _findClassConstructorParams(decl, ctorName);
           break;
         }
+      }
+    } else if (call is analyzer.EnumConstantArguments) {
+      final enumConst = call.parent;
+      final enumDecl = enumConst?.parent?.parent;
+      if (enumDecl is analyzer.EnumDeclaration) {
+        final ctorName = call.constructorSelector?.name.name;
+        final body = enumDecl.body;
+        if (body is analyzer.BlockEnumBody) {
+          for (final m in body.members) {
+            if (m is analyzer.ConstructorDeclaration &&
+                m.factoryKeyword == null &&
+                (m.name?.lexeme ?? '') == (ctorName ?? '')) {
+              paramList = m.parameters;
+              break;
+            }
+          }
+          if (paramList != null) {
+            analyzer.FormalParameter? matched;
+            if (namedParam != null) {
+              for (final p in paramList.parameters) {
+                if (p.isNamed && p.name?.lexeme == namedParam) {
+                  matched = p;
+                  break;
+                }
+              }
+            } else if (positionalIndex != null) {
+              var idx = 0;
+              for (final p in paramList.parameters) {
+                if (p.isNamed) continue;
+                if (idx == positionalIndex) {
+                  matched = p;
+                  break;
+                }
+                idx++;
+              }
+            }
+            if (matched != null) {
+              if (matched.type != null) {
+                return _extractNamedTypeContext(matched.type);
+              }
+              if (matched is analyzer.FieldFormalParameter) {
+                for (final m in body.members) {
+                  if (m is analyzer.FieldDeclaration) {
+                    for (final v in m.fields.variables) {
+                      if (v.name.lexeme == matched.name.lexeme) {
+                        return _extractNamedTypeContext(m.fields.type);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        return null;
       }
     }
 

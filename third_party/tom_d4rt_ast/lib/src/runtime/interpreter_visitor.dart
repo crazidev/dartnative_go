@@ -2455,8 +2455,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return staticMethod;
       }
       if (extType.constructors.containsKey(memberName) ||
-          memberName == extType.primaryConstructorName) {
-        return _ExtensionTypeCtorCallable(extType, memberName);
+          memberName == extType.primaryConstructorName ||
+          (memberName == 'new' && extType.primaryConstructorName.isEmpty)) {
+        return _ExtensionTypeCtorCallable(
+          extType,
+          memberName == 'new' ? '' : memberName,
+        );
       }
       if (memberName == 'runtimeType') {
         return extType;
@@ -14558,9 +14562,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
         } else if (member is SConstructorDeclaration) {
           if (member.isFactory) {
-            throw UnimplementedD4rtException(
-              "Factory constructors in enums are not yet supported.",
+            if (member.redirectedConstructor != null) {
+              throw UnimplementedD4rtException(
+                "Redirecting factory constructors in enums are not yet supported.",
+              );
+            }
+            final factoryName = member.name?.name ?? '';
+            final factoryFunc = InterpretedFunction.constructor(
+              member,
+              environment,
+              enumObj,
             );
+            enumObj.staticMethods[factoryName] = factoryFunc;
+            continue;
           }
           if (member.redirectedConstructor != null) {
             throw UnimplementedD4rtException(
@@ -14826,6 +14840,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       // Store the fully initialized instance in the enum object's map
       enumObj.values[valueName] = enumValueInstance;
+      if (!enumObj.declarationEnvironment.isDefinedLocally(valueName)) {
+        enumObj.declarationEnvironment.define(valueName, enumValueInstance);
+      }
       if (Logger.isDebug) {
         Logger.debug(
           "[Visitor.visitEnumDeclaration]   Created and initialized instance for '$enumName.$valueName' with index $i",
