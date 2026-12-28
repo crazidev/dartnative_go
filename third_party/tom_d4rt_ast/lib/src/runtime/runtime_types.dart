@@ -706,6 +706,21 @@ class InterpretedClass implements Callable, RuntimeType {
     return false;
   }
 
+  /// Whether this class itself (not a superclass or mixin) declares an instance
+  /// member (field, getter, or method) named [name]. Per Dart lexical scoping,
+  /// only a class's own declared members shadow library/imported declarations;
+  /// inherited superclass members do not.
+  bool declaresOwnInstanceMember(String name) {
+    if (getters.containsKey(name) || methods.containsKey(name)) return true;
+    for (final fieldDecl in fieldDeclarations) {
+      if (fieldDecl.isStatic) continue;
+      for (final variable in fieldDecl.fields!.variables) {
+        if (variable.name?.name == name) return true;
+      }
+    }
+    return false;
+  }
+
   InterpretedFunction? findInstanceGetter(String name) {
     final cached = _getterResolutionCache[name];
     if (cached != null) return cached;
@@ -1910,6 +1925,7 @@ class InterpretedClass implements Callable, RuntimeType {
         return true;
       }
       if (other is BridgedClass) {
+        if (other.nativeType == Object) return true;
         for (final bridged in [
           ?current.bridgedSuperclass,
           ...current.bridgedMixins,
@@ -4739,6 +4755,12 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
 class InterpretedExtension {
   final String? name; // Optional name of the extension
 
+  /// The URI of the library declaring this extension, when known. A static
+  /// fact (`SExtensionCallFact`) names its extension by (library, name);
+  /// unnamed extensions share a null name, so the library (and, among
+  /// same-library candidates, the `on` type) is what tells them apart.
+  String? libraryUri;
+
   /// The type the extension applies to; see [hasOnType].
   RuntimeType get onType => _onType!;
   RuntimeType? _onType;
@@ -4755,6 +4777,14 @@ class InterpretedExtension {
     _onType = type;
     for (final member in [...members.values, ...setters.values]) {
       if (member is InterpretedExtensionMethod) member.onType = type;
+      if (member is ExtensionOperatorOverloadCallable) {
+        if (member.unary is InterpretedExtensionMethod) {
+          (member.unary as InterpretedExtensionMethod).onType = type;
+        }
+        if (member.binary is InterpretedExtensionMethod) {
+          (member.binary as InterpretedExtensionMethod).onType = type;
+        }
+      }
     }
   }
 

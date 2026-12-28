@@ -724,6 +724,7 @@ class AstModuleLoader implements ModuleContext {
       }
 
       final interpretedExt = extDef.buildInterpretedExtension(onType);
+      interpretedExt.libraryUri = uriString;
       // Unnamed and named extensions are both reachable through the
       // implicit-extension-member lookup walk, so always add to the
       // unnamed-extension list. Named extensions additionally get a
@@ -1190,7 +1191,12 @@ class AstModuleLoader implements ModuleContext {
         }
       }
     }
-    final exportNames = {...ownNames, ...ownExtensionNames}
+    final exportNames = {
+      ...ownNames,
+      for (final n in ownNames)
+        if (n.endsWith('=')) n.substring(0, n.length - 1),
+      ...ownExtensionNames,
+    }
         // Private declarations never cross a library boundary: `export`
         // re-exports only public names, and an importer cannot see another
         // library's privates. Without this, two unrelated libraries that each

@@ -67,6 +67,7 @@ export 'src/runtime/profiler.dart';
 
 // Bundle format
 export 'src/runtime/ast_bundle.dart';
+export 'src/runtime/static_facts_index.dart';
 
 // Introspection
 export 'src/runtime/introspection.dart';

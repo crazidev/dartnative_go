@@ -1521,7 +1521,7 @@ class AstFastCompiler {
         final buf = StringBuffer();
         for (var i = 0; i < parts.length; i++) {
           final val = parts[i](v, frame, thisVal);
-          buf.write(val is String ? val : (val?.toString() ?? 'null'));
+          buf.write(val is String ? val : v.stringify(val));
         }
         return buf.toString();
       };

@@ -36,7 +36,7 @@ Future<TestResult> runLanguageTestOnInterpreter(
   // Step 1: Compile Dart source (+ transitive local imports) into AstBundle.
   final CompiledBundle compiled;
   try {
-    compiled = bundler.compileLanguageTest(
+    compiled = await bundler.compileLanguageTest(
       entryFilePath: testCase.filePath,
       entrySource: testCase.source,
     );
@@ -146,7 +146,7 @@ Future<TestResult> runHotReloadTestOnInterpreter(
   // Step 1: Compile generation 0.
   final CompiledBundle gen0;
   try {
-    gen0 = bundler.compileVirtualProject(
+    gen0 = await bundler.compileVirtualProject(
       files: testCase.generations[0]!,
       packageName: 'hot_reload_test',
     );
