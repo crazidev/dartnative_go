@@ -130,8 +130,8 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
             final bound = tp.bound;
             if (bound is SNamedType && bound.name?.name != null) {
               final boundTarget = bound.importPrefix != null
-                  ? '${bound.importPrefix!.name}.${bound.name!.name!}'
-                  : bound.name!.name!;
+                  ? '${bound.importPrefix!.name}.${bound.name!.name}'
+                  : bound.name!.name;
               _defineNamedTypedefAlias(aliasName, boundTarget);
             } else {
               environment.define(aliasName, const NamedRuntimeType('dynamic'));

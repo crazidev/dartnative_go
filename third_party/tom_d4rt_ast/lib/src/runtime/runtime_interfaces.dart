@@ -3,12 +3,25 @@ import 'dart:async';
 import 'bridge/bridged_types.dart';
 
 /// Common interface for types defined at runtime (interpreted or bridged).
-abstract class RuntimeType {
+abstract class RuntimeType implements Type {
   /// The name of the type.
   String get name;
 
   /// Checks if this type is a subtype of [other].
   bool isSubtypeOf(RuntimeType other, {Object? value});
+}
+
+/// Implemented by nominal classes that can substitute applied type arguments
+/// through their supertype graph (`C<int> <: SomeInterface<int>`).
+abstract class AppliedSubtypeSupport {
+  bool isSubtypeOfApplied(
+    AppliedRuntimeType other,
+    List<RuntimeType> selfArgs,
+  );
+
+  /// The type arguments a raw use of this class stands for
+  /// (instantiate-to-bounds for an interpreted generic class).
+  List<RuntimeType> get defaultAppliedTypeArguments;
 }
 
 /// True for the names that denote a TOP TYPE — one every value inhabits.
@@ -47,7 +60,7 @@ bool _isWildcardTypeName(String n) => isTopTypeName(n);
 bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
   if (sub.name == 'Never') return true;
   if (_isWildcardTypeName(sup.name)) return true;
-  if (_isWildcardTypeName(sub.name)) return sub.name == 'dynamic';
+  if (_isWildcardTypeName(sub.name)) return false;
   // ghissues23: a field written `T?` admits `Null` and what `T` admits; a
   // nullable type is a subtype of a non-nullable one only through a top type.
   if (sup is NullableRuntimeType) {
@@ -139,6 +152,9 @@ class NamedRuntimeType implements RuntimeType {
       return isSubtypeOf(other.inner, value: value);
     }
     if (_isWildcardTypeName(name) || _isWildcardTypeName(other.name)) {
+      return true;
+    }
+    if ((name == 'int' || name == 'double') && other.name == 'num') {
       return true;
     }
     return name == other.name;
@@ -1017,7 +1033,25 @@ class FunctionRuntimeType implements RuntimeType {
   }
 
   @override
-  String toString() => name;
+  String toString() {
+    final tps = typeParameterCount > 0
+        ? '<${List.generate(typeParameterCount, (i) {
+            final bound = _typeParameterBoundAt(i);
+            final base = _typeParameterNameAt(i);
+            return bound == null
+                ? base
+                : '$base extends ${vmRuntimeTypeName(bound)}';
+          }).join(', ')}>'
+        : '';
+    final parts = <String>[
+      ...positionalParameterTypes.map(vmRuntimeTypeName),
+      if (optionalPositionalParameterTypes.isNotEmpty)
+        '[${optionalPositionalParameterTypes.map(vmRuntimeTypeName).join(', ')}]',
+      if (namedParameterTypes.isNotEmpty)
+        '{${namedParameterTypes.entries.map((e) => '${requiredNamedParameters.contains(e.key) ? 'required ' : ''}${vmRuntimeTypeName(e.value)} ${e.key}').join(', ')}}',
+    ];
+    return '$tps(${parts.join(', ')}) => ${vmRuntimeTypeName(returnType)}';
+  }
 }
 
 /// Runtime model of a record type such as `(int, String)` or
@@ -1121,6 +1155,305 @@ class RecordRuntimeType implements RuntimeType {
 /// only — a `Box<int>` is still a `Box`, an `Object`, etc. Differing arities
 /// also stay permissive, so coarsely-resolved (partially-applied) annotations
 /// don't regress.
+/// Sound null-safe subtype test (`sub <: sup`) used where the Dart language
+/// semantics are load-bearing: applied type arguments, `is`/`as` against a
+/// resolved [RuntimeType], and interface argument checks.
+///
+/// This differs from [_runtimeTypeCompatible] in the places that matter for
+/// soundness: a top type on the LEFT of a subtype test is only a subtype of a
+/// top type (so `<dynamic>[]` is not a `List<int>`), `Object` is not a supertype
+/// of nullable types, and applied types compare their arguments covariantly and
+/// recursively (so `A<Object>` is not an `A<int>` and `List<int>` is not a
+/// `List<String>`).
+bool isDartSubtype(RuntimeType sub, RuntimeType sup) {
+  if (identical(sub, sup)) return true;
+  final subName = sub.name;
+  final supName = sup.name;
+  if (subName == 'Never') return true;
+  // Top types on the right accept anything (including nullable types like
+  // `Object? <: void`). `Object` is deliberately NOT here: it is the
+  // non-nullable top, so `null`/`T?` are not subtypes of it.
+  if (supName == 'dynamic' || supName == 'Object?' || supName == 'void') {
+    return true;
+  }
+  // Nullable supertype: unwrap the right-hand side and keep nullability.
+  if (sup is NullableRuntimeType) {
+    if (sub is NullableRuntimeType) {
+      return isDartSubtype(sub.inner, sup.inner);
+    }
+    if (subName == 'Null') return true;
+    return isDartSubtype(sub, sup.inner);
+  }
+  // A nullable type is only a subtype of a top type (or another nullable
+  // handled above). It is a subtype of `FutureOr<T>` only when that union
+  // itself includes null.
+  if (sub is NullableRuntimeType) {
+    if (sup is FutureOrRuntimeType) {
+      return _typeIncludesNull(sup) &&
+          isDartSubtype(sub.inner, sup);
+    }
+    return false;
+  }
+  // Top types on the left are only subtypes of top types (already handled).
+  if (subName == 'dynamic' || subName == 'void' || subName == 'Object?') {
+    return false;
+  }
+  if (subName == 'Null') {
+    return supName == 'Null';
+  }
+  if (sup is FutureOrRuntimeType) {
+    if (sub is FutureOrRuntimeType) {
+      return isDartSubtype(sub.inner, sup.inner);
+    }
+    if (isDartSubtype(sub, sup.inner)) return true;
+    if (sub is AppliedRuntimeType &&
+        (sub.baseType.name == 'Future' ||
+            sub.baseType.name == 'FutureOr') &&
+        sub.typeArguments.isNotEmpty) {
+      return isDartSubtype(sub.typeArguments.first, sup.inner);
+    }
+    if (subName == 'Future') return true; // raw Future<dynamic>
+    return false;
+  }
+  if (sub is FutureOrRuntimeType) {
+    if (sup is FutureOrRuntimeType) {
+      return isDartSubtype(sub.inner, sup.inner);
+    }
+    // `FutureOr<T>` is the union `T | Future<T>`; every member must satisfy
+    // the target. It is NOT a subtype merely because `T` is.
+    return isDartSubtype(sub.inner, sup) &&
+        isDartSubtype(
+          AppliedRuntimeType(canonicalFutureType, [sub.inner]),
+          sup,
+        );
+  }
+  if (sub is TypeParameter) {
+    final bound = sub.bound;
+    if (bound != null) return isDartSubtype(bound, sup);
+    return isDartSubtype(const NamedRuntimeType('Object?'), sup);
+  }
+  if (sup is TypeParameter) {
+    return sub is TypeParameter && sub.name == sup.name;
+  }
+  if (sub is AppliedRuntimeType && sup is AppliedRuntimeType) {
+    // An interpreted generic class relates to a supertype by SUBSTITUTING its
+    // type arguments through the extends/implements/mixin clauses, not by
+    // comparing its own argument list with the supertype's. For example
+    // `class B<T> implements I<bool>` means `B<String> <: I<bool>`, and
+    // `class C<U,V> extends A with B<V,U>` means `C<bool,int> <: B<int,bool>`.
+    final subBase = sub.baseType;
+    if (subBase is AppliedSubtypeSupport) {
+      return (subBase as AppliedSubtypeSupport).isSubtypeOfApplied(
+        sup,
+        sub.typeArguments,
+      );
+    }
+    if (!isDartSubtype(sub.baseType, sup.baseType)) return false;
+    if (sub.typeArguments.length != sup.typeArguments.length) return false;
+    for (var i = 0; i < sub.typeArguments.length; i++) {
+      if (!isDartSubtype(sub.typeArguments[i], sup.typeArguments[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (sub is AppliedRuntimeType) {
+    return isDartSubtype(sub.baseType, sup);
+  }
+  if (sup is AppliedRuntimeType) {
+    // A raw interpreted class is a subtype of an applied nominal target only
+    // when the arguments it passes to that supertype satisfy the target's
+    // arguments (`class B extends A<K>` is not an `A<String>`).
+    if (sub is AppliedSubtypeSupport) {
+      final support = sub as AppliedSubtypeSupport;
+      return support.isSubtypeOfApplied(
+        sup,
+        support.defaultAppliedTypeArguments,
+      );
+    }
+    // Raw nominal source versus applied target. Core primitives implement a
+    // handful of well-known generic interfaces with known arguments; answer
+    // those precisely, otherwise fall back to the base hierarchy.
+    final baseName = sup.baseType.name;
+    if (baseName == 'Comparable' && sup.typeArguments.length == 1) {
+      final arg = sup.typeArguments[0].name;
+      if (subName == 'String' && arg == 'String') return true;
+      if ((subName == 'int' || subName == 'double') && arg == 'num') {
+        return true;
+      }
+      if (subName == 'num' && arg == 'num') return true;
+      if ((subName == 'DateTime' || subName == 'Duration') &&
+          arg == subName) {
+        return true;
+      }
+      return false;
+    }
+    if (baseName == 'Pattern' && subName == 'String') {
+      return sup.typeArguments.isEmpty ||
+          sup.typeArguments.every((a) => a.name == 'dynamic' || a.name == 'Object?');
+    }
+    return isDartSubtype(sub, sup.baseType);
+  }
+  // Structural types.
+  if (sub is FunctionRuntimeType || sup is FunctionRuntimeType) {
+    return sub.isSubtypeOf(sup);
+  }
+  if (sub is RecordRuntimeType || sup is RecordRuntimeType) {
+    return sub.isSubtypeOf(sup);
+  }
+  // Nominal types: let the concrete RuntimeType implementation walk its
+  // hierarchy (neither side is top here, so the looser wildcard handling in
+  // NamedRuntimeType/BridgedClass cannot mask a mismatch).
+  return sub.isSubtypeOf(sup);
+}
+
+/// Substitutes [TypeParameter]s named in [subst] through [type]'s structure.
+/// Used for supertype arguments, applied bounds of raw types and generic
+/// function signature instantiation.
+RuntimeType substituteRuntimeType(
+  RuntimeType type,
+  Map<String, RuntimeType> subst,
+) {
+  if (subst.isEmpty) return type;
+  if (type is TypeParameter) {
+    return subst[type.name] ?? type;
+  }
+  if (type is NullableRuntimeType) {
+    final inner = substituteRuntimeType(type.inner, subst);
+    return identical(inner, type.inner) ? type : NullableRuntimeType(inner);
+  }
+  if (type is FutureOrRuntimeType) {
+    final inner = substituteRuntimeType(type.inner, subst);
+    return identical(inner, type.inner) ? type : FutureOrRuntimeType(inner);
+  }
+  if (type is AppliedRuntimeType) {
+    final base = substituteRuntimeType(type.baseType, subst);
+    final args = [
+      for (final a in type.typeArguments) substituteRuntimeType(a, subst),
+    ];
+    return AppliedRuntimeType(base, args);
+  }
+  if (type is FunctionRuntimeType) {
+    final innerSubst = Map<String, RuntimeType>.of(subst);
+    for (final name in type.typeParameterNames) {
+      innerSubst.remove(name);
+    }
+    return FunctionRuntimeType(
+      returnType: substituteRuntimeType(type.returnType, innerSubst),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes)
+          substituteRuntimeType(p, innerSubst),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes)
+          substituteRuntimeType(p, innerSubst),
+      ],
+      namedParameterTypes: {
+        for (final e in type.namedParameterTypes.entries)
+          e.key: substituteRuntimeType(e.value, innerSubst),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final bound in type.typeParameterBounds)
+          bound == null ? null : substituteRuntimeType(bound, innerSubst),
+      ],
+      typeParameterCount: type.typeParameterCount,
+      isUntyped: type._isUntyped,
+    );
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes)
+          substituteRuntimeType(f, subst),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: substituteRuntimeType(e.value, subst),
+      },
+    );
+  }
+  return type;
+}
+
+/// Replaces uninferred [TypeParameter] placeholders with their declared bound
+/// (or `dynamic` when unbounded), leaving a generic [FunctionRuntimeType]'s
+/// own bound type parameters untouched.
+RuntimeType eraseTypeParametersToBounds(
+  RuntimeType type, [
+  Set<String> boundNames = const <String>{},
+]) {
+  if (type is TypeParameter) {
+    if (boundNames.contains(type.name)) return type;
+    final b = type.bound;
+    return b == null
+        ? const NamedRuntimeType('dynamic')
+        : eraseTypeParametersToBounds(b, boundNames);
+  }
+  if (type is NullableRuntimeType) {
+    final inner = eraseTypeParametersToBounds(type.inner, boundNames);
+    return identical(inner, type.inner)
+        ? type
+        : normalizeRuntimeType(NullableRuntimeType(inner));
+  }
+  if (type is FutureOrRuntimeType) {
+    final inner = eraseTypeParametersToBounds(type.inner, boundNames);
+    return identical(inner, type.inner)
+        ? type
+        : normalizeRuntimeType(FutureOrRuntimeType(inner));
+  }
+  if (type is AppliedRuntimeType) {
+    final args = [
+      for (final a in type.typeArguments)
+        eraseTypeParametersToBounds(a, boundNames),
+    ];
+    return AppliedRuntimeType(type.baseType, args);
+  }
+  if (type is FunctionRuntimeType) {
+    final innerBound = type.typeParameterNames.isEmpty
+        ? boundNames
+        : {...boundNames, ...type.typeParameterNames};
+    return FunctionRuntimeType(
+      returnType: eraseTypeParametersToBounds(type.returnType, innerBound),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes)
+          eraseTypeParametersToBounds(p, innerBound),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes)
+          eraseTypeParametersToBounds(p, innerBound),
+      ],
+      namedParameterTypes: {
+        for (final e in type.namedParameterTypes.entries)
+          e.key: eraseTypeParametersToBounds(e.value, innerBound),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final b in type.typeParameterBounds)
+          b == null ? null : eraseTypeParametersToBounds(b, innerBound),
+      ],
+      typeParameterCount: type.typeParameterCount,
+      isUntyped: type._isUntyped,
+      returnTypeIsUnknown: type.returnTypeIsUnknown,
+    );
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes)
+          eraseTypeParametersToBounds(f, boundNames),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: eraseTypeParametersToBounds(e.value, boundNames),
+      },
+    );
+  }
+  return type;
+}
+
 class AppliedRuntimeType implements RuntimeType {
   final RuntimeType baseType;
   final List<RuntimeType> typeArguments;
@@ -1140,28 +1473,12 @@ class AppliedRuntimeType implements RuntimeType {
     if (other is NullableRuntimeType) {
       return isSubtypeOf(other.inner, value: value);
     }
-    if (other is AppliedRuntimeType) {
-      if (baseType != other.baseType) {
-        if (baseType is! BridgedClass && baseType is! AppliedRuntimeType) {
-          return baseType.isSubtypeOf(other, value: value);
-        }
-        if (!_runtimeTypeCompatible(baseType, other.baseType)) {
-          return false;
-        }
-      }
-      // Only compare arguments when both sides declare the same arity; a
-      // mismatch stays permissive so partially-applied annotations don't fail.
-      if (typeArguments.length != other.typeArguments.length) return true;
-      for (var i = 0; i < typeArguments.length; i++) {
-        final theirs = other.typeArguments[i];
-        if (_isWildcardTypeName(theirs.name)) continue;
-        if (!_runtimeTypeCompatible(typeArguments[i], theirs)) return false;
-      }
-      return true;
+    if (other is AppliedRuntimeType || other is FutureOrRuntimeType) {
+      return isDartSubtype(this, other);
     }
     // Comparing an applied type against a raw base / structural type: match on
     // the base type only.
-    return _runtimeTypeCompatible(baseType, other);
+    return isDartSubtype(baseType, other);
   }
 
   /// ghissues80 (GitHub #24): structural, as Dart's `Type ==`. Serverpod's
@@ -1320,18 +1637,7 @@ List<RuntimeType>? writtenCollectionTypeArgumentsOf(Object? collection) =>
 /// `<dynamic>[] is List<int>` and `<int?>[] is List<Object>` are false as in
 /// Dart.
 bool writtenTypeArgumentIsSubtype(RuntimeType sub, RuntimeType sup) {
-  final supName = sup.name;
-  if (supName == 'dynamic' || supName == 'void' || supName == 'Object?') {
-    return true;
-  }
-  final subName = sub.name;
-  final subTop =
-      subName == 'dynamic' || subName == 'void' || subName == 'Object?';
-  if (supName == 'Object') {
-    return !subTop && sub is! NullableRuntimeType && subName != 'Null';
-  }
-  if (subTop || subName == 'Object') return false;
-  return _runtimeTypeCompatible(sub, sup);
+  return isDartSubtype(sub, sup);
 }
 
 /// [type] spelled the way the Dart VM spells it in error messages:
@@ -1469,6 +1775,13 @@ bool futureOrAcceptsValue(
   RuntimeType? valueType,
   RuntimeType inner,
 ) {
+  if (value == null) {
+    return inner is NullableRuntimeType ||
+        isTopTypeName(inner.name) ||
+        inner.name == 'Null' ||
+        (inner is FutureOrRuntimeType &&
+            futureOrAcceptsValue(null, valueType, inner.inner));
+  }
   final futureBase = valueType is AppliedRuntimeType
       ? valueType.baseType
       : valueType;
@@ -1493,9 +1806,17 @@ bool futureOrAcceptsValue(
     // a future type (e.g. `FutureOr<Future<void>>`), the value may satisfy the
     // union directly as a `T` even though its awaited type argument differs.
     final futureType = AppliedRuntimeType(canonicalFutureType, args);
-    if (futureType.isSubtypeOf(inner, value: value)) return true;
-    return args.first.isSubtypeOf(inner, value: value);
+    if (isDartSubtype(futureType, inner) ||
+        futureType.isSubtypeOf(inner, value: value)) {
+      return true;
+    }
+    return isDartSubtype(args.first, inner) ||
+        args.first.isSubtypeOf(inner, value: value);
   }
   if (valueType == null) return true;
-  return valueType.isSubtypeOf(inner, value: value);
+  if (inner is FutureOrRuntimeType) {
+    return futureOrAcceptsValue(value, valueType, inner.inner);
+  }
+  return isDartSubtype(valueType, inner) ||
+      valueType.isSubtypeOf(inner, value: value);
 }

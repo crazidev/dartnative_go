@@ -283,7 +283,7 @@ Future<void> main() async {
         // (bool_test used to be this example; the interpreter passes it now.)
         final gapCases = discoverLanguageTests(
           sdkCache,
-          filter: r'^language/regress/regress10321_test$',
+          filter: r'^language/regress/regress24567_test$',
         );
         expect(gapCases, isNotEmpty);
         final gapInterp = await runLanguageTestOnInterpreter(

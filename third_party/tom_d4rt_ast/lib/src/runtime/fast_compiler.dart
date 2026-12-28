@@ -239,6 +239,11 @@ class AstFastCompiler {
     if (code.redirectedFactoryTarget != null) return null;
     if (code.typeParameterNames.isNotEmpty) return null;
     if (code.declaredReturnTypeApplied != null) return null;
+    // Methods store only their return-type annotation; the interpreter resolves
+    // it (including bound class type arguments) and enforces the return check.
+    if (code.declaredReturnType == null && code.returnTypeNode != null) {
+      return null;
+    }
 
     final body = code.body;
     final bool isExprBody;
@@ -1355,6 +1360,10 @@ class AstFastCompiler {
     if (node is SVariableDeclarationStatement) {
       final list = node.variables;
       if (list == null || list.isLate || list.isConst) return null;
+      // A declared local type is checked on initialization by the interpreter
+      // (`checkAssignmentType`); the fast path stores the initializer
+      // unchecked, so let the interpreter handle typed declarations.
+      if (list.type != null) return null;
       if (list.type is SNamedType &&
           (list.type as SNamedType).typeArguments?.arguments.isNotEmpty ==
               true &&
@@ -1521,7 +1530,7 @@ class AstFastCompiler {
         final buf = StringBuffer();
         for (var i = 0; i < parts.length; i++) {
           final val = parts[i](v, frame, thisVal);
-          buf.write(val is String ? val : (val?.toString() ?? 'null'));
+          buf.write(val is String ? val : v.stringify(val));
         }
         return buf.toString();
       };
@@ -2109,7 +2118,16 @@ class AstFastCompiler {
 
     switch (name) {
       case 'dynamic':
-        return expr;
+        return (v, frame, thisVal) {
+          final val = expr(v, frame, thisVal);
+          // `f as dynamic` erases the static generic function type: a later
+          // non-generic binding must reject it rather than implicitly
+          // instantiating the tear-off.
+          if (val is Callable) {
+            InterpretedFunction.markNoImplicitInstantiation(val);
+          }
+          return val;
+        };
       case 'Object':
         return (v, frame, thisVal) {
           final val = expr(v, frame, thisVal);

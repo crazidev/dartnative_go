@@ -186,6 +186,32 @@ class Environment {
 
   /// Returns the declared type annotation for [name] in this frame, if any.
   STypeAnnotation? getDeclaredType(String name) => _declaredTypeNodes?[name];
+
+  /// Finds the declared type annotation of [name] in the nearest enclosing
+  /// frame that binds it, or null when it has no written type.
+  STypeAnnotation? declaredTypeNodeOf(String name) {
+    for (Environment? env = this; env != null; env = env._enclosing) {
+      final annotation = env._declaredTypeNodes?[name];
+      if (annotation != null) return annotation;
+      if (env._values.containsKey(name) ||
+          (env._cellsRaw?.containsKey(name) ?? false) ||
+          (env._slotIndex?.containsKey(name) ?? false)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// Runtime types inferred from unannotated local initializers. Used to
+  /// instantiate generic function values on later assignments, as Dart does
+  /// from the variable's inferred static type.
+  Map<String, RuntimeType>? _inferredTypes;
+
+  void setInferredType(String name, RuntimeType type) {
+    (_inferredTypes ??= <String, RuntimeType>{})[name] = type;
+  }
+
+  RuntimeType? getInferredType(String name) => _inferredTypes?[name];
   Map<String, VariableCell>? _cellsRaw;
   Map<String, VariableCell> get _cells =>
       _cellsRaw ?? const <String, VariableCell>{};
@@ -545,6 +571,7 @@ class Environment {
       }
     }
     if (sourceUri != null) _bridgeSourceUrisOrNew[name] = sourceUri;
+    _inferredTypes?.remove(name);
     _values[name] = value;
     if (name == 'this') {
       _thisBinding = value;
@@ -569,6 +596,7 @@ class Environment {
     _slotIndex?.clear();
     _declaredTypes?.clear();
     _declaredAnnotations?.clear();
+    _inferredTypes?.clear();
   }
 
   /// Writes [value] into this frame's slot array at [slot] and records the
@@ -1319,7 +1347,7 @@ class Environment {
   /// (which captures and formats the full guest stack trace) when [nativeObject]
   /// has no registered bridge.
   BridgedInstance? tryToBridgedInstance(Object? nativeObject) {
-    if (nativeObject == null) {
+    if (nativeObject == null || nativeObject is InterpretedRecord) {
       return null;
     }
     final runtimeType = nativeObject.runtimeType;
@@ -2344,7 +2372,11 @@ class Environment {
   ///   locals → instance members → library/imports).
   /// - On [kNotFound], [lastSeenThis] already holds any `'this'` seen along
   ///   the chain, avoiding a second walk or exception from `environment.get('this')`.
-  Object? lookupForIdentifier(String name) {
+  Object? lookupForIdentifier(
+    String name, {
+    bool skipImplicitThis = false,
+    InterpretedClass? lexicalOwnerClass,
+  }) {
     Environment? env = this;
     Object? seenThis;
     while (env != null) {
@@ -2407,14 +2439,22 @@ class Environment {
 
       // Check implicit `this.<name>` right at the `this`-owning frame before
       // climbing into module/global scopes (locals & params above already won).
+      // Inside extension methods (skipImplicitThis: true), enclosing/global
+      // scope shadows `this` members. Inside a class method, only the class's
+      // own declared members shadow library/global declarations (inherited
+      // superclass members lose to globals per Dart lexical scoping).
       if (seenThis == null) {
         final thisVal = env._thisBinding;
         if (thisVal != null) {
           seenThis = thisVal;
-          if (thisVal is InterpretedInstance &&
-              thisVal.hasInstanceMember(name)) {
-            lastSeenThis = thisVal;
-            return kImplicitThisHit;
+          if (!skipImplicitThis && thisVal is InterpretedInstance) {
+            final inLexicalClass = lexicalOwnerClass != null
+                ? lexicalOwnerClass.declaresOwnInstanceMember(name)
+                : thisVal.hasInstanceMember(name);
+            if (inLexicalClass) {
+              lastSeenThis = thisVal;
+              return kImplicitThisHit;
+            }
           }
         }
       }
@@ -2636,18 +2676,40 @@ class Environment {
     _unnamedExtensionsOrNew.add(extension);
   }
 
-  /// ghissues70 (GitHub #18): the named extension the member access being
+  /// ghissues70 (GitHub #18): the extension the member access being
   /// evaluated goes to by its receiver's static type (a resolved bundle's
   /// static facts, see `InterpreterVisitor.noteExtensionReceiver`), with its
-  /// receiver. Read by [findExtensionMember] for that receiver only.
-  static (Object?, String)? _preferredExtension;
+  /// receiver. Read by [findExtensionMember] for that receiver only. The
+  /// extension is named by (library, name) as the fact names it - the name
+  /// alone is null for every unnamed extension, so it cannot be the whole
+  /// key - and [receiverType] is the receiver's static type, used only to
+  /// choose among same-library candidates by their `on` type.
+  static (Object?, String?, String?, RuntimeType?)? _preferredExtension;
 
-  /// Records that a lookup on [receiver] prefers the extension
+  /// Records that a lookup on [receiver] prefers the named extension
   /// [extensionName]; null clears it.
   static void preferExtension(Object? receiver, String? extensionName) {
     _preferredExtension = extensionName == null
         ? null
-        : (receiver, extensionName);
+        : (receiver, null, extensionName, null);
+  }
+
+  /// Records that a lookup on [receiver] prefers the extension a static
+  /// fact names: [extensionName] (null for an unnamed extension) declared
+  /// in [extensionLibraryUri], for a receiver of static type
+  /// [receiverType].
+  static void preferStaticExtension(
+    Object? receiver,
+    String extensionLibraryUri,
+    String? extensionName,
+    RuntimeType? receiverType,
+  ) {
+    _preferredExtension = (
+      receiver,
+      extensionLibraryUri,
+      extensionName,
+      receiverType,
+    );
   }
 
   Callable? _preferredExtensionMember(
@@ -2658,15 +2720,57 @@ class Environment {
     if (preferred == null) return null;
     Object? held(Object? v) => v is BridgedInstance ? v.nativeObject : v;
     if (!identical(held(preferred.$1), held(target))) return null;
+    final libraryUri = preferred.$2;
+    final name = preferred.$3;
+    final candidates = <(InterpretedExtension, Callable)>[];
     for (final current in _extensionScopes()) {
-      for (final value in current._values.values) {
-        if (value is InterpretedExtension && value.name == preferred.$2) {
-          final member = lookup(value);
-          if (member != null) return member;
+      for (final ext in [
+        ...current._unnamedExtensions,
+        ...?current._namedExtensionsRaw,
+      ]) {
+        if (candidates.any((c) => identical(c.$1, ext))) continue;
+        if (ext.name != name) continue;
+        if (libraryUri != null &&
+            ext.libraryUri != null &&
+            ext.libraryUri != libraryUri) {
+          continue;
         }
+        final member = lookup(ext);
+        if (member != null) candidates.add((ext, member));
       }
     }
-    return null;
+    if (candidates.isEmpty) return null;
+    if (candidates.length == 1) return candidates.first.$2;
+    // Several extensions share the fact's (library, name) - unnamed
+    // extensions on different `on` types in one library. Dart chose by the
+    // receiver's static type: keep the candidates whose `on` type it is a
+    // subtype of, then the most specific of those.
+    final receiverType = preferred.$4;
+    RuntimeType effectiveOnType(InterpretedExtension ext) =>
+        ext.isOnNullableType && ext.onType is! NullableRuntimeType
+        ? NullableRuntimeType(ext.onType)
+        : ext.onType;
+    var pool = candidates;
+    if (receiverType != null) {
+      final matching = [
+        for (final c in candidates)
+          if (c.$1.hasOnType &&
+              _matchesExtensionType(receiverType, effectiveOnType(c.$1)))
+            c,
+      ];
+      if (matching.isNotEmpty) pool = matching;
+    }
+    var best = pool.first;
+    for (final candidate in pool.skip(1)) {
+      if (!candidate.$1.hasOnType || !best.$1.hasOnType) continue;
+      final candidateOn = effectiveOnType(candidate.$1);
+      final bestOn = effectiveOnType(best.$1);
+      if (candidateOn.isSubtypeOf(bestOn) &&
+          !bestOn.isSubtypeOf(candidateOn)) {
+        best = candidate;
+      }
+    }
+    return best.$2;
   }
 
   // Method to find applicable extension members (Placeholder)
@@ -2681,14 +2785,16 @@ class Environment {
   }) {
     Callable? lookup(InterpretedExtension extension) =>
         setter ? extension.findSetter(name) : extension.findMember(name);
+    // ghissues70: the extension the access's static fact names wins, as Dart
+    // picks the extension by the receiver's static type. Checked before the
+    // null-target search below: a fact can name an extension for a null
+    // receiver too (`extension on T?`, or `E(null)?.m`).
+    final preferred = _preferredExtensionMember(target, lookup);
+    if (preferred != null) return preferred;
     // G-DOV-10/11 FIX: Handle null targets by searching extensions on nullable types
     if (target == null) {
       return _findNullableExtensionMember(name, setter: setter);
     }
-    // ghissues70: the extension the access's static fact names wins, as Dart
-    // picks the extension by the receiver's static type.
-    final preferred = _preferredExtensionMember(target, lookup);
-    if (preferred != null) return preferred;
 
     // Defer `getRuntimeType(target)` until an extension actually declares a
     // member with [name]. Checking `lookup(ext) != null` BEFORE
@@ -2850,8 +2956,12 @@ class Environment {
     Object? value,
   }) {
     if (extensionOnType is NullableRuntimeType) {
+      if (targetType.name == 'Null') return true;
+      final innerTarget = targetType is NullableRuntimeType
+          ? targetType.inner
+          : targetType;
       return _matchesExtensionType(
-        targetType,
+        innerTarget,
         extensionOnType.inner,
         value: value,
       );
@@ -2871,11 +2981,19 @@ class Environment {
 
     // Bug-98: a raw receiver type (a native `List`, whose type arguments are
     // not available at runtime) matches an extension on the same type with
-    // type arguments (`List<int>`). Only the same DECLARATION matches: a type
-    // of the same name declared elsewhere - a class in another library, a
-    // script class named like a bridge, another bridge over a different
-    // native type - does not (ghissues17).
-    if (_sameDeclaration(targetType, extensionOnType)) {
+    // type arguments (`List<int>`). Only when `targetType` is actually raw
+    // (not an AppliedRuntimeType with explicit type arguments, for which
+    // `isSubtypeOf` above already gave the exact answer) and nullability is
+    // compatible (a nullable target cannot match a non-nullable extension).
+    final targetUnwrapped = targetType is NullableRuntimeType
+        ? targetType.inner
+        : targetType;
+    final nullCompatible =
+        targetType is! NullableRuntimeType ||
+        extensionOnType is NullableRuntimeType;
+    if (nullCompatible &&
+        targetUnwrapped is! AppliedRuntimeType &&
+        _sameDeclaration(targetType, extensionOnType)) {
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchesExtensionType] Allowing raw-type match: ${targetType.name}",
@@ -2890,6 +3008,12 @@ class Environment {
   /// Whether [a] and [b] are the same declaration once type arguments are
   /// removed: the same type object, or two bridges over the same native type.
   static bool _sameDeclaration(RuntimeType a, RuntimeType b) {
+    if (a is NullableRuntimeType && b is NullableRuntimeType) {
+      a = a.inner;
+      b = b.inner;
+    } else if (b is NullableRuntimeType) {
+      b = b.inner;
+    }
     while (a is AppliedRuntimeType) {
       a = a.baseType;
     }
@@ -2960,9 +3084,12 @@ class Environment {
     if (value is InterpretedFunction) {
       return normalizeRuntimeType(value.callableRuntimeType);
     }
+    if (value is NativeFunction && value.typeParameterNames.isNotEmpty) {
+      return normalizeRuntimeType(value.callableRuntimeType);
+    }
     if (value is InstantiatedCallable) {
       final target = value.target;
-      if (target is InterpretedFunction) {
+      if (target is GenericCallable) {
         return normalizeRuntimeType(
           target.instantiateCallableRuntimeType(value.typeArguments),
         );
@@ -3122,24 +3249,54 @@ class Environment {
   /// parameter, a for-each variable — decides the same question the same way.
   AppliedRuntimeType? appliedRuntimeTypeOf(Object? value) {
     if (value is InterpretedInstance) {
+      final args = value.typeArguments;
+      if (args != null && args.isNotEmpty) {
+        return AppliedRuntimeType(value.klass, [
+          for (final a in args)
+            normalizeRuntimeType(resolveTypeParameterPlaceholders(a)),
+        ]);
+      }
       final vt = value.valueType;
       return vt is AppliedRuntimeType ? vt : null;
     }
-    if (value is List) {
-      final elem = _homogeneousElementType(value);
+    if (value is BridgedInstance) {
+      final native = value.nativeObject;
+      if (native is List || native is Set || native is Map) {
+        final written = writtenCollectionTypeArgumentsOf(native);
+        final args = written != null && written.isNotEmpty
+            ? written
+            : value.typeArguments;
+        if (args.isNotEmpty) {
+          final base = getRuntimeType(value) ?? value.bridgedClass;
+          return AppliedRuntimeType(base, args);
+        }
+      } else if (value.typeArguments.isNotEmpty) {
+        return AppliedRuntimeType(value.bridgedClass, value.typeArguments);
+      }
+    }
+    final native = value is BridgedInstance ? value.nativeObject : value;
+    if (native is List || native is Set || native is Map) {
+      final written = writtenCollectionTypeArgumentsOf(native);
+      if (written != null && written.isNotEmpty) {
+        final base = getRuntimeType(value);
+        if (base != null) return AppliedRuntimeType(base, written);
+      }
+    }
+    if (native is List) {
+      final elem = _homogeneousElementType(native);
       if (elem == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [elem]);
     }
-    if (value is Set) {
-      final elem = _homogeneousElementType(value);
+    if (native is Set) {
+      final elem = _homogeneousElementType(native);
       if (elem == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [elem]);
     }
-    if (value is Map) {
-      final keyType = _homogeneousElementType(value.keys);
-      final valType = _homogeneousElementType(value.values);
+    if (native is Map) {
+      final keyType = _homogeneousElementType(native.keys);
+      final valType = _homogeneousElementType(native.values);
       if (keyType == null || valType == null) return null;
       final base = getRuntimeType(value);
       return base == null ? null : AppliedRuntimeType(base, [keyType, valType]);
@@ -3180,13 +3337,20 @@ class Environment {
   RuntimeType? _homogeneousElementType(Iterable<Object?> items) {
     RuntimeType? common;
     var read = 0;
+    bool isEnumType(RuntimeType r) =>
+        r is InterpretedEnum || r is BridgedEnum || r.name == 'Enum';
     for (final item in items) {
       final t = getRuntimeType(item);
       if (t == null) return null;
       if (common == null) {
         common = t;
       } else if (common.name != t.name) {
-        return null;
+        if (isEnumType(common) && isEnumType(t)) {
+          common = findBridgedClassByName('Enum') ??
+              const NamedRuntimeType('Enum');
+        } else {
+          return null;
+        }
       }
       // After the element, not before: checking first would still fetch one
       // element past the prefix from the iterator.
@@ -3246,9 +3410,9 @@ class Environment {
       bool include = true;
       final shownAs = _combinatorName(name);
       if (showNames != null) {
-        include = showNames.contains(shownAs);
+        include = showNames.contains(shownAs) || showNames.contains(name);
       } else if (hideNames != null) {
-        include = !hideNames.contains(shownAs);
+        include = !hideNames.contains(shownAs) && !hideNames.contains(name);
       }
       if (include) {
         newEnv._values[name] = value;

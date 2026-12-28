@@ -970,6 +970,29 @@ bool _valueMatchesRuntimeType(
       return unwrapped is ConformanceExpectException;
     }
   }
+  if (targetType is AppliedRuntimeType &&
+      (unwrapped is List || unwrapped is Set || unwrapped is Map)) {
+    final written = writtenCollectionTypeArgumentsOf(unwrapped);
+    if (written != null && written.isNotEmpty) {
+      final base = visitor.environment.getRuntimeType(value);
+      if (base != null) {
+        return AppliedRuntimeType(base, written).isSubtypeOf(
+          targetType,
+          value: value,
+        );
+      }
+    }
+  }
+  if (targetType is AppliedRuntimeType ||
+      targetType is NullableRuntimeType ||
+      targetType is FunctionRuntimeType ||
+      targetType is RecordRuntimeType ||
+      targetType is FutureOrRuntimeType) {
+    final valueType =
+        visitor.environment.appliedRuntimeTypeOf(value) ??
+        visitor.environment.getRuntimeType(value);
+    return valueType != null && isDartSubtype(valueType, targetType);
+  }
   final valueType = visitor.environment.getRuntimeType(value);
   return valueType?.isSubtypeOf(targetType, value: value) ?? false;
 }

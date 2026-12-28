@@ -23,7 +23,10 @@ import 'package:tom_d4rt_ast/src/runtime/runtime_types.dart';
 import 'package:tom_d4rt_ast/src/runtime/security/permissions.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/stdlib.dart';
 import 'package:tom_d4rt_ast/src/runtime/utils/file_access/file_access.dart';
+import 'package:tom_d4rt_ast/src/runtime/static_facts_index.dart';
 import 'package:tom_d4rt_ast/src/runtime/utils/logger/logger.dart';
+import 'host_sdk_version_stub.dart'
+    if (dart.library.io) 'host_sdk_version_io.dart';
 
 /// Wrapper class for library-scoped variables.
 class LibraryVariable {
@@ -403,6 +406,8 @@ class D4rtRunner {
     this.declarationRegistry,
     this.onModuleLoadProfile,
     this.onFunctionProfile,
+    this.bridgedPackageVersions = const {},
+    this.onDiagnostic,
   });
 
   /// Whether assignments to typed local variables and instance fields enforce
@@ -437,6 +442,32 @@ class D4rtRunner {
   )?
   onModuleLoadProfile;
   void Function(String functionName, int elapsedMicros)? onFunctionProfile;
+
+  /// Versions of the bridge packages this runner hosts (package name ->
+  /// version). A resolved bundle's static-facts stamp is trusted only when
+  /// every stamped package listed here has the same version.
+  Map<String, String> bridgedPackageVersions;
+
+  /// Receives runtime diagnostics (currently a static-facts stamp mismatch,
+  /// reported once per bundle). Also logged through [Logger.warn].
+  void Function(String message)? onDiagnostic;
+
+  /// The Dart SDK version used in the static-facts stamp check. Defaults to
+  /// the host SDK (`Platform.version` on the VM, null on the web).
+  String? hostSdkVersion;
+
+  /// Whether the most recent `executeBundle` used the bundle's static facts.
+  bool get lastRunUsedStaticFacts => _lastRunUsedStaticFacts;
+  bool _lastRunUsedStaticFacts = false;
+
+  /// Why the most recent `executeBundle` ignored the bundle's static facts,
+  /// or null when it used them (or the bundle carried none).
+  String? get lastStaticFactsMismatch => _lastStaticFactsMismatch;
+  String? _lastStaticFactsMismatch;
+
+  /// Bundles whose mismatch was already reported, so a reused bundle does not
+  /// report it again.
+  final Expando<bool> _factsMismatchReported = Expando('factsMismatchReported');
 
   /// Gets the current interpreter visitor instance.
   InterpreterVisitor? get visitor => _visitor;
@@ -1661,6 +1692,38 @@ class D4rtRunner {
     }
   }
 
+  /// Runs the stamp check and attaches/detaches [bundle]'s static facts.
+  void _activateStaticFacts(AstBundle bundle) {
+    final facts = bundle.facts;
+    if (facts == null) {
+      _lastRunUsedStaticFacts = false;
+      _lastStaticFactsMismatch = null;
+      return;
+    }
+    final mismatch = staticFactsStampMismatch(
+      facts.stamp,
+      bridgedPackageVersions: bridgedPackageVersions,
+      hostSdkVersion: hostSdkVersion ?? hostDartSdkVersion(),
+    );
+    if (mismatch == null) {
+      StaticFactsIndex.install(bundle);
+      _lastRunUsedStaticFacts = true;
+      _lastStaticFactsMismatch = null;
+      return;
+    }
+    StaticFactsIndex.uninstall(bundle);
+    _lastRunUsedStaticFacts = false;
+    _lastStaticFactsMismatch = mismatch;
+    if (_factsMismatchReported[bundle] != true) {
+      _factsMismatchReported[bundle] = true;
+      Logger.warn(
+        '[D4rtRunner] Ignoring static facts for bundle '
+        '${bundle.entryPointUri}: $mismatch',
+      );
+      onDiagnostic?.call(mismatch);
+    }
+  }
+
   dynamic _executeBundleInGeneration(
     AstBundle bundle, {
     String? entryPoint,
@@ -1686,6 +1749,9 @@ class D4rtRunner {
       bundle.modules,
       moduleFingerprints: moduleFingerprints,
     );
+
+    // Attach this bundle's static facts when their stamp agrees with the host.
+    _activateStaticFacts(bundle);
 
     // Initialize environment
     final swInit = D4rtProfiler.enabled ? (Stopwatch()..start()) : null;
@@ -1868,6 +1934,7 @@ class D4rtRunner {
         'Available: ${bundle.modules.keys.join(", ")}',
       );
     }
+    _activateStaticFacts(bundle);
     // Bridges must be finalized before any module interpretation, exactly as
     // in [_executeInEnvironmentInZone]. No-op when the client run did it.
     finalizeBridges();
@@ -2343,7 +2410,7 @@ class D4rtRunner {
       Object? functionCallable;
       if (executionEnvironment.findDefiningEnvironment(name) != null) {
         functionCallable = executionEnvironment.get(name);
-      } else if (moduleContext != null && entryLibraryUri != null) {
+      } else if (entryLibraryUri != null) {
         for (final directive in compilationUnit.directives) {
           if (directive is! SExportDirective) continue;
           final uriLiteral = directive.uri;

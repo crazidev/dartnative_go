@@ -109,7 +109,10 @@ class IterableCore {
     methods: {
       'map': (visitor, target, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Iterable.map', atMost: 1);
-        final f = positionalArgs[0] as Callable;
+        final f = D4.requireNonGenericCallback(
+          positionalArgs[0] as Callable,
+          'Iterable.map',
+        );
         final fast = AstFastCompiler.tryBuildCallback1(visitor, f);
         if (fast != null) return (target as Iterable).map(fast);
         return (target as Iterable).map((element) {
