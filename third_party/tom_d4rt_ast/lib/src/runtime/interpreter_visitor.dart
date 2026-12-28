@@ -16954,8 +16954,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           try {
             final targetType = environment.get(typeName);
 
-            var handledApplied = false;
             if (targetType is BridgedClass) {
+              var handledApplied = false;
               final typeArgNodes = typeNode.typeArguments?.arguments;
               if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
                 final strict = _strictAppliedTypeCheck(
@@ -16968,9 +16968,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   handledApplied = true;
                 }
               }
-            }
-
-            if (!handledApplied && targetType is BridgedClass) {
+              if (handledApplied) {
+                // The applied check is authoritative; do not fall through to
+                // the raw nominal/RuntimeType branch below.
+              } else {
               // Resolve `is BridgedX` for any operand shape:
               //   • BridgedInstance     — try the registered supertype walk,
               //                            fall through to the native `is`
@@ -17049,6 +17050,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                       targetType,
                       value: nativeValue,
                     );
+              }
               }
             } else if (targetType is InterpretedClass) {
               if (expressionValue is InterpretedInstance) {
