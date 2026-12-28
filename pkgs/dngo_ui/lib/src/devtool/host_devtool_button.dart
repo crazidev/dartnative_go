@@ -35,12 +35,14 @@ class HostDevToolButton extends StatefulWidget {
   final HostUiThemeData theme;
   final Function onTap;
   final bool isConnected;
+  final bool showConnectionStatus;
 
   const HostDevToolButton({
     super.key,
     required this.theme,
     required this.onTap,
     required this.isConnected,
+    this.showConnectionStatus = true,
   });
 
   @override
@@ -335,18 +337,21 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
               fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(width: 6),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: widget.isConnected
-                  ? const Color(0xFF34C759)
-                  : const Color(0xFFFF9500),
-              shape: BoxShape.circle,
+          if (widget.showConnectionStatus) ...[
+            const SizedBox(width: 6),
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: widget.isConnected
+                    ? const Color(0xFF34C759)
+                    : const Color(0xFFFF9500),
+                shape: BoxShape.circle,
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 8),
+          ] else
+            const SizedBox(width: 4),
           // Minimize button
           // GestureDetector(
           //   behavior: HitTestBehavior.opaque,

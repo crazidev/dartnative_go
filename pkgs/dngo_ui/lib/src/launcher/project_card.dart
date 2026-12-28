@@ -37,6 +37,12 @@ class ProjectCard extends StatefulWidget {
   /// pass false so status lives only in the active-servers section.
   final bool showActiveBadge;
 
+  /// When true, renders the yellow Preview badge instead of Online/chevron.
+  final bool isPreview;
+
+  /// Called when manifest inspection detects a static preview server.
+  final Function? onPreviewDetected;
+
   final ProjectPosition position;
 
   const ProjectCard({
@@ -45,15 +51,33 @@ class ProjectCard extends StatefulWidget {
     required this.onTap,
     this.onLongPress,
     this.showActiveBadge = true,
+    this.isPreview = false,
+    this.onPreviewDetected,
     required this.position,
   });
+
+  /// Normalizes a server URL for cache/set comparison.
+  static String normalizeUrl(String url) {
+    final trimmed = url.trim();
+    return trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+  }
+
+  /// Checks whether [serverUrl] serves a static preview manifest.
+  static Future<bool> isStaticPreviewServer(String serverUrl) async {
+    final manifest = await _readProjectManifest(serverUrl);
+    return manifest?.isPreview ?? false;
+  }
 
   @override
   State<ProjectCard> createState() => _ProjectCardState();
 }
 
 class _ProjectCardState extends State<ProjectCard> {
+  static final List<String> _knownPreviewUrls = <String>[];
   bool _pressed = false;
+  bool _manifestIsPreview = false;
 
   /// Icon URL whose download has finished. The network image is built only
   /// after this matches [_iconUrl], so the row does not paint a half-loaded icon.
@@ -68,6 +92,13 @@ class _ProjectCardState extends State<ProjectCard> {
   String? _manifestIconUrl;
   int _brandGen = 0;
 
+  bool get _isPreview {
+    final normalized = ProjectCard.normalizeUrl(widget.project.url);
+    return widget.isPreview ||
+        _manifestIsPreview ||
+        _knownPreviewUrls.contains(normalized);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +112,7 @@ class _ProjectCardState extends State<ProjectCard> {
     if (oldWidget.project.url != widget.project.url) {
       _manifestName = null;
       _manifestIconUrl = null;
+      _manifestIsPreview = false;
       _fetchedUrl = null;
       _fetchBranding();
       _fetchIcon();
@@ -104,17 +136,27 @@ class _ProjectCardState extends State<ProjectCard> {
     return widget.project.appName;
   }
 
-  /// Reads `appName` and `iconUrl` from `/manifest.json`.
+  /// Reads `appName`, `iconUrl`, and static preview flags from `/manifest.json`.
   Future<void> _fetchBranding() async {
     final url = widget.project.url;
     final gen = ++_brandGen;
     final branding = await _readProjectManifest(url);
     if (!mounted || gen != _brandGen) return;
     if (widget.project.url != url || branding == null) return;
+    if (branding.isPreview) {
+      final normalized = ProjectCard.normalizeUrl(url);
+      if (!_knownPreviewUrls.contains(normalized)) {
+        _knownPreviewUrls.add(normalized);
+      }
+    }
     setState(() {
       _manifestName = branding.name;
       _manifestIconUrl = branding.iconUrl;
+      _manifestIsPreview = branding.isPreview;
     });
+    if (branding.isPreview) {
+      widget.onPreviewDetected?.call(url);
+    }
     if (_iconUrl.isNotEmpty && _fetchedUrl != _iconUrl) _fetchIcon();
   }
 
@@ -181,7 +223,8 @@ class _ProjectCardState extends State<ProjectCard> {
   Widget build(BuildContext context) {
     final theme = context.theme;
     final project = widget.project;
-    final showOnline = widget.showActiveBadge && project.isActive;
+    final showPreview = _isPreview;
+    final showOnline = !showPreview && widget.showActiveBadge && project.isActive;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -201,21 +244,20 @@ class _ProjectCardState extends State<ProjectCard> {
         curve: Curves.easeOut,
         child: ClipRRect(
           borderRadius: widget.position == ProjectPosition.firstAndLast
-              ? BorderRadius.circular(15)
+              ? BorderRadius.circular(18)
               : BorderRadius.vertical(
                   bottom: widget.position == ProjectPosition.last
-                      ? Radius.circular(20)
-                      : Radius.circular(0),
+                      ? const Radius.circular(18)
+                      : Radius.zero,
                   top: widget.position == ProjectPosition.first
-                      ? Radius.circular(20)
-                      : Radius.circular(0),
+                      ? const Radius.circular(18)
+                      : Radius.zero,
                 ),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             decoration: BoxDecoration(
-              // color: _pressed ? theme.muted.withOpacity(0.55) : null,
               color: theme.secondary,
             ),
             child: Row(
@@ -259,7 +301,44 @@ class _ProjectCardState extends State<ProjectCard> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                if (showOnline)
+                if (showPreview)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x22FFCC00),
+                      borderRadius: theme.radius.full,
+                      border: Border.all(
+                        color: const Color(0x55E5A00D),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE5A00D),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Preview',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFD49200),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (showOnline)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -314,10 +393,16 @@ class _ProjectCardState extends State<ProjectCard> {
 class _ProjectManifest {
   final String? name;
   final String? iconUrl;
-  const _ProjectManifest({this.name, this.iconUrl});
+  final bool isPreview;
+  const _ProjectManifest({
+    this.name,
+    this.iconUrl,
+    this.isPreview = false,
+  });
 }
 
-/// Loads the display name and icon from [serverUrl]/manifest.json.
+/// Loads the display name, icon, and static preview flag from
+/// [serverUrl]/manifest.json.
 ///
 /// Relative icon paths are resolved against [serverUrl]. Returns null when
 /// the server does not answer with a DartNative manifest.
@@ -353,10 +438,15 @@ Future<_ProjectManifest?> _readProjectManifest(String serverUrl) async {
     if (icon != null && icon.isNotEmpty && !icon.contains('://')) {
       icon = icon.startsWith('/') ? '$base$icon' : '$base/$icon';
     }
-    if ((name == null || name.isEmpty) && (icon == null || icon.isEmpty)) {
+    final assetHashes = decoded['assetHashes'];
+    final isPreview = decoded['staticPreview'] == true ||
+        (assetHashes is Map && assetHashes.isNotEmpty);
+    if ((name == null || name.isEmpty) &&
+        (icon == null || icon.isEmpty) &&
+        !isPreview) {
       return null;
     }
-    return _ProjectManifest(name: name, iconUrl: icon);
+    return _ProjectManifest(name: name, iconUrl: icon, isPreview: isPreview);
   } catch (_) {
     return null;
   } finally {

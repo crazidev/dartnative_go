@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
 
@@ -108,7 +110,14 @@ class HostSettingsTab extends StatelessWidget {
         : 'Silent audio';
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+      padding: EdgeInsets.only(
+        left: 14,
+        right: 14,
+        top: MediaQuery.paddingOf(context).top + (Platform.isIOS ? 108 : 56),
+        bottom: Platform.isIOS
+            ? 66 + MediaQuery.paddingOf(context).bottom
+            : 20,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

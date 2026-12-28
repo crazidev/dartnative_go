@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
@@ -9,6 +10,7 @@ import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
 import 'launcher_app_bar.dart';
 import 'project_card.dart';
+import 'qr_scanner_page.dart';
 import 'recent_projects_list.dart';
 import 'settings_tab.dart';
 
@@ -89,6 +91,15 @@ class _HostLauncherState extends State<HostLauncher>
 
   /// True when this copy runs as an interpreted guest previewed by the shell.
   bool _isPreviewed = false;
+
+  /// Normalized URLs detected as static preview servers via manifest.json.
+  final List<String> _previewUrls = <String>[];
+
+  /// Normalized URLs whose manifests have already been checked.
+  final List<String> _probedUrls = <String>[];
+
+  /// True when the currently open guest server is a static preview server.
+  bool _currentServerIsPreview = false;
 
   /// Single sheet for floating DevTools and project long-press / inactive tap.
   DNSheetController? _sheet;
@@ -259,6 +270,49 @@ class _HostLauncherState extends State<HostLauncher>
         _recentProjects = DartGoHost.recentProjects;
       } catch (_) {}
     });
+    _probePreviewServers();
+  }
+
+  bool _isPreviewUrl(String url) =>
+      _previewUrls.contains(ProjectCard.normalizeUrl(url));
+
+  void _onPreviewDetected(dynamic url) {
+    final normalized = ProjectCard.normalizeUrl(url.toString());
+    if (normalized.isEmpty || _previewUrls.contains(normalized)) return;
+    if (!mounted) return;
+    setState(() {
+      _previewUrls.add(normalized);
+      if (ProjectCard.normalizeUrl(_serverUrl) == normalized) {
+        _currentServerIsPreview = true;
+      }
+    });
+  }
+
+  void _probePreviewServers() {
+    final urls = <String>[
+      for (final p in _projects) p.url,
+      for (final p in _recentProjects) p.url,
+      if (_serverUrl.isNotEmpty) _serverUrl,
+    ];
+    for (final rawUrl in urls) {
+      final normalized = ProjectCard.normalizeUrl(rawUrl);
+      if (normalized.isEmpty || _probedUrls.contains(normalized)) continue;
+      _probedUrls.add(normalized);
+      unawaited(_checkPreviewUrl(rawUrl, normalized));
+    }
+  }
+
+  Future<void> _checkPreviewUrl(String rawUrl, String normalized) async {
+    final isPreview = await ProjectCard.isStaticPreviewServer(rawUrl);
+    if (!mounted || !isPreview) return;
+    setState(() {
+      if (!_previewUrls.contains(normalized)) {
+        _previewUrls.add(normalized);
+      }
+      if (ProjectCard.normalizeUrl(_serverUrl) == normalized) {
+        _currentServerIsPreview = true;
+      }
+    });
   }
 
   /// Runs [action], swallows a bridge failure, then re-reads the host state.
@@ -274,8 +328,31 @@ class _HostLauncherState extends State<HostLauncher>
 
   List<DartGoProject> get _activeProjects => [
     for (final project in _projects)
-      if (project.isActive) project,
+      if (project.isActive && !_isPreviewUrl(project.url)) project,
   ];
+
+  /// Recents list including any active preview servers not already listed.
+  List<DartGoProject> get _recentsProjects {
+    final seen = <String>[];
+    final result = <DartGoProject>[];
+    for (final project in _recentProjects) {
+      final key = ProjectCard.normalizeUrl(project.url);
+      if (!seen.contains(key)) {
+        seen.add(key);
+        result.add(project);
+      }
+    }
+    for (final project in _projects) {
+      if (_isPreviewUrl(project.url)) {
+        final key = ProjectCard.normalizeUrl(project.url);
+        if (!seen.contains(key)) {
+          seen.add(key);
+          result.add(project);
+        }
+      }
+    }
+    return result;
+  }
 
   /// Tap on a recent row: open when online, otherwise show the sheet.
   void _onRecentProjectTap(DartGoProject project) {
@@ -294,13 +371,16 @@ class _HostLauncherState extends State<HostLauncher>
     if (_sheet != null) return;
     final forProject = project != null;
     final sheetUrl = forProject ? project.url : _serverUrl;
+    final isDevServer = forProject
+        ? !_isPreviewUrl(project.url)
+        : !_currentServerIsPreview;
     _sheet = showBottomSheet(
       context,
       detents: const [DNSheetDetent.medium, DNSheetDetent.large],
       initialDetent: DNSheetDetent.medium,
       showGrabber: true,
       cornerRadius: 30,
-      backgroundColor: resolveHostUiTheme(_theme, context).background,
+      backgroundColor: resolveHostUiTheme(_theme, context).popover,
       builder: (ctx, controller) => HostDevToolSheet(
         controller: controller,
         appName: forProject ? project.appName : _appName,
@@ -309,7 +389,7 @@ class _HostLauncherState extends State<HostLauncher>
             : _appVersion,
         serverUrl: forProject ? project.url : _serverUrl,
         isConnected: forProject ? project.isActive : _isConnected,
-        isDevServer: true,
+        isDevServer: isDevServer,
         globalAgenticControlEnabled: _agenticRemoteControl,
         agenticControlEnabled: _agenticRemoteControl,
         onToggleAgenticControl: (value) => _run(
@@ -349,7 +429,9 @@ class _HostLauncherState extends State<HostLauncher>
           await DartGoHost.refresh();
         }),
         secondaryActionIsRemove: forProject,
-        primaryActionTitle: forProject ? 'Open Project' : 'Reload',
+        primaryActionTitle: forProject
+            ? (isDevServer ? 'Open Project' : 'Preview')
+            : 'Reload',
         onGoHome: () => _run(
           () => forProject
               ? DartGoHost.removeProject(project)
@@ -381,13 +463,30 @@ class _HostLauncherState extends State<HostLauncher>
           // never showed).
           final launcher = Scaffold(
             backgroundColor: theme.background,
+            extendBodyBehindAppBar: true,
+            extendBody: true,
+            ios: const ScaffoldIOSConfig(
+              scrollEdgeEffectStyle: ScrollEdgeEffectStyle.soft,
+            ),
             appBar: buildLauncherAppBar(
               context,
               title: switch (currentTab) {
-                1 => "Plugins",
-                2 => "Settings",
-                _ => "DartNative Go",
+                1 => "Settings",
+                _ => "Home",
               },
+              onScanQr: currentTab == 0
+                  ? () {
+                      Navigator.of(context).push(
+                        PageRoute(
+                          builder: (_) => QrScannerPage(
+                            onScanned: (link) => _run(
+                              () => DartGoHost.openWithLink(link.toString()),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
             ),
             bottomNavigationBar: BottomNavigationBar(
               currentIndex: currentTab,
@@ -398,8 +497,7 @@ class _HostLauncherState extends State<HostLauncher>
                   },
                 );
                 DartGoHost.trackScreenView(switch (value) {
-                  1 => 'launcher_plugins',
-                  2 => 'launcher_settings',
+                  1 => 'launcher_settings',
                   _ => 'launcher_home',
                 });
               },
@@ -410,135 +508,138 @@ class _HostLauncherState extends State<HostLauncher>
                   activeIcon: Icon(CupertinoIcons.house_alt_fill),
                 ),
                 BottomNavigationBarItem(
-                  label: "Plugins",
-                  icon: Icon(CupertinoIcons.app),
-                  activeIcon: Icon(CupertinoIcons.app_fill),
-                ),
-                BottomNavigationBarItem(
                   label: "Settings",
                   icon: Icon(CupertinoIcons.gear_alt),
                   activeIcon: Icon(CupertinoIcons.gear_alt_fill),
                 ),
               ],
             ),
-            body: IndexedStack(
-              index: currentTab,
-              children: [
-                SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 0,
+            body: switch (currentTab) {
+              0 => SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                    left: 14,
+                    right: 14,
+                    top: MediaQuery.paddingOf(context).top +
+                        (Platform.isIOS ? 108 : 56),
+                    bottom: Platform.isIOS
+                        ? 66 + MediaQuery.paddingOf(context).bottom
+                        : 20,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: 10),
-                      Text(
-                        'Development Server'.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: theme.mutedForeground,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      if (_activeProjects.isEmpty) ...[
-                        Text(
-                          'Start a local development server with:',
+                      const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          'DEVELOPMENT SERVER',
                           style: TextStyle(
-                            fontSize: 14,
-                            color: theme.foreground,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.6,
+                            color: theme.mutedForeground,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                      ),
+                      const SizedBox(height: 8),
+                      if (_activeProjects.isEmpty) ...[
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 10,
+                            vertical: 12,
                           ),
                           decoration: BoxDecoration(
                             color: theme.secondary,
-                            borderRadius: BorderRadius.circular(15),
+                            borderRadius: BorderRadius.circular(18),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
-                                Icons.terminal_2,
-                                color: theme.mutedForeground,
-                                size: 25,
-                              ),
-                              SizedBox(width: 5),
                               Text(
-                                'dngo start',
+                                'Start a local development server with:',
                                 style: TextStyle(
-                                  color: theme.foreground,
                                   fontSize: 14,
-                                  fontFamily: 'AndaleMono',
+                                  color: theme.foreground,
                                 ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.terminal_2,
+                                    color: theme.mutedForeground,
+                                    size: 22,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'dngo start',
+                                    style: TextStyle(
+                                      color: theme.foreground,
+                                      fontSize: 14,
+                                      fontFamily: 'AndaleMono',
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                        // Padding(
-                        //   padding: const EdgeInsets.only(left: 5, top: 5),
-                        //   child: Text(
-                        //     'Select a local server when it appears here.',
-                        //     style: TextStyle(
-                        //       fontSize: 11,
-                        //       color: theme.mutedForeground,
-                        //     ),
-                        //   ),
-                        // ),
                       ] else
                         Container(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: ListView.separated(
-                            itemCount: _activeProjects.length,
-                            shrinkWrap: true,
-                            padding: EdgeInsets.zero,
-                            physics: const NeverScrollableScrollPhysics(),
-                            separatorBuilder: (context, index) => Divider(
-                              color: theme.background,
-                              height: 2,
-                              thickness: 2,
+                          decoration: BoxDecoration(
+                            color: theme.secondary,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(18),
+                            child: ListView.separated(
+                              itemCount: _activeProjects.length,
+                              shrinkWrap: true,
+                              padding: EdgeInsets.zero,
+                              physics: const NeverScrollableScrollPhysics(),
+                              separatorBuilder: (context, index) => Divider(
+                                color: theme.border,
+                                height: 1,
+                                thickness: 1,
+                              ),
+                              itemBuilder: (context, index) {
+                                final project = _activeProjects[index];
+                                return ProjectCard(
+                                  project: project,
+                                  position: ProjectPosition.at(
+                                    index,
+                                    _activeProjects.length,
+                                  ),
+                                  showActiveBadge: true,
+                                  isPreview: _isPreviewUrl(project.url),
+                                  onPreviewDetected: _onPreviewDetected,
+                                  onTap: (selected) => _run(
+                                    () => DartGoHost.openProject(selected),
+                                  ),
+                                  onLongPress: (p) => _openSheet(project: p),
+                                );
+                              },
                             ),
-                            itemBuilder: (context, index) {
-                              final project = _activeProjects[index];
-                              return ProjectCard(
-                                project: project,
-                                position: ProjectPosition.at(
-                                  index,
-                                  _activeProjects.length,
-                                ),
-                                showActiveBadge: true,
-                                onTap: (selected) => _run(
-                                  () => DartGoHost.openProject(selected),
-                                ),
-                                onLongPress: (p) => _openSheet(project: p),
-                              );
-                            },
                           ),
                         ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 28),
                       RecentProjectsList(
-                        projects: _recentProjects,
+                        projects: _recentsProjects,
                         isLoading: _loading,
+                        previewUrls: _previewUrls,
+                        onPreviewDetected: _onPreviewDetected,
                         onSelectProject: _onRecentProjectTap,
                         onLongPressProject: (p) => _openSheet(project: p),
+                        onRemoveProject: (p) => _run(
+                          () => DartGoHost.removeProject(p),
+                        ),
                       ),
                     ],
                   ),
                 ),
 
-                Container(
-                  child: Expanded(
-                    child: Center(
-                      child: Text("Coming soon"),
-                    ),
-                  ),
-                ),
-                HostSettingsTab(
+                1 => HostSettingsTab(
                   themeIndex: _themeIndex,
                   themeLabels: _themeLabels,
                   themeIcons: _themeIcons,
@@ -568,8 +669,8 @@ class _HostLauncherState extends State<HostLauncher>
                     DartGoHost.runtimeVersion,
                   ],
                 ),
-              ],
-            ),
+              _ => const SizedBox.shrink(),
+            },
           );
           // DevTools belongs to a preview in progress: the shell's home route
           // shows no pill, matching the shell overlay, which only appears once
@@ -580,6 +681,7 @@ class _HostLauncherState extends State<HostLauncher>
                   HostDevToolButton(
                     theme: theme,
                     isConnected: _isConnected,
+                    showConnectionStatus: !_currentServerIsPreview,
                     onTap: _openSheet,
                   ),
                 ]
