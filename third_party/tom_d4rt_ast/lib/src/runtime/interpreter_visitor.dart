@@ -233,6 +233,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   final Environment globalEnvironment;
   final ModuleContext moduleContext; // Abstract module loading interface
 
+  /// Guards recursive expansion of named-type typedef aliases.
+  final Set<String> _resolvingTypeAliases = <String>{};
+
   /// Hot-reload declaration registry. When set, function declarations resolve
   /// to stable shells whose bodies are swapped in place across generations.
   /// Null disables the mechanism (each generation gets fresh functions).
@@ -1478,9 +1481,194 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return value;
   }
 
-  /// Implicitly instantiates a generic [InterpretedFunction] with `dynamic`
-  /// type arguments when assigned to a non-generic function type (e.g.
-  /// `Fun f = genericFn;`).
+  /// Unifies the type parameters of a generic function type [source] with a
+  /// concrete target function type [target], collecting inferred bindings in
+  /// [inferred].
+  void _unifyFunctionTypeParameters(
+    RuntimeType source,
+    RuntimeType target,
+    Set<String> params,
+    Map<String, RuntimeType> inferred,
+  ) {
+    if (source is TypeParameter && params.contains(source.name)) {
+      final existing = inferred[source.name];
+      if (existing == null || existing.name == 'dynamic') {
+        inferred[source.name] = target;
+      }
+      return;
+    }
+    if (source is NullableRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.inner,
+        target is NullableRuntimeType ? target.inner : target,
+        params,
+        inferred,
+      );
+      return;
+    }
+    if (source is FutureOrRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.inner,
+        target is FutureOrRuntimeType ? target.inner : target,
+        params,
+        inferred,
+      );
+      return;
+    }
+    if (source is AppliedRuntimeType && target is AppliedRuntimeType) {
+      if (source.typeArguments.length == target.typeArguments.length) {
+        for (var i = 0; i < source.typeArguments.length; i++) {
+          _unifyFunctionTypeParameters(
+            source.typeArguments[i],
+            target.typeArguments[i],
+            params,
+            inferred,
+          );
+        }
+      }
+      return;
+    }
+    if (source is RecordRuntimeType && target is RecordRuntimeType) {
+      final count = source.positionalFieldTypes.length <
+              target.positionalFieldTypes.length
+          ? source.positionalFieldTypes.length
+          : target.positionalFieldTypes.length;
+      for (var i = 0; i < count; i++) {
+        _unifyFunctionTypeParameters(
+          source.positionalFieldTypes[i],
+          target.positionalFieldTypes[i],
+          params,
+          inferred,
+        );
+      }
+      for (final entry in source.namedFieldTypes.entries) {
+        final theirs = target.namedFieldTypes[entry.key];
+        if (theirs != null) {
+          _unifyFunctionTypeParameters(
+            entry.value,
+            theirs,
+            params,
+            inferred,
+          );
+        }
+      }
+      return;
+    }
+    if (source is FunctionRuntimeType && target is FunctionRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source.returnType,
+        target.returnType,
+        params,
+        inferred,
+      );
+      final posCount = source.positionalParameterTypes.length <
+              target.positionalParameterTypes.length
+          ? source.positionalParameterTypes.length
+          : target.positionalParameterTypes.length;
+      for (var i = 0; i < posCount; i++) {
+        _unifyFunctionTypeParameters(
+          target.positionalParameterTypes[i],
+          source.positionalParameterTypes[i],
+          params,
+          inferred,
+        );
+      }
+      final optCount = source.optionalPositionalParameterTypes.length <
+              target.optionalPositionalParameterTypes.length
+          ? source.optionalPositionalParameterTypes.length
+          : target.optionalPositionalParameterTypes.length;
+      for (var i = 0; i < optCount; i++) {
+        _unifyFunctionTypeParameters(
+          target.optionalPositionalParameterTypes[i],
+          source.optionalPositionalParameterTypes[i],
+          params,
+          inferred,
+        );
+      }
+      for (final entry in source.namedParameterTypes.entries) {
+        final theirs = target.namedParameterTypes[entry.key];
+        if (theirs != null) {
+          _unifyFunctionTypeParameters(
+            theirs,
+            entry.value,
+            params,
+            inferred,
+          );
+        }
+      }
+    }
+  }
+
+  /// Implicitly instantiates a generic [InterpretedFunction] for a concrete
+  /// non-generic [target] function type, inferring the type arguments from
+  /// [target] (falling back to bounds / `dynamic`). Returns [fn] unchanged
+  /// when no instantiation satisfies [target].
+  Object? _instantiateGenericCallableForTarget(
+    InterpretedFunction fn,
+    RuntimeType target,
+  ) {
+    if (fn.typeParameterNames.isEmpty) return fn;
+    var resolvedTarget = target;
+    while (resolvedTarget is NullableRuntimeType) {
+      resolvedTarget = resolvedTarget.inner;
+    }
+    if (resolvedTarget is! FunctionRuntimeType ||
+        resolvedTarget.typeParameterCount != 0) {
+      return fn;
+    }
+    final inferred = <String, RuntimeType>{};
+    final source = fn.callableRuntimeType;
+    if (source is FunctionRuntimeType) {
+      _unifyFunctionTypeParameters(
+        source,
+        resolvedTarget,
+        fn.typeParameterNames.toSet(),
+        inferred,
+      );
+    }
+    final typeArgs = <RuntimeType>[];
+    for (final name in fn.typeParameterNames) {
+      final bound = fn.typeParameterBounds[name];
+      typeArgs.add(
+        inferred[name] ?? bound ?? const NamedRuntimeType('dynamic'),
+      );
+    }
+    final instantiated = InstantiatedCallable(fn, typeArgs);
+    final instType = environment.getRuntimeType(instantiated);
+    if (instType != null &&
+        instType.isSubtypeOf(resolvedTarget, value: instantiated)) {
+      return instantiated;
+    }
+    return fn;
+  }
+
+  /// Applies context-type coercions for a value targeted at a concrete
+  /// [target] type: int-to-double widening, generic function instantiation,
+  /// and implicit `.call` tear-off.
+  Object? _coerceValueForTargetType(Object? value, RuntimeType? target) {
+    if (target == null) return value;
+    var unwrapped = target;
+    while (unwrapped is NullableRuntimeType) {
+      unwrapped = unwrapped.inner;
+    }
+    if (unwrapped.name == 'double' && value is int) {
+      return value.toDouble();
+    }
+    if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+      value = _instantiateGenericCallableForTarget(value, unwrapped);
+    }
+    if (value is InterpretedInstance) {
+      value = ResolvedBinding.implicitCallTearOff(
+        environment,
+        unwrapped,
+        value,
+      );
+    }
+    return value;
+  }
+
+  /// Implicitly instantiates a generic [InterpretedFunction] when assigned to
+  /// a non-generic function type (e.g. `Fun f = genericFn;`).
   Object? _maybeInstantiateGenericCallable(
     STypeAnnotation typeNode,
     InterpretedFunction fn,
@@ -1496,19 +1684,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } catch (_) {
       return fn;
     }
-    if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
-      final typeArgs = List<RuntimeType>.filled(
-        fn.typeParameterNames.length,
-        const NamedRuntimeType('dynamic'),
-      );
-      final instantiated = InstantiatedCallable(fn, typeArgs);
-      final instType = environment.getRuntimeType(instantiated);
-      if (instType != null &&
-          instType.isSubtypeOf(target, value: instantiated)) {
-        return instantiated;
-      }
-    }
-    return fn;
+    return _instantiateGenericCallableForTarget(fn, target);
   }
 
   @override
@@ -16925,6 +17101,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           result = typeName == 'dynamic';
           break;
         default:
+          final aliasDecl = environment.lookupTypeAlias(typeName);
+          if (aliasDecl != null && aliasDecl.type is SNamedType) {
+            try {
+              final expanded = _resolveTypeAnnotationWithEnvironment(
+                typeNode,
+                environment,
+                preserveTypeArguments: true,
+              );
+              final valueType = environment.getRuntimeType(expressionValue);
+              result =
+                  valueType != null &&
+                  valueType.isSubtypeOf(expanded, value: expressionValue);
+              break;
+            } catch (_) {
+              // Fall through to the regular lookup below.
+            }
+          }
           try {
             final targetType = environment.get(typeName);
 
@@ -17490,6 +17683,77 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return normalizeRuntimeType(NullableRuntimeType(resolved));
   }
 
+  /// Expands a named-type typedef alias (`typedef A<S extends num> = B<S, C>`)
+  /// for a use-site annotation [useNode], substituting explicit type
+  /// arguments or instantiate-to-bounds for omitted ones.
+  RuntimeType? _resolveNamedTypedefAlias(
+    STypedefDeclaration aliasDecl,
+    SNamedType useNode,
+    Environment env, {
+    bool preserveTypeArguments = false,
+  }) {
+    final target = aliasDecl.type;
+    if (target is! SNamedType) return null;
+    final aliasName = aliasDecl.name?.name ?? '';
+    if (aliasName.isNotEmpty && !_resolvingTypeAliases.add(aliasName)) {
+      return null;
+    }
+    try {
+      final params =
+          aliasDecl.typeParameters?.typeParameters ?? const <STypeParameter>[];
+      final useArgs =
+          useNode.typeArguments?.arguments ?? const <STypeAnnotation>[];
+      final aliasEnv = Environment(enclosing: env);
+      // Placeholders first so bounds can reference sibling parameters.
+      for (final tp in params) {
+        final name = tp.name?.name;
+        if (name != null && name.isNotEmpty) {
+          aliasEnv.define(name, TypeParameter(name));
+        }
+      }
+      for (var i = 0; i < params.length; i++) {
+        final tp = params[i];
+        final name = tp.name?.name;
+        if (name == null || name.isEmpty) continue;
+        RuntimeType? bound;
+        if (tp.bound != null) {
+          try {
+            bound = _resolveTypeAnnotationWithEnvironment(
+              tp.bound,
+              aliasEnv,
+              preserveTypeArguments: true,
+            );
+          } catch (_) {
+            bound = null;
+          }
+          aliasEnv.define(name, TypeParameter(name, bound: bound));
+        }
+        RuntimeType arg;
+        if (i < useArgs.length) {
+          try {
+            arg = _resolveTypeAnnotationWithEnvironment(
+              useArgs[i],
+              env,
+              preserveTypeArguments: true,
+            );
+          } catch (_) {
+            arg = bound ?? const NamedRuntimeType('dynamic');
+          }
+        } else {
+          arg = bound ?? const NamedRuntimeType('dynamic');
+        }
+        aliasEnv.define(name, arg);
+      }
+      return _resolveTypeAnnotationWithEnvironment(
+        target,
+        aliasEnv,
+        preserveTypeArguments: true,
+      );
+    } finally {
+      if (aliasName.isNotEmpty) _resolvingTypeAliases.remove(aliasName);
+    }
+  }
+
   // Resolve TypeAnnotation AST node to RuntimeType using a specific environment
   RuntimeType _resolveTypeAnnotationWithEnvironment(
     SAstNode? typeNode,
@@ -17545,6 +17809,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           typeNode,
           normalizeRuntimeType(FutureOrRuntimeType(inner)),
         );
+      }
+      final aliasDecl = env.lookupTypeAlias(typeName);
+      if (aliasDecl != null && aliasDecl.type is SNamedType) {
+        final expanded = _resolveNamedTypedefAlias(
+          aliasDecl,
+          typeNode,
+          env,
+          preserveTypeArguments: preserveTypeArguments,
+        );
+        if (expanded != null) {
+          return _wrapNullableType(typeNode, expanded);
+        }
       }
       try {
         final resolved = env.get(typeName);
@@ -19689,29 +19965,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return value;
     }
     if (contextType == null) return value;
-    var target = contextType;
-    while (target is NullableRuntimeType) {
-      target = target.inner;
-    }
-    if (target.name == 'double' && value is int) return value.toDouble();
-    if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
-      if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
-        final typeArgs = List<RuntimeType>.filled(
-          value.typeParameterNames.length,
-          const NamedRuntimeType('dynamic'),
-        );
-        final instantiated = InstantiatedCallable(value, typeArgs);
-        final instType = environment.getRuntimeType(instantiated);
-        if (instType != null &&
-            instType.isSubtypeOf(target, value: instantiated)) {
-          return instantiated;
-        }
-      }
-    }
-    if (value is InterpretedInstance) {
-      value = ResolvedBinding.implicitCallTearOff(environment, target, value);
-    }
-    return value;
+    return _coerceValueForTargetType(value, contextType);
   }
 
   /// The context type of an object-pattern field, resolved from the object
@@ -20421,8 +20675,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         Logger.debug("[_matchAndBind] Object pattern matched successfully.");
       }
     } else if (pattern is SRelationalPattern) {
-      // G-DOV-3/4 FIX: Handle relational patterns (>= x, <= x, > x, < x, == x, != x)
-      final operand = pattern.operand.accept<Object?>(this);
+      // Handle relational patterns (>= x, <= x, > x, < x, == x, != x).
+      // Dart resolves them through the matched value's operator methods; the
+      // operand sits in the parameter's context type, which performs int to
+      // double conversion and generic function instantiation.
+      var operand = pattern.operand.accept<Object?>(this);
       final operator = pattern.operator;
       if (Logger.isDebug) {
         Logger.debug(
@@ -20430,34 +20687,67 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       bool matches = false;
-      if (value is Comparable && operand is Comparable) {
-        final cmp = value.compareTo(operand);
-        switch (operator) {
-          case '<':
-            matches = cmp < 0;
-          case '<=':
-            matches = cmp <= 0;
-          case '>':
-            matches = cmp > 0;
-          case '>=':
-            matches = cmp >= 0;
-          case '==':
-            matches = value == operand;
-          case '!=':
-            matches = value != operand;
-          default:
-            throw UnimplementedD4rtException(
-              "Relational pattern operator not supported: $operator",
-            );
+      var handledByOperator = false;
+      if (operator != '==' && operator != '!=') {
+        InterpretedFunction? operatorMethod;
+        RuntimeValue? operatorReceiver;
+        if (value is InterpretedInstance) {
+          operatorMethod = value.findOperator(operator);
+          operatorReceiver = value;
+        } else if (value is InterpretedExtensionTypeInstance) {
+          operatorMethod = value.extensionType.methods[operator];
+          operatorReceiver = value;
         }
-      } else if (operator == '==') {
-        matches = value == operand;
-      } else if (operator == '!=') {
-        matches = value != operand;
-      } else {
-        throw PatternMatchD4rtException(
-          "Cannot compare $value ($operator) with $operand - not both Comparable",
-        );
+        if (operatorMethod != null && operatorReceiver != null) {
+          final opType = operatorMethod.callableRuntimeType;
+          if (opType is FunctionRuntimeType &&
+              opType.positionalParameterTypes.isNotEmpty) {
+            operand = _coerceValueForTargetType(
+              operand,
+              opType.positionalParameterTypes.first,
+            );
+          }
+          try {
+            final result = operatorMethod
+                .bind(operatorReceiver)
+                .call(this, [operand], const {});
+            matches = result == true;
+          } on ReturnException catch (e) {
+            matches = e.value == true;
+          }
+          handledByOperator = true;
+        }
+      }
+      if (!handledByOperator) {
+        if (value is Comparable && operand is Comparable) {
+          final cmp = value.compareTo(operand);
+          switch (operator) {
+            case '<':
+              matches = cmp < 0;
+            case '<=':
+              matches = cmp <= 0;
+            case '>':
+              matches = cmp > 0;
+            case '>=':
+              matches = cmp >= 0;
+            case '==':
+              matches = value == operand;
+            case '!=':
+              matches = value != operand;
+            default:
+              throw UnimplementedD4rtException(
+                "Relational pattern operator not supported: $operator",
+              );
+          }
+        } else if (operator == '==') {
+          matches = value == operand;
+        } else if (operator == '!=') {
+          matches = value != operand;
+        } else {
+          throw PatternMatchD4rtException(
+            "Cannot compare $value ($operator) with $operand - not both Comparable",
+          );
+        }
       }
       if (!matches) {
         throw PatternMatchD4rtException(

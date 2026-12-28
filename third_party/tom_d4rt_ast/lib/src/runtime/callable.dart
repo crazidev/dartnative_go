@@ -1350,6 +1350,7 @@ class InterpretedFunction implements Callable {
         ],
         typeParameterCount: type.typeParameterCount,
         isUntyped: false,
+        returnTypeIsUnknown: type.returnTypeIsUnknown,
       );
     }
     if (type is RecordRuntimeType) {
@@ -1444,6 +1445,10 @@ class InterpretedFunction implements Callable {
       typeEnv = _closure;
     }
     final rawReturnTypeNode = currentCode.returnTypeNode;
+    final hasExplicitReturnType =
+        declaredReturnTypeApplied != null ||
+        declaredReturnType != null ||
+        rawReturnTypeNode != null;
     var returnType =
         declaredReturnTypeApplied ??
         declaredReturnType ??
@@ -1574,6 +1579,7 @@ class InterpretedFunction implements Callable {
         typeParameterNames: tpNames,
         typeParameterBounds: tpBounds,
         typeParameterCount: tpNames.length,
+        returnTypeIsUnknown: !hasExplicitReturnType,
       ),
     ) as FunctionRuntimeType;
   }
@@ -1589,7 +1595,23 @@ class InterpretedFunction implements Callable {
           ? typeArgs[i]
           : const NamedRuntimeType('dynamic');
     }
-    final substituted = _substituteTypeParams(base, subst);
+    final RuntimeType substituted;
+    if (base is FunctionRuntimeType) {
+      // Substitute the callable's own type parameters before `_substituteTypeParams`
+      // treats them as nested function-type parameters (which it shadows).
+      final outer = FunctionRuntimeType(
+        returnType: base.returnType,
+        positionalParameterTypes: base.positionalParameterTypes,
+        optionalPositionalParameterTypes:
+            base.optionalPositionalParameterTypes,
+        namedParameterTypes: base.namedParameterTypes,
+        requiredNamedParameters: base.requiredNamedParameters,
+        returnTypeIsUnknown: base.returnTypeIsUnknown,
+      );
+      substituted = _substituteTypeParams(outer, subst);
+    } else {
+      substituted = _substituteTypeParams(base, subst);
+    }
     if (substituted is FunctionRuntimeType) {
       return normalizeRuntimeType(
         FunctionRuntimeType(
@@ -1600,6 +1622,7 @@ class InterpretedFunction implements Callable {
           namedParameterTypes: substituted.namedParameterTypes,
           requiredNamedParameters: substituted.requiredNamedParameters,
           typeParameterCount: 0,
+          returnTypeIsUnknown: substituted.returnTypeIsUnknown,
         ),
       );
     }

@@ -418,6 +418,7 @@ RuntimeType normalizeRuntimeType(RuntimeType type) {
       ],
       typeParameterCount: type._legacyTypeParameterCount,
       isUntyped: false,
+      returnTypeIsUnknown: type.returnTypeIsUnknown,
     );
   }
   return type;
@@ -685,6 +686,11 @@ class FunctionRuntimeType implements RuntimeType {
   final int _legacyTypeParameterCount;
   final bool _isUntyped;
 
+  /// True when the return type comes from an unannotated closure/function
+  /// whose return type the interpreter cannot infer statically. Such a return
+  /// is treated permissively for subtype checks (unlike a declared `dynamic`).
+  final bool returnTypeIsUnknown;
+
   const FunctionRuntimeType({
     required this.returnType,
     this.positionalParameterTypes = const [],
@@ -695,6 +701,7 @@ class FunctionRuntimeType implements RuntimeType {
     this.typeParameterBounds = const [],
     int typeParameterCount = 0,
     bool isUntyped = false,
+    this.returnTypeIsUnknown = false,
   }) : _legacyTypeParameterCount = typeParameterCount,
        _isUntyped = isUntyped;
 
@@ -900,11 +907,16 @@ class FunctionRuntimeType implements RuntimeType {
           return false;
         }
       }
-      // Return type is covariant.
-      if (!_runtimeTypeCompatible(
-        _renameRuntimeTypeParameters(returnType, renameLeft),
-        other.returnType,
-      )) {
+      // Return type is covariant. Unlike record-field compatibility,
+      // `dynamic`/`void` on the left are top types, not wildcards: a
+      // `dynamic Function(dynamic)` does not satisfy `int Function(int)`.
+      // An unannotated closure's return type is unknown, not declared
+      // `dynamic`, and stays permissive.
+      if (!returnTypeIsUnknown &&
+          !_functionParamCompatible(
+            _renameRuntimeTypeParameters(returnType, renameLeft),
+            other.returnType,
+          )) {
         return false;
       }
       // Positional parameters (contravariant):
