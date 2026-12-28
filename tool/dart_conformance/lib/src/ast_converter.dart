@@ -1479,10 +1479,12 @@ class ConformanceBundler {
 
     visitFile(entryAbs, overrideSource: entrySource);
 
-    final facts = await _collectFacts(
-      modules: sources,
-      projectRoot: _commonFileProjectRoot(modules),
-    );
+    final facts = _hasExtensionDeclaration(modules)
+        ? await _collectFacts(
+            modules: sources,
+            projectRoot: _commonFileProjectRoot(modules),
+          )
+        : null;
 
     return CompiledBundle(
       bundle: AstBundle(
@@ -1551,7 +1553,9 @@ class ConformanceBundler {
 
     visitVirtual(entryFile);
 
-    final facts = await _collectFacts(modules: sources, projectRoot: null);
+    final facts = _hasExtensionDeclaration(modules)
+        ? await _collectFacts(modules: sources, projectRoot: null)
+        : null;
 
     return CompiledBundle(
       bundle: AstBundle(
@@ -1564,6 +1568,17 @@ class ConformanceBundler {
     );
   }
 
+  static final AstResolver _resolver = AstResolver();
+
+  static bool _hasExtensionDeclaration(Map<String, SCompilationUnit> modules) {
+    for (final unit in modules.values) {
+      for (final decl in unit.declarations) {
+        if (decl is SExtensionDeclaration) return true;
+      }
+    }
+    return false;
+  }
+
   /// Resolves the bundled sources and records the analyzer's static facts
   /// (extension selections and inferred type arguments). Facts are an
   /// optional optimization: resolver errors or failures simply yield null,
@@ -1573,7 +1588,7 @@ class ConformanceBundler {
     required String? projectRoot,
   }) async {
     try {
-      final report = await AstResolver().checkModules(
+      final report = await _resolver.checkModules(
         modules: modules,
         runtimeOnlyLibraries: kConformanceBridgedUris,
         projectRoot: projectRoot,
@@ -1596,7 +1611,7 @@ class ConformanceBundler {
       final parsed = Uri.parse(uri);
       if (!parsed.isScheme('file')) continue;
       final segments = p
-          .normalize(p.absolute(parsed.toFilePath()))
+          .dirname(p.normalize(p.absolute(parsed.toFilePath())))
           .split(p.separator);
       if (common == null) {
         common = segments;

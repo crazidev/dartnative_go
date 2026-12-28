@@ -2344,7 +2344,11 @@ class Environment {
   ///   locals → instance members → library/imports).
   /// - On [kNotFound], [lastSeenThis] already holds any `'this'` seen along
   ///   the chain, avoiding a second walk or exception from `environment.get('this')`.
-  Object? lookupForIdentifier(String name) {
+  Object? lookupForIdentifier(
+    String name, {
+    bool skipImplicitThis = false,
+    InterpretedClass? lexicalOwnerClass,
+  }) {
     Environment? env = this;
     Object? seenThis;
     while (env != null) {
@@ -2407,14 +2411,22 @@ class Environment {
 
       // Check implicit `this.<name>` right at the `this`-owning frame before
       // climbing into module/global scopes (locals & params above already won).
+      // Inside extension methods (skipImplicitThis: true), enclosing/global
+      // scope shadows `this` members. Inside a class method, only the class's
+      // own declared members shadow library/global declarations (inherited
+      // superclass members lose to globals per Dart lexical scoping).
       if (seenThis == null) {
         final thisVal = env._thisBinding;
         if (thisVal != null) {
           seenThis = thisVal;
-          if (thisVal is InterpretedInstance &&
-              thisVal.hasInstanceMember(name)) {
-            lastSeenThis = thisVal;
-            return kImplicitThisHit;
+          if (!skipImplicitThis && thisVal is InterpretedInstance) {
+            final inLexicalClass = lexicalOwnerClass != null
+                ? lexicalOwnerClass.declaresOwnInstanceMember(name)
+                : thisVal.hasInstanceMember(name);
+            if (inLexicalClass) {
+              lastSeenThis = thisVal;
+              return kImplicitThisHit;
+            }
           }
         }
       }
@@ -2706,12 +2718,16 @@ class Environment {
     // receiver's static type: keep the candidates whose `on` type it is a
     // subtype of, then the most specific of those.
     final receiverType = preferred.$4;
+    RuntimeType effectiveOnType(InterpretedExtension ext) =>
+        ext.isOnNullableType && ext.onType is! NullableRuntimeType
+        ? NullableRuntimeType(ext.onType)
+        : ext.onType;
     var pool = candidates;
     if (receiverType != null) {
       final matching = [
         for (final c in candidates)
           if (c.$1.hasOnType &&
-              _matchesExtensionType(receiverType, c.$1.onType))
+              _matchesExtensionType(receiverType, effectiveOnType(c.$1)))
             c,
       ];
       if (matching.isNotEmpty) pool = matching;
@@ -2719,8 +2735,8 @@ class Environment {
     var best = pool.first;
     for (final candidate in pool.skip(1)) {
       if (!candidate.$1.hasOnType || !best.$1.hasOnType) continue;
-      final candidateOn = candidate.$1.onType;
-      final bestOn = best.$1.onType;
+      final candidateOn = effectiveOnType(candidate.$1);
+      final bestOn = effectiveOnType(best.$1);
       if (candidateOn.isSubtypeOf(bestOn) &&
           !bestOn.isSubtypeOf(candidateOn)) {
         best = candidate;
@@ -2921,11 +2937,19 @@ class Environment {
 
     // Bug-98: a raw receiver type (a native `List`, whose type arguments are
     // not available at runtime) matches an extension on the same type with
-    // type arguments (`List<int>`). Only the same DECLARATION matches: a type
-    // of the same name declared elsewhere - a class in another library, a
-    // script class named like a bridge, another bridge over a different
-    // native type - does not (ghissues17).
-    if (_sameDeclaration(targetType, extensionOnType)) {
+    // type arguments (`List<int>`). Only when `targetType` is actually raw
+    // (not an AppliedRuntimeType with explicit type arguments, for which
+    // `isSubtypeOf` above already gave the exact answer) and nullability is
+    // compatible (a nullable target cannot match a non-nullable extension).
+    final targetUnwrapped = targetType is NullableRuntimeType
+        ? targetType.inner
+        : targetType;
+    final nullCompatible =
+        targetType is! NullableRuntimeType ||
+        extensionOnType is NullableRuntimeType;
+    if (nullCompatible &&
+        targetUnwrapped is! AppliedRuntimeType &&
+        _sameDeclaration(targetType, extensionOnType)) {
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchesExtensionType] Allowing raw-type match: ${targetType.name}",
@@ -2940,6 +2964,12 @@ class Environment {
   /// Whether [a] and [b] are the same declaration once type arguments are
   /// removed: the same type object, or two bridges over the same native type.
   static bool _sameDeclaration(RuntimeType a, RuntimeType b) {
+    if (a is NullableRuntimeType && b is NullableRuntimeType) {
+      a = a.inner;
+      b = b.inner;
+    } else if (b is NullableRuntimeType) {
+      b = b.inner;
+    }
     while (a is AppliedRuntimeType) {
       a = a.baseType;
     }
@@ -3281,9 +3311,9 @@ class Environment {
       bool include = true;
       final shownAs = _combinatorName(name);
       if (showNames != null) {
-        include = showNames.contains(shownAs);
+        include = showNames.contains(shownAs) || showNames.contains(name);
       } else if (hideNames != null) {
-        include = !hideNames.contains(shownAs);
+        include = !hideNames.contains(shownAs) && !hideNames.contains(name);
       }
       if (include) {
         newEnv._values[name] = value;

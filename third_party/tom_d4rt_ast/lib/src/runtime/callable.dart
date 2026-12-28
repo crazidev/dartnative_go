@@ -10000,6 +10000,20 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
           )
           .forEach(executionEnvironment.define);
     }
+    final methodTypeParams = declaration.typeParameters?.typeParameters;
+    if (methodTypeParams != null && methodTypeParams.isNotEmpty) {
+      for (var i = 0; i < methodTypeParams.length; i++) {
+        final tpName = methodTypeParams[i].name?.name;
+        if (tpName == null) continue;
+        final RuntimeType boundType;
+        if (typeArguments != null && i < typeArguments.length) {
+          boundType = typeArguments[i];
+        } else {
+          boundType = const NamedRuntimeType('dynamic');
+        }
+        executionEnvironment.define(tpName, boundType);
+      }
+    }
     if (Logger.isDebug) {
       Logger.debug(
         "[InterpretedExtensionMethod.call] Created execution env (${executionEnvironment.hashCode}) for '${declaration.name!.name}', defining 'this'=${targetInstance?.runtimeType}",

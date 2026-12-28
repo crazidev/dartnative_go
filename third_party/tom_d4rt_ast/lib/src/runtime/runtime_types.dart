@@ -706,6 +706,21 @@ class InterpretedClass implements Callable, RuntimeType {
     return false;
   }
 
+  /// Whether this class itself (not a superclass or mixin) declares an instance
+  /// member (field, getter, or method) named [name]. Per Dart lexical scoping,
+  /// only a class's own declared members shadow library/imported declarations;
+  /// inherited superclass members do not.
+  bool declaresOwnInstanceMember(String name) {
+    if (getters.containsKey(name) || methods.containsKey(name)) return true;
+    for (final fieldDecl in fieldDeclarations) {
+      if (fieldDecl.isStatic) continue;
+      for (final variable in fieldDecl.fields!.variables) {
+        if (variable.name?.name == name) return true;
+      }
+    }
+    return false;
+  }
+
   InterpretedFunction? findInstanceGetter(String name) {
     final cached = _getterResolutionCache[name];
     if (cached != null) return cached;
@@ -1910,6 +1925,7 @@ class InterpretedClass implements Callable, RuntimeType {
         return true;
       }
       if (other is BridgedClass) {
+        if (other.nativeType == Object) return true;
         for (final bridged in [
           ?current.bridgedSuperclass,
           ...current.bridgedMixins,

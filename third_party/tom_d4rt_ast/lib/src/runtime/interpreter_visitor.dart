@@ -2078,9 +2078,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           }
           final staticMethod = ownExtension.findStaticMethod(name);
           if (staticMethod != null) return staticMethod;
+          if (ownExtension.staticFields.containsKey(name)) {
+            return ownExtension.getStaticField(name);
+          }
         }
       }
-      final looked = environment.lookupForIdentifier(name);
+      final ownerType = currentFunction?.ownerType;
+      final looked = environment.lookupForIdentifier(
+        name,
+        skipImplicitThis: ownExtension != null,
+        lexicalOwnerClass: ownerType is InterpretedClass ? ownerType : null,
+      );
       seenThis = Environment.lastSeenThis;
       if (identical(looked, Environment.kImplicitThisHit)) {
         final instance = seenThis as InterpretedInstance;
@@ -2568,7 +2576,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // ghissues70: the access's static fact names the extension Dart picked
     // by the receiver's static type - it wins over the receiver's own
     // (runtime) members, which a more-derived runtime type may shadow.
-    if (_extensionFactOf(node) != null && prefixValue is not Environment) {
+    if (_extensionFactOf(node) != null && prefixValue is! Environment) {
       final member = environment.findExtensionMember(prefixValue, memberName);
       if (member is ExtensionMemberCallable) {
         if (member.isGetter) {
@@ -3039,35 +3047,40 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return supertypeMatch.$1;
       }
 
-      // No adapter found, try extension methods/getters
-      try {
-        final extensionMember = environment.findExtensionMember(
-          bridgedInstance,
-          memberName,
-        );
-        if (extensionMember is ExtensionMemberCallable) {
-          if (extensionMember.isGetter) {
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[SPrefixedIdentifier] Found extension getter '$memberName' for ${bridgedInstance.bridgedClass.name}. Calling...",
-              );
-            }
-            final extensionArgs = <Object?>[bridgedInstance];
-            return extensionMember.call(this, extensionArgs, {});
-          } else if (!extensionMember.isOperator && !extensionMember.isSetter) {
-            if (Logger.isDebug) {
-              Logger.debug(
-                "[SPrefixedIdentifier] Found extension method '$memberName' for ${bridgedInstance.bridgedClass.name}. Returning callable.",
-              );
-            }
-            return BoundExtensionCallable(bridgedInstance, extensionMember);
-          }
-        }
-      } on RuntimeD4rtException catch (findError) {
-        if (Logger.isDebug) {
-          Logger.debug(
-            "[SPrefixedIdentifier] Error finding extension '$memberName' for ${bridgedInstance.bridgedClass.name}: ${findError.message}",
+      // No adapter found, try extension methods/getters (unless the receiver's
+      // static type is `dynamic` or a type parameter bounded by `dynamic`, in
+      // which case Dart performs a dynamic dispatch with no implicit extension).
+      if (!_isDynamicStaticReceiver(node.prefix)) {
+        try {
+          final extensionMember = environment.findExtensionMember(
+            bridgedInstance,
+            memberName,
           );
+          if (extensionMember is ExtensionMemberCallable) {
+            if (extensionMember.isGetter) {
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[SPrefixedIdentifier] Found extension getter '$memberName' for ${bridgedInstance.bridgedClass.name}. Calling...",
+                );
+              }
+              final extensionArgs = <Object?>[bridgedInstance];
+              return extensionMember.call(this, extensionArgs, {});
+            } else if (!extensionMember.isOperator &&
+                !extensionMember.isSetter) {
+              if (Logger.isDebug) {
+                Logger.debug(
+                  "[SPrefixedIdentifier] Found extension method '$memberName' for ${bridgedInstance.bridgedClass.name}. Returning callable.",
+                );
+              }
+              return BoundExtensionCallable(bridgedInstance, extensionMember);
+            }
+          }
+        } on RuntimeD4rtException catch (findError) {
+          if (Logger.isDebug) {
+            Logger.debug(
+              "[SPrefixedIdentifier] Error finding extension '$memberName' for ${bridgedInstance.bridgedClass.name}: ${findError.message}",
+            );
+          }
         }
       }
 
@@ -3839,11 +3852,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     // Only try extension immediately for operators where standard checks might bypass it
-    // (e.g., ==, !=, <, >, <=, >= which have generic fallbacks).
-    final bool checkExtensionEarly = switch (operatorName) {
-      '==' || '!=' || '<' || '<=' || '>' || '>=' || '|' || '&' || '^' => true,
+    // (e.g., ==, !=, <, >, <=, >= which have generic fallbacks), unless the
+    // runtime receiver natively implements that operator (static-fact
+    // extension dispatch already ran above when the static type was a supertype).
+    final bool hasNativeOp = switch (operatorName) {
+      '&' || '|' || '^' => left is int || left is bool || left is BigInt,
+      '<' || '<=' || '>' || '>=' => left is num || left is BigInt,
       _ => false,
     };
+    final bool checkExtensionEarly =
+        !hasNativeOp &&
+        switch (operatorName) {
+          '==' || '!=' || '<' || '<=' || '>' || '>=' || '|' || '&' || '^' =>
+            true,
+          _ => false,
+        };
 
     if (checkExtensionEarly) {
       Callable? extensionOperator;
@@ -4388,6 +4411,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           ownStaticSetter.call(this, [newValue], const {});
           return newValue;
         }
+        if (ownExtension.staticFields.containsKey(variableName)) {
+          if (operatorType == '=') {
+            ownExtension.setStaticField(variableName, rhsValue);
+            return rhsValue;
+          }
+          final current = ownExtension.getStaticField(variableName);
+          final newValue = computeCompoundValue(
+            current,
+            rhsValue,
+            operatorType,
+          );
+          ownExtension.setStaticField(variableName, newValue);
+          return newValue;
+        }
       }
 
       Environment? definingEnv = environment.findDefiningEnvironment(
@@ -4436,6 +4473,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             valueToSet = computeCompoundValue(current, rhsValue, operatorType);
           }
           setter.call(this, [valueToSet], const {});
+          return valueToSet;
+        }
+        if (binding is InterpretedFunction && binding.isSetter) {
+          Object? valueToSet = rhsValue;
+          if (operatorType != '=') {
+            final current = environment.get(variableName);
+            valueToSet = computeCompoundValue(current, rhsValue, operatorType);
+          }
+          binding.call(this, [valueToSet], const {});
           return valueToSet;
         }
         // Cell-backed binding (Phase 3): check the cell BEFORE reading, because
@@ -4564,7 +4610,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 // Call setter on 'this'
                 setter.bind(thisInstance).call(this, [rhsValue], {});
                 return rhsValue; // Assignment expression returns RHS value
-              } else {
+              }
+              final owner = currentFunction?.ownerType;
+              if (owner is InterpretedClass) {
+                final staticSetter = owner.findStaticSetter(variableName);
+                if (staticSetter != null) {
+                  staticSetter.call(this, [rhsValue], {});
+                  return rhsValue;
+                }
+              }
+              {
                 if (Logger.isDebug) {
                   Logger.debug(
                     "[Assignment - implicit this] No direct setter found. Trying extension setter for '$variableName' on ${thisInstance.runtimeType}",
@@ -4813,7 +4868,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // ghissues70: the LHS fact names the extension setter Dart picked by
       // the target's static type - it wins over the runtime type's setter.
       if (_extensionFactOf(lhs) != null &&
-          targetValue is not ExtensionOverrideValue) {
+          targetValue is! ExtensionOverrideValue) {
         _noteOperatorReceiver(targetValue, lhs.target, lhs);
         final factSetter = environment.findExtensionMember(
           targetValue,
@@ -4836,6 +4891,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               current,
               rhsValue,
               operatorType,
+              preferExtensionOp: _staticReturnTypePrefersExtensionOp(factGetter),
             );
             _noteOperatorReceiver(targetValue, lhs.target, lhs);
             factSetter.call(this, [targetValue, newValue], const {});
@@ -5070,8 +5126,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               propertyName,
               visitor: this,
             ); // Use instance.get (handles field/getter)
-          } on UndefinedMemberD4rtException catch (e) {
-            if (e.memberName != propertyName) rethrow;
+          } on RuntimeD4rtException catch (e) {
+            final isMissingProp =
+                (e is UndefinedMemberD4rtException &&
+                    e.memberName == propertyName) ||
+                e.message.startsWith("Undefined property '$propertyName'");
+            if (!isMissingProp) rethrow;
             _noteOperatorReceiver(targetValue, lhs.target, lhs);
             final extensionGetter = environment.findExtensionMember(
               targetValue,
@@ -6039,6 +6099,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 current,
                 rhsValue,
                 operatorType,
+                preferExtensionOp: _staticReturnTypePrefersExtensionOp(
+                  readMember,
+                ),
               );
               _noteOperatorReceiver(targetValue, lhs.target, lhs);
               writeMember.call(
@@ -8610,7 +8673,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // ghissues70: the fact names the extension Dart picked by the target's
     // static type - it wins over the runtime type's own member.
-    if (_extensionFactOf(node) != null && target is not Environment) {
+    if (_extensionFactOf(node) != null && target is! Environment) {
       final member = environment.findExtensionMember(target, propertyName);
       if (member is ExtensionMemberCallable) {
         if (member.isGetter) {
@@ -9539,7 +9602,28 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     if (conditionResult) {
-      node.thenStatement!.accept<Object?>(this);
+      String? promotedVar;
+      final cond = node.condition;
+      if (cond is SIsExpression &&
+          !cond.isNot &&
+          cond.expression is SSimpleIdentifier) {
+        final targetTypeName = cond.type is SNamedType
+            ? (cond.type as SNamedType).name?.name
+            : null;
+        if (targetTypeName != 'dynamic') {
+          promotedVar = (cond.expression as SSimpleIdentifier).name;
+        }
+      }
+      if (promotedVar != null) {
+        final added = _promotedNonDynamicVars.add(promotedVar);
+        try {
+          node.thenStatement!.accept<Object?>(this);
+        } finally {
+          if (added) _promotedNonDynamicVars.remove(promotedVar);
+        }
+      } else {
+        node.thenStatement!.accept<Object?>(this);
+      }
     } else if (node.elseStatement != null) {
       node.elseStatement!.accept<Object?>(this);
     }
@@ -10381,6 +10465,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final declSlot = variable.declSlot;
         void def(Object? v) {
           environment.define(variableName, v);
+          if (node.type != null) {
+            environment.declareAnnotation(variableName, node.type!);
+          }
           if (checkedImplicitDowncasts && node.type != null) {
             environment.setDeclaredType(variableName, node.type!);
           }
@@ -10783,6 +10870,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // If this is a const list, return an unmodifiable version
     if (node.isConst) {
       return List.unmodifiable(list);
+    }
+
+    final typeArgNodes = node.typeArguments?.arguments;
+    if (typeArgNodes != null && typeArgNodes.isNotEmpty) {
+      try {
+        final resolvedArgs = <RuntimeType>[
+          for (final argNode in typeArgNodes)
+            _resolveTypeAnnotation(argNode, preserveTypeArguments: true),
+        ];
+        recordWrittenCollectionTypeArguments(list, resolvedArgs);
+      } catch (_) {}
     }
 
     return list;
@@ -11912,11 +12010,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           if (getter != null) {
             currentValue = getter.bind(interpretedP).call(this, [], {});
             resolvedCurrent = true;
-          } else if (!isProxyTargetP ||
-              interpretedP.klass.getInstanceFieldNames().contains(
+          } else if (interpretedP.klass.getInstanceFieldNames().contains(
                 propertyName,
               )) {
             currentValue = interpretedP.get(propertyName);
+            resolvedCurrent = true;
+          }
+        }
+        if (!resolvedCurrent) {
+          final extGetter = environment.findExtensionMember(
+            receiver,
+            propertyName,
+          );
+          if (extGetter is ExtensionMemberCallable && extGetter.isGetter) {
+            currentValue = extGetter.call(this, [receiver], const {});
             resolvedCurrent = true;
           }
         }
@@ -11931,6 +12038,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               );
             }
             currentValue = getter(this, bridgedInstance.nativeObject);
+          } else if (interpretedP != null && !isProxyTargetP) {
+            currentValue = interpretedP.get(propertyName);
           } else {
             throw RuntimeD4rtException(
               "Cannot get property '$propertyName' for compound assignment on ${receiver.runtimeType} in cascade.",
@@ -11941,16 +12050,28 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         newValue = computeCompoundValue(currentValue, rhsValue, operatorType);
       }
 
-      // 3. Set the new value — InterpretedInstance first, bridge fallback.
+      // 3. Set the new value — InterpretedInstance first, extension / bridge fallback.
       var assigned = false;
       if (interpretedP != null) {
         final setter = interpretedP.klass.findInstanceSetter(propertyName);
         if (setter != null) {
           setter.bind(interpretedP).call(this, [newValue], {});
           assigned = true;
-        } else if (!isProxyTargetP ||
-            interpretedP.klass.getInstanceFieldNames().contains(propertyName)) {
+        } else if (interpretedP.klass.getInstanceFieldNames().contains(
+          propertyName,
+        )) {
           interpretedP.set(propertyName, newValue, this);
+          assigned = true;
+        }
+      }
+      if (!assigned) {
+        final extSetter = environment.findExtensionMember(
+          receiver,
+          propertyName,
+          setter: true,
+        );
+        if (extSetter is ExtensionMemberCallable) {
+          extSetter.call(this, [receiver, newValue], const {});
           assigned = true;
         }
       }
@@ -13000,21 +13121,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitPrefixExpression(SPrefixExpression node) {
     final operatorType = node.operator;
-    final operandNode = node.operand;
-    final operandValue = operandNode!.accept<Object?>(this);
+    final operandNode = node.operand!;
+    final Object? operandValue;
     final Object? operand;
-    if (operandValue == null ||
-        operandValue is num ||
-        operandValue is bool ||
-        operandValue is String) {
-      operand = operandValue;
-    } else if (operandValue is BridgedInstance) {
-      operand = operandValue.nativeObject;
+    if (operatorType == '++' || operatorType == '--') {
+      operandValue = null;
+      operand = null;
     } else {
-      final bridgedInstance = toBridgedInstance(operandValue);
-      operand = bridgedInstance.$2
-          ? bridgedInstance.$1!.nativeObject
-          : operandValue;
+      operandValue = operandNode.accept<Object?>(this);
+      if (operandValue == null ||
+          operandValue is num ||
+          operandValue is bool ||
+          operandValue is String) {
+        operand = operandValue;
+      } else if (operandValue is BridgedInstance) {
+        operand = operandValue.nativeObject;
+      } else {
+        final bridgedInstance = toBridgedInstance(operandValue);
+        operand = bridgedInstance.$2
+            ? bridgedInstance.$1!.nativeObject
+            : operandValue;
+      }
     }
 
     switch (operatorType) {
@@ -13291,15 +13418,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       case '++': // Prefix increment (++x)
       case '--': // Prefix decrement (--x)
-        // Re-evaluate and unwrap operand specifically for ++/--
-        final operandValue = operandNode.accept<Object?>(this);
-        final bridgedInstance = toBridgedInstance(operandValue);
-        final assignOperand = bridgedInstance.$2
-            ? bridgedInstance.$1!.nativeObject
-            : operandValue;
-
         // Check if AST node is assignable (SSimpleIdentifier or SPropertyAccess for now)
         if (operandNode is SSimpleIdentifier) {
+          final operandValue = operandNode.accept<Object?>(this);
+          final bridgedInstance = toBridgedInstance(operandValue);
+          final assignOperand = bridgedInstance.$2
+              ? bridgedInstance.$1!.nativeObject
+              : operandValue;
           final variableName = operandNode.name;
           // We need the current value (already got it as assignOperand)
           final currentValue = assignOperand;
@@ -13411,6 +13536,33 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
             // Return the *new* value for prefix operators
             return newValue;
+          } else if (targetValue is ExtensionOverrideValue) {
+            final getter = targetValue.member(propertyName);
+            final currentValue = getter.call(
+              this,
+              [targetValue.receiver],
+              const {},
+              targetValue.typeArguments,
+            );
+            final setter = targetValue.extension.findSetter(propertyName);
+            if (setter == null) {
+              throw RuntimeD4rtException(
+                "The extension '${targetValue.extensionName}' does not declare a setter '$propertyName'.",
+              );
+            }
+            final newValue = computeCompoundValue(
+              currentValue,
+              1,
+              operatorType == '++' ? '+=' : '-=',
+              preferExtensionOp: _staticReturnTypePrefersExtensionOp(getter),
+            );
+            setter.call(
+              this,
+              [targetValue.receiver, newValue],
+              const {},
+              targetValue.typeArguments,
+            );
+            return newValue;
           } else if (targetValue is InterpretedClass) {
             return _stepStaticProperty(
               targetValue,
@@ -13418,11 +13570,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               operatorType,
             ).$2;
           } else {
-            final stepped = _stepBridgedProperty(
-              targetValue,
-              propertyName,
-              operatorType,
-            );
+            final stepped =
+                _stepBridgedProperty(targetValue, propertyName, operatorType) ??
+                _stepExtensionProperty(
+                  targetValue,
+                  propertyName,
+                  operatorType,
+                  operandNode.target,
+                  operandNode,
+                );
             if (stepped != null) return stepped.$2;
             throw RuntimeD4rtException(
               "Cannot increment/decrement property on non-instance object of type '${targetValue?.runtimeType}'.",
@@ -13433,9 +13589,34 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           final targetValue = operandNode.prefix!.accept<Object?>(this);
           final propertyName = operandNode.identifier!.name;
 
+          if (_extensionFactOf(operandNode) != null &&
+              targetValue is! ExtensionOverrideValue) {
+            final extStepped = _stepExtensionProperty(
+              targetValue,
+              propertyName,
+              operatorType,
+              operandNode.prefix,
+              operandNode,
+            );
+            if (extStepped != null) return extStepped.$2;
+          }
+
           if (targetValue is InterpretedInstance) {
-            // Get current value via getter or field
-            final currentValue = targetValue.get(propertyName, visitor: this);
+            // Get current value via getter or field (or fall back to extension)
+            final Object? currentValue;
+            try {
+              currentValue = targetValue.get(propertyName, visitor: this);
+            } on RuntimeD4rtException {
+              final extStepped = _stepExtensionProperty(
+                targetValue,
+                propertyName,
+                operatorType,
+                operandNode.prefix,
+                operandNode,
+              );
+              if (extStepped != null) return extStepped.$2;
+              rethrow;
+            }
 
             // Calculate new value
             Object? newValue;
@@ -13559,11 +13740,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               operatorType,
             ).$2;
           } else {
-            final stepped = _stepBridgedProperty(
-              targetValue,
-              propertyName,
-              operatorType,
-            );
+            final stepped =
+                _stepBridgedProperty(targetValue, propertyName, operatorType) ??
+                _stepExtensionProperty(
+                  targetValue,
+                  propertyName,
+                  operatorType,
+                  operandNode.prefix,
+                  operandNode,
+                );
             if (stepped != null) return stepped.$2;
             throw RuntimeD4rtException(
               "Cannot increment/decrement property on non-instance object of type '${targetValue?.runtimeType}'.",
@@ -13573,6 +13758,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // Handle index access like ++array[i]
           final targetValue = operandNode.target?.accept<Object?>(this);
           final indexValue = operandNode.index!.accept<Object?>(this);
+
+          if (_extensionFactOf(operandNode) != null ||
+              (targetValue is! List &&
+                  targetValue is! Map &&
+                  targetValue is! InterpretedInstance &&
+                  targetValue is! BoundSuper)) {
+            final extStepped = _stepExtensionIndex(
+              targetValue,
+              indexValue,
+              operatorType,
+              operandNode.target,
+              operandNode,
+            );
+            if (extStepped != null) return extStepped.$2;
+          }
 
           // Get current value via [] operator or direct access
           Object? currentValue;
@@ -14003,14 +14203,45 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
         // Return the *original* value for postfix operators
         return originalValue;
+      } else if (targetValue is ExtensionOverrideValue) {
+        final getter = targetValue.member(propertyName);
+        final originalValue = getter.call(
+          this,
+          [targetValue.receiver],
+          const {},
+          targetValue.typeArguments,
+        );
+        final setter = targetValue.extension.findSetter(propertyName);
+        if (setter == null) {
+          throw RuntimeD4rtException(
+            "The extension '${targetValue.extensionName}' does not declare a setter '$propertyName'.",
+          );
+        }
+        final newValue = computeCompoundValue(
+          originalValue,
+          1,
+          operatorType == '++' ? '+=' : '-=',
+          preferExtensionOp: _staticReturnTypePrefersExtensionOp(getter),
+        );
+        setter.call(
+          this,
+          [targetValue.receiver, newValue],
+          const {},
+          targetValue.typeArguments,
+        );
+        return originalValue;
       } else if (targetValue is InterpretedClass) {
         return _stepStaticProperty(targetValue, propertyName, operatorType).$1;
       } else {
-        final stepped = _stepBridgedProperty(
-          targetValue,
-          propertyName,
-          operatorType,
-        );
+        final stepped =
+            _stepBridgedProperty(targetValue, propertyName, operatorType) ??
+            _stepExtensionProperty(
+              targetValue,
+              propertyName,
+              operatorType,
+              propertyAccess.target,
+              propertyAccess,
+            );
         if (stepped != null) return stepped.$1;
         throw RuntimeD4rtException(
           "Cannot increment/decrement property on non-instance object of type '${targetValue?.runtimeType}'.",
@@ -14022,9 +14253,34 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final targetValue = prefixedIdentifier.prefix!.accept<Object?>(this);
       final propertyName = prefixedIdentifier.identifier!.name;
 
+      if (_extensionFactOf(prefixedIdentifier) != null &&
+          targetValue is! ExtensionOverrideValue) {
+        final extStepped = _stepExtensionProperty(
+          targetValue,
+          propertyName,
+          operatorType,
+          prefixedIdentifier.prefix,
+          prefixedIdentifier,
+        );
+        if (extStepped != null) return extStepped.$1;
+      }
+
       if (targetValue is InterpretedInstance) {
-        // Get current value via getter or field
-        final currentValue = targetValue.get(propertyName, visitor: this);
+        // Get current value via getter or field (or fall back to extension)
+        final Object? currentValue;
+        try {
+          currentValue = targetValue.get(propertyName, visitor: this);
+        } on RuntimeD4rtException {
+          final extStepped = _stepExtensionProperty(
+            targetValue,
+            propertyName,
+            operatorType,
+            prefixedIdentifier.prefix,
+            prefixedIdentifier,
+          );
+          if (extStepped != null) return extStepped.$1;
+          rethrow;
+        }
         final originalValue = currentValue; // Save for return
 
         // Calculate new value
@@ -14144,11 +14400,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       } else if (targetValue is InterpretedClass) {
         return _stepStaticProperty(targetValue, propertyName, operatorType).$1;
       } else {
-        final stepped = _stepBridgedProperty(
-          targetValue,
-          propertyName,
-          operatorType,
-        );
+        final stepped =
+            _stepBridgedProperty(targetValue, propertyName, operatorType) ??
+            _stepExtensionProperty(
+              targetValue,
+              propertyName,
+              operatorType,
+              prefixedIdentifier.prefix,
+              prefixedIdentifier,
+            );
         if (stepped != null) return stepped.$1;
         throw RuntimeD4rtException(
           "Cannot increment/decrement property on non-instance object of type '${targetValue?.runtimeType}'.",
@@ -14159,6 +14419,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final indexExpression = node.operand as SIndexExpression;
       final targetValue = indexExpression.target?.accept<Object?>(this);
       final indexValue = indexExpression.index!.accept<Object?>(this);
+
+      if (_extensionFactOf(indexExpression) != null ||
+          (targetValue is! List &&
+              targetValue is! Map &&
+              targetValue is! InterpretedInstance &&
+              targetValue is! BoundSuper)) {
+        final extStepped = _stepExtensionIndex(
+          targetValue,
+          indexValue,
+          operatorType,
+          indexExpression.target,
+          indexExpression,
+        );
+        if (extStepped != null) return extStepped.$1;
+      }
 
       // Get current value via [] operator or direct access
       Object? currentValue;
@@ -16050,10 +16325,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     final getter = bridgedClass.findReachableGetterAdapter(propertyName, this);
     final setter = bridgedClass.findReachableSetterAdapter(propertyName, this);
     if (getter == null || setter == null) {
-      throw RuntimeD4rtException(
-        "Cannot increment/decrement '${bridgedClass.name}.$propertyName': "
-        "the bridge has ${getter == null ? 'no getter' : 'no setter'} for it.",
-      );
+      return null;
     }
     final oldValue = getter(this, bridged.nativeObject);
     final newValue = computeCompoundValue(
@@ -16068,12 +16340,102 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return (oldValue, newValue);
   }
 
+  /// Returns true when [member]'s static return type is `Object` (which
+  /// declares no arithmetic/bitwise operators), so compound operators on its
+  /// result should check extensions before runtime-type built-in operators.
+  bool _staticReturnTypePrefersExtensionOp(Callable? member) {
+    if (member is InterpretedExtensionMethod) {
+      final rt = member.declaration.returnType;
+      if (rt is SNamedType && rt.name?.name == 'Object') return true;
+    }
+    return false;
+  }
+
+  /// Steps an extension property (`obj.p++` / `++obj.p` / `--`), returning
+  /// `(oldValue, newValue)`, or `null` if no extension getter+setter applies.
+  (Object?, Object?)? _stepExtensionProperty(
+    Object? target,
+    String propertyName,
+    String operatorType,
+    SExpression? targetExpr,
+    SAstNode? accessNode,
+  ) {
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    final getter = environment.findExtensionMember(target, propertyName);
+    final setter = environment.findExtensionMember(
+      target,
+      propertyName,
+      setter: true,
+    );
+    if (getter is! ExtensionMemberCallable ||
+        setter is! ExtensionMemberCallable) {
+      return null;
+    }
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    final oldValue = getter.call(this, [target], const {});
+    final newValue = computeCompoundValue(
+      oldValue,
+      1,
+      operatorType == '++' ? '+=' : '-=',
+      preferExtensionOp: _staticReturnTypePrefersExtensionOp(getter),
+    );
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    setter.call(this, [target, newValue], const {});
+    return (oldValue, newValue);
+  }
+
+  /// Steps an extension index (`a[i]++` / `++a[i]` / `--`), returning
+  /// `(oldValue, newValue)`, or `null` if no extension `[]`+`[]=` applies.
+  (Object?, Object?)? _stepExtensionIndex(
+    Object? target,
+    Object? indexValue,
+    String operatorType,
+    SExpression? targetExpr,
+    SAstNode? accessNode,
+  ) {
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    final readMember = environment.findExtensionMember(target, '[]');
+    final writeMember = environment.findExtensionMember(target, '[]=');
+    if (readMember is! ExtensionMemberCallable ||
+        !readMember.isOperator ||
+        writeMember is! ExtensionMemberCallable ||
+        !writeMember.isOperator) {
+      return null;
+    }
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    final oldValue = readMember.call(this, [target, indexValue], const {});
+    final newValue = computeCompoundValue(
+      oldValue,
+      1,
+      operatorType == '++' ? '+=' : '-=',
+      preferExtensionOp: _staticReturnTypePrefersExtensionOp(readMember),
+    );
+    _noteOperatorReceiver(target, targetExpr, accessNode);
+    writeMember.call(this, [target, indexValue, newValue], const {});
+    return (oldValue, newValue);
+  }
+
   // Helper function to compute compound assignment values
   Object? computeCompoundValue(
     Object? currentValue,
     Object? rhsValue,
-    String operatorType,
-  ) {
+    String operatorType, {
+    bool preferExtensionOp = false,
+  }) {
+    if (preferExtensionOp) {
+      final opName = _mapCompoundToOperatorName(operatorType);
+      if (opName != null) {
+        final extOp = environment.findExtensionMember(currentValue, opName);
+        if (extOp is ExtensionMemberCallable && extOp.isOperator) {
+          try {
+            return extOp.call(this, [currentValue, rhsValue], const {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+      }
+    }
+
     // Unwrap BridgedInstance if necessary
     final bridgedInstance = toBridgedInstance(currentValue);
     final left = bridgedInstance.$2
@@ -17027,6 +17389,33 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return fact is SExtensionCallFact ? fact : null;
   }
 
+  final Set<String> _promotedNonDynamicVars = <String>{};
+
+  /// True when [expr] is a variable/parameter whose declared static type is
+  /// `dynamic` or a type parameter explicitly bounded by `dynamic` (and not
+  /// promoted by a surrounding `is T` check). In Dart, implicit extensions
+  /// never apply to such receivers (member access is a dynamic invocation).
+  bool _isDynamicStaticReceiver(SExpression? expr) {
+    if (expr is! SSimpleIdentifier) return false;
+    if (_promotedNonDynamicVars.contains(expr.name)) return false;
+    final ann = environment.declaredAnnotationOf(expr.name);
+    if (ann is! SNamedType) return false;
+    final typeName = ann.name?.name;
+    if (typeName == null) return false;
+    if (typeName == 'dynamic') return true;
+    final owner = currentFunction?.ownerType;
+    if (owner is InterpretedClass &&
+        owner.typeParameterBounds[typeName]?.name == 'dynamic') {
+      return true;
+    }
+    final thisVal = environment.lookup('this');
+    if (thisVal is InterpretedInstance &&
+        thisVal.klass.typeParameterBounds[typeName]?.name == 'dynamic') {
+      return true;
+    }
+    return false;
+  }
+
   /// Notes [value], produced by [expression], as the receiver of the member
   /// access being evaluated (see [bindExtensionTypeParameters]); [access] is
   /// that access. ghissues70: an extension named by the access's static fact
@@ -17070,10 +17459,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   RuntimeType? _lookupFactType(String name) {
     try {
       final resolved = environment.get(name);
-      return resolved is RuntimeType ? resolved : null;
-    } catch (_) {
-      return null;
-    }
+      if (resolved is RuntimeType) return resolved;
+    } catch (_) {}
+    return _getBridgedClassForNativeType(name);
   }
 
   /// The receiver's static type a [fact] recorded, resolved by name in the
@@ -17139,18 +17527,39 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     _extensionReceiverAccess = null;
     // ghissues70: the type arguments Dart inferred for this call, from the
     // static receiver type, when the bundle's static facts know them.
+    // Note: StaticFactsCollector leaves non-InterfaceType matches (such as
+    // FunctionType or FutureOr) as `dynamic`; if any slot is `dynamic`, also
+    // attempt AST/runtime matching to recover concrete type arguments.
     final known = access == null
         ? null
         : _staticExtensionTypeArgumentsOf(access);
-    if (known != null && known.length == names.length) {
+    if (known != null &&
+        known.length == names.length &&
+        known.every((t) => t.name != 'dynamic')) {
       return {for (var i = 0; i < names.length; i++) names[i]: known[i]};
     }
     final source =
         (expression == null ? null : _writtenTypeOfReceiver(expression)) ??
         _reifiedTypeOf(target);
     final bound = <String, RuntimeType>{};
-    if (onType != null && source != null) {
-      _matchExtensionTypeParameters(onType, source, names.toSet(), bound);
+    if (known != null && known.length == names.length) {
+      for (var i = 0; i < names.length; i++) {
+        if (known[i].name != 'dynamic') {
+          bound[names[i]] = known[i];
+        }
+      }
+    }
+    if (onType != null) {
+      if (onType is SGenericFunctionType && target is InterpretedFunction) {
+        _matchFunctionExtensionTypeParameters(
+          onType,
+          target,
+          names.toSet(),
+          bound,
+        );
+      } else if (source != null) {
+        _matchExtensionTypeParameters(onType, source, names.toSet(), bound);
+      }
     }
     for (final name in names) {
       final type = bound[name];
@@ -17161,6 +17570,43 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           : type;
     }
     return bound;
+  }
+
+  /// Extracts type parameter bindings for an extension `on R Function(P...)`
+  /// when the receiver is an [InterpretedFunction].
+  void _matchFunctionExtensionTypeParameters(
+    SGenericFunctionType pattern,
+    InterpretedFunction fn,
+    Set<String> names,
+    Map<String, RuntimeType> bound,
+  ) {
+    final retPattern = pattern.returnType;
+    if (retPattern != null) {
+      final retType = fn.declaredReturnTypeApplied ?? fn.declaredReturnType;
+      if (retType != null) {
+        _matchExtensionTypeParameters(retPattern, retType, names, bound);
+      }
+    }
+    final patternParams = pattern.parameters?.parameters ?? const [];
+    final fnParams = fn.currentCode.parameters?.parameters ?? const [];
+    var posIdx = 0;
+    for (final pp in patternParams) {
+      if (pp.isNamed) continue;
+      if (posIdx >= fnParams.length) break;
+      final fp = fnParams[posIdx++];
+      final ppType = pp.type;
+      final fpTypeNode = fp.type;
+      if (ppType != null && fpTypeNode != null) {
+        try {
+          final resolved = _resolveTypeAnnotationWithEnvironment(
+            fpTypeNode,
+            fn.closure,
+            preserveTypeArguments: true,
+          );
+          _matchExtensionTypeParameters(ppType, resolved, names, bound);
+        } catch (_) {}
+      }
+    }
   }
 
   /// The resolved written type of a receiver that is a typed local or
@@ -17302,6 +17748,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return;
     }
     if (patternArgs == null || patternArgs.isEmpty) return;
+    if (patternName == 'FutureOr' && patternArgs.length == 1) {
+      final unwrapped = source is NullableRuntimeType ? source.inner : source;
+      if (unwrapped is FutureOrRuntimeType) {
+        _matchExtensionTypeParameters(
+          patternArgs[0],
+          unwrapped.inner,
+          names,
+          bound,
+        );
+        return;
+      }
+      if (unwrapped is AppliedRuntimeType &&
+          unwrapped.baseType.name == 'Future' &&
+          unwrapped.typeArguments.isNotEmpty) {
+        _matchExtensionTypeParameters(
+          patternArgs[0],
+          unwrapped.typeArguments[0],
+          names,
+          bound,
+        );
+        return;
+      }
+      _matchExtensionTypeParameters(patternArgs[0], source, names, bound);
+      return;
+    }
     final unwrapped = source is NullableRuntimeType ? source.inner : source;
     if (unwrapped is! AppliedRuntimeType) return;
     final sourceArgs = unwrapped.typeArguments;
@@ -17426,7 +17897,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     if (getter is! ExtensionMemberCallable) return (false, null);
     _noteOperatorReceiver(receiver, receiverExpression, access);
     final current = getter.call(this, [receiver], const {});
-    final newValue = computeCompoundValue(current, rhs, operatorType);
+    final newValue = computeCompoundValue(
+      current,
+      rhs,
+      operatorType,
+      preferExtensionOp: _staticReturnTypePrefersExtensionOp(getter),
+    );
     _noteOperatorReceiver(receiver, receiverExpression, access);
     setter.call(this, [receiver, newValue], const {});
     return (true, newValue);
@@ -21101,6 +21577,36 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return null;
     }
 
+    // Create a temporary environment with the extension's own type parameters
+    // so `on FutureOr<T>`, `on List<T>`, `on R Function(P)`, etc. resolve them.
+    final Environment onTypeEnv;
+    if (node.typeParameters != null &&
+        node.typeParameters!.typeParameters.isNotEmpty) {
+      onTypeEnv = Environment(enclosing: environment);
+      for (final tp in node.typeParameters!.typeParameters) {
+        final tpName = tp.name?.name;
+        if (tpName != null) {
+          onTypeEnv.define(tpName, const NamedRuntimeType('dynamic'));
+        }
+      }
+      // Second pass: resolve type parameter bounds if any.
+      for (final tp in node.typeParameters!.typeParameters) {
+        final tpName = tp.name?.name;
+        if (tpName != null && tp.bound != null) {
+          try {
+            final boundType = _resolveTypeAnnotationWithEnvironment(
+              tp.bound,
+              onTypeEnv,
+              preserveTypeArguments: true,
+            );
+            onTypeEnv.define(tpName, boundType);
+          } catch (_) {}
+        }
+      }
+    } else {
+      onTypeEnv = environment;
+    }
+
     // Resolve the type name from the AST node
     String onTypeName;
     bool isOnNullableType = false; // G-DOV-10/11: Track nullable on-type
@@ -21108,14 +21614,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     if (onTypeNode is SNamedType) {
       onTypeName = onTypeNode.name!.name;
       isOnNullableType = onTypeNode.isNullable; // Check for 'T?' syntax
+      if (onTypeNode.typeArguments != null &&
+          onTypeNode.typeArguments!.arguments.isNotEmpty &&
+          onTypeName != 'FutureOr') {
+        try {
+          var resolved = _resolveTypeAnnotationWithEnvironment(
+            onTypeNode,
+            onTypeEnv,
+            preserveTypeArguments: true,
+          );
+          if (resolved is NullableRuntimeType) {
+            resolved = resolved.inner;
+          }
+          preResolvedOnType = resolved;
+        } catch (_) {
+          // Fall through to base-name resolution below.
+        }
+      }
     } else {
       // A function type (`on String Function(int)`), a record type: the
       // general resolver handles them; the name path below cannot.
       onTypeName = '';
       isOnNullableType = onTypeNode.isNullable;
       try {
-        preResolvedOnType = _resolveTypeAnnotation(
+        preResolvedOnType = _resolveTypeAnnotationWithEnvironment(
           onTypeNode,
+          onTypeEnv,
           preserveTypeArguments: true,
         );
       } catch (_) {
@@ -21137,7 +21661,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (matchedTypeParam != null) {
       if (matchedTypeParam.bound != null) {
         try {
-          onRuntimeType = _resolveTypeAnnotation(matchedTypeParam.bound);
+          onRuntimeType = _resolveTypeAnnotationWithEnvironment(
+            matchedTypeParam.bound,
+            onTypeEnv,
+          );
         } catch (_) {
           onRuntimeType = const NamedRuntimeType('dynamic');
         }
@@ -21146,6 +21673,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else if (onTypeName == 'dynamic') {
       onRuntimeType = const NamedRuntimeType('dynamic');
+    } else if (onTypeName == 'void') {
+      onRuntimeType = canonicalVoidType;
+    } else if (onTypeName == 'FutureOr') {
+      onRuntimeType = _resolveTypeAnnotationWithEnvironment(
+        onTypeNode,
+        onTypeEnv,
+        preserveTypeArguments: true,
+      );
     } else {
       try {
         final typeValue = environment.get(onTypeName);
@@ -21863,25 +22398,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   /// For numeric types, returns 1 or -1 directly.
   /// For custom classes, attempts to create an instance with value 1 or -1.
   Object? _createIncrementOperand(Object? targetValue, bool isIncrement) {
-    if (targetValue is! InterpretedInstance) {
-      // For primitive types (num, int, double), return the literal value
-      return isIncrement ? 1 : -1;
-    }
-
-    // For custom class instances, try to create an instance of the same class
-    // with the value 1 or -1. This handles cases like CustomNumber(1).
-    try {
-      final klass = targetValue.klass;
-      final operandValue = isIncrement ? 1 : -1;
-
-      // Try to create an instance with the operand value
-      final newInstance = klass.call(this, [operandValue], {});
-      return newInstance;
-    } catch (e) {
-      // If we can't create an instance, fall back to the literal value
-      // This allows the operator to handle the error appropriately
-      return isIncrement ? 1 : -1;
-    }
+    return isIncrement ? 1 : -1;
   }
 
   /// E6 — Access a field of a native Dart `Record` value by name.
