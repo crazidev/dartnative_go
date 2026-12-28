@@ -140,10 +140,12 @@ class ConformanceAstConverter extends AstConverter {
                   .whereType<analyzer.PrimaryConstructorBody>()
                   .firstOrNull
             : null);
+    final extracted = _extractPrimaryFieldInitializers(existingMembers);
     final synthesized = _desugarPrimaryConstructorMembers(
       primary,
       primaryBody,
       forceConst: false,
+      leadingInitializers: extracted.initializers,
     );
     return SClassDeclaration(
       offset: node.offset,
@@ -162,7 +164,7 @@ class ConformanceAstConverter extends AstConverter {
       body: SBlockClassBody(
         offset: bodyNode.offset,
         length: bodyNode.length,
-        members: [...synthesized, ...existingMembers],
+        members: [...synthesized, ...extracted.members],
       ),
     );
   }
@@ -208,10 +210,12 @@ class ConformanceAstConverter extends AstConverter {
                   .whereType<analyzer.PrimaryConstructorBody>()
                   .firstOrNull
             : null);
+    final extracted = _extractPrimaryFieldInitializers(existingMembers);
     final synthesized = _desugarPrimaryConstructorMembers(
       primary,
       primaryBody,
       forceConst: true,
+      leadingInitializers: extracted.initializers,
     );
     return SEnumDeclaration(
       offset: node.offset,
@@ -224,20 +228,87 @@ class ConformanceAstConverter extends AstConverter {
         offset: bodyNode.offset,
         length: bodyNode.length,
         constants: constants,
-        members: [...synthesized, ...existingMembers],
+        members: [...synthesized, ...extracted.members],
       ),
     );
+  }
+
+  ({List<SClassMember> members, List<SConstructorInitializer> initializers})
+  _extractPrimaryFieldInitializers(List<SClassMember> existingMembers) {
+    final members = <SClassMember>[];
+    final initializers = <SConstructorInitializer>[];
+    for (final m in existingMembers) {
+      if (m is SFieldDeclaration && !m.isStatic) {
+        final list = m.fields;
+        if (list != null && !list.isLate && !list.isConst) {
+          var changed = false;
+          final updatedVars = <SVariableDeclaration>[];
+          for (final v in list.variables) {
+            final init = v.initializer;
+            final name = v.name;
+            if (init != null && name != null) {
+              changed = true;
+              initializers.add(
+                SConstructorFieldInitializer(
+                  offset: v.offset,
+                  length: v.length,
+                  fieldName: SSimpleIdentifier(
+                    offset: name.offset,
+                    length: name.length,
+                    name: name.name,
+                  ),
+                  expression: init,
+                ),
+              );
+              updatedVars.add(
+                SVariableDeclaration(
+                  offset: v.offset,
+                  length: v.length,
+                  name: name,
+                ),
+              );
+            } else {
+              updatedVars.add(v);
+            }
+          }
+          if (changed) {
+            members.add(
+              SFieldDeclaration(
+                offset: m.offset,
+                length: m.length,
+                metadata: m.metadata,
+                isStatic: m.isStatic,
+                fields: SVariableDeclarationList(
+                  offset: list.offset,
+                  length: list.length,
+                  isFinal: list.isFinal,
+                  isConst: list.isConst,
+                  isLate: list.isLate,
+                  type: list.type,
+                  variables: updatedVars,
+                ),
+              ),
+            );
+            continue;
+          }
+        }
+      }
+      members.add(m);
+    }
+    return (members: members, initializers: initializers);
   }
 
   List<SClassMember> _desugarPrimaryConstructorMembers(
     analyzer.PrimaryConstructorDeclaration primary,
     analyzer.PrimaryConstructorBody? primaryBody, {
     required bool forceConst,
+    List<SConstructorInitializer> leadingInitializers = const [],
   }) {
     final fields = <SFieldDeclaration>[];
     final ctorParams = <SFormalParameter>[];
     final paramList = primary.formalParameters;
     final bodyInits = <SConstructorInitializer>[
+      ...leadingInitializers,
       if (primaryBody != null)
         for (final init in primaryBody.initializers)
           if (convert(init) case final SConstructorInitializer ci) ci,
@@ -251,7 +322,7 @@ class ConformanceAstConverter extends AstConverter {
           p is analyzer.RegularFormalParameter &&
           p.constFinalOrVarKeyword != null;
       final pName = p.name;
-      if (isDeclaring && pName != null && pName.lexeme != '_') {
+      if (isDeclaring && pName != null) {
         final isFinal = p.constFinalOrVarKeyword!.lexeme == 'final';
         final fieldType = convert(p.type) as STypeAnnotation?;
         fields.add(
@@ -882,15 +953,49 @@ class ConformanceAstConverter extends AstConverter {
     if (parent is analyzer.ForElement && identical(parent.body, outer)) {
       return _inferContextAtPosition(parent);
     }
+    if (parent is analyzer.RecordLiteral) {
+      final recType = _inferTypeAnnotationAtPosition(parent);
+      if (recType is analyzer.RecordTypeAnnotation) {
+        if (outer is analyzer.NamedArgument) {
+          final argName = outer.name.lexeme;
+          for (final nf
+              in recType.namedFields?.fields ??
+                  const <analyzer.RecordTypeAnnotationNamedField>[]) {
+            if (nf.name.lexeme == argName) {
+              return _extractNamedTypeContext(nf.type);
+            }
+          }
+        } else {
+          var posIdx = 0;
+          for (final f in parent.fields) {
+            if (f is analyzer.NamedArgument) continue;
+            if (identical(f, outer)) {
+              if (posIdx < recType.positionalFields.length) {
+                return _extractNamedTypeContext(
+                  recType.positionalFields[posIdx].type,
+                );
+              }
+              break;
+            }
+            posIdx++;
+          }
+        }
+      }
+      return null;
+    }
     if (parent is analyzer.ListLiteral) {
-      final args = parent.typeArguments?.arguments;
+      final args =
+          parent.typeArguments?.arguments ??
+          _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(parent));
       if (args != null && args.isNotEmpty) {
         return _extractNamedTypeContext(args.first);
       }
       return null;
     }
     if (parent is analyzer.SetOrMapLiteral) {
-      final args = parent.typeArguments?.arguments;
+      final args =
+          parent.typeArguments?.arguments ??
+          _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(parent));
       if (args != null && args.length == 1) {
         return _extractNamedTypeContext(args.first);
       }
@@ -899,7 +1004,9 @@ class ConformanceAstConverter extends AstConverter {
     if (parent is analyzer.MapLiteralEntry) {
       final lit = parent.parent;
       if (lit is analyzer.SetOrMapLiteral) {
-        final args = lit.typeArguments?.arguments;
+        final args =
+            lit.typeArguments?.arguments ??
+            _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(lit));
         if (args != null && args.length == 2) {
           if (identical(parent.key, outer)) {
             return _extractNamedTypeContext(args[0]);
@@ -947,10 +1054,14 @@ class ConformanceAstConverter extends AstConverter {
       return _inferPatternScrutineeType(parent);
     }
 
-    // 9. Assignment (`x = .foo`).
+    // 9. Assignment (`x = .foo`) and constructor field initializer (`: c = .foo`).
     if (parent is analyzer.AssignmentExpression &&
         identical(parent.rightHandSide, outer)) {
       return _inferExpressionType(parent.leftHandSide);
+    }
+    if (parent is analyzer.ConstructorFieldInitializer &&
+        identical(parent.expression, outer)) {
+      return _lookupEnclosingFieldType(parent, parent.fieldName.name);
     }
 
     // 10. Call arguments to same-unit functions/constructors/methods.
@@ -1065,6 +1176,127 @@ class ConformanceAstConverter extends AstConverter {
         return null;
       }
       cur = cur.parent;
+    }
+    return null;
+  }
+
+  analyzer.NodeList<analyzer.TypeAnnotation>? _extractNamedTypeArgs(
+    analyzer.TypeAnnotation? type,
+  ) {
+    if (type is analyzer.NamedType) {
+      return type.typeArguments?.arguments;
+    }
+    return null;
+  }
+
+  analyzer.TypeAnnotation? _inferTypeAnnotationAtPosition(
+    analyzer.AstNode outer,
+  ) {
+    final parent = outer.parent;
+    if (parent == null) return null;
+    if (parent is analyzer.VariableDeclaration &&
+        identical(parent.initializer, outer)) {
+      final list = parent.parent;
+      if (list is analyzer.VariableDeclarationList) return list.type;
+      return null;
+    }
+    if (parent is analyzer.AssignmentExpression &&
+        identical(parent.rightHandSide, outer)) {
+      return _inferExpressionTypeAnnotation(parent.leftHandSide);
+    }
+    if (parent is analyzer.ListLiteral) {
+      final args =
+          parent.typeArguments?.arguments ??
+          _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(parent));
+      if (args != null && args.isNotEmpty) return args.first;
+      return null;
+    }
+    if (parent is analyzer.SetOrMapLiteral) {
+      final args =
+          parent.typeArguments?.arguments ??
+          _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(parent));
+      if (args != null && args.length == 1) return args.first;
+      return null;
+    }
+    if (parent is analyzer.MapLiteralEntry) {
+      final lit = parent.parent;
+      if (lit is analyzer.SetOrMapLiteral) {
+        final args =
+            lit.typeArguments?.arguments ??
+            _extractNamedTypeArgs(_inferTypeAnnotationAtPosition(lit));
+        if (args != null && args.length == 2) {
+          if (identical(parent.key, outer)) return args[0];
+          if (identical(parent.value, outer)) return args[1];
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+
+  analyzer.TypeAnnotation? _inferExpressionTypeAnnotation(
+    analyzer.Expression expr,
+  ) {
+    if (expr is analyzer.ParenthesizedExpression) {
+      return _inferExpressionTypeAnnotation(expr.expression);
+    }
+    if (expr is analyzer.PropertyAccess) {
+      final targetType = _inferExpressionType(expr.realTarget);
+      if (targetType != null) {
+        final unit = _enclosingUnit(expr);
+        if (unit != null) {
+          final propName = expr.propertyName.name;
+          for (final decl in unit.declarations) {
+            if (decl is analyzer.ClassDeclaration &&
+                decl.namePart.typeName.lexeme == targetType.name) {
+              final body = decl.body;
+              if (body is analyzer.BlockClassBody) {
+                for (final member in body.members) {
+                  if (member is analyzer.FieldDeclaration) {
+                    for (final v in member.fields.variables) {
+                      if (v.name.lexeme == propName) {
+                        return member.fields.type;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+    if (expr is analyzer.SimpleIdentifier) {
+      final name = expr.name;
+      analyzer.AstNode? cur = expr.parent;
+      while (cur != null) {
+        if (cur is analyzer.VariableDeclarationStatement) {
+          for (final v in cur.variables.variables) {
+            if (v.name.lexeme == name) return cur.variables.type;
+          }
+        } else if (cur is analyzer.Block) {
+          for (final stmt in cur.statements) {
+            if (stmt is analyzer.VariableDeclarationStatement) {
+              for (final v in stmt.variables.variables) {
+                if (v.name.lexeme == name) return stmt.variables.type;
+              }
+            }
+          }
+        } else if (cur is analyzer.ClassDeclaration) {
+          final body = cur.body;
+          if (body is analyzer.BlockClassBody) {
+            for (final member in body.members) {
+              if (member is analyzer.FieldDeclaration) {
+                for (final v in member.fields.variables) {
+                  if (v.name.lexeme == name) return member.fields.type;
+                }
+              }
+            }
+          }
+        }
+        cur = cur.parent;
+      }
     }
     return null;
   }
@@ -1241,7 +1473,7 @@ class ConformanceAstConverter extends AstConverter {
     analyzer.ClassDeclaration? ownerClass;
 
     if (call is analyzer.MethodInvocation) {
-      final target = call.target;
+      final target = call.isCascaded ? call.realTarget : call.target;
       final methodName = call.methodName.name;
       if (target == null) {
         // Could be a top-level function or an unnamed constructor call `C(...)`.
@@ -1258,16 +1490,34 @@ class ConformanceAstConverter extends AstConverter {
             break;
           }
         }
-      } else if (target is analyzer.SimpleIdentifier) {
-        final targetName = target.name;
-        for (final decl in unit.declarations) {
-          if (decl is analyzer.ClassDeclaration &&
-              decl.namePart.typeName.lexeme == targetName) {
-            ownerClass = decl;
-            paramList =
-                _findClassConstructorParams(decl, methodName) ??
-                _findClassStaticMethodParams(decl, methodName);
-            break;
+      } else {
+        final targetTypeName = target is analyzer.SimpleIdentifier
+            ? target.name
+            : _inferExpressionType(target)?.name;
+        if (targetTypeName != null) {
+          for (final decl in unit.declarations) {
+            if (decl is analyzer.ClassDeclaration &&
+                decl.namePart.typeName.lexeme == targetTypeName) {
+              ownerClass = decl;
+              paramList =
+                  _findClassConstructorParams(decl, methodName) ??
+                  _findClassStaticMethodParams(decl, methodName) ??
+                  _findClassInstanceMethodParams(decl, methodName);
+              break;
+            }
+          }
+        }
+        if (paramList == null && target is analyzer.SimpleIdentifier) {
+          final targetType = _inferExpressionType(target);
+          if (targetType != null) {
+            for (final decl in unit.declarations) {
+              if (decl is analyzer.ClassDeclaration &&
+                  decl.namePart.typeName.lexeme == targetType.name) {
+                ownerClass = decl;
+                paramList = _findClassInstanceMethodParams(decl, methodName);
+                break;
+              }
+            }
           }
         }
       }
@@ -1348,6 +1598,23 @@ class ConformanceAstConverter extends AstConverter {
       for (final member in body.members) {
         if (member is analyzer.MethodDeclaration &&
             member.isStatic &&
+            member.name.lexeme == methodName) {
+          return member.parameters;
+        }
+      }
+    }
+    return null;
+  }
+
+  analyzer.FormalParameterList? _findClassInstanceMethodParams(
+    analyzer.ClassDeclaration cls,
+    String methodName,
+  ) {
+    final body = cls.body;
+    if (body is analyzer.BlockClassBody) {
+      for (final member in body.members) {
+        if (member is analyzer.MethodDeclaration &&
+            !member.isStatic &&
             member.name.lexeme == methodName) {
           return member.parameters;
         }

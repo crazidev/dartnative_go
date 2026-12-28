@@ -4884,6 +4884,9 @@ class InterpretedExtensionType implements Callable, RuntimeType {
   /// The name of the primary constructor (empty string `''` if unnamed).
   String primaryConstructorName = '';
 
+  /// The primary constructor's representation formal parameter, if any.
+  SFormalParameter? primaryParameter;
+
   InterpretedExtensionType(
     this.name,
     this.representationFieldName,
@@ -4971,13 +4974,39 @@ class InterpretedExtensionType implements Callable, RuntimeType {
     Map<String, Object?>? namedArgs,
     List<RuntimeType>? typeArguments,
   ]) {
-    if (positionalArgs.isEmpty) {
-      throw RuntimeD4rtException(
-        "Extension type '$name' requires exactly one positional argument",
+    if (positionalArgs.isNotEmpty) {
+      return InterpretedExtensionTypeInstance(this, positionalArgs[0]);
+    }
+    if (namedArgs != null && namedArgs.containsKey(representationFieldName)) {
+      return InterpretedExtensionTypeInstance(
+        this,
+        namedArgs[representationFieldName],
       );
     }
-    final representationValue = positionalArgs[0];
-    return InterpretedExtensionTypeInstance(this, representationValue);
+    final p = primaryParameter;
+    if (p != null && (p.isOptionalPositional || (p.isNamed && !p.isRequiredNamed))) {
+      final defaultExpr = p.defaultClause?.value;
+      final repValue = defaultExpr != null
+          ? defaultExpr.accept<Object?>(visitor)
+          : null;
+      return InterpretedExtensionTypeInstance(this, repValue);
+    }
+    final ctor = constructors[primaryConstructorName] ?? constructors[''];
+    if (ctor != null) {
+      final params = ctor.currentCode.parameters?.parameters ?? const [];
+      for (final p in params) {
+        if (p.name?.name == representationFieldName) {
+          final defaultExpr = p.defaultClause?.value;
+          final repValue = defaultExpr != null
+              ? defaultExpr.accept<Object?>(visitor)
+              : null;
+          return InterpretedExtensionTypeInstance(this, repValue);
+        }
+      }
+    }
+    throw RuntimeD4rtException(
+      "Extension type '$name' requires exactly one positional argument",
+    );
   }
 
   @override

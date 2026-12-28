@@ -19591,6 +19591,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     extensionType.primaryConstructorName =
         node.primaryConstructor.constructorName?.name ?? '';
+    extensionType.primaryParameter = representationParameter;
 
     // Define it in the environment early so methods can reference the type
     environment.define(typeName, extensionType);
