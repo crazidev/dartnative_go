@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:tom_d4rt_ast/runtime.dart';
+
 import 'bridge/bridged_types.dart' as bridge;
 import 'declaration_registry.dart';
 import 'frozen_name_map.dart';
@@ -444,7 +445,7 @@ class InterpretedClass implements Callable, RuntimeType {
 
           if (Logger.isDebug) {
             Logger.debug(
-              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound.name}",
+              "[InterpretedClass._extractTypeParameterBounds] Successfully resolved bound for '$paramName' to: ${bound?.name}",
             );
           }
         } catch (e) {
@@ -1005,7 +1006,7 @@ class InterpretedClass implements Callable, RuntimeType {
       // there is not checked either.
       return List.generate(
         typeParameterNames.length,
-        (_) => BridgedClass(nativeType: Object, name: 'dynamic'),
+        (_) => const NamedRuntimeType('dynamic'),
       );
     } else if (providedTypeArguments.length != typeParameterNames.length) {
       throw RuntimeD4rtException(
@@ -1839,8 +1840,8 @@ class InterpretedClass implements Callable, RuntimeType {
     if (other is AppliedRuntimeType) {
       final base = other.baseType;
       if (base is InterpretedClass) {
-        final selfArgs = value is InterpretedInstance &&
-                value.klass.isSameClassAs(this)
+        final selfArgs =
+            value is InterpretedInstance && value.klass.isSameClassAs(this)
             ? value.typeArguments
             : null;
         final resolvedArgs = isSameClassAs(base)
@@ -2731,11 +2732,7 @@ class InterpretedInstance implements RuntimeValue {
   /// Validates that an existing field value still satisfies the field's
   /// declared type after a hot reload changed the field's type (e.g.
   /// `existing_field_changes_type_no_initializer`).
-  void _checkReloadedFieldType(
-    InterpretedClass k,
-    String name,
-    Object? value,
-  ) {
+  void _checkReloadedFieldType(InterpretedClass k, String name, Object? value) {
     final found = _findInstanceFieldDeclaration(k, name);
     if (found == null) return;
     final typeAnnotation = found.fieldDecl.fields?.type;
@@ -3756,17 +3753,24 @@ class InterpretedInstance implements RuntimeValue {
   /// `Box<dynamic>`.
   Object get runtimeTypeValue {
     final arguments = typeArguments;
-    if (arguments == null || arguments.isEmpty) return klass;
+    if (arguments == null || arguments.isEmpty) {
+      return normalizeRuntimeType(klass);
+    }
+    final normalizedArgs = [
+      for (final a in arguments)
+        normalizeRuntimeType(resolveTypeParameterPlaceholders(a)),
+    ];
     final names = klass.typeParameterNames;
-    var defaults = arguments.length == names.length;
+    var defaults = normalizedArgs.length == names.length;
     for (var i = 0; defaults && i < names.length; i++) {
       // Omitted arguments arrive as `dynamic`, bounded or not.
-      final name = arguments[i].name;
+      final name = normalizedArgs[i].name;
       defaults =
           name == 'dynamic' ||
           name == klass.typeParameterBounds[names[i]]?.name;
     }
-    return defaults ? klass : InterpretedGenericType(klass, arguments);
+    if (defaults) return normalizeRuntimeType(klass);
+    return normalizeRuntimeType(AppliedRuntimeType(klass, normalizedArgs));
   }
 
   // Implémentation de RuntimeValue.valueType (précédemment runtimeType)
@@ -3779,7 +3783,7 @@ class InterpretedInstance implements RuntimeValue {
   RuntimeType get valueType {
     final args = typeArguments;
     if (args != null && args.isNotEmpty) {
-      return AppliedRuntimeType(klass, args);
+      return normalizeRuntimeType(AppliedRuntimeType(klass, args));
     }
     return klass;
   }
@@ -5251,6 +5255,101 @@ Iterable<Object?>? forInIterableOf(Object? value, InterpreterVisitor visitor) {
   return null;
 }
 
+/// Resolves the structural function type of a legacy function-typed formal
+/// parameter such as `void f(int)` or generic `T f<T>(T)`, whose node carries
+/// its `(...)` suffix separately from the return type in `param.type`.
+///
+/// Returns null when [param] is not function-typed. Nested function-typed
+/// parameters resolve recursively. Unresolvable annotations fall back to
+/// `dynamic`, matching the other dynamic resolvers.
+RuntimeType? functionTypedFormalParameterRuntimeType(
+  SFormalParameter param,
+  Environment env,
+  RuntimeType Function(SAstNode node, Environment env) resolve,
+) {
+  final suffix = param.functionTypedSuffix;
+  if (suffix == null) return null;
+
+  RuntimeType safeResolve(SAstNode? node, Environment e) {
+    if (node == null) return const NamedRuntimeType('dynamic');
+    try {
+      return resolve(node, e);
+    } catch (_) {
+      return const NamedRuntimeType('dynamic');
+    }
+  }
+
+  final tps = suffix.typeParameters?.typeParameters ?? const <STypeParameter>[];
+  final fnEnv = tps.isEmpty ? env : Environment(enclosing: env);
+  final tpNames = <String>[];
+  final tpBounds = <RuntimeType?>[];
+  if (tps.isNotEmpty) {
+    // Placeholders first so mutually recursive / F-bounded bounds resolve.
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      tpNames.add(n);
+      if (n.isNotEmpty) fnEnv.define(n, TypeParameter(n));
+    }
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      if (n.isEmpty) continue;
+      RuntimeType? bound;
+      if (tp.bound != null) {
+        try {
+          bound = resolve(tp.bound!, fnEnv);
+        } catch (_) {
+          bound = null;
+        }
+      }
+      fnEnv.define(n, TypeParameter(n, bound: bound));
+    }
+    for (final tp in tps) {
+      final n = tp.name?.name ?? '';
+      final binding = n.isEmpty ? null : fnEnv.readBinding(n);
+      tpBounds.add(binding is TypeParameter ? binding.bound : null);
+    }
+  }
+
+  final returnType = safeResolve(param.type, fnEnv);
+  final positional = <RuntimeType>[];
+  final optionalPositional = <RuntimeType>[];
+  final named = <String, RuntimeType>{};
+  final requiredNamed = <String>{};
+  for (final p in suffix.formalParameters.parameters) {
+    final nested = functionTypedFormalParameterRuntimeType(p, fnEnv, resolve);
+    final paramType = nested ?? safeResolve(p.type, fnEnv);
+    if (p.isNamed) {
+      final name = p.name?.name ?? '';
+      named[name] = paramType;
+      if (p.isRequired) requiredNamed.add(name);
+    } else if (p.isOptional) {
+      optionalPositional.add(paramType);
+    } else {
+      positional.add(paramType);
+    }
+  }
+
+  final fn = normalizeRuntimeType(
+    FunctionRuntimeType(
+      returnType: returnType,
+      positionalParameterTypes: positional,
+      optionalPositionalParameterTypes: optionalPositional,
+      namedParameterTypes: named,
+      requiredNamedParameters: requiredNamed,
+      typeParameterNames: tpNames,
+      typeParameterBounds: tpBounds,
+      typeParameterCount: tpNames.length,
+    ),
+  );
+  if (!suffix.isNullable) return fn;
+  if (fn is NullableRuntimeType) return fn;
+  final n = fn.name;
+  if (n == 'dynamic' || n == 'void' || n == 'Null' || n.endsWith('?')) {
+    return fn;
+  }
+  return normalizeRuntimeType(NullableRuntimeType(fn));
+}
+
 /// Runtime representation of a function typedef declaration
 /// (`typedef F<T> = R Function(...);` or desugared legacy `typedef R F<T>(...);`).
 ///
@@ -5262,6 +5361,7 @@ class FunctionTypedefType implements RuntimeType {
   @override
   final String name;
   final List<String> typeParameterNames;
+  final List<STypeParameter> typeParameterDeclarations;
   final SGenericFunctionType functionType;
   final Environment declaringEnvironment;
   final int requiredPositional;
@@ -5270,6 +5370,7 @@ class FunctionTypedefType implements RuntimeType {
   FunctionTypedefType({
     required this.name,
     required this.typeParameterNames,
+    this.typeParameterDeclarations = const [],
     required this.functionType,
     required this.declaringEnvironment,
     required this.requiredPositional,
@@ -5283,16 +5384,10 @@ class FunctionTypedefType implements RuntimeType {
     required RuntimeType Function(SAstNode?, Environment) resolver,
   }) {
     final innerTps = functionType.typeParameters?.typeParameters;
-    final env = (typeParameterNames.isEmpty &&
-            (innerTps == null || innerTps.isEmpty))
+    final env =
+        (typeParameterNames.isEmpty && (innerTps == null || innerTps.isEmpty))
         ? declaringEnvironment
         : Environment(enclosing: declaringEnvironment);
-    for (var i = 0; i < typeParameterNames.length; i++) {
-      final arg = i < typeArgs.length
-          ? typeArgs[i]
-          : const NamedRuntimeType('dynamic');
-      env.define(typeParameterNames[i], arg);
-    }
     RuntimeType safeResolve(SAstNode? node) {
       if (node == null) return const NamedRuntimeType('dynamic');
       try {
@@ -5302,13 +5397,52 @@ class FunctionTypedefType implements RuntimeType {
       }
     }
 
+    // Instantiate missing typedef type arguments to their declared bounds
+    // (Dart's instantiate-to-bounds), with sibling placeholders in scope.
+    final outerBounds = <RuntimeType?>[];
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      env.define(typeParameterNames[i], TypeParameter(typeParameterNames[i]));
+    }
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final tp = i < typeParameterDeclarations.length
+          ? typeParameterDeclarations[i]
+          : null;
+      final bound = tp?.bound == null ? null : safeResolve(tp!.bound);
+      outerBounds.add(bound);
+      env.define(
+        typeParameterNames[i],
+        TypeParameter(typeParameterNames[i], bound: bound),
+      );
+    }
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      final arg = i < typeArgs.length
+          ? typeArgs[i]
+          : outerBounds[i] ?? const NamedRuntimeType('dynamic');
+      env.define(typeParameterNames[i], arg);
+    }
+
+    final innerNames = <String>[];
+    final innerBounds = <RuntimeType?>[];
     if (innerTps != null) {
+      // First define all placeholders so bounds can refer to siblings (and to
+      // themselves, for F-bounded parameters).
       for (final tp in innerTps) {
-        final tpName = tp.name?.name;
-        if (tpName != null && tpName.isNotEmpty) {
-          final bound = tp.bound != null ? safeResolve(tp.bound) : null;
-          env.define(tpName, TypeParameter(tpName, bound: bound));
+        final tpName = tp.name?.name ?? '';
+        innerNames.add(tpName);
+        if (tpName.isNotEmpty) {
+          env.define(tpName, TypeParameter(tpName));
         }
+      }
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name ?? '';
+        if (tpName.isEmpty) continue;
+        final bound = tp.bound != null ? safeResolve(tp.bound) : null;
+        env.define(tpName, TypeParameter(tpName, bound: bound));
+      }
+      for (final tp in innerTps) {
+        final tpName = tp.name?.name ?? '';
+        final binding = tpName.isEmpty ? null : env.readBinding(tpName);
+        innerBounds.add(binding is TypeParameter ? binding.bound : null);
       }
     }
 
@@ -5316,28 +5450,73 @@ class FunctionTypedefType implements RuntimeType {
     final positional = <RuntimeType>[];
     final optionalPositional = <RuntimeType>[];
     final named = <String, RuntimeType>{};
+    final requiredNamed = <String>{};
     for (final param
         in functionType.parameters?.parameters ?? const <SFormalParameter>[]) {
       final paramType =
-          param is SRegularFormalParameter && param.functionTypedSuffix != null
-          ? const NamedRuntimeType('dynamic')
-          : safeResolve(param.type);
+          (param is SRegularFormalParameter
+              ? functionTypedFormalParameterRuntimeType(
+                  param,
+                  env,
+                  (node, e) => resolver(node, e),
+                )
+              : null) ??
+          safeResolve(param.type);
       if (param.isNamed) {
-        named[param.name?.name ?? ''] = paramType;
+        final name = param.name?.name ?? '';
+        named[name] = paramType;
+        if (param.isRequired) requiredNamed.add(name);
       } else if (param.isOptionalPositional) {
         optionalPositional.add(paramType);
       } else {
         positional.add(paramType);
       }
     }
-    return FunctionRuntimeType(
-      returnType: returnType,
-      positionalParameterTypes: positional,
-      optionalPositionalParameterTypes: optionalPositional,
-      namedParameterTypes: named,
-      typeParameterCount: innerTps?.length ?? 0,
-    );
+    return normalizeRuntimeType(
+      FunctionRuntimeType(
+        returnType: returnType,
+        positionalParameterTypes: positional,
+        optionalPositionalParameterTypes: optionalPositional,
+        namedParameterTypes: named,
+        requiredNamedParameters: requiredNamed,
+        typeParameterNames: innerNames,
+        typeParameterBounds: innerBounds,
+        typeParameterCount: innerNames.length,
+      ),
+    ) as FunctionRuntimeType;
   }
+
+  /// Resolves this typedef to the structural function type it stands for,
+  /// instantiating any generic parameters with `dynamic`.
+  FunctionRuntimeType _resolvedFunctionType() => resolveWithArgs(
+    const [],
+    resolver: (node, env) => node == null
+        ? const NamedRuntimeType('dynamic')
+        : InterpretedFunction.resolveTypeAnnotationDynamic(
+            node,
+            env,
+            preserveTypeArguments: true,
+          ),
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is FunctionTypedefType) {
+      if (name == other.name) return true;
+      return _resolvedFunctionType() == other._resolvedFunctionType();
+    }
+    if (other is FunctionRuntimeType) {
+      return _resolvedFunctionType() == other;
+    }
+    if (other is NullableRuntimeType) {
+      return other == this;
+    }
+    return false;
+  }
+
+  @override
+  int get hashCode => _resolvedFunctionType().hashCode;
 
   @override
   bool isSubtypeOf(RuntimeType other, {Object? value}) {
@@ -5348,6 +5527,9 @@ class FunctionTypedefType implements RuntimeType {
       return isSubtypeOf(other.inner, value: value);
     }
     if (isTopTypeName(other.name) || other.name == 'Function') return true;
+    if (other is FunctionRuntimeType) {
+      return _resolvedFunctionType().isSubtypeOf(other, value: value);
+    }
     if (other is BridgedClass && other.nativeType == Function) {
       final req = other.typedefRequiredPositional;
       if (req == null) return true;

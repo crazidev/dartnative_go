@@ -145,7 +145,519 @@ class NamedRuntimeType implements RuntimeType {
   }
 
   @override
+  bool operator ==(Object other) =>
+      other is NamedRuntimeType && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+
+  @override
   String toString() => name;
+}
+
+/// Canonical runtime-type sentinels used by type normalization. Constructed
+/// as [BridgedClass]es whose `nativeType` and `name` match the standard
+/// library bridges, so `==` (nativeType + name) agrees with them.
+final RuntimeType canonicalNeverType = BridgedClass(
+  nativeType: Never,
+  name: 'Never',
+);
+final RuntimeType canonicalNullType = BridgedClass(
+  nativeType: Null,
+  name: 'Null',
+);
+final RuntimeType canonicalVoidType = BridgedClass(
+  nativeType: Null,
+  name: 'void',
+);
+final RuntimeType canonicalObjectType = BridgedClass(
+  nativeType: Object,
+  name: 'Object',
+);
+final RuntimeType canonicalFutureType = BridgedClass(
+  nativeType: Future,
+  name: 'Future',
+);
+
+/// True when [t] (already normalized) includes `null` in its value set.
+bool _typeIncludesNull(RuntimeType t) {
+  if (t is NullableRuntimeType) return true;
+  if (t is FutureOrRuntimeType) return _typeIncludesNull(t.inner);
+  final n = t.name;
+  return n == 'dynamic' ||
+      n == 'void' ||
+      n == 'Null' ||
+      n == 'Object?' ||
+      n.endsWith('?');
+}
+
+/// Substitutes [TypeParameter] references named in [subst] throughout a
+/// structural runtime type. Respects shadowing by nested generic function
+/// type parameters.
+RuntimeType _substituteRuntimeTypeParameters(
+  RuntimeType type,
+  Map<String, RuntimeType> subst,
+) {
+  if (subst.isEmpty) return type;
+  if (type is TypeParameter) return subst[type.name] ?? type;
+  if (type is NullableRuntimeType) {
+    final inner = _substituteRuntimeTypeParameters(type.inner, subst);
+    return identical(inner, type.inner) ? type : NullableRuntimeType(inner);
+  }
+  if (type is FutureOrRuntimeType) {
+    final inner = _substituteRuntimeTypeParameters(type.inner, subst);
+    return identical(inner, type.inner) ? type : FutureOrRuntimeType(inner);
+  }
+  if (type is AppliedRuntimeType) {
+    return AppliedRuntimeType(
+      _substituteRuntimeTypeParameters(type.baseType, subst),
+      [
+        for (final a in type.typeArguments)
+          _substituteRuntimeTypeParameters(a, subst),
+      ],
+    );
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes)
+          _substituteRuntimeTypeParameters(f, subst),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: _substituteRuntimeTypeParameters(e.value, subst),
+      },
+    );
+  }
+  if (type is FunctionRuntimeType) {
+    final innerSubst = Map<String, RuntimeType>.of(subst);
+    for (final name in type.typeParameterNames) {
+      innerSubst.remove(name);
+    }
+    return FunctionRuntimeType(
+      returnType: _substituteRuntimeTypeParameters(type.returnType, innerSubst),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes)
+          _substituteRuntimeTypeParameters(p, innerSubst),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes)
+          _substituteRuntimeTypeParameters(p, innerSubst),
+      ],
+      namedParameterTypes: {
+        for (final e in type.namedParameterTypes.entries)
+          e.key: _substituteRuntimeTypeParameters(e.value, innerSubst),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final b in type.typeParameterBounds)
+          b == null ? null : _substituteRuntimeTypeParameters(b, innerSubst),
+      ],
+      typeParameterCount: type._legacyTypeParameterCount,
+      isUntyped: type._isUntyped,
+    );
+  }
+  return type;
+}
+
+/// Dart's runtime type normalization (NORM) applied to the runtime model.
+///
+/// Keeps `Type` objects / runtime types in canonical form so structural
+/// equality (`==`) reflects Dart's type equality: `T?? == T?`,
+/// `Never? == Null`, `Top? == Top`, `FutureOr<Top> == Top`,
+/// `FutureOr<Object> == Object`, `FutureOr<Never> == Future<Never>`,
+/// `FutureOr<Null> == Future<Null>?`, and generic function type bounds are
+/// normalized (including occurrences of Never-bounded type parameters).
+RuntimeType normalizeRuntimeType(RuntimeType type) {
+  if (type is NamedRuntimeType) {
+    switch (type.name) {
+      case 'dynamic':
+        return type;
+      case 'void':
+        return canonicalVoidType;
+      case 'Null':
+        return canonicalNullType;
+      case 'Never':
+        return canonicalNeverType;
+      case 'Object':
+        return canonicalObjectType;
+      case 'Object?':
+        return NullableRuntimeType(canonicalObjectType);
+    }
+    return type;
+  }
+  if (type is BridgedClass) {
+    switch (type.name) {
+      case 'dynamic':
+        return const NamedRuntimeType('dynamic');
+      case 'void':
+        return canonicalVoidType;
+      case 'Null':
+        return canonicalNullType;
+      case 'Never':
+        return canonicalNeverType;
+      case 'Object':
+        return canonicalObjectType;
+    }
+    return type;
+  }
+  if (type is NullableRuntimeType) {
+    final inner = normalizeRuntimeType(type.inner);
+    if (inner is NullableRuntimeType) return inner;
+    if (inner is FutureOrRuntimeType) {
+      // FutureOr<T>? collapses when T's normalized type already includes null.
+      if (_typeIncludesNull(inner.inner)) return inner;
+      return NullableRuntimeType(inner);
+    }
+    final n = inner.name;
+    if (n == 'Never') return canonicalNullType;
+    if (n == 'Null') return inner;
+    if (n == 'dynamic' || n == 'void' || n == 'Object?') return inner;
+    return NullableRuntimeType(inner);
+  }
+  if (type is FutureOrRuntimeType) {
+    RuntimeType inner = normalizeRuntimeType(type.inner);
+    // Flatten nested FutureOr.
+    while (inner is FutureOrRuntimeType) {
+      inner = normalizeRuntimeType(inner.inner);
+    }
+    final n = inner.name;
+    if (n == 'dynamic' || n == 'void' || n == 'Object?' || n == 'Object') {
+      return inner;
+    }
+    if (n == 'Never') {
+      return AppliedRuntimeType(canonicalFutureType, [inner]);
+    }
+    if (n == 'Null') {
+      return NullableRuntimeType(
+        AppliedRuntimeType(canonicalFutureType, [inner]),
+      );
+    }
+    return FutureOrRuntimeType(inner);
+  }
+  if (type is AppliedRuntimeType) {
+    final base = normalizeRuntimeType(type.baseType);
+    final args = [for (final a in type.typeArguments) normalizeRuntimeType(a)];
+    // For interpreted classes, `C<dynamic>` denotes the raw class type just
+    // like `C` does (and `C().runtimeType` reports the bare class).
+    if (base is! BridgedClass &&
+        args.isNotEmpty &&
+        args.every((a) => a.name == 'dynamic')) {
+      return base;
+    }
+    return AppliedRuntimeType(base, args);
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes) normalizeRuntimeType(f),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: normalizeRuntimeType(e.value),
+      },
+    );
+  }
+  if (type is FunctionRuntimeType) {
+    if (type._isUntyped) return type;
+    final count = type.typeParameterCount;
+    final names = <String>[
+      for (var i = 0; i < count; i++) type._typeParameterNameAt(i),
+    ];
+    final rawBounds = <RuntimeType?>[
+      for (var i = 0; i < count; i++) type._typeParameterBoundAt(i),
+    ];
+    final neverNames = <String>{};
+    final normBounds = List<RuntimeType?>.filled(count, null);
+    var changed = true;
+    while (changed) {
+      changed = false;
+      final subst = <String, RuntimeType>{
+        for (final n in neverNames) n: canonicalNeverType,
+      };
+      for (var i = 0; i < count; i++) {
+        final raw = rawBounds[i];
+        if (raw == null) {
+          normBounds[i] = null;
+          continue;
+        }
+        final substituted = _substituteRuntimeTypeParameters(raw, subst);
+        final nb = normalizeRuntimeType(substituted);
+        if (nb.name == 'Never' ||
+            (nb is TypeParameter && neverNames.contains(nb.name))) {
+          if (neverNames.add(names[i])) changed = true;
+          normBounds[i] = canonicalNeverType;
+        } else {
+          normBounds[i] = nb;
+        }
+      }
+    }
+    final occurrenceSubst = <String, RuntimeType>{
+      for (final n in neverNames) n: canonicalNeverType,
+    };
+    RuntimeType normOcc(RuntimeType t) => normalizeRuntimeType(
+      _substituteRuntimeTypeParameters(t, occurrenceSubst),
+    );
+    return FunctionRuntimeType(
+      returnType: normOcc(type.returnType),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes) normOcc(p),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes) normOcc(p),
+      ],
+      namedParameterTypes: {
+        for (final e in type.namedParameterTypes.entries)
+          e.key: normOcc(e.value),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final b in normBounds) b == null ? null : normOcc(b),
+      ],
+      typeParameterCount: type._legacyTypeParameterCount,
+      isUntyped: false,
+    );
+  }
+  return type;
+}
+
+/// Replaces unresolved [TypeParameter] placeholders with their declared bound,
+/// or `dynamic` when unbounded. Used when reifying the runtime type of an
+/// instance created from a generic body whose parameter was not explicitly
+/// instantiated.
+RuntimeType resolveTypeParameterPlaceholders(RuntimeType type) {
+  if (type is TypeParameter) {
+    final bound = type.bound;
+    return bound == null
+        ? const NamedRuntimeType('dynamic')
+        : resolveTypeParameterPlaceholders(bound);
+  }
+  if (type is NullableRuntimeType) {
+    final inner = resolveTypeParameterPlaceholders(type.inner);
+    return identical(inner, type.inner) ? type : NullableRuntimeType(inner);
+  }
+  if (type is FutureOrRuntimeType) {
+    final inner = resolveTypeParameterPlaceholders(type.inner);
+    return identical(inner, type.inner) ? type : FutureOrRuntimeType(inner);
+  }
+  if (type is AppliedRuntimeType) {
+    final base = resolveTypeParameterPlaceholders(type.baseType);
+    final args = [
+      for (final a in type.typeArguments) resolveTypeParameterPlaceholders(a),
+    ];
+    return AppliedRuntimeType(base, args);
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final f in type.positionalFieldTypes)
+          resolveTypeParameterPlaceholders(f),
+      ],
+      namedFieldTypes: {
+        for (final e in type.namedFieldTypes.entries)
+          e.key: resolveTypeParameterPlaceholders(e.value),
+      },
+    );
+  }
+  return type;
+}
+
+/// Structural equality of runtime types, treating [TypeParameter]s as
+/// alpha-renamable by the index maps [leftVars] and [rightVars]. [nextId]
+/// supplies fresh canonical ids for type parameters introduced by nested
+/// generic function types.
+bool _runtimeTypeStructurallyEqual(
+  RuntimeType a,
+  RuntimeType b,
+  Map<String, int> leftVars,
+  Map<String, int> rightVars,
+  List<int> nextId,
+) {
+  if (identical(a, b)) return true;
+  if (a is TypeParameter || b is TypeParameter) {
+    if (a is! TypeParameter || b is! TypeParameter) return false;
+    final ai = leftVars[a.name];
+    final bi = rightVars[b.name];
+    if (ai != null || bi != null) return ai != null && ai == bi;
+    return a.name == b.name;
+  }
+  // Compare structural types in normalized form: type equality in Dart is
+  // defined on NORM types (`Never?` is `Null`, `FutureOr<Object>` is `Object`,
+  // generic bounds are normalized, ...).
+  a = normalizeRuntimeType(a);
+  b = normalizeRuntimeType(b);
+  if (identical(a, b)) return true;
+  if (a is TypeParameter || b is TypeParameter) {
+    if (a is! TypeParameter || b is! TypeParameter) return false;
+    final ai = leftVars[a.name];
+    final bi = rightVars[b.name];
+    if (ai != null || bi != null) return ai != null && ai == bi;
+    return a.name == b.name;
+  }
+  if (a is NullableRuntimeType || b is NullableRuntimeType) {
+    if (a is! NullableRuntimeType || b is! NullableRuntimeType) return false;
+    return _runtimeTypeStructurallyEqual(
+      a.inner,
+      b.inner,
+      leftVars,
+      rightVars,
+      nextId,
+    );
+  }
+  if (a is AppliedRuntimeType || b is AppliedRuntimeType) {
+    if (a is! AppliedRuntimeType || b is! AppliedRuntimeType) return false;
+    if (a.typeArguments.length != b.typeArguments.length) return false;
+    if (!_runtimeTypeStructurallyEqual(
+      a.baseType,
+      b.baseType,
+      leftVars,
+      rightVars,
+      nextId,
+    )) {
+      return false;
+    }
+    for (var i = 0; i < a.typeArguments.length; i++) {
+      if (!_runtimeTypeStructurallyEqual(
+        a.typeArguments[i],
+        b.typeArguments[i],
+        leftVars,
+        rightVars,
+        nextId,
+      )) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is FunctionRuntimeType || b is FunctionRuntimeType) {
+    if (a is! FunctionRuntimeType || b is! FunctionRuntimeType) return false;
+    return a._equalsWith(b, leftVars, rightVars, nextId);
+  }
+  if (a is RecordRuntimeType || b is RecordRuntimeType) {
+    if (a is! RecordRuntimeType || b is! RecordRuntimeType) return false;
+    if (a.positionalFieldTypes.length != b.positionalFieldTypes.length ||
+        a.namedFieldTypes.length != b.namedFieldTypes.length) {
+      return false;
+    }
+    for (var i = 0; i < a.positionalFieldTypes.length; i++) {
+      if (!_runtimeTypeStructurallyEqual(
+        a.positionalFieldTypes[i],
+        b.positionalFieldTypes[i],
+        leftVars,
+        rightVars,
+        nextId,
+      )) {
+        return false;
+      }
+    }
+    for (final entry in a.namedFieldTypes.entries) {
+      final other = b.namedFieldTypes[entry.key];
+      if (other == null ||
+          !_runtimeTypeStructurallyEqual(
+            entry.value,
+            other,
+            leftVars,
+            rightVars,
+            nextId,
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is FutureOrRuntimeType || b is FutureOrRuntimeType) {
+    if (a is! FutureOrRuntimeType || b is! FutureOrRuntimeType) return false;
+    return _runtimeTypeStructurallyEqual(
+      a.inner,
+      b.inner,
+      leftVars,
+      rightVars,
+      nextId,
+    );
+  }
+  if (a is NamedRuntimeType || b is NamedRuntimeType) {
+    if (a is NamedRuntimeType && b is NamedRuntimeType) {
+      return a.name == b.name;
+    }
+    final named = a is NamedRuntimeType ? a : b as NamedRuntimeType;
+    final other = a is NamedRuntimeType ? b : a;
+    if (other is BridgedClass) return named.name == other.name;
+    return false;
+  }
+  return a == b;
+}
+
+/// Renames [TypeParameter] references named in [map] to [NamedRuntimeType]s
+/// with the mapped names, recursively through structural runtime types.
+RuntimeType _renameRuntimeTypeParameters(
+  RuntimeType type,
+  Map<String, String> map,
+) {
+  if (map.isEmpty) return type;
+  if (type is TypeParameter) {
+    final mapped = map[type.name];
+    return mapped == null ? type : NamedRuntimeType(mapped);
+  }
+  if (type is NullableRuntimeType) {
+    final inner = _renameRuntimeTypeParameters(type.inner, map);
+    return identical(inner, type.inner) ? type : NullableRuntimeType(inner);
+  }
+  if (type is AppliedRuntimeType) {
+    return AppliedRuntimeType(
+      _renameRuntimeTypeParameters(type.baseType, map),
+      [
+        for (final arg in type.typeArguments)
+          _renameRuntimeTypeParameters(arg, map),
+      ],
+    );
+  }
+  if (type is FutureOrRuntimeType) {
+    return FutureOrRuntimeType(_renameRuntimeTypeParameters(type.inner, map));
+  }
+  if (type is RecordRuntimeType) {
+    return RecordRuntimeType(
+      positionalFieldTypes: [
+        for (final field in type.positionalFieldTypes)
+          _renameRuntimeTypeParameters(field, map),
+      ],
+      namedFieldTypes: {
+        for (final entry in type.namedFieldTypes.entries)
+          entry.key: _renameRuntimeTypeParameters(entry.value, map),
+      },
+    );
+  }
+  if (type is FunctionRuntimeType) {
+    final innerMap = Map<String, String>.of(map);
+    for (final name in type.typeParameterNames) {
+      innerMap.remove(name);
+    }
+    return FunctionRuntimeType(
+      returnType: _renameRuntimeTypeParameters(type.returnType, innerMap),
+      positionalParameterTypes: [
+        for (final p in type.positionalParameterTypes)
+          _renameRuntimeTypeParameters(p, innerMap),
+      ],
+      optionalPositionalParameterTypes: [
+        for (final p in type.optionalPositionalParameterTypes)
+          _renameRuntimeTypeParameters(p, innerMap),
+      ],
+      namedParameterTypes: {
+        for (final entry in type.namedParameterTypes.entries)
+          entry.key: _renameRuntimeTypeParameters(entry.value, innerMap),
+      },
+      requiredNamedParameters: type.requiredNamedParameters,
+      typeParameterNames: type.typeParameterNames,
+      typeParameterBounds: [
+        for (final bound in type.typeParameterBounds)
+          bound == null ? null : _renameRuntimeTypeParameters(bound, innerMap),
+      ],
+      typeParameterCount: type._legacyTypeParameterCount,
+      isUntyped: type._isUntyped,
+    );
+  }
+  return type;
 }
 
 /// Runtime model of a function type such as `int Function(String, [double])` or
@@ -157,7 +669,20 @@ class FunctionRuntimeType implements RuntimeType {
   final List<RuntimeType> positionalParameterTypes;
   final List<RuntimeType> optionalPositionalParameterTypes;
   final Map<String, RuntimeType> namedParameterTypes;
-  final int typeParameterCount;
+
+  /// The names of named parameters declared `required`.
+  final Set<String> requiredNamedParameters;
+
+  /// The names of this function type's own generic type parameters, in order.
+  final List<String> typeParameterNames;
+
+  /// The declared bounds of [typeParameterNames], parallel to it; null entries
+  /// stand for unbounded parameters.
+  final List<RuntimeType?> typeParameterBounds;
+
+  /// Legacy arity field used by callers that only know the count (and by
+  /// [FunctionRuntimeType.untyped] with synthetic `T0..` names).
+  final int _legacyTypeParameterCount;
   final bool _isUntyped;
 
   const FunctionRuntimeType({
@@ -165,9 +690,24 @@ class FunctionRuntimeType implements RuntimeType {
     this.positionalParameterTypes = const [],
     this.optionalPositionalParameterTypes = const [],
     this.namedParameterTypes = const {},
-    this.typeParameterCount = 0,
+    this.requiredNamedParameters = const {},
+    this.typeParameterNames = const [],
+    this.typeParameterBounds = const [],
+    int typeParameterCount = 0,
     bool isUntyped = false,
-  }) : _isUntyped = isUntyped;
+  }) : _legacyTypeParameterCount = typeParameterCount,
+       _isUntyped = isUntyped;
+
+  /// The number of generic type parameters this function type declares.
+  int get typeParameterCount => typeParameterNames.isNotEmpty
+      ? typeParameterNames.length
+      : _legacyTypeParameterCount;
+
+  String _typeParameterNameAt(int index) =>
+      index < typeParameterNames.length ? typeParameterNames[index] : 'T$index';
+
+  RuntimeType? _typeParameterBoundAt(int index) =>
+      index < typeParameterBounds.length ? typeParameterBounds[index] : null;
 
   /// A function type with no declared shape — used as the default for callables
   /// whose parameter/return annotations could not be resolved. It matches any
@@ -184,12 +724,133 @@ class FunctionRuntimeType implements RuntimeType {
       if (optionalPositionalParameterTypes.isNotEmpty)
         '[${optionalPositionalParameterTypes.map((t) => t.name).join(', ')}]',
       if (namedParameterTypes.isNotEmpty)
-        '{${namedParameterTypes.entries.map((e) => '${e.value.name} ${e.key}').join(', ')}}',
+        '{${namedParameterTypes.entries.map((e) => '${requiredNamedParameters.contains(e.key) ? 'required ' : ''}${e.value.name} ${e.key}').join(', ')}}',
     ];
     final tps = typeParameterCount > 0
-        ? '<${List.generate(typeParameterCount, (i) => 'T$i').join(', ')}>'
+        ? '<${List.generate(typeParameterCount, (i) {
+            final bound = _typeParameterBoundAt(i);
+            final base = _typeParameterNameAt(i);
+            return bound == null ? base : '$base extends ${bound.name}';
+          }).join(', ')}>'
         : '';
     return '${returnType.name} Function$tps(${params.join(', ')})';
+  }
+
+  bool _equalsWith(
+    FunctionRuntimeType other,
+    Map<String, int> leftVars,
+    Map<String, int> rightVars,
+    List<int> nextId,
+  ) {
+    if (_isUntyped || other._isUntyped) {
+      return _isUntyped && other._isUntyped;
+    }
+    if (typeParameterCount != other.typeParameterCount) return false;
+    final leftScope = Map<String, int>.of(leftVars);
+    final rightScope = Map<String, int>.of(rightVars);
+    for (var i = 0; i < typeParameterCount; i++) {
+      final id = nextId[0]++;
+      final leftName = typeParameterNames.isNotEmpty
+          ? typeParameterNames[i]
+          : 'T$i';
+      final rightName = other.typeParameterNames.isNotEmpty
+          ? other.typeParameterNames[i]
+          : 'T$i';
+      leftScope[leftName] = id;
+      rightScope[rightName] = id;
+    }
+    for (var i = 0; i < typeParameterCount; i++) {
+      final leftBound = _typeParameterBoundAt(i);
+      final rightBound = other._typeParameterBoundAt(i);
+      if (leftBound == null || rightBound == null) {
+        if (leftBound != null || rightBound != null) return false;
+      } else if (!_runtimeTypeStructurallyEqual(
+        leftBound,
+        rightBound,
+        leftScope,
+        rightScope,
+        nextId,
+      )) {
+        return false;
+      }
+    }
+    if (!_runtimeTypeStructurallyEqual(
+          returnType,
+          other.returnType,
+          leftScope,
+          rightScope,
+          nextId,
+        ) ||
+        positionalParameterTypes.length !=
+            other.positionalParameterTypes.length ||
+        optionalPositionalParameterTypes.length !=
+            other.optionalPositionalParameterTypes.length ||
+        namedParameterTypes.length != other.namedParameterTypes.length ||
+        requiredNamedParameters.length !=
+            other.requiredNamedParameters.length) {
+      return false;
+    }
+    for (var i = 0; i < positionalParameterTypes.length; i++) {
+      if (!_runtimeTypeStructurallyEqual(
+        positionalParameterTypes[i],
+        other.positionalParameterTypes[i],
+        leftScope,
+        rightScope,
+        nextId,
+      )) {
+        return false;
+      }
+    }
+    for (var i = 0; i < optionalPositionalParameterTypes.length; i++) {
+      if (!_runtimeTypeStructurallyEqual(
+        optionalPositionalParameterTypes[i],
+        other.optionalPositionalParameterTypes[i],
+        leftScope,
+        rightScope,
+        nextId,
+      )) {
+        return false;
+      }
+    }
+    for (final entry in namedParameterTypes.entries) {
+      final theirs = other.namedParameterTypes[entry.key];
+      if (theirs == null ||
+          !_runtimeTypeStructurallyEqual(
+            entry.value,
+            theirs,
+            leftScope,
+            rightScope,
+            nextId,
+          )) {
+        return false;
+      }
+      if (requiredNamedParameters.contains(entry.key) !=
+          other.requiredNamedParameters.contains(entry.key)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FunctionRuntimeType &&
+          _equalsWith(other, const <String, int>{}, const <String, int>{}, [
+            0,
+          ]));
+
+  @override
+  int get hashCode {
+    final namedKeys = namedParameterTypes.keys.toList()..sort();
+    return Object.hash(
+      _isUntyped,
+      typeParameterCount,
+      positionalParameterTypes.length,
+      optionalPositionalParameterTypes.length,
+      Object.hashAll(namedKeys),
+      Object.hashAll(requiredNamedParameters.toList()..sort()),
+    );
   }
 
   @override
@@ -206,8 +867,46 @@ class FunctionRuntimeType implements RuntimeType {
       // Generic vs non-generic (and differing type-parameter arities) are
       // never subtypes of each other in Dart.
       if (typeParameterCount != other.typeParameterCount) return false;
+      // Generic function type parameters must have equivalent bounds (after
+      // alpha-renaming the parameters).
+      final leftScope = <String, int>{};
+      final rightScope = <String, int>{};
+      final nextId = [0];
+      final renameLeft = <String, String>{};
+      for (var i = 0; i < typeParameterCount; i++) {
+        final id = nextId[0]++;
+        final leftName = typeParameterNames.isNotEmpty
+            ? typeParameterNames[i]
+            : 'T$i';
+        final rightName = other.typeParameterNames.isNotEmpty
+            ? other.typeParameterNames[i]
+            : 'T$i';
+        leftScope[leftName] = id;
+        rightScope[rightName] = id;
+        renameLeft[leftName] = rightName;
+      }
+      for (var i = 0; i < typeParameterCount; i++) {
+        final leftBound = _typeParameterBoundAt(i);
+        final rightBound = other._typeParameterBoundAt(i);
+        if (leftBound == null || rightBound == null) {
+          if (leftBound != null || rightBound != null) return false;
+        } else if (!_runtimeTypeStructurallyEqual(
+          leftBound,
+          rightBound,
+          leftScope,
+          rightScope,
+          nextId,
+        )) {
+          return false;
+        }
+      }
       // Return type is covariant.
-      if (!_runtimeTypeCompatible(returnType, other.returnType)) return false;
+      if (!_runtimeTypeCompatible(
+        _renameRuntimeTypeParameters(returnType, renameLeft),
+        other.returnType,
+      )) {
+        return false;
+      }
       // Positional parameters (contravariant):
       // sub can require at most as many positional args as sup requires, and
       // must accept at least as many total positional args as sup allows.
@@ -225,7 +924,10 @@ class FunctionRuntimeType implements RuntimeType {
           ? other.positionalParameterTypes[i]
           : other.optionalPositionalParameterTypes[i - supReq];
       for (var i = 0; i < supTotal; i++) {
-        if (!_functionParamCompatible(supPosAt(i), subPosAt(i))) {
+        if (!_functionParamCompatible(
+          supPosAt(i),
+          _renameRuntimeTypeParameters(subPosAt(i), renameLeft),
+        )) {
           return false;
         }
       }
@@ -234,7 +936,20 @@ class FunctionRuntimeType implements RuntimeType {
       for (final entry in other.namedParameterTypes.entries) {
         final mine = namedParameterTypes[entry.key];
         if (mine == null) return false;
-        if (!_functionParamCompatible(entry.value, mine)) return false;
+        if (!_functionParamCompatible(
+          entry.value,
+          _renameRuntimeTypeParameters(mine, renameLeft),
+        )) {
+          return false;
+        }
+      }
+      // A named parameter required by this subtype must also be required by
+      // the supertype: a caller through the supertype may omit an optional
+      // named parameter, which the subtype could not accept.
+      for (final requiredName in requiredNamedParameters) {
+        if (!other.requiredNamedParameters.contains(requiredName)) {
+          return false;
+        }
       }
       return true;
     }
@@ -345,6 +1060,34 @@ class RecordRuntimeType implements RuntimeType {
     }
     // Every record is a `Record` and an `Object`.
     return _isWildcardTypeName(other.name) || other.name == 'Record';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! RecordRuntimeType) return false;
+    if (positionalFieldTypes.length != other.positionalFieldTypes.length ||
+        namedFieldTypes.length != other.namedFieldTypes.length) {
+      return false;
+    }
+    for (var i = 0; i < positionalFieldTypes.length; i++) {
+      if (positionalFieldTypes[i] != other.positionalFieldTypes[i]) {
+        return false;
+      }
+    }
+    for (final e in namedFieldTypes.entries) {
+      if (other.namedFieldTypes[e.key] != e.value) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode {
+    final keys = namedFieldTypes.keys.toList()..sort();
+    return Object.hash(
+      Object.hashAll(positionalFieldTypes),
+      Object.hashAll(keys.map((k) => Object.hash(k, namedFieldTypes[k]))),
+    );
   }
 
   @override
@@ -629,6 +1372,22 @@ class FutureOrRuntimeType implements RuntimeType {
     }
     return inner.isSubtypeOf(other, value: value);
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    final a = normalizeRuntimeType(this);
+    final b = other is RuntimeType ? normalizeRuntimeType(other) : other;
+    if (a is FutureOrRuntimeType) {
+      if (b is FutureOrRuntimeType) return a.inner == b.inner;
+      return a.inner == b;
+    }
+    if (b is FutureOrRuntimeType) return a == b.inner;
+    return a == b;
+  }
+
+  @override
+  int get hashCode => normalizeRuntimeType(this).hashCode;
 
   @override
   String toString() => name;

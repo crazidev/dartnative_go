@@ -133,16 +133,7 @@ class CoreStdlib {
     ErrorHierarchyCore.register();
     ExceptionHierarchyCore.register();
     environment.defineBridge(InvocationCore.definition); // Bug-78 FIX
-    environment.define(
-      'dynamic',
-      NativeFunction(
-        (visitor, arguments, namedArguments, typeArguments) {
-          return dynamic;
-        },
-        arity: 0,
-        name: 'dynamic',
-      ),
-    );
+    environment.define('dynamic', const NamedRuntimeType('dynamic'));
     environment.define(
       'print',
       NativeFunction(

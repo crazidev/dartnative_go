@@ -72,9 +72,10 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
           }
         }
       }
+      final typeParams =
+          node.typeParameters?.typeParameters ?? const <STypeParameter>[];
       final typeParamNames = <String>[
-        for (final tp
-            in node.typeParameters?.typeParameters ?? const <STypeParameter>[])
+        for (final tp in typeParams)
           if (tp.name?.name case final tpName?) tpName,
       ];
       environment.define(
@@ -82,6 +83,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
         FunctionTypedefType(
           name: aliasName,
           typeParameterNames: typeParamNames,
+          typeParameterDeclarations: typeParams,
           functionType: type,
           declaringEnvironment: environment,
           requiredPositional: req,
@@ -132,10 +134,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
                   : bound.name!.name!;
               _defineNamedTypedefAlias(aliasName, boundTarget);
             } else {
-              environment.define(
-                aliasName,
-                BridgedClass(nativeType: Object, name: 'dynamic'),
-              );
+              environment.define(aliasName, const NamedRuntimeType('dynamic'));
             }
             return;
           }
@@ -156,7 +155,9 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       aliasName,
       GlobalGetter(() {
         if (resolving) {
-          throw RuntimeD4rtException("Cyclic typedef declaration '$aliasName'.");
+          throw RuntimeD4rtException(
+            "Cyclic typedef declaration '$aliasName'.",
+          );
         }
         resolving = true;
         try {
@@ -177,7 +178,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       case 'void':
         return BridgedClass(nativeType: Null, name: 'void');
       case 'dynamic':
-        return BridgedClass(nativeType: Object, name: 'dynamic');
+        return const NamedRuntimeType('dynamic');
       case 'FutureOr':
         return BridgedClass(nativeType: Object, name: 'FutureOr');
       case 'Record':
@@ -485,7 +486,7 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
         declaredReturnType = BridgedClass(nativeType: Object, name: typeName);
       }
     } else if (returnTypeNode == null) {
-      declaredReturnType = BridgedClass(nativeType: Object, name: 'dynamic');
+      declaredReturnType = const NamedRuntimeType('dynamic');
     } else {
       // For other TypeAnnotation types, use a generic placeholder
       declaredReturnType = BridgedClass(

@@ -3,48 +3,50 @@ import 'package:tom_d4rt_ast/runtime.dart';
 part 'fast_function_compiler.dart';
 
 /// Compiled expression evaluator operating on a flat slot array [frame].
-typedef FastExprFn =
-    Object? Function(
-      InterpreterVisitor v,
-      List<Object?> frame,
-      Object? thisVal,
-    );
+typedef FastExprFn = Object? Function(
+  InterpreterVisitor v,
+  List<Object?> frame,
+  Object? thisVal,
+);
 
 /// Builder for a zero-map direct native constructor fast path.
 ///
 /// Called once per call site when a bridged constructor is first resolved.
 /// Returns a direct [FastExprFn] producing the unwrapped native object, or
 /// `null` to fall back to the generic bridged constructor path.
-typedef FastCtorBuilder =
-    FastExprFn? Function(
-      List<FastExprFn> posFns,
-      List<String> namedNames,
-      List<FastExprFn> namedFns,
-    );
+typedef FastCtorBuilder = FastExprFn? Function(
+  List<FastExprFn> posFns,
+  List<String> namedNames,
+  List<FastExprFn> namedFns,
+);
 
 /// Compiled statement runner operating on a flat slot array [frame].
-typedef _StmtFn =
-    void Function(InterpreterVisitor v, List<Object?> frame, Object? thisVal);
+typedef _StmtFn = void Function(
+  InterpreterVisitor v,
+  List<Object?> frame,
+  Object? thisVal,
+);
 
 /// Compiled expression evaluator operating on a flat slot array [frame].
 typedef _ExprFn = FastExprFn;
 
 /// Compiled collection-element emitter appending into [out].
-typedef _ElemFn =
-    void Function(
-      InterpreterVisitor v,
-      List<Object?> frame,
-      Object? thisVal,
-      List<Object?> out,
-    );
+typedef _ElemFn = void Function(
+  InterpreterVisitor v,
+  List<Object?> frame,
+  Object? thisVal,
+  List<Object?> out,
+);
 
 /// Compiled loop entry point for `SForStatement` / `SWhileStatement` /
 /// `SDoStatement`.
 typedef CompiledForLoop = bool Function(InterpreterVisitor v);
 
 /// Compiled collection-for entry point for `SForElement`.
-typedef CompiledForElement =
-    bool Function(InterpreterVisitor v, List<Object?> out);
+typedef CompiledForElement = bool Function(
+  InterpreterVisitor v,
+  List<Object?> out,
+);
 
 /// Compiled single-for list literal entry point (`[for (final x in iter) expr]`).
 typedef CompiledSingleForList = List<Object?>? Function(InterpreterVisitor v);
@@ -268,7 +270,9 @@ class AstFastCompiler {
       bool nullable = true;
       bool isDouble = false;
       if (p is SRegularFormalParameter && p.functionTypedSuffix != null) {
-        typeName = null;
+        // Function-typed parameters need the interpreter's structural
+        // argument check; the compiled fast path only checks named types.
+        return null;
       } else {
         final t = p.type;
         if (t == null) {
@@ -306,7 +310,9 @@ class AstFastCompiler {
     );
     final paramSlots = <int>[];
     for (var i = 0; i < paramNames.length; i++) {
-      paramSlots.add(ctx.declareLocal(paramNames[i], isDouble: paramIsDouble[i]));
+      paramSlots.add(
+        ctx.declareLocal(paramNames[i], isDouble: paramIsDouble[i]),
+      );
     }
 
     _ExprFn? exprFn;
@@ -1757,13 +1763,9 @@ class AstFastCompiler {
     return null;
   }
 
-  static _ExprFn? _compileMapLiteral(
-    SSetOrMapLiteral node,
-    _CompileCtx ctx,
-  ) {
+  static _ExprFn? _compileMapLiteral(SSetOrMapLiteral node, _CompileCtx ctx) {
     final typeArgs = node.typeArguments?.arguments;
-    final bool isMap =
-        node.isMap || (typeArgs != null && typeArgs.length == 2);
+    final bool isMap = node.isMap || (typeArgs != null && typeArgs.length == 2);
     if (!isMap || node.isSet) return null;
 
     String? valTypeName;
@@ -1774,7 +1776,9 @@ class AstFastCompiler {
       if (k is! SNamedType || k.name?.name != 'String' || k.isNullable) {
         return null;
       }
-      if (v is! SNamedType || v.importPrefix != null || v.typeArguments != null) {
+      if (v is! SNamedType ||
+          v.importPrefix != null ||
+          v.typeArguments != null) {
         return null;
       }
       valTypeName = v.name?.name;
@@ -1836,8 +1840,11 @@ class AstFastCompiler {
     return (v, frame, thisVal) {
       final m = <String, Object?>{};
       for (var i = 0; i < keyFns.length; i++) {
-        m[keyFns[i](v, frame, thisVal) as String] =
-            valFns[i](v, frame, thisVal);
+        m[keyFns[i](v, frame, thisVal) as String] = valFns[i](
+          v,
+          frame,
+          thisVal,
+        );
       }
       return m;
     };
@@ -2739,11 +2746,7 @@ class AstFastCompiler {
             op == '|=' ||
             op == '^=') {
           return (v, frame, thisVal) {
-            final res = _applyCompound(
-              op,
-              frame[slot],
-              rhs(v, frame, thisVal),
-            );
+            final res = _applyCompound(op, frame[slot], rhs(v, frame, thisVal));
             final stored = (isDouble && res is int) ? res.toDouble() : res;
             frame[slot] = stored;
             return stored;
@@ -2811,11 +2814,7 @@ class AstFastCompiler {
               icSlot = fslot;
               slot = fslot;
             }
-            final next = _applyCompound(
-              op,
-              thisVal.fastGetSlot(k, slot),
-              rval,
-            );
+            final next = _applyCompound(op, thisVal.fastGetSlot(k, slot), rval);
             thisVal.fastSetSlot(k, slot, next);
             return next;
           }
@@ -3437,13 +3436,16 @@ class AstFastCompiler {
         if (identical(k, icK0) && identical(icM0!.currentCode, icCode0)) {
           method = icM0;
           compiled = icC0;
-        } else if (identical(k, icK1) && identical(icM1!.currentCode, icCode1)) {
+        } else if (identical(k, icK1) &&
+            identical(icM1!.currentCode, icCode1)) {
           method = icM1;
           compiled = icC1;
-        } else if (identical(k, icK2) && identical(icM2!.currentCode, icCode2)) {
+        } else if (identical(k, icK2) &&
+            identical(icM2!.currentCode, icCode2)) {
           method = icM2;
           compiled = icC2;
-        } else if (identical(k, icK3) && identical(icM3!.currentCode, icCode3)) {
+        } else if (identical(k, icK3) &&
+            identical(icM3!.currentCode, icCode3)) {
           method = icM3;
           compiled = icC3;
         } else {
@@ -3920,8 +3922,9 @@ class AstFastCompiler {
               final cm = namedCount == 0
                   ? tryGetCompiledFunction(method)
                   : null;
-              icThisMethodCompiled =
-                  (cm != null && cm.paramCount == posCount) ? cm : null;
+              icThisMethodCompiled = (cm != null && cm.paramCount == posCount)
+                  ? cm
+                  : null;
               if (icThisMethodCompiled != null) {
                 Object? result;
                 if (posCount == 0) {

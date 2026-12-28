@@ -304,6 +304,12 @@ class BridgedClass implements RuntimeType {
     // Any concrete type is a subtype of a type parameter (T)
     if (other is TypeParameter) return true;
 
+    // A raw native type (e.g. a collection literal without recorded type
+    // arguments) is compared against an applied target on its base type.
+    if (other is AppliedRuntimeType) {
+      return isSubtypeOf(other.baseType, value: value);
+    }
+
     // SCD90 — every value inhabits a top type, so this has to be asked before
     // anything else and for EVERY kind of target. It sits above the
     // `other is BridgedClass` block deliberately: the old code only reached a
@@ -488,16 +494,21 @@ class BridgedClass implements RuntimeType {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    if (other is BridgedClass) return nativeType == other.nativeType;
+    if (other is BridgedClass) {
+      return nativeType == other.nativeType && name == other.name;
+    }
     if (other is Type) return nativeType == other;
     return false;
   }
 
-  /// Must agree with [operator ==], and therefore with [nativeType], or a value
-  /// that compares equal still lands in a different bucket — which is precisely
-  /// the defect this pair fixes.
+  /// Must agree with [operator ==], and therefore with [nativeType] (including
+  /// when compared against a Dart [Type] literal), or a value that compares
+  /// equal still lands in a different bucket.
   @override
   int get hashCode => nativeType.hashCode;
+
+  @override
+  String toString() => name;
 }
 
 /// Represents an instance of a bridged native class.
