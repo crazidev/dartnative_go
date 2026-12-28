@@ -1565,6 +1565,7 @@ class InterpretedFunction implements Callable {
 
       collectCovariant(self.klass);
     }
+    final paramTypesByName = <String, RuntimeType>{};
     if (params != null) {
       var posIdx = 0;
       for (final param in params) {
@@ -1581,6 +1582,7 @@ class InterpretedFunction implements Callable {
         } else {
           paramType = _paramRuntimeType(param, typeEnv);
         }
+        if (paramName.isNotEmpty) paramTypesByName[paramName] = paramType;
         if (param.isNamed) {
           named[paramName] = paramType;
           if (param.isRequired) requiredNamed.add(paramName);
@@ -1592,6 +1594,19 @@ class InterpretedFunction implements Callable {
           posIdx++;
         }
       }
+    }
+    // Infer the return type of an expression-bodied closure whose signature
+    // carries no declared return type (e.g. `C<int>.f => (T x) => x` is
+    // `int Function(int)`).
+    if (returnType.name == 'dynamic' &&
+        rawReturnTypeNode == null &&
+        declaredReturnType == null &&
+        declaredReturnTypeApplied == null) {
+      final inferred = _inferExpressionBodyReturnType(
+        paramTypesByName,
+        typeEnv,
+      );
+      if (inferred != null) returnType = inferred;
     }
     final tpNames = List<String>.unmodifiable(typeParameterNames);
     final tpBounds = <RuntimeType?>[
@@ -1612,6 +1627,322 @@ class InterpretedFunction implements Callable {
     ) as FunctionRuntimeType;
   }
 
+  /// Values explicitly cast to `dynamic`/`void` must not be implicitly
+  /// instantiated at a later binding: the cast erases the static generic
+  /// function type, so the runtime check sees a generic function where a
+  /// non-generic one is required (e.g. `foo(h as dynamic)`).
+  static final Expando<bool> _noImplicitInstantiation = Expando<bool>(
+    'd4rt.noImplicitInstantiation',
+  );
+
+  static void markNoImplicitInstantiation(Object value) {
+    _noImplicitInstantiation[value] = true;
+  }
+
+  static bool isMarkedNoImplicitInstantiation(Object value) =>
+      _noImplicitInstantiation[value] == true;
+
+  /// Instantiate this generic function's type parameters to their declared
+  /// bounds for a dynamic invocation (`(f as dynamic)()`).
+  List<RuntimeType> instantiateToBoundsTypeArguments({
+    bool rejectCycles = false,
+  }) {
+    if (typeParameterNames.isEmpty) return const <RuntimeType>[];
+    final ownNames = typeParameterNames.toSet();
+
+    if (rejectCycles) {
+      final visiting = <String>{};
+      final done = <String>{};
+      void check(String name) {
+        if (done.contains(name)) return;
+        if (!visiting.add(name)) {
+          throw D4rtTypeError(
+            "Super-bounded type argument for type parameter '$name'.",
+          );
+        }
+        final bound = typeParameterBounds[name];
+        if (bound != null) {
+          for (final ref in _ownTypeParameterRefs(bound, ownNames)) {
+            check(ref);
+          }
+        }
+        visiting.remove(name);
+        done.add(name);
+      }
+
+      for (final name in typeParameterNames) {
+        check(name);
+      }
+    }
+
+    final cache = <String, RuntimeType>{};
+    final resolving = <String>{};
+    late final RuntimeType Function(String) resolveParam;
+    late final RuntimeType Function(RuntimeType) resolveType;
+    resolveParam = (String name) {
+      final cached = cache[name];
+      if (cached != null) return cached;
+      if (!resolving.add(name)) return const NamedRuntimeType('dynamic');
+      final bound = typeParameterBounds[name];
+      final RuntimeType result = bound == null
+          ? const NamedRuntimeType('dynamic')
+          : resolveType(bound);
+      resolving.remove(name);
+      cache[name] = result;
+      return result;
+    };
+    resolveType = (RuntimeType t) {
+      if (t is TypeParameter) {
+        if (ownNames.contains(t.name)) return resolveParam(t.name);
+        final actual = _closure.lookup(t.name);
+        if (actual is RuntimeType && actual is! TypeParameter) {
+          return resolveType(actual);
+        }
+        final bound = t.bound;
+        return bound == null
+            ? const NamedRuntimeType('dynamic')
+            : resolveType(bound);
+      }
+      if (t is NullableRuntimeType) {
+        return NullableRuntimeType(resolveType(t.inner));
+      }
+      if (t is FutureOrRuntimeType) {
+        return FutureOrRuntimeType(resolveType(t.inner));
+      }
+      if (t is AppliedRuntimeType) {
+        return AppliedRuntimeType(t.baseType, [
+          for (final a in t.typeArguments) resolveType(a),
+        ]);
+      }
+      if (t is FunctionRuntimeType) {
+        final subst = <String, RuntimeType>{
+          for (final n in typeParameterNames) n: resolveParam(n),
+        };
+        return substituteRuntimeType(t, subst);
+      }
+      if (t is RecordRuntimeType) {
+        return RecordRuntimeType(
+          positionalFieldTypes: [
+            for (final f in t.positionalFieldTypes) resolveType(f),
+          ],
+          namedFieldTypes: {
+            for (final entry in t.namedFieldTypes.entries)
+              entry.key: resolveType(entry.value),
+          },
+        );
+      }
+      return t;
+    };
+    return <RuntimeType>[
+      for (final name in typeParameterNames)
+        normalizeRuntimeType(resolveParam(name)),
+    ];
+  }
+
+  static Set<String> _ownTypeParameterRefs(
+    RuntimeType type,
+    Set<String> ownNames,
+  ) {
+    final refs = <String>{};
+    void walk(RuntimeType t) {
+      if (t is TypeParameter) {
+        if (ownNames.contains(t.name)) refs.add(t.name);
+        final bound = t.bound;
+        if (bound != null && !ownNames.contains(t.name)) walk(bound);
+      } else if (t is NullableRuntimeType) {
+        walk(t.inner);
+      } else if (t is FutureOrRuntimeType) {
+        walk(t.inner);
+      } else if (t is AppliedRuntimeType) {
+        walk(t.baseType);
+        for (final a in t.typeArguments) {
+          walk(a);
+        }
+      } else if (t is FunctionRuntimeType) {
+        walk(t.returnType);
+        for (final p in t.positionalParameterTypes) {
+          walk(p);
+        }
+        for (final p in t.optionalPositionalParameterTypes) {
+          walk(p);
+        }
+        for (final p in t.namedParameterTypes.values) {
+          walk(p);
+        }
+        for (final b in t.typeParameterBounds) {
+          if (b != null) walk(b);
+        }
+      } else if (t is RecordRuntimeType) {
+        for (final f in t.positionalFieldTypes) {
+          walk(f);
+        }
+        for (final f in t.namedFieldTypes.values) {
+          walk(f);
+        }
+      }
+    }
+
+    walk(type);
+    return refs;
+  }
+
+  /// Try to implicitly instantiate this generic function for a non-generic
+  /// function target type, inferring type arguments structurally from the
+  /// target signature (e.g. `int Function(int) f = genericId;` -> `<int>`).
+  /// Returns null when no valid instantiation fits [target].
+  InstantiatedCallable? tryInstantiateForTarget(RuntimeType target) {
+    if (typeParameterNames.isEmpty) return null;
+    RuntimeType resolvedTarget = target;
+    while (resolvedTarget is NullableRuntimeType) {
+      resolvedTarget = resolvedTarget.inner;
+    }
+    if (resolvedTarget is FunctionTypedefType) {
+      try {
+        resolvedTarget = resolvedTarget.resolveWithArgs(
+          const [],
+          resolver: (node, env) => node == null
+              ? const NamedRuntimeType('dynamic')
+              : resolveTypeAnnotationDynamic(
+                  node,
+                  env,
+                  preserveTypeArguments: true,
+                ),
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+    if (resolvedTarget is! FunctionRuntimeType ||
+        resolvedTarget.typeParameterCount != 0) {
+      return null;
+    }
+    final template = callableRuntimeType;
+    if (template is! FunctionRuntimeType ||
+        template.typeParameterCount != typeParameterNames.length) {
+      return null;
+    }
+    final bindings = <String, RuntimeType>{};
+    final ownNames = typeParameterNames.toSet();
+
+    void unify(RuntimeType tmpl, RuntimeType tgt) {
+      if (tmpl is TypeParameter && ownNames.contains(tmpl.name)) {
+        final existing = bindings[tmpl.name];
+        if (existing == null) {
+          bindings[tmpl.name] = tgt;
+        } else if (existing.name == 'dynamic' && tgt.name != 'dynamic') {
+          bindings[tmpl.name] = tgt;
+        }
+        return;
+      }
+      if (tmpl is NullableRuntimeType) {
+        if (tgt is NullableRuntimeType) {
+          unify(tmpl.inner, tgt.inner);
+        } else {
+          unify(tmpl.inner, tgt);
+        }
+        return;
+      }
+      if (tgt is NullableRuntimeType) {
+        unify(tmpl, tgt.inner);
+        return;
+      }
+      if (tmpl is AppliedRuntimeType && tgt is AppliedRuntimeType) {
+        if (tmpl.baseType.name == tgt.baseType.name &&
+            tmpl.typeArguments.length == tgt.typeArguments.length) {
+          for (var i = 0; i < tmpl.typeArguments.length; i++) {
+            unify(tmpl.typeArguments[i], tgt.typeArguments[i]);
+          }
+        }
+        return;
+      }
+      if (tmpl is FunctionRuntimeType && tgt is FunctionRuntimeType) {
+        unify(tmpl.returnType, tgt.returnType);
+        final tmplPos = <RuntimeType>[
+          ...tmpl.positionalParameterTypes,
+          ...tmpl.optionalPositionalParameterTypes,
+        ];
+        final tgtPos = <RuntimeType>[
+          ...tgt.positionalParameterTypes,
+          ...tgt.optionalPositionalParameterTypes,
+        ];
+        final count = tmplPos.length < tgtPos.length
+            ? tmplPos.length
+            : tgtPos.length;
+        for (var i = 0; i < count; i++) {
+          unify(tmplPos[i], tgtPos[i]);
+        }
+        for (final entry in tmpl.namedParameterTypes.entries) {
+          final other = tgt.namedParameterTypes[entry.key];
+          if (other != null) unify(entry.value, other);
+        }
+        return;
+      }
+      if (tmpl is RecordRuntimeType && tgt is RecordRuntimeType) {
+        final count = tmpl.positionalFieldTypes.length <
+                tgt.positionalFieldTypes.length
+            ? tmpl.positionalFieldTypes.length
+            : tgt.positionalFieldTypes.length;
+        for (var i = 0; i < count; i++) {
+          unify(tmpl.positionalFieldTypes[i], tgt.positionalFieldTypes[i]);
+        }
+        for (final entry in tmpl.namedFieldTypes.entries) {
+          final other = tgt.namedFieldTypes[entry.key];
+          if (other != null) unify(entry.value, other);
+        }
+      }
+    }
+
+    unify(template.returnType, resolvedTarget.returnType);
+    final tmplPos = <RuntimeType>[
+      ...template.positionalParameterTypes,
+      ...template.optionalPositionalParameterTypes,
+    ];
+    final tgtPos = <RuntimeType>[
+      ...resolvedTarget.positionalParameterTypes,
+      ...resolvedTarget.optionalPositionalParameterTypes,
+    ];
+    final posCount = tmplPos.length < tgtPos.length
+        ? tmplPos.length
+        : tgtPos.length;
+    for (var i = 0; i < posCount; i++) {
+      unify(tmplPos[i], tgtPos[i]);
+    }
+    for (final entry in template.namedParameterTypes.entries) {
+      final other = resolvedTarget.namedParameterTypes[entry.key];
+      if (other != null) unify(entry.value, other);
+    }
+
+    final args = <RuntimeType>[
+      for (final name in typeParameterNames)
+        bindings[name] ?? const NamedRuntimeType('dynamic'),
+    ];
+    final subst = <String, RuntimeType>{
+      for (var i = 0; i < typeParameterNames.length; i++)
+        typeParameterNames[i]: args[i],
+    };
+    for (var i = 0; i < typeParameterNames.length; i++) {
+      var bound = typeParameterBounds[typeParameterNames[i]];
+      if (bound == null) continue;
+      bound = _substituteTypeParams(bound, subst);
+      if (!_typeArgumentSatisfiesBound(args[i], bound)) return null;
+    }
+    final instantiated = InstantiatedCallable(this, args);
+    final instantiatedType = instantiateCallableRuntimeType(args);
+    if (!instantiatedType.isSubtypeOf(resolvedTarget)) return null;
+    return instantiated;
+  }
+
+  bool _typeArgumentSatisfiesBound(RuntimeType typeArg, RuntimeType bound) {
+    if (bound.name == 'dynamic' || isTopTypeName(bound.name)) return true;
+    if (typeArg.name == 'Never') return true;
+    try {
+      if (typeArg.isSubtypeOf(bound)) return true;
+    } catch (_) {
+      // Fall through to the coarse name-based check below.
+    }
+    return _checkTypeSatisfiesBound(typeArg, bound);
+  }
+
   /// The structural runtime type of this callable after binding its generic
   /// type parameters to [typeArgs] (used for instantiated tear-offs).
   RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) {
@@ -1623,21 +1954,28 @@ class InterpretedFunction implements Callable {
           ? typeArgs[i]
           : const NamedRuntimeType('dynamic');
     }
-    final substituted = _substituteTypeParams(base, subst);
-    if (substituted is FunctionRuntimeType) {
+    if (base is FunctionRuntimeType) {
       return normalizeRuntimeType(
         FunctionRuntimeType(
-          returnType: substituted.returnType,
-          positionalParameterTypes: substituted.positionalParameterTypes,
-          optionalPositionalParameterTypes:
-              substituted.optionalPositionalParameterTypes,
-          namedParameterTypes: substituted.namedParameterTypes,
-          requiredNamedParameters: substituted.requiredNamedParameters,
+          returnType: _substituteTypeParams(base.returnType, subst),
+          positionalParameterTypes: [
+            for (final p in base.positionalParameterTypes)
+              _substituteTypeParams(p, subst),
+          ],
+          optionalPositionalParameterTypes: [
+            for (final p in base.optionalPositionalParameterTypes)
+              _substituteTypeParams(p, subst),
+          ],
+          namedParameterTypes: {
+            for (final e in base.namedParameterTypes.entries)
+              e.key: _substituteTypeParams(e.value, subst),
+          },
+          requiredNamedParameters: base.requiredNamedParameters,
           typeParameterCount: 0,
         ),
       );
     }
-    return normalizeRuntimeType(substituted);
+    return normalizeRuntimeType(_substituteTypeParams(base, subst));
   }
 
   // Private constructor for bind
@@ -2879,10 +3217,12 @@ class InterpretedFunction implements Callable {
       return; // Factory constructors inherit type parameters from their class
     }
 
-    // Validate that the number of type arguments matches the number of type parameters
-    if (typeArguments.length > typeParameterNames.length) {
-      throw D4rtNoSuchMethodError(
-        "Too many type arguments for function '${_name ?? '<anonymous>'}'. Expected at most ${typeParameterNames.length}, got ${typeArguments.length}.",
+    // Validate that the number of type arguments matches the number of type
+    // parameters. On a dynamic call with the wrong count Dart dispatches to
+    // `noSuchMethod`, which `_callImpl` handles via `_ArityMismatchError`.
+    if (typeArguments.length != typeParameterNames.length) {
+      throw _ArityMismatchError(
+        "Wrong number of type arguments for function '${_name ?? '<anonymous>'}'. Expected ${typeParameterNames.length}, got ${typeArguments.length}.",
       );
     }
 
@@ -3103,6 +3443,14 @@ class InterpretedFunction implements Callable {
     Map<String, Object?> namedArguments = const {},
     List<RuntimeType>? typeArguments,
   ]) {
+    // A generic function reached through an erased `dynamic` receiver (`(f as
+    // dynamic)()`) has no context type; Dart instantiates its type parameters
+    // to their bounds at the call site (and rejects super-bounded ones).
+    if (typeParameterNames.isNotEmpty &&
+        (typeArguments == null || typeArguments.isEmpty) &&
+        isMarkedNoImplicitInstantiation(this)) {
+      typeArguments = instantiateToBoundsTypeArguments(rejectCycles: true);
+    }
     // Whole-function closure JIT fast path (zero Environment/Map/CallFrame
     // allocation). Falls through seamlessly on any mismatch or bailout.
     if (namedArguments.isEmpty &&
@@ -3381,6 +3729,13 @@ class InterpretedFunction implements Callable {
           typeArguments,
           skipParameterTypeChecks: skipParameterTypeChecks,
         );
+        // Validate generic type arguments if provided (inside the arity catch
+        // so a mismatch dispatches to noSuchMethod like any bad invocation).
+        _validateTypeArguments(
+          typeArguments,
+          positionalArguments,
+          namedArguments,
+        );
       } on _ArityMismatchError {
         final methodName = _name;
         if (ownerType is InterpretedClass &&
@@ -3392,26 +3747,28 @@ class InterpretedFunction implements Callable {
           final closureThis = _closure.lookup('this');
           if (closureThis is InterpretedInstance &&
               closureThis.klass.hasNonTrivialNoSuchMethod) {
-            final invocation = Invocation.method(
-              Symbol(methodName),
-              positionalArguments,
-              {
-                for (final entry in namedArguments.entries)
-                  Symbol(entry.key): entry.value,
-              },
-            );
+            final namedSymbols = {
+              for (final entry in namedArguments.entries)
+                Symbol(entry.key): entry.value,
+            };
+            final invocation =
+                (typeArguments != null && typeArguments.isNotEmpty)
+                ? Invocation.genericMethod(
+                    Symbol(methodName),
+                    typeArguments,
+                    positionalArguments,
+                    namedSymbols,
+                  )
+                : Invocation.method(
+                    Symbol(methodName),
+                    positionalArguments,
+                    namedSymbols,
+                  );
             return closureThis.invokeNoSuchMethod(visitor, invocation);
           }
         }
         rethrow;
       }
-
-      // Validate generic type arguments if provided
-      _validateTypeArguments(
-        typeArguments,
-        positionalArguments,
-        namedArguments,
-      );
 
       final executionEnvironment = preparationResult.environment;
       final redirected = preparationResult.redirected;
@@ -8441,6 +8798,138 @@ class InterpretedFunction implements Callable {
       return '(${parts.join(', ')}) => ${vmRuntimeTypeName(ret)}';
     }
     return vmRuntimeTypeName(rt);
+  }
+
+  RuntimeType? _inferExpressionBodyReturnType(
+    Map<String, RuntimeType> paramTypes,
+    Environment typeEnv,
+  ) {
+    final body = _body;
+    if (body is! SExpressionFunctionBody) return null;
+    return _inferExpressionType(body.expression, paramTypes, typeEnv);
+  }
+
+  RuntimeType? _inferExpressionType(
+    SExpression? e,
+    Map<String, RuntimeType> paramTypes,
+    Environment typeEnv,
+  ) {
+    if (e == null) return null;
+    if (e is SParenthesizedExpression) {
+      return _inferExpressionType(e.expression, paramTypes, typeEnv);
+    }
+    if (e is SBooleanLiteral) return const NamedRuntimeType('bool');
+    if (e is SIntegerLiteral) return const NamedRuntimeType('int');
+    if (e is SDoubleLiteral) return const NamedRuntimeType('double');
+    if (e is SSimpleStringLiteral) return const NamedRuntimeType('String');
+    if (e is SNullLiteral) return const NamedRuntimeType('Null');
+    if (e is SSimpleIdentifier) {
+      return paramTypes[e.name];
+    }
+    if (e is SPrefixedIdentifier) {
+      final prefix = e.prefix?.name;
+      final member = e.identifier?.name;
+      if (member == 'length') return const NamedRuntimeType('int');
+      if (member == 'isEmpty' || member == 'isNotEmpty') {
+        return const NamedRuntimeType('bool');
+      }
+      if (member == 'runtimeType') return const NamedRuntimeType('Type');
+      if (prefix != null) return null;
+      return null;
+    }
+    if (e is SPropertyAccess) {
+      final name = e.propertyName?.name;
+      if (name == 'length') return const NamedRuntimeType('int');
+      if (name == 'isEmpty' || name == 'isNotEmpty') {
+        return const NamedRuntimeType('bool');
+      }
+      if (name == 'runtimeType') return const NamedRuntimeType('Type');
+      return null;
+    }
+    if (e is SBinaryExpression) {
+      final op = e.operator;
+      if (const {'==', '!=', '<', '>', '<=', '>=', '&&', '||'}.contains(op)) {
+        return const NamedRuntimeType('bool');
+      }
+      final left = _inferExpressionType(e.leftOperand, paramTypes, typeEnv);
+      final right = _inferExpressionType(e.rightOperand, paramTypes, typeEnv);
+      if (op == '+' && (left?.name == 'String' || right?.name == 'String')) {
+        return const NamedRuntimeType('String');
+      }
+      if (const {'+', '-', '*', '%', '~/', 'remainder'}.contains(op)) {
+        if (left?.name == 'double' || right?.name == 'double') {
+          return const NamedRuntimeType('double');
+        }
+        if ((left?.name == 'int' || left?.name == 'num') ||
+            (right?.name == 'int' || right?.name == 'num')) {
+          return const NamedRuntimeType('int');
+        }
+      }
+      return null;
+    }
+    if (e is SConditionalExpression) {
+      final a = _inferExpressionType(
+        e.thenExpression,
+        paramTypes,
+        typeEnv,
+      );
+      final b = _inferExpressionType(
+        e.elseExpression,
+        paramTypes,
+        typeEnv,
+      );
+      if (a != null && b != null && a.name == b.name) return a;
+      return null;
+    }
+    if (e is SAsExpression) {
+      final t = e.type;
+      if (t is SNamedType) {
+        final n = t.name?.name;
+        if (n == 'int' || n == 'double' || n == 'num' ||
+            n == 'String' || n == 'bool') {
+          final base = NamedRuntimeType(n!);
+          return t.isNullable ? NullableRuntimeType(base) : base;
+        }
+      }
+      return null;
+    }
+    if (e is SSetOrMapLiteral) {
+      final typeArgs = e.typeArguments?.arguments;
+      if (typeArgs != null && typeArgs.isNotEmpty) {
+        RuntimeType? baseType;
+        try {
+          baseType = typeEnv.get(e.isMap || typeArgs.length == 2 ? 'Map' : 'Set');
+        } catch (_) {
+          baseType = null;
+        }
+        if (baseType is RuntimeType) {
+          final resolvedArgs = <RuntimeType>[
+            for (final arg in typeArgs)
+              _tryResolveTypeAnnotation(arg, typeEnv),
+          ];
+          return AppliedRuntimeType(baseType, resolvedArgs);
+        }
+      }
+      return null;
+    }
+    if (e is SListLiteral) {
+      final typeArgs = e.typeArguments?.arguments;
+      if (typeArgs != null && typeArgs.length == 1) {
+        RuntimeType? baseType;
+        try {
+          baseType = typeEnv.get('List');
+        } catch (_) {
+          baseType = null;
+        }
+        if (baseType is RuntimeType) {
+          return AppliedRuntimeType(baseType, [
+            _tryResolveTypeAnnotation(typeArgs.first, typeEnv),
+          ]);
+        }
+      }
+      return null;
+    }
+    return null;
   }
 
   RuntimeType? _inferLiteralReturnType() {

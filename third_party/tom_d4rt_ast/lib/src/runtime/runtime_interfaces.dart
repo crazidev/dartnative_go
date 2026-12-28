@@ -3,7 +3,7 @@ import 'dart:async';
 import 'bridge/bridged_types.dart';
 
 /// Common interface for types defined at runtime (interpreted or bridged).
-abstract class RuntimeType {
+abstract class RuntimeType implements Type {
   /// The name of the type.
   String get name;
 
@@ -60,7 +60,7 @@ bool _isWildcardTypeName(String n) => isTopTypeName(n);
 bool _runtimeTypeCompatible(RuntimeType sub, RuntimeType sup) {
   if (sub.name == 'Never') return true;
   if (_isWildcardTypeName(sup.name)) return true;
-  if (_isWildcardTypeName(sub.name)) return sub.name == 'dynamic';
+  if (_isWildcardTypeName(sub.name)) return false;
   // ghissues23: a field written `T?` admits `Null` and what `T` admits; a
   // nullable type is a subtype of a non-nullable one only through a top type.
   if (sup is NullableRuntimeType) {
@@ -152,6 +152,9 @@ class NamedRuntimeType implements RuntimeType {
       return isSubtypeOf(other.inner, value: value);
     }
     if (_isWildcardTypeName(name) || _isWildcardTypeName(other.name)) {
+      return true;
+    }
+    if ((name == 'int' || name == 'double') && other.name == 'num') {
       return true;
     }
     return name == other.name;

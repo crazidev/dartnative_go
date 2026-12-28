@@ -1203,7 +1203,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final prefix = typeNode.importPrefix?.name;
       final base = typeNode.name?.name ?? '?';
       final qualified = prefix != null ? '$prefix.$base' : base;
-      return typeNode.isNullable ? '$qualified?' : qualified;
+      final args = typeNode.typeArguments?.arguments;
+      final withArgs = args != null && args.isNotEmpty
+          ? '$qualified<${args.map(_formatTypeAnnotation).join(', ')}>'
+          : qualified;
+      return typeNode.isNullable ? '$withArgs?' : withArgs;
+    }
+    if (typeNode is SGenericFunctionType) {
+      final tps = typeNode.typeParameters?.typeParameters ?? const [];
+      final tpSpelling = tps.isEmpty
+          ? ''
+          : '<${tps.map((tp) {
+              final name = tp.name?.name ?? '?';
+              final bound = tp.bound;
+              return bound == null
+                  ? name
+                  : '$name extends ${_formatTypeAnnotation(bound)}';
+            }).join(', ')}>';
+      final ret = typeNode.returnType == null
+          ? 'dynamic'
+          : _formatTypeAnnotation(typeNode.returnType!);
+      final params = (typeNode.parameters?.parameters ?? const []).map((p) {
+        final pType = p.type == null ? 'dynamic' : _formatTypeAnnotation(p.type!);
+        final pName = p.name?.name;
+        final base = pName == null ? pType : '$pType $pName';
+        if (p.isNamed) {
+          return p.isRequired ? 'required $base' : base;
+        }
+        if (p.isOptionalPositional) return '[$base]';
+        return base;
+      }).join(', ');
+      final result = '$ret Function$tpSpelling($params)';
+      return typeNode.isNullable ? '$result?' : result;
+    }
+    if (typeNode is SRecordTypeAnnotation) {
+      final parts = <String>[
+        for (final f in typeNode.positionalFields)
+          f.type == null ? 'dynamic' : _formatTypeAnnotation(f.type!),
+        for (final f in typeNode.namedFields)
+          '${f.type == null ? 'dynamic' : _formatTypeAnnotation(f.type!)} ${f.name?.name ?? ''}',
+      ];
+      final result = '(${parts.join(', ')})';
+      return typeNode.isNullable ? '$result?' : result;
     }
     return typeNode.runtimeType.toString();
   }
@@ -1464,14 +1505,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return value;
   }
 
-  /// Implicitly instantiates a generic [InterpretedFunction] with `dynamic`
-  /// type arguments when assigned to a non-generic function type (e.g.
-  /// `Fun f = genericFn;`).
+  /// Implicitly instantiates a generic [InterpretedFunction] for a non-generic
+  /// function target type (e.g. `Fun f = genericFn;`).
   Object? _maybeInstantiateGenericCallable(
     STypeAnnotation typeNode,
     InterpretedFunction fn,
   ) {
     if (fn.typeParameterNames.isEmpty) return fn;
+    if (InterpretedFunction.isMarkedNoImplicitInstantiation(fn)) return fn;
     RuntimeType? target;
     try {
       target = _resolveTypeAnnotationWithEnvironment(
@@ -1482,16 +1523,37 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } catch (_) {
       return fn;
     }
-    if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
-      final typeArgs = List<RuntimeType>.filled(
-        fn.typeParameterNames.length,
-        const NamedRuntimeType('dynamic'),
-      );
-      final instantiated = InstantiatedCallable(fn, typeArgs);
-      final instType = environment.getRuntimeType(instantiated);
-      if (instType != null &&
-          instType.isSubtypeOf(target, value: instantiated)) {
-        return instantiated;
+    while (target is NullableRuntimeType) {
+      target = target!.inner;
+    }
+    if (target is FunctionTypedefType) {
+      final typedefType = target;
+      try {
+        target = typedefType.resolveWithArgs(
+          const [],
+          resolver: (node, env) => node == null
+              ? const NamedRuntimeType('dynamic')
+              : InterpretedFunction.resolveTypeAnnotationDynamic(
+                  node,
+                  env,
+                  preserveTypeArguments: true,
+                ),
+        );
+      } catch (_) {
+        return fn;
+      }
+      while (target is NullableRuntimeType) {
+        target = target!.inner;
+      }
+    }
+    if (target is FunctionRuntimeType || target is BridgedClass) {
+      final instantiated = fn.tryInstantiateForTarget(target!);
+      if (instantiated != null) {
+        final instType = environment.getRuntimeType(instantiated);
+        if (instType != null &&
+            instType.isSubtypeOf(target, value: instantiated)) {
+          return instantiated;
+        }
       }
     }
     return fn;
@@ -1814,6 +1876,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           : rawTypeName;
       final isNullable = typeNode.isNullable;
       if (typeName == 'dynamic' || typeName == 'void') {
+        if (value is InterpretedFunction) {
+          InterpretedFunction.markNoImplicitInstantiation(value);
+        }
         return value;
       }
       if (isNullable && value == null) {
