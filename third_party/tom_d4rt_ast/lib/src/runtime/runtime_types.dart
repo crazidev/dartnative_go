@@ -3719,6 +3719,29 @@ class InterpretedInstance implements RuntimeValue {
     }
   }
 
+  /// Writes the backing field directly, bypassing any setter (used by
+  /// constructor initializing formals `this.x`).
+  void setField(String name, Object? value) {
+    final k = klass;
+    if (identical(_slotKlass, k)) {
+      final slot = k.fastFieldSlotOf(name);
+      if (slot != null) {
+        if (value is int && k.fastFieldIsDouble[slot]) {
+          _slotValues![slot] = value.toDouble();
+        } else {
+          _slotValues![slot] = value;
+        }
+        return;
+      }
+    }
+    final existing = _fields[name];
+    if (existing is LateVariable) {
+      existing.assign(value);
+      return;
+    }
+    _fields[name] = value;
+  }
+
   // Added to allow explicit field access, bypassing getters/methods for super
   Object? getField(String name) {
     final k = klass;
@@ -4935,6 +4958,53 @@ class InterpretedExtensionType implements Callable, RuntimeType {
         "Extension type '$name' has no constructor named '$ctorName'.",
       );
     }
+    // If this constructor redirects (`: this._(expr)`) or initializes the
+    // representation field (`: _ = expr`), evaluate that initializer clause
+    // instead of guessing `repValue` from the caller's arguments.
+    final inits = ctor.currentCode.constructorInitializers;
+    if (inits != null && inits.isNotEmpty) {
+      for (final init in inits) {
+        if (init is SRedirectingConstructorInvocation &&
+            init.argumentList != null) {
+          final targetName = init.constructorName?.name ?? '';
+          final targetPos = <Object?>[];
+          final targetNamed = <String, Object?>{};
+          final savedEnv = visitor.environment;
+          final initEnv = Environment(enclosing: ctor.closure);
+          final params = ctor.currentCode.parameters?.parameters ?? const [];
+          var pIdx = 0;
+          for (final p in params) {
+            final pName = p.name?.name ?? '';
+            if (pName.isEmpty) continue;
+            final val = p.isNamed
+                ? namedArgs[pName]
+                : (pIdx < positionalArgs.length ? positionalArgs[pIdx] : null);
+            if (!p.isNamed) pIdx++;
+            initEnv.define(pName, val);
+          }
+          visitor.environment = initEnv;
+          try {
+            for (final arg in init.argumentList!.arguments) {
+              final argVal = arg.accept<Object?>(visitor);
+              if (arg is SNamedArgument) {
+                targetNamed[arg.name.name] = argVal;
+              } else {
+                targetPos.add(argVal);
+              }
+            }
+          } finally {
+            visitor.environment = savedEnv;
+          }
+          return instantiateWith(
+            visitor,
+            targetName,
+            targetPos,
+            targetNamed,
+            typeArgs,
+          );
+        }
+      }
+    }
     // Extract the representation value from positional/named args matching the
     // constructor's formal parameters (field formal `this.x` or first arg).
     Object? repValue;
@@ -5040,6 +5110,18 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
 
   @override
   RuntimeType get valueType => extensionType;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    final rhs = other is InterpretedExtensionTypeInstance
+        ? other.representationValue
+        : other;
+    return representationValue == rhs;
+  }
+
+  @override
+  int get hashCode => representationValue.hashCode;
 
   /// Get a property (field or getter) on this extension type instance
   @override

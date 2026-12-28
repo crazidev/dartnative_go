@@ -2849,6 +2849,18 @@ class Environment {
     RuntimeType extensionOnType, {
     Object? value,
   }) {
+    if (extensionOnType is NullableRuntimeType) {
+      return _matchesExtensionType(
+        targetType,
+        extensionOnType.inner,
+        value: value,
+      );
+    }
+    if (extensionOnType.name == 'Object' ||
+        extensionOnType.name == 'Object?' ||
+        extensionOnType.name == 'dynamic') {
+      return true;
+    }
     // First try the normal subtype check. Pass the value through so types
     // that need a runtime hierarchy probe (e.g. BridgedEnum.isSubtypeOf
     // checking the underlying native enum against an interface like
@@ -2894,6 +2906,9 @@ class Environment {
   RuntimeType? getRuntimeType(Object? value) {
     if (value is InterpretedInstance) {
       return value.klass; // InterpretedClass is a RuntimeType
+    }
+    if (value is InterpretedExtensionTypeInstance) {
+      return value.extensionType;
     }
     if (value is BridgedInstance) {
       return value.bridgedClass; // BridgedClass is a RuntimeType
@@ -2943,6 +2958,9 @@ class Environment {
           );
         }
       }
+    }
+    if (value is Callable && value is! RuntimeType) {
+      return const NamedRuntimeType('Function');
     }
     // DFUB5: derive a structural record type from the record's live field
     // values so `is RecordType` and record return-type validation see the real

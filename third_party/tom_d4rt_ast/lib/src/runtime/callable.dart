@@ -1920,7 +1920,13 @@ class InterpretedFunction implements Callable {
               "[_prepareEnv] Attempting to set this.$paramName = $valueToDefine for instance ${thisValue.hashCode}",
             );
           }
-          thisValue.set(paramName, valueToDefine);
+          if (!_isFieldShadowedBySubclass(ownerType, thisValue, paramName)) {
+            if (thisValue is InterpretedInstance) {
+              thisValue.setField(paramName, valueToDefine);
+            } else {
+              thisValue.set(paramName, valueToDefine);
+            }
+          }
         } else {
           // It's a regular parameter. Define it in the execution environment.
           executionEnvironment.define(paramName, valueToDefine);
@@ -1991,10 +1997,20 @@ class InterpretedFunction implements Callable {
                   "static Future<${ownerType?.name ?? 'YourClass'}> create() async { /* await initialization */ }",
                 );
               }
-              thisValue.set(
+              if (!_isFieldShadowedBySubclass(
+                ownerType,
+                thisValue,
                 fieldName,
-                value,
-              ); // No visitor needed for direct field init
+              )) {
+                if (thisValue is InterpretedInstance) {
+                  thisValue.setField(fieldName, value);
+                } else {
+                  thisValue.set(
+                    fieldName,
+                    value,
+                  ); // No visitor needed for direct field init
+                }
+              }
             } else if (initializer is SSuperConstructorInvocation) {
               // Handles: super(...) or super.named(...)
               if (explicitSuperCalled) {
@@ -2267,6 +2283,12 @@ class InterpretedFunction implements Callable {
                 targetConstructor = ownerClass.findConstructor(
                   targetConstructorName,
                 );
+              } else if (ownerType is InterpretedEnum) {
+                targetConstructor = (ownerType as InterpretedEnum)
+                    .constructors[targetConstructorName];
+              } else if (ownerType is InterpretedExtensionType) {
+                targetConstructor = (ownerType as InterpretedExtensionType)
+                    .constructors[targetConstructorName];
               }
               if (targetConstructor == null) {
                 throw RuntimeD4rtException(
@@ -2438,6 +2460,31 @@ class InterpretedFunction implements Callable {
     }
 
     return _ExecutionPreparationResult(executionEnvironment, redirected);
+  }
+
+  static bool _isFieldShadowedBySubclass(
+    RuntimeType? ownerType,
+    RuntimeValue thisValue,
+    String fieldName,
+  ) {
+    if (ownerType is! InterpretedClass ||
+        thisValue is! InterpretedInstance ||
+        identical(thisValue.klass, ownerType)) {
+      return false;
+    }
+    InterpretedClass? cur = thisValue.klass;
+    while (cur != null && !identical(cur, ownerType)) {
+      if (cur.fieldDeclarations.any(
+        (fd) =>
+            !fd.isStatic &&
+            (fd.fields?.variables.any((v) => v.name?.name == fieldName) ??
+                false),
+      )) {
+        return true;
+      }
+      cur = cur.superclass;
+    }
+    return false;
   }
 
   /// Validate type arguments for generic functions/methods
@@ -2759,6 +2806,7 @@ class InterpretedFunction implements Callable {
         !isInitializer &&
         !isAbstract &&
         hasNoParameters &&
+        typeParameterNames.isEmpty &&
         positionalArguments.isEmpty &&
         namedArguments.isEmpty &&
         (typeArguments == null || typeArguments.isEmpty) &&

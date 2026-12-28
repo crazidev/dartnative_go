@@ -11307,7 +11307,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (element is SNullAwareElement) {
       final value = element.value?.accept<Object?>(this);
       if (value is AsyncSuspensionRequest) return value;
-      if (value != null) {
+      Object? unwrapped = value;
+      while (unwrapped is InterpretedExtensionTypeInstance) {
+        unwrapped = unwrapped.representationValue;
+      }
+      if (unwrapped != null) {
         if (collection is List) {
           collection.add(value);
         } else if (collection is Set) {
@@ -14747,8 +14751,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
       // Initialize Instance Fields using Constructor
       final constructorInvocation = constantDecl.arguments;
-      // TODO: constructorSelector not available in serialized AST SArgumentList
-      final constructorName = '';
+      String constructorName = '';
+      for (final meta in constantDecl.metadata) {
+        final metaName = meta.name;
+        if (metaName is SSimpleIdentifier &&
+            metaName.name == '__dn_enum_ctor__' &&
+            meta.constructorName != null) {
+          constructorName = meta.constructorName!.name;
+          break;
+        }
+      }
       final constructorFunc = enumObj.constructors[constructorName];
 
       if (constructorFunc == null && constructorInvocation != null) {
@@ -14764,16 +14776,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       // If there are NO constructors defined at all, and no args are passed, it's okay.
-      if (constructorFunc != null && constructorInvocation != null) {
+      if (constructorFunc != null) {
         if (Logger.isDebug) {
           Logger.debug(
             "[Visitor.visitEnumDeclaration]     Calling constructor '${constructorName.isEmpty ? enumName : '$enumName.$constructorName'}' for value '$valueName'",
           );
         }
-        // Evaluate arguments for the constructor call
-        final (positionalArgs, namedArgs) = _evaluateArguments(
-          constructorInvocation,
-        );
+        // Evaluate arguments for the constructor call (empty when omitted, e.g. `e1,`)
+        final (positionalArgs, namedArgs) = constructorInvocation != null
+            ? _evaluateArguments(constructorInvocation)
+            : (const <Object?>[], const <String, Object?>{});
 
         // Call the constructor function, binding `this` to the enumValueInstance.
         // The constructor's call method needs to handle field initialization.

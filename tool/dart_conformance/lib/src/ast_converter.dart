@@ -18,9 +18,42 @@ import 'package:tom_d4rt_ast/runtime.dart' show AstBundle;
 
 /// Extended [AstConverter] matching `dartnative_go/lib/src/cli/packaging/safe_ast_converter.dart`.
 class ConformanceAstConverter extends AstConverter {
+  /// When converting a `PrimaryConstructorBody`'s body, names of declaring
+  /// primary parameters whose unqualified reads/writes must resolve to `this.x`
+  /// rather than the constructor parameter `x`.
+  Set<String>? _declaringThisRedirect;
+
   @override
   SAstNode? convert(analyzer.AstNode? node) {
     if (node == null) return null;
+    if (_declaringThisRedirect != null &&
+        node is analyzer.SimpleIdentifier &&
+        _declaringThisRedirect!.contains(node.name) &&
+        !node.inDeclarationContext()) {
+      final parent = node.parent;
+      final isMemberOrLabel =
+          (parent is analyzer.PropertyAccess &&
+              identical(parent.propertyName, node)) ||
+          (parent is analyzer.PrefixedIdentifier &&
+              identical(parent.identifier, node)) ||
+          (parent is analyzer.MethodInvocation &&
+              identical(parent.methodName, node)) ||
+          (parent is analyzer.Label) ||
+          (parent is analyzer.NamedType);
+      if (!isMemberOrLabel) {
+        return SPropertyAccess(
+          offset: node.offset,
+          length: node.length,
+          target: SThisExpression(offset: node.offset, length: 0),
+          propertyName: SSimpleIdentifier(
+            offset: node.offset,
+            length: node.length,
+            name: node.name,
+            inDeclarationContext: false,
+          ),
+        );
+      }
+    }
     if (node is analyzer.DottedName) {
       final name = node.tokens
           .where((t) => t.lexeme != '.')
@@ -65,6 +98,41 @@ class ConformanceAstConverter extends AstConverter {
     if (node is analyzer.EnumDeclaration &&
         node.namePart is analyzer.PrimaryConstructorDeclaration) {
       return _convertEnumWithPrimaryConstructor(node);
+    }
+    if (node is analyzer.EnumConstantDeclaration &&
+        node.arguments?.constructorSelector != null) {
+      final base = super.convert(node);
+      if (base is SEnumConstantDeclaration) {
+        final selector = node.arguments!.constructorSelector!;
+        final ctorName = selector.name.name;
+        return SEnumConstantDeclaration(
+          offset: base.offset,
+          length: base.length,
+          name: base.name,
+          metadata: [
+            ...base.metadata,
+            SAnnotation(
+              offset: selector.offset,
+              length: selector.length,
+              name: SSimpleIdentifier(
+                offset: selector.offset,
+                length: selector.length,
+                name: '__dn_enum_ctor__',
+                inDeclarationContext: false,
+              ),
+              constructorName: SSimpleIdentifier(
+                offset: selector.name.offset,
+                length: selector.name.length,
+                name: ctorName,
+                inDeclarationContext: false,
+              ),
+            ),
+          ],
+          typeArguments: base.typeArguments,
+          arguments: base.arguments,
+        );
+      }
+      return base;
     }
     return super.convert(node);
   }
@@ -314,6 +382,8 @@ class ConformanceAstConverter extends AstConverter {
           if (convert(init) case final SConstructorInitializer ci) ci,
     ];
 
+    final declaringNames = <String>{};
+    final declaringInits = <SConstructorInitializer>[];
     for (final p in paramList.parameters) {
       final defaultClause = p.defaultClause != null
           ? convert(p.defaultClause!) as SFormalParameterDefaultClause?
@@ -352,30 +422,80 @@ class ConformanceAstConverter extends AstConverter {
             ),
           ),
         );
-        ctorParams.add(
-          SFieldFormalParameter(
-            offset: p.offset,
-            length: p.length,
-            name: SSimpleIdentifier(
-              offset: pName.offset,
-              length: pName.length,
-              name: pName.lexeme,
-              inDeclarationContext: false,
+        if (primaryBody != null || leadingInitializers.isNotEmpty) {
+          declaringNames.add(pName.lexeme);
+          declaringInits.add(
+            SConstructorFieldInitializer(
+              offset: p.offset,
+              length: p.length,
+              fieldName: SSimpleIdentifier(
+                offset: pName.offset,
+                length: pName.length,
+                name: pName.lexeme,
+              ),
+              expression: SSimpleIdentifier(
+                offset: pName.offset,
+                length: pName.length,
+                name: pName.lexeme,
+              ),
             ),
-            type: fieldType,
-            isNamed: p.isNamed,
-            isRequired: p.isRequiredNamed,
-            defaultClause: defaultClause,
-          ),
-        );
+          );
+          ctorParams.add(
+            SRegularFormalParameter(
+              offset: p.offset,
+              length: p.length,
+              name: SSimpleIdentifier(
+                offset: pName.offset,
+                length: pName.length,
+                name: pName.lexeme,
+                inDeclarationContext: false,
+              ),
+              type: fieldType,
+              isNamed: p.isNamed,
+              isRequired: p.isRequiredNamed,
+              defaultClause: defaultClause,
+            ),
+          );
+        } else {
+          ctorParams.add(
+            SFieldFormalParameter(
+              offset: p.offset,
+              length: p.length,
+              name: SSimpleIdentifier(
+                offset: pName.offset,
+                length: pName.length,
+                name: pName.lexeme,
+                inDeclarationContext: false,
+              ),
+              type: fieldType,
+              isNamed: p.isNamed,
+              isRequired: p.isRequiredNamed,
+              defaultClause: defaultClause,
+            ),
+          );
+        }
       } else if (convert(p) case final SFormalParameter converted) {
         ctorParams.add(converted);
       }
     }
 
+    if (declaringInits.isNotEmpty) {
+      bodyInits.insertAll(0, declaringInits);
+    }
+
     final ctorName = primary.constructorName?.name;
+    SFunctionBody? convertedBody;
+    if (primaryBody != null) {
+      final prevRedirect = _declaringThisRedirect;
+      _declaringThisRedirect = declaringNames.isEmpty ? null : declaringNames;
+      try {
+        convertedBody = convert(primaryBody.body) as SFunctionBody?;
+      } finally {
+        _declaringThisRedirect = prevRedirect;
+      }
+    }
     final ctorBody = primaryBody != null
-        ? (convert(primaryBody.body) as SFunctionBody? ??
+        ? (convertedBody ??
               SEmptyFunctionBody(
                 offset: primaryBody.offset,
                 length: primaryBody.length,
@@ -849,6 +969,9 @@ class ConformanceAstConverter extends AstConverter {
           identical(parent.target, current)) {
         current = parent;
       } else if (parent is analyzer.FunctionExpressionInvocation &&
+          identical(parent.function, current)) {
+        current = parent;
+      } else if (parent is analyzer.FunctionReference &&
           identical(parent.function, current)) {
         current = parent;
       } else if (parent is analyzer.PostfixExpression &&
@@ -1342,6 +1465,9 @@ class ConformanceAstConverter extends AstConverter {
     }
     if (expr is analyzer.AsExpression) {
       return _extractNamedTypeContext(expr.type);
+    }
+    if (expr is analyzer.ListLiteral) {
+      return (prefix: null, name: 'List', typeArguments: expr.typeArguments);
     }
     if (expr is analyzer.InstanceCreationExpression) {
       return _extractNamedTypeContext(expr.constructorName.type);
