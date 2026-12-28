@@ -1,6 +1,6 @@
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
-import 'package:dartnative_go/src/runner/icon_font_manager.dart';
-import 'package:dartnative_go/src/runner/icon_registry.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
+import 'package:dngo/src/runner/icon_font_manager.dart';
+import 'package:dngo/src/runner/icon_registry.dart';
 import 'package:test/test.dart';
 
 ProjectBundle _bundle({

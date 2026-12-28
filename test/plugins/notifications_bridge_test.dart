@@ -29,7 +29,7 @@
 library;
 
 import 'package:dartnative_notifications/dartnative_notifications.dart';
-import 'package:dartnative_go/src/interpreter/ast/dartnative_notifications_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/dartnative_notifications_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 
@@ -118,8 +118,19 @@ void main() {
     test('AST bridges register API + FFI bindings', () {
       final classes = ast_bridges.DartnativeNotificationsBridge.bridgeClasses();
       final names = classes.map((c) => c.name).toSet();
-      expect(names, contains('DartNativeNotifications'));
-      expect(names, contains('NotificationsFFIBindings'));
+      expect(
+        names,
+        containsAll([
+          'DartNativeNotifications',
+          'NotificationsFFIBindings',
+          'PendingNotification',
+          'ActiveNotification',
+          'AndroidNotificationChannel',
+          'AndroidNotificationDetails',
+          'IOSNotificationDetails',
+          'NotificationMessage',
+        ]),
+      );
     });
 
     test('AST bridge exposes the full notifications API', () {
@@ -133,10 +144,17 @@ void main() {
           'setup',
           'getInitialTapPayload',
           'requestPermission',
+          'permissionStatus',
           'show',
           'showChat',
+          'createChannel',
+          'deleteChannel',
+          'channels',
+          'pending',
+          'active',
           'cancel',
           'cancelAll',
+          'donateMessageInteraction',
         ]),
       );
       expect(api.staticGetterSignatures.keys, contains('onTap'));

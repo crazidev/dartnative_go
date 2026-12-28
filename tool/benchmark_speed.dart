@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:tom_d4rt_ast/runtime.dart';
 
 void main() async {

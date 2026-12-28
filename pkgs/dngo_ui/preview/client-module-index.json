@@ -1,17 +1,21 @@
 {
   "version": 1,
-  "fingerprint": "-37b66a3992cdeb41",
+  "fingerprint": "-3c36f714f3d3e0ff",
   "modules": [
     "package:dngo_ui/main.dart",
+    "package:dngo_ui/src/devtool/agentic_control_section.dart",
     "package:dngo_ui/src/devtool/host_devtool_button.dart",
     "package:dngo_ui/src/devtool/host_devtool_sheet.dart",
     "package:dngo_ui/src/launcher/host_launcher.dart",
+    "package:dngo_ui/src/launcher/host_select_field.dart",
     "package:dngo_ui/src/launcher/launcher_app_bar.dart",
     "package:dngo_ui/src/launcher/project_card.dart",
+    "package:dngo_ui/src/launcher/push_device_registration.dart",
+    "package:dngo_ui/src/launcher/push_notification_page.dart",
     "package:dngo_ui/src/launcher/recent_projects_list.dart",
+    "package:dngo_ui/src/launcher/settings_tab.dart",
     "package:dngo_ui/src/theme/host_ui_theme.dart",
     "package:dngo_ui/src/theme/shadcn_theme.dart",
-    "package:dngo_ui/src/theme/theme_storage.dart",
-    "package:lucide_kit/lucide_kit.dart"
+    "package:dngo_ui/src/theme/theme_storage.dart"
   ]
 }

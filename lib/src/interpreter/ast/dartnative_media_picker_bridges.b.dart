@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 5 files
-// Generated: 2026-11-16T04:51:23.568565 by tom_d4rt_generator 1.26.2
+// Generated: 2026-12-27T10:34:29.531916 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -15,9 +15,9 @@ import 'package:dartnative_media_picker/src/gallery_ffi_bindings.dart'
     as $dartnative_media_picker_2;
 import 'package:dartnative_media_picker/src/gallery_thumb.dart'
     as $dartnative_media_picker_3;
-import 'package:dartnative_media_picker/src/media_picker.dart'
+import 'package:dartnative_media_picker/dartnative_media_picker.dart'
     as $dartnative_media_picker_4;
-import 'package:dartnative_media_picker/src/media_picker_ffi_bindings.dart'
+import 'package:dartnative_media_picker/dartnative_media_picker.dart'
     as $dartnative_media_picker_5;
 
 /// Bridge class for dartnative_media_picker module.
@@ -29,6 +29,7 @@ class DartnativeMediaPickerBridge {
   /// for diagnostics and callers that need the full list.
   static List<BridgedClass> bridgeClasses() {
     return [
+      _createMediaPickerExceptionBridge(),
       _createMediaFileBridge(),
       _createMediaPickerFFIBindingsBridge(),
       _createMediaGalleryExceptionBridge(),
@@ -46,6 +47,7 @@ class DartnativeMediaPickerBridge {
   /// the interpreter's lazy registry via [registerBridges] (Step #17).
   static Map<String, BridgedClass Function()> bridgeClassThunks() {
     return {
+      'MediaPickerException': _createMediaPickerExceptionBridge,
       'MediaFile': _createMediaFileBridge,
       'MediaPickerFFIBindings': _createMediaPickerFFIBindingsBridge,
       'MediaGalleryException': _createMediaGalleryExceptionBridge,
@@ -62,6 +64,7 @@ class DartnativeMediaPickerBridge {
   /// lookup thunk without building the BridgedClass.
   static Map<String, Type> bridgeClassTypes() {
     return {
+      'MediaPickerException': $dartnative_media_picker_4.MediaPickerException,
       'MediaFile': $dartnative_media_picker_4.MediaFile,
       'MediaPickerFFIBindings':
           $dartnative_media_picker_5.MediaPickerFFIBindings,
@@ -80,6 +83,8 @@ class DartnativeMediaPickerBridge {
   /// multiple barrels (e.g., tom_core_kernel and tom_core_server).
   static Map<String, String> classSourceUris() {
     return {
+      'MediaPickerException':
+          'package:dartnative_media_picker/src/media_picker.dart',
       'MediaFile': 'package:dartnative_media_picker/src/media_picker.dart',
       'MediaPickerFFIBindings':
           'package:dartnative_media_picker/src/media_picker_ffi_bindings.dart',
@@ -102,6 +107,7 @@ class DartnativeMediaPickerBridge {
   /// chain.
   static Map<String, List<String>> classSupertypes() {
     return {
+      'MediaPickerException': ['Exception'],
       'MediaGalleryException': ['Exception'],
       'GalleryThumb': ['StatelessWidget', 'Widget'],
     };
@@ -121,9 +127,7 @@ class DartnativeMediaPickerBridge {
   /// Function typedefs like `typedef VoidCallback = void Function()` are
   /// registered so that they can be used as type arguments in D4rt scripts.
   static List<String> functionTypedefs() {
-    return [
-      'VoidCallback',
-    ];
+    return ['VoidCallback'];
   }
 
   /// Returns all bridged enum definitions.
@@ -132,6 +136,14 @@ class DartnativeMediaPickerBridge {
       BridgedEnumDefinition<$dartnative_media_picker_4.MediaPickerType>(
         name: 'MediaPickerType',
         values: $dartnative_media_picker_4.MediaPickerType.values,
+      ),
+      BridgedEnumDefinition<$dartnative_media_picker_4.MediaSource>(
+        name: 'MediaSource',
+        values: $dartnative_media_picker_4.MediaSource.values,
+      ),
+      BridgedEnumDefinition<$dartnative_media_picker_4.MediaPickerCamera>(
+        name: 'MediaPickerCamera',
+        values: $dartnative_media_picker_4.MediaPickerCamera.values,
       ),
       BridgedEnumDefinition<$dartnative_media_picker_1.GalleryPermission>(
         name: 'GalleryPermission',
@@ -151,6 +163,9 @@ class DartnativeMediaPickerBridge {
   static Map<String, String> enumSourceUris() {
     return {
       'MediaPickerType':
+          'package:dartnative_media_picker/src/media_picker.dart',
+      'MediaSource': 'package:dartnative_media_picker/src/media_picker.dart',
+      'MediaPickerCamera':
           'package:dartnative_media_picker/src/media_picker.dart',
       'GalleryPermission': 'package:dartnative_media_picker/src/gallery.dart',
       'GalleryMediaType': 'package:dartnative_media_picker/src/gallery.dart',
@@ -179,7 +194,14 @@ class DartnativeMediaPickerBridge {
       (
         source: 'package:dartnative_media_picker/dartnative_media_picker.dart',
         target: 'package:dartnative_media_picker/src/media_picker.dart',
-        show: {'MediaPickerType', 'MediaFile', 'showMediaPicker'},
+        show: {
+          'MediaPickerType',
+          'MediaSource',
+          'MediaPickerCamera',
+          'MediaPickerException',
+          'MediaFile',
+          'showMediaPicker',
+        },
         hide: null,
       ),
       (
@@ -227,8 +249,25 @@ class DartnativeMediaPickerBridge {
   /// Registers all bridges with an interpreter.
   ///
   /// [importPath] is the package import path that D4rt scripts will use
-  /// to access these classes (e.g., 'package:tom_build/tom.dart').
-  static void registerBridges(D4rt interpreter, String importPath) {
+  /// to access these classes (e.g., 'package:my_package/my_package.dart').
+  ///
+  /// With [onlyOwnPackage] (a sub-package barrel, [subPackageBarrels]),
+  /// only the declarations whose source is in [importPath]'s package are
+  /// registered: a script importing that barrel sees what the package
+  /// declares, not the whole module. (Without it, a module bridging one
+  /// `package:characters` extension would put all of its classes under
+  /// `package:characters/characters.dart`, which `widgets.dart` re-exports.)
+  static void registerBridges(
+    D4rt interpreter,
+    String importPath, {
+    bool onlyOwnPackage = false,
+  }) {
+    final String? ownPrefix = onlyOwnPackage
+        ? 'package:${importPath.substring('package:'.length).split('/').first}/'
+        : null;
+    bool include(String? sourceUri) =>
+        ownPrefix == null ||
+        (sourceUri != null && sourceUri.startsWith(ownPrefix));
     // Step #17 — register deferred factory thunks (not pre-built
     // BridgedClass objects): a script touching N of the M classes
     // materializes ≈N (each thunk builds its class on first resolve).
@@ -236,6 +275,7 @@ class DartnativeMediaPickerBridge {
     final classTypes = bridgeClassTypes();
     final classSources = classSourceUris();
     for (final entry in classThunks.entries) {
+      if (!include(classSources[entry.key])) continue;
       interpreter.registerBridgedClassLazy(
         entry.key,
         classTypes[entry.key]!,
@@ -254,6 +294,7 @@ class DartnativeMediaPickerBridge {
     final enums = bridgedEnums();
     final enumSources = enumSourceUris();
     for (final enumDef in enums) {
+      if (!include(enumSources[enumDef.name])) continue;
       interpreter.registerBridgedEnum(
         enumDef,
         importPath,
@@ -266,6 +307,7 @@ class DartnativeMediaPickerBridge {
     final funcSources = globalFunctionSourceUris();
     final funcSigs = globalFunctionSignatures();
     for (final entry in funcs.entries) {
+      if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(
         entry.key,
         entry.value,
@@ -277,7 +319,10 @@ class DartnativeMediaPickerBridge {
 
     // Register function typedefs for type resolution
     final typedefs = functionTypedefs();
+    // Function typedefs carry no source; a sub-package barrel gets none.
+    // tom_d4rt_ast has no arity params on registerFunctionTypedef.
     for (final name in typedefs) {
+      if (ownPrefix != null) break;
       interpreter.registerFunctionTypedef(name, importPath);
     }
 
@@ -307,9 +352,25 @@ class DartnativeMediaPickerBridge {
           'maxSelection',
           1,
         );
+        final source = D4
+            .getNamedArgWithDefault<$dartnative_media_picker_4.MediaSource>(
+              named,
+              'source',
+              $dartnative_media_picker_4.MediaSource.gallery,
+            );
+        final camera = D4
+            .getNamedArgWithDefault<
+              $dartnative_media_picker_4.MediaPickerCamera
+            >(
+              named,
+              'camera',
+              $dartnative_media_picker_4.MediaPickerCamera.rear,
+            );
         return $dartnative_media_picker_4.showMediaPicker(
           type: type,
           maxSelection: maxSelection,
+          source: source,
+          camera: camera,
         );
       },
     };
@@ -330,7 +391,7 @@ class DartnativeMediaPickerBridge {
   static Map<String, String> globalFunctionSignatures() {
     return {
       'showMediaPicker':
-          'Future<List<MediaFile>> showMediaPicker({MediaPickerType type = MediaPickerType.images, int maxSelection = 1})',
+          'Future<List<MediaFile>> showMediaPicker({MediaPickerType type = MediaPickerType.images, int maxSelection = 1, MediaSource source = MediaSource.gallery, MediaPickerCamera camera = MediaPickerCamera.rear})',
     };
   }
 
@@ -375,9 +436,74 @@ class DartnativeMediaPickerBridge {
   /// Returns a list of bridged enum names.
   static List<String> get enumNames => [
     'MediaPickerType',
+    'MediaSource',
+    'MediaPickerCamera',
     'GalleryPermission',
     'GalleryMediaType',
   ];
+}
+
+// =============================================================================
+// MediaPickerException Bridge
+// =============================================================================
+
+BridgedClass _createMediaPickerExceptionBridge() {
+  return BridgedClass(
+    nativeType: $dartnative_media_picker_4.MediaPickerException,
+    name: 'MediaPickerException',
+    isAssignable: (v) => v is $dartnative_media_picker_4.MediaPickerException,
+    hierarchyDepth: 1,
+    constructors: {
+      '': (visitor, positional, named) {
+        D4.requireMinArgs(positional, 2, 'MediaPickerException');
+        final code = D4.getRequiredArg<String>(
+          positional,
+          0,
+          'code',
+          'MediaPickerException',
+        );
+        final message = D4.getRequiredArg<String>(
+          positional,
+          1,
+          'message',
+          'MediaPickerException',
+        );
+        return $dartnative_media_picker_4.MediaPickerException(code, message);
+      },
+    },
+    getters: {
+      'code': (visitor, target) => D4
+          .validateTarget<$dartnative_media_picker_4.MediaPickerException>(
+            target,
+            'MediaPickerException',
+          )
+          .code,
+      'message': (visitor, target) => D4
+          .validateTarget<$dartnative_media_picker_4.MediaPickerException>(
+            target,
+            'MediaPickerException',
+          )
+          .message,
+    },
+    methods: {
+      'toString': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_media_picker_4.MediaPickerException>(
+              target,
+              'MediaPickerException',
+            );
+        return t.toString();
+      },
+    },
+    constructorSignatures: {
+      '': 'const MediaPickerException(String code, String message)',
+    },
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {
+      'code': 'String get code',
+      'message': 'String get message',
+    },
+  );
 }
 
 // =============================================================================
@@ -433,9 +559,7 @@ BridgedClass _createMediaFileBridge() {
     constructorSignatures: {
       '': 'const MediaFile({required String path, required String name, required String type})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'path': 'String get path',
       'name': 'String get name',
@@ -471,6 +595,22 @@ BridgedClass _createMediaPickerFFIBindingsBridge() {
         );
         return t.show(type, maxSelection);
       },
+      'capture': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_media_picker_5.MediaPickerFFIBindings>(
+              target,
+              'MediaPickerFFIBindings',
+            );
+        D4.requireMinArgs(positional, 2, 'capture');
+        final type = D4.getRequiredArg<int>(positional, 0, 'type', 'capture');
+        final camera = D4.getRequiredArg<int>(
+          positional,
+          1,
+          'camera',
+          'capture',
+        );
+        return t.capture(type, camera);
+      },
     },
     staticGetters: {
       'instance': (visitor) =>
@@ -483,13 +623,10 @@ BridgedClass _createMediaPickerFFIBindingsBridge() {
     },
     methodSignatures: {
       'show': 'Future<String> show(int type, int maxSelection)',
+      'capture': 'Future<String> capture(int type, int camera)',
     },
-    staticMethodSignatures: {
-      'loadSymbols': 'void loadSymbols()',
-    },
-    staticGetterSignatures: {
-      'instance': 'MediaPickerFFIBindings get instance',
-    },
+    staticMethodSignatures: {'loadSymbols': 'void loadSymbols()'},
+    staticGetterSignatures: {'instance': 'MediaPickerFFIBindings get instance'},
   );
 }
 
@@ -533,15 +670,9 @@ BridgedClass _createMediaGalleryExceptionBridge() {
         return t.toString();
       },
     },
-    constructorSignatures: {
-      '': 'const MediaGalleryException(String message)',
-    },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
-    getterSignatures: {
-      'message': 'String get message',
-    },
+    constructorSignatures: {'': 'const MediaGalleryException(String message)'},
+    methodSignatures: {'toString': 'String toString()'},
+    getterSignatures: {'message': 'String get message'},
   );
 }
 
@@ -614,9 +745,7 @@ BridgedClass _createMediaAlbumBridge() {
     constructorSignatures: {
       '': 'const MediaAlbum({required String id, required String name, required int count, required bool isAll})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'id': 'String get id',
       'name': 'String get name',
@@ -727,9 +856,7 @@ BridgedClass _createMediaAssetBridge() {
     constructorSignatures: {
       '': 'const MediaAsset({required String id, required String uri, required bool isVideo, required int width, required int height, required Duration duration, required DateTime createdAt})',
     },
-    methodSignatures: {
-      'toString': 'String toString()',
-    },
+    methodSignatures: {'toString': 'String toString()'},
     getterSignatures: {
       'id': 'String get id',
       'uri': 'String get uri',
@@ -1049,9 +1176,7 @@ BridgedClass _createGalleryThumbBridge() {
     constructorSignatures: {
       '': 'const GalleryThumb({Key? key, required String assetId, int size = 240})',
     },
-    methodSignatures: {
-      'build': 'Widget build(BuildContext context)',
-    },
+    methodSignatures: {'build': 'Widget build(BuildContext context)'},
     getterSignatures: {
       'assetId': 'String get assetId',
       'size': 'int get size',

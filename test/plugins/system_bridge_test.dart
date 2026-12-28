@@ -12,7 +12,7 @@
 /// the plugin's documented flows (badge set + clear, info display).
 library;
 
-import 'package:dartnative_go/src/interpreter/ast/dartnative_system_bridges.b.dart'
+import 'package:dngo/src/interpreter/ast/dartnative_system_bridges.b.dart'
     as ast_bridges;
 import 'package:test/test.dart';
 

@@ -12,7 +12,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/runner/ast_bundle_codec.dart';
+import 'package:dngo/src/runner/ast_bundle_codec.dart';
 import 'package:tom_d4rt_ast/d4rt.dart';
 
 const String _startMarker = '<<<BENCH_JSON_START>>>';

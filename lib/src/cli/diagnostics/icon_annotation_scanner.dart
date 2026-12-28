@@ -231,8 +231,8 @@ class IconAnnotationScanner {
 
 /// Package URIs under which guest code imports the `@IconFont` annotation.
 const kIconFontAnnotationUris = {
-  'package:dartnative_go/server.dart',
-  'package:dartnative_go/src/server/icon_font_annotation.dart',
+  'package:dngo/server.dart',
+  'package:dngo/src/server/icon_font_annotation.dart',
 };
 
 /// Host-relative paths backing [kIconFontAnnotationUris], in the same order.
@@ -247,7 +247,7 @@ const _kIconFontAnnotationPaths = [
 ///
 /// Merge into the bundler's `explicitSources` wherever
 /// `serverAnnotationSources()` is spread, so guest `import
-/// 'package:dartnative_go/server.dart'` resolves even though
+/// 'package:dngo/server.dart'` resolves even though
 /// `package:dartnative_go` is otherwise skipped.
 Map<String, String> iconFontAnnotationSources() {
   final root = _dartnativeGoRoot();
@@ -274,7 +274,10 @@ Directory? _dartnativeGoRoot() {
       if (pubspec.existsSync()) {
         try {
           for (final line in pubspec.readAsLinesSync()) {
-            if (line.trim() == 'name: dartnative_go') return dir;
+            final trimmed = line.trim();
+            if (trimmed == 'name: dngo' || trimmed == 'name: dartnative_go') {
+              return dir;
+            }
           }
         } catch (_) {}
       }

@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/client/project_model.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
+import 'package:dngo/src/client/project_model.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
 import 'package:test/test.dart';
 
 void main() {

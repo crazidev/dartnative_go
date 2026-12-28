@@ -48,7 +48,7 @@ class StackFrame {
 /// Prefixes of the host/interpreter packages that are dimmed in the viewer.
 const List<String> _kFrameworkPrefixes = [
   'package:dartnative/',
-  'package:dartnative_go/',
+  'package:dngo/',
   'package:tom_d4rt',
   'package:tom_ast',
   'package:flutter/',

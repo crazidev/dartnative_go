@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import 'package:dartnative_go/src/runner/logger.dart';
+import 'package:dngo/src/runner/logger.dart';
 
 void main() {
   group('DartGoLogger', () {

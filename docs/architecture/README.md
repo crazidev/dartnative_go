@@ -14,6 +14,7 @@ Cross-cutting depth (reload internals, bridge details) stays in the root
 | Server components | `lib/server*.dart`, `lib/src/server/`, `lib/src/cli/server_components/`, `lib/src/widgets/server_component_*` | [server-components.md](server-components.md) |
 | Debugging | `lib/src/{dap,debug}/`, `interpreter/debug_controller.dart` | [debugging.md](debugging.md) |
 | Host UI | `lib/main.dart`, `pkgs/dngo_ui`, `pkgs/dngo_api`, `lib/src/{preview,widgets,devtool,theme,client}/` | [host-ui.md](host-ui.md) |
+| Push, telemetry & CodePush | `lib/src/{push,telemetry}/`, `lib/src/runner/crashlytics_reporter.dart`, `functions/`, `firestore.rules`, `codemagic.yaml` | [push-and-telemetry.md](push-and-telemetry.md) |
 | UI automation and tests | `lib/src/runner/{ui_probe,ui_tree_json,icon_registry}.dart`, `test/` | [testing.md](testing.md) |
 | Headless fixtures | `playground/`, `benchmarks/`, `test/{playground,benchmarks}/` | [playground-headless.md](playground-headless.md), [benchmarks.md](benchmarks.md), [silly-benchmark.md](silly-benchmark.md) |
 

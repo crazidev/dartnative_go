@@ -1,6 +1,6 @@
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_ui/dngo_ui.dart';
-import 'package:dartnative_go/src/theme/theme_providers.dart';
+import 'package:dngo/src/theme/theme_providers.dart';
 import 'package:test/test.dart';
 
 void main() {

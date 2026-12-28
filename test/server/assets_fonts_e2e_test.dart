@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/server/server.dart';
-import 'package:dartnative_go/src/interpreter/ast/ast_asset_bridge.dart';
-import 'package:dartnative_go/src/runner/app_cache.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/runner/bundle_loader.dart';
-import 'package:dartnative_go/src/runner/icon_font_manager.dart';
-import 'package:dartnative_go/src/runner/native_font_registrar.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/server/server.dart';
+import 'package:dngo/src/interpreter/ast/ast_asset_bridge.dart';
+import 'package:dngo/src/runner/app_cache.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/runner/bundle_loader.dart';
+import 'package:dngo/src/runner/icon_font_manager.dart';
+import 'package:dngo/src/runner/native_font_registrar.dart';
 import 'package:test/test.dart';
 
 void main() {

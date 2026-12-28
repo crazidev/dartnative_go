@@ -73,7 +73,7 @@ env:
   # The DartNative release the app is built with. `dn` checks that a fix uses
   # the same framework revision as the release it was made for, so this must
   # match the release created with `dn release` (and ios.yml / android.yml).
-  DN_RELEASE: "1.16.0"
+  DN_RELEASE: "1.17.0"
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # pubspec.yaml points native_bottomsheet at ../dartnative_bottomsheet.
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git

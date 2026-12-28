@@ -2512,6 +2512,37 @@ class BridgeGenerator {
                 exports[entry.key] = existingNested.copyWith(
                   showClause: unionShow,
                 );
+              } else if (existingNested.showClause == null &&
+                  mergedEntry.showClause != null) {
+                // Existing exports everything except `hideClause`; a later
+                // `show` export is additive and must not narrow it down. Any
+                // hidden name explicitly shown by the new chain becomes visible.
+                final remainingHide = existingNested.hideClause
+                    ?.where((n) => !mergedEntry.showClause!.contains(n))
+                    .toList();
+                exports[entry.key] = existingNested.copyWith(
+                  hideClause:
+                      (remainingHide == null || remainingHide.isEmpty)
+                          ? null
+                          : remainingHide,
+                );
+              } else if (mergedEntry.showClause == null &&
+                  existingNested.showClause != null) {
+                // New chain exports everything except its `hideClause`; widen
+                // the existing `show`-only entry while preserving any name the
+                // existing `show` already exposed.
+                final remainingHide = mergedEntry.hideClause
+                    ?.where((n) => !existingNested.showClause!.contains(n))
+                    .toList();
+                exports[entry.key] = (mergedEntry.barrelUri != null
+                        ? mergedEntry
+                        : mergedEntry.copyWith(barrelUri: currentBarrelUri))
+                    .copyWith(
+                  hideClause:
+                      (remainingHide == null || remainingHide.isEmpty)
+                          ? null
+                          : remainingHide,
+                );
               } else {
                 // Default: new entry overrides (e.g., new entry is more permissive)
                 exports[entry.key] = mergedEntry.barrelUri != null

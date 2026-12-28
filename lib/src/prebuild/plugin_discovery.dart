@@ -75,7 +75,7 @@ bool _looksLikePluginPackage(String name) {
     'yaml',
   };
   if (skip.contains(name)) return false;
-  if (name.startsWith('dartnative_go')) return false;
+  if (name == 'dngo' || name.startsWith('dartnative_go')) return false;
   return true;
 }
 

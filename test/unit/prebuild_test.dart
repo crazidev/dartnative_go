@@ -548,6 +548,59 @@ DngoConfig get dngoConfig => DngoConfig(
     expect(plistText, isNot(contains('<string>dngo</string>')));
   });
 
+  test('writes every orientation to the iPad plist key', () async {
+    final root = Directory.systemTemp.createTempSync('dngo-ipad-orientations-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    Directory('${root.path}/ios/Runner').createSync(recursive: true);
+    final plist = File('${root.path}/ios/Runner/Info.plist')
+      ..writeAsStringSync('<plist><dict/></plist>');
+    const app = AppConfig(
+      name: 'App',
+      bundleId: BundleId(ios: 'com.example.app', android: 'com.example.app'),
+      version: AppVersion(name: '1.0.0', buildNumber: 1),
+    );
+
+    // The default orientations omit upside-down on iPhone, but App Store
+    // Connect requires all four on iPad for multitasking (ITMS-90474).
+    await DngoNativeGenerator(root).generate(const DngoConfig(app: app));
+
+    var text = plist.readAsStringSync();
+    expect(
+      text.split('UISupportedInterfaceOrientations~ipad').last,
+      contains('UIInterfaceOrientationPortraitUpsideDown'),
+    );
+    expect(
+      text.split('UISupportedInterfaceOrientations~ipad').first,
+      isNot(contains('UIInterfaceOrientationPortraitUpsideDown')),
+    );
+
+    // Even a portrait-only iPhone set still gets every orientation on iPad.
+    await DngoNativeGenerator(root).generate(
+      const DngoConfig(
+        app: app,
+        platforms: PlatformsConfig(
+          ios: IosConfig(supportedOrientations: {IosOrientation.portrait}),
+        ),
+      ),
+    );
+    text = plist.readAsStringSync();
+    expect(
+      text.split('UISupportedInterfaceOrientations~ipad').last,
+      contains('UIInterfaceOrientationPortraitUpsideDown'),
+    );
+
+    await DngoNativeGenerator(root).generate(
+      const DngoConfig(
+        app: app,
+        platforms: PlatformsConfig(ios: IosConfig(supportsIpad: false)),
+      ),
+    );
+    expect(
+      plist.readAsStringSync(),
+      isNot(contains('UISupportedInterfaceOrientations~ipad')),
+    );
+  });
+
   test('preserves existing manifest formatting while syncing', () async {
     final root = Directory.systemTemp.createTempSync('dngo-manifest-format-');
     addTearDown(() => root.deleteSync(recursive: true));

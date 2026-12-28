@@ -320,6 +320,41 @@ class _FakeHost implements DartGoHostBinding {
   }
 
   @override
+  Future<bool?> loadPushPermissionGranted() async => true;
+
+  @override
+  Future<String?> loadGoPushToken() async => null;
+
+  @override
+  Future<DartGoPushRegistration> registerPushDevice({
+    required String fcmToken,
+    required bool permissionGranted,
+  }) async => const DartGoPushRegistration(
+    goPushToken: 'dgo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    isNewToken: true,
+    synced: true,
+  );
+
+  @override
+  Future<DartGoPushRegistration?> resyncPushDevice() async => null;
+
+  @override
+  Future<String> queuePushCommand({
+    required String goPushToken,
+    required String title,
+    required String body,
+  }) async => 'cmd_1';
+
+  @override
+  void trackScreenView(String screenName, {String? previousScreen}) {}
+
+  @override
+  void trackEvent(String name, {Map<String, dynamic>? properties}) {}
+
+  @override
+  Future<void> recordTestFatalCrash({String? reason}) async {}
+
+  @override
   void addListener(void Function() listener) {
     listeners.add(listener);
   }

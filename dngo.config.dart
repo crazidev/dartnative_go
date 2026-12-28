@@ -13,10 +13,32 @@ DngoConfig get dngoConfig => DngoConfig(
   app: AppConfig(
     name: 'DartNative Go',
     bundleId: BundleId(
-      ios: 'com.beatcodestudio.dngo',
+      ios: 'com.beatcodestudio.dartnativego',
       android: 'com.beatcodestudio.dngo',
     ),
-    version: AppVersion(name: '1.0.0', buildNumber: 1),
+    version: AppVersion(name: '1.1.0', buildNumber: 14),
+    icon: AppIcon(
+      source: 'assets/brand-logo.png',
+      androidBackground: ColorValue('#FFFFFF'),
+      androidMonochrome: 'assets/brand-logo-monochrome.png',
+      androidRound: true,
+      androidForegroundFormat: IconForegroundFormat.raster,
+      androidThemed: AndroidThemedIcon(
+        light: 'assets/brand-logo.png',
+        dark: 'assets/brand-logo.png',
+        background: ColorValue('#FFFFFF'),
+        backgroundDark: ColorValue('#090B0C'),
+      ),
+      iosBackground: ColorValue('#FFFFFF'),
+      iosDark: 'assets/brand-logo.png',
+      iosBackgroundDark: ColorValue('#090B0C'),
+      iosTinted: 'assets/brand-logo-tinted.png',
+    ),
+    splash: SplashConfig(
+      image: 'assets/brand-logo.png',
+      backgroundColor: ColorValue('#FFFFFF'),
+      backgroundDark: ColorValue('#090B0C'),
+    ),
   ),
   platforms: PlatformsConfig(
     ios: IosConfig(

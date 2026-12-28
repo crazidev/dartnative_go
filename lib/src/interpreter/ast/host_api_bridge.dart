@@ -18,6 +18,7 @@ void registerAstHostApiBridge(ast.D4rtRunner runner) {
   for (final uri in kDartGoHostApiUris) {
     runner.registerBridgedClass(_hostClass(), uri, sourceUri: uri);
     runner.registerBridgedClass(_projectClass(), uri, sourceUri: uri);
+    runner.registerBridgedClass(_pushRegistrationClass(), uri, sourceUri: uri);
   }
 }
 
@@ -116,6 +117,71 @@ ast.BridgedClass _hostClass() {
       },
       'cycleRuntimeMode': (visitor, positional, named, typeArgs) =>
           DartGoHost.cycleRuntimeMode(),
+      'loadPushPermissionGranted': (visitor, positional, named, typeArgs) =>
+          DartGoHost.loadPushPermissionGranted(),
+      'loadGoPushToken': (visitor, positional, named, typeArgs) =>
+          DartGoHost.loadGoPushToken(),
+      'registerPushDevice': (visitor, positional, named, typeArgs) {
+        final fcmToken = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['fcmToken']?.toString() ?? '';
+        final permissionGranted = positional.length > 1
+            ? positional[1] == true
+            : named['permissionGranted'] == true;
+        return DartGoHost.registerPushDevice(
+          fcmToken: fcmToken,
+          permissionGranted: permissionGranted,
+        );
+      },
+      'resyncPushDevice': (visitor, positional, named, typeArgs) =>
+          DartGoHost.resyncPushDevice(),
+      'queuePushCommand': (visitor, positional, named, typeArgs) {
+        final goPushToken = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['goPushToken']?.toString() ?? '';
+        final title = positional.length > 1
+            ? positional[1]?.toString() ?? ''
+            : named['title']?.toString() ?? '';
+        final body = positional.length > 2
+            ? positional[2]?.toString() ?? ''
+            : named['body']?.toString() ?? '';
+        return DartGoHost.queuePushCommand(
+          goPushToken: goPushToken,
+          title: title,
+          body: body,
+        );
+      },
+      'trackScreenView': (visitor, positional, named, typeArgs) {
+        final screenName = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['screenName']?.toString() ?? '';
+        final previousScreen = positional.length > 1
+            ? positional[1]?.toString()
+            : named['previousScreen']?.toString();
+        DartGoHost.trackScreenView(screenName, previousScreen: previousScreen);
+        return null;
+      },
+      'trackEvent': (visitor, positional, named, typeArgs) {
+        final name = positional.isNotEmpty
+            ? positional[0]?.toString() ?? ''
+            : named['name']?.toString() ?? '';
+        final rawProps = positional.length > 1
+            ? positional[1]
+            : named['properties'];
+        final properties = rawProps is Map
+            ? Map<String, dynamic>.from(
+                rawProps.map((k, v) => MapEntry(k.toString(), v)),
+              )
+            : null;
+        DartGoHost.trackEvent(name, properties: properties);
+        return null;
+      },
+      'recordTestFatalCrash': (visitor, positional, named, typeArgs) {
+        final reason = positional.isNotEmpty
+            ? positional[0]?.toString()
+            : named['reason']?.toString();
+        return DartGoHost.recordTestFatalCrash(reason: reason);
+      },
       'addListener': (visitor, positional, named, typeArgs) {
         final callback = positional.isEmpty ? null : positional.first;
         if (callback == null) return null;
@@ -202,6 +268,19 @@ ast.BridgedClass _hostClass() {
       'setDevtoolVisibleFor':
           'Future<void> setDevtoolVisibleFor(String projectUrl, bool visible)',
       'cycleRuntimeMode': 'Future<void> cycleRuntimeMode()',
+      'loadPushPermissionGranted': 'Future<bool?> loadPushPermissionGranted()',
+      'loadGoPushToken': 'Future<String?> loadGoPushToken()',
+      'registerPushDevice':
+          'Future<DartGoPushRegistration> registerPushDevice({required String fcmToken, required bool permissionGranted})',
+      'resyncPushDevice': 'Future<DartGoPushRegistration?> resyncPushDevice()',
+      'queuePushCommand':
+          'Future<String> queuePushCommand({required String goPushToken, required String title, required String body})',
+      'trackScreenView':
+          'void trackScreenView(String screenName, {String? previousScreen})',
+      'trackEvent':
+          'void trackEvent(String name, {Map<String, dynamic>? properties})',
+      'recordTestFatalCrash':
+          'Future<void> recordTestFatalCrash({String? reason})',
       'addListener': 'void addListener(void Function() listener)',
       'removeListener': 'void removeListener(void Function() listener)',
     },
@@ -269,6 +348,35 @@ ast.BridgedClass _projectClass() {
       'appVersion': 'String? get appVersion',
       'iconUrl': 'String? get iconUrl',
       'iconBase64': 'String? get iconBase64',
+    },
+  );
+}
+
+ast.BridgedClass _pushRegistrationClass() {
+  return ast.BridgedClass(
+    nativeType: DartGoPushRegistration,
+    name: 'DartGoPushRegistration',
+    isAssignable: (value) => value is DartGoPushRegistration,
+    constructors: {
+      '': (visitor, positional, named) {
+        return DartGoPushRegistration(
+          goPushToken: named['goPushToken'] as String? ?? '',
+          isNewToken: named['isNewToken'] as bool? ?? false,
+          synced: named['synced'] as bool? ?? false,
+        );
+      },
+    },
+    getters: {
+      'goPushToken': (visitor, target) =>
+          (target as DartGoPushRegistration).goPushToken,
+      'isNewToken': (visitor, target) =>
+          (target as DartGoPushRegistration).isNewToken,
+      'synced': (visitor, target) => (target as DartGoPushRegistration).synced,
+    },
+    getterSignatures: {
+      'goPushToken': 'String get goPushToken',
+      'isNewToken': 'bool get isNewToken',
+      'synced': 'bool get synced',
     },
   );
 }

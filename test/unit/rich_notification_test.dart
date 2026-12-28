@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartnative_go/src/runner/rich_notification.dart';
+import 'package:dngo/src/runner/rich_notification.dart';
 import 'package:test/test.dart';
 
 final _pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]);

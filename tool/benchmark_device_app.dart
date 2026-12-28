@@ -24,8 +24,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/dartnative_plugin_registrant.dart';
-import 'package:dartnative_go/src/runner/ast_bundle_codec.dart';
+import 'package:dngo/dartnative_plugin_registrant.dart';
+import 'package:dngo/src/runner/ast_bundle_codec.dart';
 import 'package:tom_d4rt_ast/d4rt.dart';
 
 // ignore_for_file: avoid_relative_lib_imports

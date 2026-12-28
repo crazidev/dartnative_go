@@ -78,8 +78,26 @@ class FakeAudioPlayer implements AudioPlayer {
   @override
   void setLooping(bool loop) {}
 
+  bool _nowPlaying = false;
+
   @override
-  void dispose() => _playing = false;
+  bool get isNowPlaying => _nowPlaying;
+
+  @override
+  Stream<AudioRemoteCommand> get remoteCommands =>
+      const Stream<AudioRemoteCommand>.empty();
+
+  @override
+  void setNowPlaying(AudioNowPlayingInfo info) => _nowPlaying = true;
+
+  @override
+  void clearNowPlaying() => _nowPlaying = false;
+
+  @override
+  void dispose() {
+    _playing = false;
+    _nowPlaying = false;
+  }
 }
 
 /// Builds the fake `AudioPlayer` bridge.
@@ -103,6 +121,8 @@ ast.BridgedClass buildFakeAudioPlayerAstBridge() {
       'isPlaying': (visitor, value) => target(value).isPlaying,
       'positionStream': (visitor, value) => target(value).positionStream,
       'events': (visitor, value) => target(value).events,
+      'isNowPlaying': (visitor, value) => target(value).isNowPlaying,
+      'remoteCommands': (visitor, value) => target(value).remoteCommands,
     },
     setters: {
       'positionUpdateInterval': (visitor, value, interval) =>
@@ -126,6 +146,15 @@ ast.BridgedClass buildFakeAudioPlayerAstBridge() {
           target(value).setVolume(positional[0] as double),
       'setLooping': (visitor, value, positional, named, typeArgs) =>
           target(value).setLooping(positional[0] as bool),
+      'setNowPlaying': (visitor, value, positional, named, typeArgs) =>
+          target(value).setNowPlaying(
+            ast.D4.extractBridgedArg<AudioNowPlayingInfo>(
+              positional[0],
+              'info',
+            ),
+          ),
+      'clearNowPlaying': (visitor, value, positional, named, typeArgs) =>
+          target(value).clearNowPlaying(),
       'dispose': (visitor, value, positional, named, typeArgs) =>
           target(value).dispose(),
     },
@@ -141,6 +170,8 @@ ast.BridgedClass buildFakeAudioPlayerAstBridge() {
       'isPlaying': 'bool get isPlaying',
       'positionStream': 'Stream<Duration> get positionStream',
       'events': 'Stream<AudioPlayerEventData> get events',
+      'isNowPlaying': 'bool get isNowPlaying',
+      'remoteCommands': 'Stream<AudioRemoteCommand> get remoteCommands',
     },
     setterSignatures: const {
       'positionUpdateInterval': 'void positionUpdateInterval=(Duration value)',
@@ -154,6 +185,8 @@ ast.BridgedClass buildFakeAudioPlayerAstBridge() {
       'seek': 'void seek(Duration position)',
       'setVolume': 'void setVolume(double v)',
       'setLooping': 'void setLooping(bool loop)',
+      'setNowPlaying': 'void setNowPlaying(AudioNowPlayingInfo info)',
+      'clearNowPlaying': 'void clearNowPlaying()',
       'dispose': 'void dispose()',
     },
   );

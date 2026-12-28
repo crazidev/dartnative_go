@@ -284,10 +284,8 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
   @override
   Widget build(BuildContext context) {
     final theme = _resolveTheme(context);
-    final isIOS26 =
-        Platform.isIOS && _majorVersion(Platform.operatingSystemVersion) >= 26;
     return Container(
-      color: !isIOS26 ? theme.background : null,
+      color: theme.background,
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 15, 12, 20),

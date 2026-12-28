@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(DN_BUILD_NUMBER)</string>
 	<key>DartNativeAppGroup</key>
-	<string>group.beatcode.studio.dartnative</string>
+	<string>group.com.beatcodestudio.dartnativego</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

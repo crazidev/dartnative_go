@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart' show BuildContext, Text, Widget;
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/cli/packaging/safe_ast_converter.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
-import 'package:dartnative_go/src/widgets/server_component_view.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/cli/packaging/safe_ast_converter.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/widgets/server_component_view.dart';
 import 'package:test/test.dart';
 
 /// Stand-in context: the guest builder ignores its argument, and no widget
@@ -14,7 +14,7 @@ class _FakeContext implements BuildContext {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Proves the `package:dartnative_go/server_component.dart` bridge:
+/// Proves the `package:dngo/server_component.dart` bridge:
 /// interpreted guest code constructs the host [ServerComponentView]
 /// (no codegen), and the constructed view is wired to the same runner
 /// that evaluated it.
@@ -29,7 +29,7 @@ void main() {
       File('${tmp.path}/pubspec.yaml').writeAsStringSync('name: bridge_app\n');
       File('${lib.path}/main.dart').writeAsStringSync(
         "import 'package:dartnative/dartnative.dart';\n"
-        "import 'package:dartnative_go/server_component.dart';\n"
+        "import 'package:dngo/server_component.dart';\n"
         'void main() {\n'
         '  runApp(ServerComponentView(\n'
         "    componentId: 'profile_card',\n"
@@ -39,7 +39,7 @@ void main() {
       );
       File('${lib.path}/main_getter.dart').writeAsStringSync(
         "import 'package:dartnative/dartnative.dart';\n"
-        "import 'package:dartnative_go/server_component.dart';\n"
+        "import 'package:dngo/server_component.dart';\n"
         'void main() {\n'
         '  final view = ServerComponentView(componentId: \'badge_x\');\n'
         '  runApp(Text(view.componentId));\n'
@@ -65,7 +65,7 @@ void main() {
       final bundle = await bundler.createFromFile('${tmp.path}/lib/main.dart');
       expect(
         bundle.modules.keys,
-        isNot(contains('package:dartnative_go/server_component.dart')),
+        isNot(contains('package:dngo/server_component.dart')),
         reason: 'the host view must never be bundled into guest code',
       );
     });
@@ -114,7 +114,7 @@ void main() {
       () async {
         File('${tmp.path}/lib/main_builders.dart').writeAsStringSync(
           "import 'package:dartnative/dartnative.dart';\n"
-          "import 'package:dartnative_go/server_component.dart';\n"
+          "import 'package:dngo/server_component.dart';\n"
           'void main() {\n'
           '  runApp(ServerComponentView(\n'
           "    componentId: 'profile_card',\n"

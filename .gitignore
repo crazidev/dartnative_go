@@ -89,3 +89,8 @@ assets/bundles/
 tool/dart_conformance/.sdk_cache/
 tool/dart_conformance/.vm_tmp/
 
+# Firebase
+google-services.json
+GoogleService-Info.plist
+functions/node_modules/
+functions/lib/

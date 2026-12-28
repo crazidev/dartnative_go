@@ -1,5 +1,5 @@
-import 'package:dartnative_go/src/client/runtime_mode_storage.dart';
-import 'package:dartnative_go/src/runner/runtime_mode.dart' show RuntimeMode;
+import 'package:dngo/src/client/runtime_mode_storage.dart';
+import 'package:dngo/src/runner/runtime_mode.dart' show RuntimeMode;
 import 'package:test/test.dart';
 
 void main() {

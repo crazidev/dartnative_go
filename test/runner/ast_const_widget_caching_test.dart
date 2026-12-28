@@ -1,10 +1,10 @@
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative/src/bindings/uikit_bindings.dart';
 import 'package:dartnative/src/reconciler/reconciler.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/interpreter/ast/ast_widget_proxies.dart';
-import 'package:dartnative_go/src/interpreter/widget_generation_tracker.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/interpreter/ast/ast_widget_proxies.dart';
+import 'package:dngo/src/interpreter/widget_generation_tracker.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
 import 'package:test/test.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
 

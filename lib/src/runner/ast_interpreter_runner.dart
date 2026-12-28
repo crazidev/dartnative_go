@@ -225,7 +225,7 @@ class AstInterpreterRunner {
     // Register direct, zero-map constructor fast paths for hot widgets/types.
     registerAstFastWidgetCtors();
     // Host ServerComponentView for guest code
-    // (`package:dartnative_go/server_component.dart`). The loader reads the
+    // (`package:dngo/server_component.dart`). The loader reads the
     // live server URL per fetch, so URL changes after init are picked up.
     registerServerComponentBridge(runner, loader: componentLoader);
     // Host API for interpreted UI (`package:dngo_api/host_api.dart`).

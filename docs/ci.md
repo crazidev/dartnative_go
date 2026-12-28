@@ -650,3 +650,140 @@ The same secrets as the iOS and Android workflows.
 | `ANDROID_KEY_PASSWORD` | Key password. |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Play service account JSON. Required when the release uploads the AAB. |
 
+
+## Firebase push notifications
+
+Add these repository secrets (paste the raw file contents, or base64 of it):
+
+- `GOOGLE_SERVICES_JSON`: Android app `com.beatcodestudio.dngo`
+- `GOOGLE_SERVICE_INFO_PLIST`: iOS app `com.beatcodestudio.dartnativego` (also upload the APNs key in Firebase)
+
+### Device registration and sending pushes (`firestore_kit` + `functions/`)
+
+The host app talks to Cloud Firestore through the pure-Dart
+[`firestore_kit`](https://dartpub.dev/plugins/firestore_kit) package
+(`FirebaseFirestore.instance` discovers the project from the shipped
+`GoogleService-Info.plist` / `google-services.json`). Flow, implemented in
+`pkgs/dngo_ui/lib/src/launcher/push_device_registration.dart` and surfaced
+in Settings → **Push notifications**:
+
+1. The user grants notification permission (Settings page → *Request
+   permission*). Only then can FCM return a registration token (on iOS the
+   token requires the grant; on Android it does not).
+2. The app generates a random **Go push token** (`dgo_` + 43 base64url
+   chars, 256-bit) once, persists it on device, and uploads one document
+   to `push_devices/<goPushToken>` (the doc id *is* the token):
+
+   | Field | Meaning |
+   | :--- | :--- |
+   | `fcmToken` | FCM registration token |
+   | `goPushToken` | Same token as the doc id, for rules/queries |
+   | `platform`, `operatingSystem`, `osVersion`, `locale`, `hostname` | Device details |
+   | `appVersion` | Host app version |
+   | `permissionGranted` | Whether push permission was granted |
+   | `createdAt`, `updatedAt`, `lastSeenAt` | Server timestamps (`createdAt` only on first registration) |
+
+3. Sending uses the Go token as the address (and credential). The
+   settings page's *Send test push* form — paste a Go token, title, body —
+   writes a `push_commands` document (`status: "pending"`).
+
+Server side ([`functions/`](../functions/src/index.ts), deploy with
+`firebase deploy --only functions,firestore:rules`):
+
+- `onPushCommandCreated` watches `push_commands`, resolves the Go token
+  to the device's FCM token, sends via FCM, and stamps the command
+  `sent`/`failed`. This is the write path for the in-app send page.
+- `sendPushApi` is the same send over HTTP for external callers:
+
+  ```sh
+  curl -X POST https://<region>-<project>.cloudfunctions.net/sendPushApi \
+    -H 'Content-Type: application/json' \
+    -d '{"goPushToken":"dgo_…","title":"Hi","body":"It works"}'
+  # 200 {"ok":true,"messageId":"…"} · 400 validation · 404 unknown token
+  ```
+
+  Possessing the Go push token authorizes pushes to that one device (by
+  design — it is the paste-in credential), so treat it like an API key.
+
+[`firestore.rules`](../firestore.rules) matches this model: a client may
+create/update only its own `push_devices` doc (doc id == `goPushToken`,
+allowlisted fields) and create `pending` `push_commands`; reads of device
+docs (which contain FCM tokens) are server-only via the Admin SDK.
+Deploying needs a Blaze-plan Firebase project (Cloud Functions + FCM
+sending); the app degrades gracefully without it — registration writes
+queue offline and commands stay `pending`. Offline behavior on the
+device: the FCM token is persisted locally at registration, Firestore's
+write queue is disk-backed (`enablePersistence` in `lib/main.dart`, so
+queued writes survive process death and replay on reconnect), the
+registration reports `synced: false` until the server acknowledges, and
+the app self-heals immediately on open (`_healPushRegistration` in
+`lib/main.dart`: live `getToken()`, falling back to the persisted
+token, plus re-registration on FCM token refresh) — so a token can
+never be silently orphaned by a dead network, only delayed. Until the
+write lands, senders cannot resolve that Go token yet.
+
+Self-healing also covers permission granted by a *previewed guest app*:
+guest and host run in the same process against the same Firebase
+default app and APNs registration, and the guest bridges expose the
+same `FirebaseMessaging.requestPermission()`/`getToken()`. A grant made
+by guest code therefore syncs on the next host launch (live token) or
+immediately if the host push page is opened in the same session.
+(The desktop `dngo start` UI preview has no Firebase config and does
+not register devices — device builds are unaffected.)
+
+### Re-signing an existing IPA (`ios-resign.yml`)
+
+[.github/workflows/ios-resign.yml](../.github/workflows/ios-resign.yml) takes
+an IPA that `ios.yml` already built (or a Release asset), re-signs it with an
+App Store distribution identity and uploads it to App Store Connect with
+`altool` — no rebuild. Compared to the Codemagic workflows in
+[codemagic.yaml](../codemagic.yaml), which build from source, this path costs
+a few minutes on `macos-latest` instead of a full build. Codemagic has both
+shapes too: `ios-appstore` builds, signs and uploads, while `ios-adhoc`
+signs with Ad Hoc profiles and only keeps the IPA as a build artifact
+(register device UDIDs in the Developer portal first; setup notes are in
+the file).
+
+Usage: Actions → **iOS re-sign & upload** → Run workflow.
+
+| Input | Meaning |
+| :--- | :--- |
+| `source` | `artifact` (default) or `release`. |
+| `run_id` | For `artifact`: paste the previous iOS run's Actions URL, its run id, or its run number — all three are accepted and resolved to the run id. The run's `dngo-ipa-*` artifact is downloaded. |
+| `artifact_name` | Optional exact artifact name; empty picks the run's `dngo-ipa-*` artifact. |
+| `tag`, `ipa_glob` | For `release`: the Release tag (empty = latest) and asset pattern (default `*.ipa`). |
+| `build_number` | Overrides `CFBundleVersion`. Set it when that build number was already uploaded, since App Store Connect rejects duplicates. |
+| `mode` | `app_store` (default): sign with the App Store profiles and upload to App Store Connect. `ad_hoc`: sign with the Ad Hoc profiles, attach the IPA to the run as an artifact, upload nothing to Apple. |
+| `submit_to_testflight` | App Store mode only (default on): after `altool` uploads, wait for Apple to finish processing and assign the build to the internal TestFlight group via the ASC API. |
+| `submit_beta_review` | Also submit the build for external TestFlight beta review (default off). |
+
+Before signing it rewrites the bundle ids (app and widgets extension) to the
+ones in the provisioning profiles, and patches
+`UISupportedInterfaceOrientations~ipad` to all four orientations — App Store
+Connect requires them for iPad multitasking (ITMS-90474), and IPAs built
+before that fix omit upside-down on iPad. It then signs nested code first
+(extensions, frameworks, app last) with the entitlements from each profile,
+verifies the signature and keeps the signed IPA as a workflow artifact
+(`dngo-signed-<mode>-<run id>`). In `app_store` mode it uploads with
+`altool`; upload processing is async on Apple's side, so the TestFlight step
+polls the ASC API for the processed build (matching marketing version and
+build number, up to ~10 minutes) and assigns it to the first internal beta
+group. In `ad_hoc` mode nothing is uploaded: download the artifact and
+install the IPA on a device registered in the Ad Hoc profiles.
+
+Secrets (`.p12`/`.mobileprovision`/`.p8` as base64, or raw where a text
+format applies; see the Firebase rows above for the accepted forms). The
+ASC rows are required only in `app_store` mode, the Ad Hoc rows only in
+`ad_hoc` mode; the workflow fails fast naming whichever are missing:
+
+| Secret | Used for |
+| :--- | :--- |
+| `IOS_DISTRIBUTION_CERT_P12` | `Apple Distribution` certificate exported as `.p12` (base64). |
+| `IOS_DISTRIBUTION_CERT_PASSWORD` | Password of that `.p12`. |
+| `IOS_APPSTORE_PROFILE_APP` | App Store provisioning profile for `com.beatcodestudio.dartnativego` (base64). |
+| `IOS_APPSTORE_PROFILE_WIDGETS` | App Store provisioning profile for `com.beatcodestudio.dartnativego.Widgets` (base64). |
+| `IOS_ADHOC_PROFILE_APP` | Ad Hoc provisioning profile for `com.beatcodestudio.dartnativego` (base64). Only for `mode=ad_hoc`. |
+| `IOS_ADHOC_PROFILE_WIDGETS` | Ad Hoc provisioning profile for `com.beatcodestudio.dartnativego.Widgets` (base64). Only for `mode=ad_hoc`. |
+| `ASC_API_KEY_ID` | App Store Connect API key id. Only for `mode=app_store`. |
+| `ASC_API_ISSUER_ID` | App Store Connect API issuer id. Only for `mode=app_store`. |
+| `ASC_API_KEY_P8` | The API key's `.p8` private key (base64 or raw PEM). Only for `mode=app_store`. |

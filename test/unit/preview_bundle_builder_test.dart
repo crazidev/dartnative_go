@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartnative_go/src/cli/packaging/preview_bundle_builder.dart';
+import 'package:dngo/src/cli/packaging/preview_bundle_builder.dart';
 import 'package:test/test.dart';
 
 Directory _makeGuestProject(Directory parent) {

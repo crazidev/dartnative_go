@@ -16,8 +16,8 @@ library;
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
-import 'package:dartnative_go/src/cli/packaging/ast_builder.dart';
-import 'package:dartnative_go/src/runner/ast_interpreter_runner.dart';
+import 'package:dngo/src/cli/packaging/ast_builder.dart';
+import 'package:dngo/src/runner/ast_interpreter_runner.dart';
 import 'package:tom_ast_generator/tom_ast_generator.dart';
 import 'package:tom_d4rt_ast/d4rt.dart' as ast;
 

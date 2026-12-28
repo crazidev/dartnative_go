@@ -9,7 +9,7 @@ library;
 
 import 'dart:async';
 
-import 'package:dartnative_go/src/runner/live_connection.dart';
+import 'package:dngo/src/runner/live_connection.dart';
 import 'package:test/test.dart';
 
 import '../test_lab/fake_server.dart';

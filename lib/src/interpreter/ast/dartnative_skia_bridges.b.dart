@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 5 files
-// Generated: 2026-12-04T17:49:44.127728 by tom_d4rt_generator 1.67.0
+// Generated: 2026-12-27T10:34:42.097248 by tom_d4rt_generator 1.67.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 
@@ -11,11 +11,10 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:dartnative/src/core.dart' as $dartnative_1;
-import 'package:dartnative/src/framework.dart' as $dartnative_2;
-import 'package:dartnative/dartnative.dart' as $dartnative_3;
-import 'package:dartnative/src/reconciler/element.dart' as $dartnative_4;
-import 'package:dartnative/src/reconciler/mutations.dart' as $dartnative_5;
-import 'package:dartnative/src/widgets/custom_paint.dart' as $dartnative_6;
+import 'package:dartnative/dartnative.dart' as $dartnative_2;
+import 'package:dartnative/src/reconciler/element.dart' as $dartnative_3;
+import 'package:dartnative/src/reconciler/mutations.dart' as $dartnative_4;
+import 'package:dartnative/src/widgets/custom_paint.dart' as $dartnative_5;
 import 'package:dartnative_skia/dartnative_skia.dart' as $dartnative_skia_1;
 import 'package:dartnative_skia/dartnative_skia.dart' as $dartnative_skia_2;
 import 'package:dartnative_skia/src/skia_bindings.dart' as $dartnative_skia_3;
@@ -33,35 +32,7 @@ class DartnativeSkiaBridge {
       _createCanvasSurfaceBridge(),
       _createCanvasDiagnosticsBridge(),
       _createCanvasSurfaceNativeElementBridge(),
-      _createPaintBridge(),
-      _createShaderBridge(),
       _createGradientBridge(),
-      _createMaskFilterBridge(),
-      _createImageFilterBridge(),
-      _createBlurImageFilterBridge(),
-      _createRRectBridge(),
-      _createPathBridge(),
-      _createPathOperationBridge(),
-      _createPathMoveToBridge(),
-      _createPathLineToBridge(),
-      _createPathCubicToBridge(),
-      _createPathArcToBridge(),
-      _createPathCloseBridge(),
-      _createPathAddOvalBridge(),
-      _createPathAddRectBridge(),
-      _createPathAddRRectBridge(),
-      _createCanvasImageBridge(),
-      _createNetworkCanvasImageBridge(),
-      _createParagraphBridge(),
-      _createParagraphConstraintsBridge(),
-      _createLineMetricsBridge(),
-      _createTextBoxBridge(),
-      _createParagraphStyleBridge(),
-      _createParagraphBuilderBridge(),
-      _createCanvasBridge(),
-      _createCustomPainterBridge(),
-      _createCustomPaintBridge(),
-      _createBinaryCanvasRecorderBridge(),
       _createDisposableShaderBridge(),
       _createSkiaImageBridge(),
       _createSkiaPictureRecorderBridge(),
@@ -85,35 +56,7 @@ class DartnativeSkiaBridge {
       'CanvasSurface': _createCanvasSurfaceBridge,
       'CanvasDiagnostics': _createCanvasDiagnosticsBridge,
       'CanvasSurfaceNativeElement': _createCanvasSurfaceNativeElementBridge,
-      'Paint': _createPaintBridge,
-      'Shader': _createShaderBridge,
       'Gradient': _createGradientBridge,
-      'MaskFilter': _createMaskFilterBridge,
-      'ImageFilter': _createImageFilterBridge,
-      'BlurImageFilter': _createBlurImageFilterBridge,
-      'RRect': _createRRectBridge,
-      'Path': _createPathBridge,
-      'PathOperation': _createPathOperationBridge,
-      'PathMoveTo': _createPathMoveToBridge,
-      'PathLineTo': _createPathLineToBridge,
-      'PathCubicTo': _createPathCubicToBridge,
-      'PathArcTo': _createPathArcToBridge,
-      'PathClose': _createPathCloseBridge,
-      'PathAddOval': _createPathAddOvalBridge,
-      'PathAddRect': _createPathAddRectBridge,
-      'PathAddRRect': _createPathAddRRectBridge,
-      'CanvasImage': _createCanvasImageBridge,
-      'NetworkCanvasImage': _createNetworkCanvasImageBridge,
-      'Paragraph': _createParagraphBridge,
-      'ParagraphConstraints': _createParagraphConstraintsBridge,
-      'LineMetrics': _createLineMetricsBridge,
-      'TextBox': _createTextBoxBridge,
-      'ParagraphStyle': _createParagraphStyleBridge,
-      'ParagraphBuilder': _createParagraphBuilderBridge,
-      'Canvas': _createCanvasBridge,
-      'CustomPainter': _createCustomPainterBridge,
-      'CustomPaint': _createCustomPaintBridge,
-      'BinaryCanvasRecorder': _createBinaryCanvasRecorderBridge,
       'DisposableShader': _createDisposableShaderBridge,
       'SkiaImage': _createSkiaImageBridge,
       'SkiaPictureRecorder': _createSkiaPictureRecorderBridge,
@@ -137,35 +80,7 @@ class DartnativeSkiaBridge {
       'CanvasDiagnostics': $dartnative_skia_1.CanvasDiagnostics,
       'CanvasSurfaceNativeElement':
           $dartnative_skia_1.CanvasSurfaceNativeElement,
-      'Paint': $dartnative_6.Paint,
-      'Shader': $dartnative_6.Shader,
-      'Gradient': $dartnative_6.Gradient,
-      'MaskFilter': $dartnative_6.MaskFilter,
-      'ImageFilter': $dartnative_6.ImageFilter,
-      'BlurImageFilter': $dartnative_6.BlurImageFilter,
-      'RRect': $dartnative_6.RRect,
-      'Path': $dartnative_6.Path,
-      'PathOperation': $dartnative_6.PathOperation,
-      'PathMoveTo': $dartnative_6.PathMoveTo,
-      'PathLineTo': $dartnative_6.PathLineTo,
-      'PathCubicTo': $dartnative_6.PathCubicTo,
-      'PathArcTo': $dartnative_6.PathArcTo,
-      'PathClose': $dartnative_6.PathClose,
-      'PathAddOval': $dartnative_6.PathAddOval,
-      'PathAddRect': $dartnative_6.PathAddRect,
-      'PathAddRRect': $dartnative_6.PathAddRRect,
-      'CanvasImage': $dartnative_6.CanvasImage,
-      'NetworkCanvasImage': $dartnative_6.NetworkCanvasImage,
-      'Paragraph': $dartnative_6.Paragraph,
-      'ParagraphConstraints': $dartnative_6.ParagraphConstraints,
-      'LineMetrics': $dartnative_6.LineMetrics,
-      'TextBox': $dartnative_6.TextBox,
-      'ParagraphStyle': $dartnative_6.ParagraphStyle,
-      'ParagraphBuilder': $dartnative_6.ParagraphBuilder,
-      'Canvas': $dartnative_6.Canvas,
-      'CustomPainter': $dartnative_6.CustomPainter,
-      'CustomPaint': $dartnative_6.CustomPaint,
-      'BinaryCanvasRecorder': $dartnative_6.BinaryCanvasRecorder,
+      'Gradient': $dartnative_5.Gradient,
       'DisposableShader': $dartnative_skia_2.DisposableShader,
       'SkiaImage': $dartnative_skia_2.SkiaImage,
       'SkiaPictureRecorder': $dartnative_skia_2.SkiaPictureRecorder,
@@ -190,37 +105,7 @@ class DartnativeSkiaBridge {
       'CanvasDiagnostics': 'package:dartnative_skia/src/canvas_surface.dart',
       'CanvasSurfaceNativeElement':
           'package:dartnative_skia/src/canvas_surface.dart',
-      'Paint': 'package:dartnative/src/widgets/custom_paint.dart',
-      'Shader': 'package:dartnative/src/widgets/custom_paint.dart',
       'Gradient': 'package:dartnative/src/widgets/custom_paint.dart',
-      'MaskFilter': 'package:dartnative/src/widgets/custom_paint.dart',
-      'ImageFilter': 'package:dartnative/src/widgets/custom_paint.dart',
-      'BlurImageFilter': 'package:dartnative/src/widgets/custom_paint.dart',
-      'RRect': 'package:dartnative/src/widgets/custom_paint.dart',
-      'Path': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathOperation': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathMoveTo': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathLineTo': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathCubicTo': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathArcTo': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathClose': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathAddOval': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathAddRect': 'package:dartnative/src/widgets/custom_paint.dart',
-      'PathAddRRect': 'package:dartnative/src/widgets/custom_paint.dart',
-      'CanvasImage': 'package:dartnative/src/widgets/custom_paint.dart',
-      'NetworkCanvasImage': 'package:dartnative/src/widgets/custom_paint.dart',
-      'Paragraph': 'package:dartnative/src/widgets/custom_paint.dart',
-      'ParagraphConstraints':
-          'package:dartnative/src/widgets/custom_paint.dart',
-      'LineMetrics': 'package:dartnative/src/widgets/custom_paint.dart',
-      'TextBox': 'package:dartnative/src/widgets/custom_paint.dart',
-      'ParagraphStyle': 'package:dartnative/src/widgets/custom_paint.dart',
-      'ParagraphBuilder': 'package:dartnative/src/widgets/custom_paint.dart',
-      'Canvas': 'package:dartnative/src/widgets/custom_paint.dart',
-      'CustomPainter': 'package:dartnative/src/widgets/custom_paint.dart',
-      'CustomPaint': 'package:dartnative/src/widgets/custom_paint.dart',
-      'BinaryCanvasRecorder':
-          'package:dartnative/src/widgets/custom_paint.dart',
       'DisposableShader': 'package:dartnative_skia/src/canvas_widget.dart',
       'SkiaImage': 'package:dartnative_skia/src/canvas_widget.dart',
       'SkiaPictureRecorder': 'package:dartnative_skia/src/canvas_widget.dart',
@@ -252,18 +137,6 @@ class DartnativeSkiaBridge {
         'BuildContext',
       ],
       'Gradient': ['Shader'],
-      'BlurImageFilter': ['ImageFilter'],
-      'PathMoveTo': ['PathOperation'],
-      'PathLineTo': ['PathOperation'],
-      'PathCubicTo': ['PathOperation'],
-      'PathArcTo': ['PathOperation'],
-      'PathClose': ['PathOperation'],
-      'PathAddOval': ['PathOperation'],
-      'PathAddRect': ['PathOperation'],
-      'PathAddRRect': ['PathOperation'],
-      'NetworkCanvasImage': ['CanvasImage'],
-      'CustomPaint': ['Widget'],
-      'BinaryCanvasRecorder': ['Canvas'],
       'DisposableShader': ['Shader'],
       'SkiaImage': ['CanvasImage'],
       'SimpleParagraph': ['Paragraph'],
@@ -296,29 +169,29 @@ class DartnativeSkiaBridge {
         name: 'CanvasSkipReason',
         values: $dartnative_skia_1.CanvasSkipReason.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.PaintingStyle>(
+      BridgedEnumDefinition<$dartnative_5.PaintingStyle>(
         name: 'PaintingStyle',
-        values: $dartnative_6.PaintingStyle.values,
+        values: $dartnative_5.PaintingStyle.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.StrokeCap>(
+      BridgedEnumDefinition<$dartnative_5.StrokeCap>(
         name: 'StrokeCap',
-        values: $dartnative_6.StrokeCap.values,
+        values: $dartnative_5.StrokeCap.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.StrokeJoin>(
+      BridgedEnumDefinition<$dartnative_5.StrokeJoin>(
         name: 'StrokeJoin',
-        values: $dartnative_6.StrokeJoin.values,
+        values: $dartnative_5.StrokeJoin.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.BlendMode>(
+      BridgedEnumDefinition<$dartnative_5.BlendMode>(
         name: 'BlendMode',
-        values: $dartnative_6.BlendMode.values,
+        values: $dartnative_5.BlendMode.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.MaskFilterBlurStyle>(
+      BridgedEnumDefinition<$dartnative_5.MaskFilterBlurStyle>(
         name: 'MaskFilterBlurStyle',
-        values: $dartnative_6.MaskFilterBlurStyle.values,
+        values: $dartnative_5.MaskFilterBlurStyle.values,
       ),
-      BridgedEnumDefinition<$dartnative_6.TileMode>(
+      BridgedEnumDefinition<$dartnative_5.TileMode>(
         name: 'TileMode',
-        values: $dartnative_6.TileMode.values,
+        values: $dartnative_5.TileMode.values,
       ),
     ];
   }
@@ -655,20 +528,20 @@ BridgedClass _createCanvasSurfaceBridge() {
         final key = D4.getOptionalNamedArg<$dartnative_1.Key?>(named, 'key');
         final width = D4.getOptionalNamedArg<double?>(named, 'width');
         final height = D4.getOptionalNamedArg<double?>(named, 'height');
-        final padding = D4.getNamedArgWithDefault<$dartnative_3.EdgeInsets>(
+        final padding = D4.getNamedArgWithDefault<$dartnative_2.EdgeInsets>(
           named,
           'padding',
-          $dartnative_3.EdgeInsets.zero,
+          $dartnative_2.EdgeInsets.zero,
         );
-        final decoration = D4.getOptionalNamedArg<$dartnative_3.BoxDecoration?>(
+        final decoration = D4.getOptionalNamedArg<$dartnative_2.BoxDecoration?>(
           named,
           'decoration',
         );
-        final backgroundColor = D4.getOptionalNamedArg<$dartnative_3.Color?>(
+        final backgroundColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
           named,
           'backgroundColor',
         );
-        final painter = D4.getOptionalNamedArg<$dartnative_6.CustomPainter?>(
+        final painter = D4.getOptionalNamedArg<$dartnative_5.CustomPainter?>(
           named,
           'painter',
         );
@@ -692,20 +565,20 @@ BridgedClass _createCanvasSurfaceBridge() {
         final key = D4.getOptionalNamedArg<$dartnative_1.Key?>(named, 'key');
         final width = D4.getOptionalNamedArg<double?>(named, 'width');
         final height = D4.getOptionalNamedArg<double?>(named, 'height');
-        final padding = D4.getNamedArgWithDefault<$dartnative_3.EdgeInsets>(
+        final padding = D4.getNamedArgWithDefault<$dartnative_2.EdgeInsets>(
           named,
           'padding',
-          $dartnative_3.EdgeInsets.zero,
+          $dartnative_2.EdgeInsets.zero,
         );
-        final decoration = D4.getOptionalNamedArg<$dartnative_3.BoxDecoration?>(
+        final decoration = D4.getOptionalNamedArg<$dartnative_2.BoxDecoration?>(
           named,
           'decoration',
         );
-        final backgroundColor = D4.getOptionalNamedArg<$dartnative_3.Color?>(
+        final backgroundColor = D4.getOptionalNamedArg<$dartnative_2.Color?>(
           named,
           'backgroundColor',
         );
-        final painter = D4.getOptionalNamedArg<$dartnative_6.CustomPainter?>(
+        final painter = D4.getOptionalNamedArg<$dartnative_5.CustomPainter?>(
           named,
           'painter',
         );
@@ -919,6 +792,12 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
             'CanvasSurfaceNativeElement',
           )
           .children,
+      'debugAppliedProps': (visitor, target) => D4
+          .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+            target,
+            'CanvasSurfaceNativeElement',
+          )
+          .debugAppliedProps,
       'sideSafeInsetWidth': (visitor, target) => D4
           .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
             target,
@@ -1014,13 +893,13 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
               'CanvasSurfaceNativeElement',
             );
         D4.requireMinArgs(positional, 2, 'mount');
-        final parent = D4.getRequiredArg<$dartnative_4.Element?>(
+        final parent = D4.getRequiredArg<$dartnative_3.Element?>(
           positional,
           0,
           'parent',
           'mount',
         );
-        final rec = D4.getRequiredArg<$dartnative_4.UIKitReconciler>(
+        final rec = D4.getRequiredArg<$dartnative_3.UIKitReconciler>(
           positional,
           1,
           'rec',
@@ -1087,7 +966,7 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
               'CanvasSurfaceNativeElement',
             );
         D4.requireMinArgs(positional, 1, 'emitMutation');
-        final mutation = D4.getRequiredArg<$dartnative_5.ViewMutation>(
+        final mutation = D4.getRequiredArg<$dartnative_4.ViewMutation>(
           positional,
           0,
           'mutation',
@@ -1168,13 +1047,13 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
               'CanvasSurfaceNativeElement',
             );
         D4.requireMinArgs(positional, 2, 'propsEqual');
-        final oldProps = D4.getRequiredArg<$dartnative_5.ViewProps?>(
+        final oldProps = D4.getRequiredArg<$dartnative_4.ViewProps?>(
           positional,
           0,
           'oldProps',
           'propsEqual',
         );
-        final newProps = D4.getRequiredArg<$dartnative_5.ViewProps>(
+        final newProps = D4.getRequiredArg<$dartnative_4.ViewProps>(
           positional,
           1,
           'newProps',
@@ -1218,6 +1097,24 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
         final teardownRaw = positional[0];
         t.addSubscription(() {
           D4.callInterpreterCallback(visitor!, teardownRaw, []);
+        });
+        return null;
+      },
+      'addUnmountCallback': (visitor, target, positional, named, typeArgs) {
+        final t = D4
+            .validateTarget<$dartnative_skia_1.CanvasSurfaceNativeElement>(
+              target,
+              'CanvasSurfaceNativeElement',
+            );
+        D4.requireMinArgs(positional, 1, 'addUnmountCallback');
+        if (positional.isEmpty) {
+          throw ArgumentError(
+            'addUnmountCallback: Missing required argument "callback" at position 0',
+          );
+        }
+        final callbackRaw = positional[0];
+        t.addUnmountCallback(() {
+          D4.callInterpreterCallback(visitor!, callbackRaw, []);
         });
         return null;
       },
@@ -1352,13 +1249,13 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
               'CanvasSurfaceNativeElement',
             );
         D4.requireMinArgs(positional, 2, 'replaceChild');
-        final oldChild = D4.getRequiredArg<$dartnative_4.Element>(
+        final oldChild = D4.getRequiredArg<$dartnative_3.Element>(
           positional,
           0,
           'oldChild',
           'replaceChild',
         );
-        final newChild = D4.getRequiredArg<$dartnative_4.Element>(
+        final newChild = D4.getRequiredArg<$dartnative_3.Element>(
           positional,
           1,
           'newChild',
@@ -1404,6 +1301,7 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
       'findRenderObject': 'RenderObject? findRenderObject()',
       'fillClaimUnder': 'int fillClaimUnder({required bool parentIsRow})',
       'addSubscription': 'void addSubscription(VoidCallback teardown)',
+      'addUnmountCallback': 'void addUnmountCallback(VoidCallback callback)',
       'dependOnInheritedWidgetOfExactType':
           'T? dependOnInheritedWidgetOfExactType()',
       'getInheritedWidgetOfExactType': 'T? getInheritedWidgetOfExactType()',
@@ -1424,6 +1322,7 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
     getterSignatures: {
       'viewType': 'int get viewType',
       'children': 'List<Element> get children',
+      'debugAppliedProps': 'ViewProps? get debugAppliedProps',
       'sideSafeInsetWidth': 'double get sideSafeInsetWidth',
       'stretchAsStackFlowChild': 'bool get stretchAsStackFlowChild',
       'isConstraintTransparent': 'bool get isConstraintTransparent',
@@ -1442,205 +1341,25 @@ BridgedClass _createCanvasSurfaceNativeElementBridge() {
 }
 
 // =============================================================================
-// Paint Bridge
-// =============================================================================
-
-BridgedClass _createPaintBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.Paint,
-    name: 'Paint',
-    isAssignable: (v) => v is $dartnative_6.Paint,
-    constructors: {
-      '': (visitor, positional, named) {
-        final color = D4.getNamedArgWithDefault<$dartnative_3.Color>(
-          named,
-          'color',
-          const $dartnative_3.Color(0xFF000000),
-        );
-        final style = D4.getNamedArgWithDefault<$dartnative_6.PaintingStyle>(
-          named,
-          'style',
-          $dartnative_6.PaintingStyle.fill,
-        );
-        final strokeWidth = D4.getNamedArgWithDefault<double>(
-          named,
-          'strokeWidth',
-          1.0,
-        );
-        final strokeCap = D4.getNamedArgWithDefault<$dartnative_6.StrokeCap>(
-          named,
-          'strokeCap',
-          $dartnative_6.StrokeCap.butt,
-        );
-        final strokeJoin = D4.getNamedArgWithDefault<$dartnative_6.StrokeJoin>(
-          named,
-          'strokeJoin',
-          $dartnative_6.StrokeJoin.miter,
-        );
-        final isAntiAlias = D4.getNamedArgWithDefault<bool>(
-          named,
-          'isAntiAlias',
-          true,
-        );
-        final shader = D4.getOptionalNamedArg<$dartnative_6.Shader?>(
-          named,
-          'shader',
-        );
-        final blendMode = D4.getNamedArgWithDefault<$dartnative_6.BlendMode>(
-          named,
-          'blendMode',
-          $dartnative_6.BlendMode.srcOver,
-        );
-        final maskFilter = D4.getOptionalNamedArg<$dartnative_6.MaskFilter?>(
-          named,
-          'maskFilter',
-        );
-        final imageFilter = D4.getOptionalNamedArg<$dartnative_6.ImageFilter?>(
-          named,
-          'imageFilter',
-        );
-        return $dartnative_6.Paint(
-          color: color,
-          style: style,
-          strokeWidth: strokeWidth,
-          strokeCap: strokeCap,
-          strokeJoin: strokeJoin,
-          isAntiAlias: isAntiAlias,
-          shader: shader,
-          blendMode: blendMode,
-          maskFilter: maskFilter,
-          imageFilter: imageFilter,
-        );
-      },
-    },
-    getters: {
-      'color': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').color,
-      'style': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').style,
-      'strokeWidth': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').strokeWidth,
-      'strokeCap': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').strokeCap,
-      'strokeJoin': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').strokeJoin,
-      'isAntiAlias': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').isAntiAlias,
-      'shader': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').shader,
-      'blendMode': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').blendMode,
-      'maskFilter': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').maskFilter,
-      'imageFilter': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').imageFilter,
-    },
-    setters: {
-      'color': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').color = D4
-              .extractBridgedArg<$dartnative_3.Color>(value, 'color'),
-      'style': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').style = D4
-              .extractBridgedArg<$dartnative_6.PaintingStyle>(value, 'style'),
-      'strokeWidth': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').strokeWidth =
-              D4.extractBridgedArg<double>(value, 'strokeWidth'),
-      'strokeCap': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').strokeCap = D4
-              .extractBridgedArg<$dartnative_6.StrokeCap>(value, 'strokeCap'),
-      'strokeJoin': (visitor, target, value) =>
-          D4
-              .validateTarget<$dartnative_6.Paint>(target, 'Paint')
-              .strokeJoin = D4.extractBridgedArg<$dartnative_6.StrokeJoin>(
-            value,
-            'strokeJoin',
-          ),
-      'isAntiAlias': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').isAntiAlias =
-              D4.extractBridgedArg<bool>(value, 'isAntiAlias'),
-      'shader': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').shader = D4
-              .extractBridgedArgOrNull<$dartnative_6.Shader>(value, 'shader'),
-      'blendMode': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').blendMode = D4
-              .extractBridgedArg<$dartnative_6.BlendMode>(value, 'blendMode'),
-      'maskFilter': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').maskFilter =
-              D4.extractBridgedArgOrNull<$dartnative_6.MaskFilter>(
-                value,
-                'maskFilter',
-              ),
-      'imageFilter': (visitor, target, value) =>
-          D4.validateTarget<$dartnative_6.Paint>(target, 'Paint').imageFilter =
-              D4.extractBridgedArgOrNull<$dartnative_6.ImageFilter>(
-                value,
-                'imageFilter',
-              ),
-    },
-    constructorSignatures: {
-      '': 'Paint({Color color = const Color(0xFF000000), PaintingStyle style = PaintingStyle.fill, double strokeWidth = 1.0, StrokeCap strokeCap = StrokeCap.butt, StrokeJoin strokeJoin = StrokeJoin.miter, bool isAntiAlias = true, Shader? shader, BlendMode blendMode = BlendMode.srcOver, MaskFilter? maskFilter, ImageFilter? imageFilter})',
-    },
-    getterSignatures: {
-      'color': 'Color get color',
-      'style': 'PaintingStyle get style',
-      'strokeWidth': 'double get strokeWidth',
-      'strokeCap': 'StrokeCap get strokeCap',
-      'strokeJoin': 'StrokeJoin get strokeJoin',
-      'isAntiAlias': 'bool get isAntiAlias',
-      'shader': 'Shader? get shader',
-      'blendMode': 'BlendMode get blendMode',
-      'maskFilter': 'MaskFilter? get maskFilter',
-      'imageFilter': 'ImageFilter? get imageFilter',
-    },
-    setterSignatures: {
-      'color': 'set color(dynamic value)',
-      'style': 'set style(dynamic value)',
-      'strokeWidth': 'set strokeWidth(dynamic value)',
-      'strokeCap': 'set strokeCap(dynamic value)',
-      'strokeJoin': 'set strokeJoin(dynamic value)',
-      'isAntiAlias': 'set isAntiAlias(dynamic value)',
-      'shader': 'set shader(dynamic value)',
-      'blendMode': 'set blendMode(dynamic value)',
-      'maskFilter': 'set maskFilter(dynamic value)',
-      'imageFilter': 'set imageFilter(dynamic value)',
-    },
-  );
-}
-
-// =============================================================================
-// Shader Bridge
-// =============================================================================
-
-BridgedClass _createShaderBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.Shader,
-    name: 'Shader',
-    isAssignable: (v) => v is $dartnative_6.Shader,
-    isAbstract: true,
-    constructors: {},
-  );
-}
-
-// =============================================================================
 // Gradient Bridge
 // =============================================================================
 
 BridgedClass _createGradientBridge() {
   return BridgedClass(
-    nativeType: $dartnative_6.Gradient,
+    nativeType: $dartnative_5.Gradient,
     name: 'Gradient',
-    isAssignable: (v) => v is $dartnative_6.Gradient,
+    isAssignable: (v) => v is $dartnative_5.Gradient,
     hierarchyDepth: 1,
     constructors: {
       'linear': (visitor, positional, named) {
         D4.requireMinArgs(positional, 3, 'Gradient');
-        final from = D4.getRequiredArg<$dartnative_3.Offset>(
+        final from = D4.getRequiredArg<$dartnative_2.Offset>(
           positional,
           0,
           'from',
           'Gradient',
         );
-        final to = D4.getRequiredArg<$dartnative_3.Offset>(
+        final to = D4.getRequiredArg<$dartnative_2.Offset>(
           positional,
           1,
           'to',
@@ -1651,23 +1370,23 @@ BridgedClass _createGradientBridge() {
             'Gradient: Missing required argument "colors" at position 2',
           );
         }
-        final colors = D4.coerceList<$dartnative_3.Color>(
+        final colors = D4.coerceList<$dartnative_2.Color>(
           positional[2],
           'colors',
         );
         final colorStops = positional.length > 3
             ? D4.coerceListOrNull<double>(positional[3], 'colorStops')
             : null;
-        final tileMode = D4.getOptionalArgWithDefault<$dartnative_6.TileMode>(
+        final tileMode = D4.getOptionalArgWithDefault<$dartnative_5.TileMode>(
           positional,
           4,
           'tileMode',
-          $dartnative_6.TileMode.clamp,
+          $dartnative_5.TileMode.clamp,
         );
         final matrix4 = positional.length > 5
             ? D4.coerceListOrNull<double>(positional[5], 'matrix4')
             : null;
-        return $dartnative_6.Gradient.linear(
+        return $dartnative_5.Gradient.linear(
           from,
           to,
           colors,
@@ -1678,7 +1397,7 @@ BridgedClass _createGradientBridge() {
       },
       'radial': (visitor, positional, named) {
         D4.requireMinArgs(positional, 3, 'Gradient');
-        final center = D4.getRequiredArg<$dartnative_3.Offset>(
+        final center = D4.getRequiredArg<$dartnative_2.Offset>(
           positional,
           0,
           'center',
@@ -1695,23 +1414,23 @@ BridgedClass _createGradientBridge() {
             'Gradient: Missing required argument "colors" at position 2',
           );
         }
-        final colors = D4.coerceList<$dartnative_3.Color>(
+        final colors = D4.coerceList<$dartnative_2.Color>(
           positional[2],
           'colors',
         );
         final colorStops = positional.length > 3
             ? D4.coerceListOrNull<double>(positional[3], 'colorStops')
             : null;
-        final tileMode = D4.getOptionalArgWithDefault<$dartnative_6.TileMode>(
+        final tileMode = D4.getOptionalArgWithDefault<$dartnative_5.TileMode>(
           positional,
           4,
           'tileMode',
-          $dartnative_6.TileMode.clamp,
+          $dartnative_5.TileMode.clamp,
         );
         final matrix4 = positional.length > 5
             ? D4.coerceListOrNull<double>(positional[5], 'matrix4')
             : null;
-        final focal = D4.getOptionalArg<$dartnative_3.Offset?>(
+        final focal = D4.getOptionalArg<$dartnative_2.Offset?>(
           positional,
           6,
           'focal',
@@ -1722,7 +1441,7 @@ BridgedClass _createGradientBridge() {
           'focalRadius',
           0.0,
         );
-        return $dartnative_6.Gradient.radial(
+        return $dartnative_5.Gradient.radial(
           center,
           radius,
           colors,
@@ -1735,7 +1454,7 @@ BridgedClass _createGradientBridge() {
       },
       'sweep': (visitor, positional, named) {
         D4.requireMinArgs(positional, 2, 'Gradient');
-        final center = D4.getRequiredArg<$dartnative_3.Offset>(
+        final center = D4.getRequiredArg<$dartnative_2.Offset>(
           positional,
           0,
           'center',
@@ -1746,18 +1465,18 @@ BridgedClass _createGradientBridge() {
             'Gradient: Missing required argument "colors" at position 1',
           );
         }
-        final colors = D4.coerceList<$dartnative_3.Color>(
+        final colors = D4.coerceList<$dartnative_2.Color>(
           positional[1],
           'colors',
         );
         final colorStops = positional.length > 2
             ? D4.coerceListOrNull<double>(positional[2], 'colorStops')
             : null;
-        final tileMode = D4.getOptionalArgWithDefault<$dartnative_6.TileMode>(
+        final tileMode = D4.getOptionalArgWithDefault<$dartnative_5.TileMode>(
           positional,
           3,
           'tileMode',
-          $dartnative_6.TileMode.clamp,
+          $dartnative_5.TileMode.clamp,
         );
         final startAngle = D4.getOptionalArgWithDefault<double>(
           positional,
@@ -1774,7 +1493,7 @@ BridgedClass _createGradientBridge() {
         final matrix4 = positional.length > 6
             ? D4.coerceListOrNull<double>(positional[6], 'matrix4')
             : null;
-        return $dartnative_6.Gradient.sweep(
+        return $dartnative_5.Gradient.sweep(
           center,
           colors,
           colorStops,
@@ -1787,41 +1506,41 @@ BridgedClass _createGradientBridge() {
     },
     getters: {
       'colors': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Gradient>(target, 'Gradient').colors,
+          D4.validateTarget<$dartnative_5.Gradient>(target, 'Gradient').colors,
       'colorStops': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .colorStops,
       'tileMode': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .tileMode,
       'isLinear': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .isLinear,
       'isRadial': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .isRadial,
       'linearFrom': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .linearFrom,
       'linearTo': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .linearTo,
       'radialCenter': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .radialCenter,
       'radialRadius': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .radialRadius,
       'isSweep': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Gradient>(target, 'Gradient').isSweep,
+          D4.validateTarget<$dartnative_5.Gradient>(target, 'Gradient').isSweep,
       'sweepCenter': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .sweepCenter,
       'sweepRotation': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .sweepRotation,
       'sweepTurn': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Gradient>(target, 'Gradient')
+          .validateTarget<$dartnative_5.Gradient>(target, 'Gradient')
           .sweepTurn,
     },
     constructorSignatures: {
@@ -1847,2609 +1566,6 @@ BridgedClass _createGradientBridge() {
       'sweepRotation': 'double get sweepRotation',
       'sweepTurn': '(List<int>, List<double>) get sweepTurn',
     },
-  );
-}
-
-// =============================================================================
-// MaskFilter Bridge
-// =============================================================================
-
-BridgedClass _createMaskFilterBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.MaskFilter,
-    name: 'MaskFilter',
-    isAssignable: (v) => v is $dartnative_6.MaskFilter,
-    constructors: {
-      'blur': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 2, 'MaskFilter');
-        final style = D4.getRequiredArg<$dartnative_6.MaskFilterBlurStyle>(
-          positional,
-          0,
-          '_style',
-          'MaskFilter',
-        );
-        final sigma = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'sigma',
-          'MaskFilter',
-        );
-        return $dartnative_6.MaskFilter.blur(style, sigma);
-      },
-    },
-    getters: {
-      'sigma': (visitor, target) => D4
-          .validateTarget<$dartnative_6.MaskFilter>(target, 'MaskFilter')
-          .sigma,
-    },
-    constructorSignatures: {
-      'blur': 'const MaskFilter.blur(MaskFilterBlurStyle _style, double sigma)',
-    },
-    getterSignatures: {'sigma': 'double get sigma'},
-  );
-}
-
-// =============================================================================
-// ImageFilter Bridge
-// =============================================================================
-
-BridgedClass _createImageFilterBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.ImageFilter,
-    name: 'ImageFilter',
-    isAssignable: (v) => v is $dartnative_6.ImageFilter,
-    constructors: {
-      'blur': (visitor, positional, named) {
-        if (!named.containsKey('sigmaX') && !named.containsKey('sigmaY')) {
-          return $dartnative_6.ImageFilter.blur();
-        }
-        if (named.containsKey('sigmaX') && !named.containsKey('sigmaY')) {
-          final sigmaX = D4.getRequiredNamedArg<double>(
-            named,
-            'sigmaX',
-            'ImageFilter',
-          );
-          return $dartnative_6.ImageFilter.blur(sigmaX: sigmaX);
-        }
-        if (!named.containsKey('sigmaX') && named.containsKey('sigmaY')) {
-          final sigmaY = D4.getRequiredNamedArg<double>(
-            named,
-            'sigmaY',
-            'ImageFilter',
-          );
-          return $dartnative_6.ImageFilter.blur(sigmaY: sigmaY);
-        }
-        if (named.containsKey('sigmaX') && named.containsKey('sigmaY')) {
-          final sigmaX = D4.getRequiredNamedArg<double>(
-            named,
-            'sigmaX',
-            'ImageFilter',
-          );
-          final sigmaY = D4.getRequiredNamedArg<double>(
-            named,
-            'sigmaY',
-            'ImageFilter',
-          );
-          return $dartnative_6.ImageFilter.blur(sigmaX: sigmaX, sigmaY: sigmaY);
-        }
-        throw StateError(
-          'Unreachable: all named parameter combinations should be covered',
-        );
-      },
-    },
-    constructorSignatures: {
-      'blur': 'const factory ImageFilter.blur({double sigmaX, double sigmaY})',
-    },
-  );
-}
-
-// =============================================================================
-// BlurImageFilter Bridge
-// =============================================================================
-
-BridgedClass _createBlurImageFilterBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.BlurImageFilter,
-    name: 'BlurImageFilter',
-    isAssignable: (v) => v is $dartnative_6.BlurImageFilter,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        final sigmaX = D4.getNamedArgWithDefault<double>(named, 'sigmaX', 0.0);
-        final sigmaY = D4.getNamedArgWithDefault<double>(named, 'sigmaY', 0.0);
-        return $dartnative_6.BlurImageFilter(sigmaX: sigmaX, sigmaY: sigmaY);
-      },
-    },
-    getters: {
-      'sigmaX': (visitor, target) => D4
-          .validateTarget<$dartnative_6.BlurImageFilter>(
-            target,
-            'BlurImageFilter',
-          )
-          .sigmaX,
-      'sigmaY': (visitor, target) => D4
-          .validateTarget<$dartnative_6.BlurImageFilter>(
-            target,
-            'BlurImageFilter',
-          )
-          .sigmaY,
-    },
-    constructorSignatures: {
-      '': 'const BlurImageFilter({double sigmaX = 0.0, double sigmaY = 0.0})',
-    },
-    getterSignatures: {
-      'sigmaX': 'double get sigmaX',
-      'sigmaY': 'double get sigmaY',
-    },
-  );
-}
-
-// =============================================================================
-// RRect Bridge
-// =============================================================================
-
-BridgedClass _createRRectBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.RRect,
-    name: 'RRect',
-    isAssignable: (v) => v is $dartnative_6.RRect,
-    constructors: {
-      'fromRectAndRadius': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 2, 'RRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'RRect',
-        );
-        final radius = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'radius',
-          'RRect',
-        );
-        return $dartnative_6.RRect.fromRectAndRadius(rect, radius);
-      },
-      'fromLTRBAndCornerRadii': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 4, 'RRect');
-        final left = D4.getRequiredArg<double>(positional, 0, 'left', 'RRect');
-        final top = D4.getRequiredArg<double>(positional, 1, 'top', 'RRect');
-        final right = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'right',
-          'RRect',
-        );
-        final bottom = D4.getRequiredArg<double>(
-          positional,
-          3,
-          'bottom',
-          'RRect',
-        );
-        final tlRadius = D4.getNamedArgWithDefault<double>(
-          named,
-          'tlRadius',
-          0,
-        );
-        final trRadius = D4.getNamedArgWithDefault<double>(
-          named,
-          'trRadius',
-          0,
-        );
-        final brRadius = D4.getNamedArgWithDefault<double>(
-          named,
-          'brRadius',
-          0,
-        );
-        final blRadius = D4.getNamedArgWithDefault<double>(
-          named,
-          'blRadius',
-          0,
-        );
-        return $dartnative_6.RRect.fromLTRBAndCornerRadii(
-          left,
-          top,
-          right,
-          bottom,
-          tlRadius: tlRadius,
-          trRadius: trRadius,
-          brRadius: brRadius,
-          blRadius: blRadius,
-        );
-      },
-    },
-    getters: {
-      'rect': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.RRect>(target, 'RRect').rect,
-      'tlRadius': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.RRect>(target, 'RRect').tlRadius,
-      'trRadius': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.RRect>(target, 'RRect').trRadius,
-      'brRadius': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.RRect>(target, 'RRect').brRadius,
-      'blRadius': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.RRect>(target, 'RRect').blRadius,
-    },
-    constructorSignatures: {
-      'fromRectAndRadius':
-          'const RRect.fromRectAndRadius(Rect rect, double radius)',
-      'fromLTRBAndCornerRadii':
-          'RRect.fromLTRBAndCornerRadii(double left, double top, double right, double bottom, {double tlRadius = 0, double trRadius = 0, double brRadius = 0, double blRadius = 0})',
-    },
-    getterSignatures: {
-      'rect': 'Rect get rect',
-      'tlRadius': 'double get tlRadius',
-      'trRadius': 'double get trRadius',
-      'brRadius': 'double get brRadius',
-      'blRadius': 'double get blRadius',
-    },
-  );
-}
-
-// =============================================================================
-// Path Bridge
-// =============================================================================
-
-BridgedClass _createPathBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.Path,
-    name: 'Path',
-    isAssignable: (v) => v is $dartnative_6.Path,
-    constructors: {
-      '': (visitor, positional, named) {
-        return $dartnative_6.Path();
-      },
-    },
-    getters: {
-      'operations': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Path>(target, 'Path').operations,
-    },
-    methods: {
-      'moveTo': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 2, 'moveTo');
-        final x = D4.getRequiredArg<double>(positional, 0, 'x', 'moveTo');
-        final y = D4.getRequiredArg<double>(positional, 1, 'y', 'moveTo');
-        t.moveTo(x, y);
-        return null;
-      },
-      'lineTo': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 2, 'lineTo');
-        final x = D4.getRequiredArg<double>(positional, 0, 'x', 'lineTo');
-        final y = D4.getRequiredArg<double>(positional, 1, 'y', 'lineTo');
-        t.lineTo(x, y);
-        return null;
-      },
-      'cubicTo': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 6, 'cubicTo');
-        final x1 = D4.getRequiredArg<double>(positional, 0, 'x1', 'cubicTo');
-        final y1 = D4.getRequiredArg<double>(positional, 1, 'y1', 'cubicTo');
-        final x2 = D4.getRequiredArg<double>(positional, 2, 'x2', 'cubicTo');
-        final y2 = D4.getRequiredArg<double>(positional, 3, 'y2', 'cubicTo');
-        final x3 = D4.getRequiredArg<double>(positional, 4, 'x3', 'cubicTo');
-        final y3 = D4.getRequiredArg<double>(positional, 5, 'y3', 'cubicTo');
-        t.cubicTo(x1, y1, x2, y2, x3, y3);
-        return null;
-      },
-      'arcTo': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 4, 'arcTo');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'arcTo',
-        );
-        final startAngle = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'startAngle',
-          'arcTo',
-        );
-        final sweepAngle = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'sweepAngle',
-          'arcTo',
-        );
-        final forceMoveTo = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'forceMoveTo',
-          'arcTo',
-        );
-        t.arcTo(rect, startAngle, sweepAngle, forceMoveTo);
-        return null;
-      },
-      'close': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        t.close();
-        return null;
-      },
-      'addOval': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 1, 'addOval');
-        final oval = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'oval',
-          'addOval',
-        );
-        t.addOval(oval);
-        return null;
-      },
-      'addRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 1, 'addRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'addRect',
-        );
-        t.addRect(rect);
-        return null;
-      },
-      'addRRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Path>(target, 'Path');
-        D4.requireMinArgs(positional, 1, 'addRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'addRRect',
-        );
-        t.addRRect(rrect);
-        return null;
-      },
-    },
-    constructorSignatures: {'': 'Path()'},
-    methodSignatures: {
-      'moveTo': 'void moveTo(double x, double y)',
-      'lineTo': 'void lineTo(double x, double y)',
-      'cubicTo':
-          'void cubicTo(double x1, double y1, double x2, double y2, double x3, double y3)',
-      'arcTo':
-          'void arcTo(Rect rect, double startAngle, double sweepAngle, bool forceMoveTo)',
-      'close': 'void close()',
-      'addOval': 'void addOval(Rect oval)',
-      'addRect': 'void addRect(Rect rect)',
-      'addRRect': 'void addRRect(RRect rrect)',
-    },
-    getterSignatures: {'operations': 'List<PathOperation> get operations'},
-  );
-}
-
-// =============================================================================
-// PathOperation Bridge
-// =============================================================================
-
-BridgedClass _createPathOperationBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathOperation,
-    name: 'PathOperation',
-    isAssignable: (v) => v is $dartnative_6.PathOperation,
-    constructors: {},
-  );
-}
-
-// =============================================================================
-// PathMoveTo Bridge
-// =============================================================================
-
-BridgedClass _createPathMoveToBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathMoveTo,
-    name: 'PathMoveTo',
-    isAssignable: (v) => v is $dartnative_6.PathMoveTo,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 2, 'PathMoveTo');
-        final x = D4.getRequiredArg<double>(positional, 0, 'x', 'PathMoveTo');
-        final y = D4.getRequiredArg<double>(positional, 1, 'y', 'PathMoveTo');
-        return $dartnative_6.PathMoveTo(x, y);
-      },
-    },
-    getters: {
-      'x': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.PathMoveTo>(target, 'PathMoveTo').x,
-      'y': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.PathMoveTo>(target, 'PathMoveTo').y,
-    },
-    constructorSignatures: {'': 'const PathMoveTo(double x, double y)'},
-    getterSignatures: {'x': 'double get x', 'y': 'double get y'},
-  );
-}
-
-// =============================================================================
-// PathLineTo Bridge
-// =============================================================================
-
-BridgedClass _createPathLineToBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathLineTo,
-    name: 'PathLineTo',
-    isAssignable: (v) => v is $dartnative_6.PathLineTo,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 2, 'PathLineTo');
-        final x = D4.getRequiredArg<double>(positional, 0, 'x', 'PathLineTo');
-        final y = D4.getRequiredArg<double>(positional, 1, 'y', 'PathLineTo');
-        return $dartnative_6.PathLineTo(x, y);
-      },
-    },
-    getters: {
-      'x': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.PathLineTo>(target, 'PathLineTo').x,
-      'y': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.PathLineTo>(target, 'PathLineTo').y,
-    },
-    constructorSignatures: {'': 'const PathLineTo(double x, double y)'},
-    getterSignatures: {'x': 'double get x', 'y': 'double get y'},
-  );
-}
-
-// =============================================================================
-// PathCubicTo Bridge
-// =============================================================================
-
-BridgedClass _createPathCubicToBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathCubicTo,
-    name: 'PathCubicTo',
-    isAssignable: (v) => v is $dartnative_6.PathCubicTo,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 6, 'PathCubicTo');
-        final x1 = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'x1',
-          'PathCubicTo',
-        );
-        final y1 = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'y1',
-          'PathCubicTo',
-        );
-        final x2 = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'x2',
-          'PathCubicTo',
-        );
-        final y2 = D4.getRequiredArg<double>(
-          positional,
-          3,
-          'y2',
-          'PathCubicTo',
-        );
-        final x3 = D4.getRequiredArg<double>(
-          positional,
-          4,
-          'x3',
-          'PathCubicTo',
-        );
-        final y3 = D4.getRequiredArg<double>(
-          positional,
-          5,
-          'y3',
-          'PathCubicTo',
-        );
-        return $dartnative_6.PathCubicTo(x1, y1, x2, y2, x3, y3);
-      },
-    },
-    getters: {
-      'x1': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .x1,
-      'y1': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .y1,
-      'x2': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .x2,
-      'y2': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .y2,
-      'x3': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .x3,
-      'y3': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathCubicTo>(target, 'PathCubicTo')
-          .y3,
-    },
-    constructorSignatures: {
-      '': 'const PathCubicTo(double x1, double y1, double x2, double y2, double x3, double y3)',
-    },
-    getterSignatures: {
-      'x1': 'double get x1',
-      'y1': 'double get y1',
-      'x2': 'double get x2',
-      'y2': 'double get y2',
-      'x3': 'double get x3',
-      'y3': 'double get y3',
-    },
-  );
-}
-
-// =============================================================================
-// PathArcTo Bridge
-// =============================================================================
-
-BridgedClass _createPathArcToBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathArcTo,
-    name: 'PathArcTo',
-    isAssignable: (v) => v is $dartnative_6.PathArcTo,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 4, 'PathArcTo');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'PathArcTo',
-        );
-        final startAngle = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'startAngle',
-          'PathArcTo',
-        );
-        final sweepAngle = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'sweepAngle',
-          'PathArcTo',
-        );
-        final forceMoveTo = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'forceMoveTo',
-          'PathArcTo',
-        );
-        return $dartnative_6.PathArcTo(
-          rect,
-          startAngle,
-          sweepAngle,
-          forceMoveTo,
-        );
-      },
-    },
-    getters: {
-      'rect': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.PathArcTo>(target, 'PathArcTo').rect,
-      'startAngle': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathArcTo>(target, 'PathArcTo')
-          .startAngle,
-      'sweepAngle': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathArcTo>(target, 'PathArcTo')
-          .sweepAngle,
-      'forceMoveTo': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathArcTo>(target, 'PathArcTo')
-          .forceMoveTo,
-    },
-    constructorSignatures: {
-      '': 'const PathArcTo(Rect rect, double startAngle, double sweepAngle, bool forceMoveTo)',
-    },
-    getterSignatures: {
-      'rect': 'Rect get rect',
-      'startAngle': 'double get startAngle',
-      'sweepAngle': 'double get sweepAngle',
-      'forceMoveTo': 'bool get forceMoveTo',
-    },
-  );
-}
-
-// =============================================================================
-// PathClose Bridge
-// =============================================================================
-
-BridgedClass _createPathCloseBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathClose,
-    name: 'PathClose',
-    isAssignable: (v) => v is $dartnative_6.PathClose,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        return $dartnative_6.PathClose();
-      },
-    },
-    constructorSignatures: {'': 'const PathClose()'},
-  );
-}
-
-// =============================================================================
-// PathAddOval Bridge
-// =============================================================================
-
-BridgedClass _createPathAddOvalBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathAddOval,
-    name: 'PathAddOval',
-    isAssignable: (v) => v is $dartnative_6.PathAddOval,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'PathAddOval');
-        final oval = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'oval',
-          'PathAddOval',
-        );
-        return $dartnative_6.PathAddOval(oval);
-      },
-    },
-    getters: {
-      'oval': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathAddOval>(target, 'PathAddOval')
-          .oval,
-    },
-    constructorSignatures: {'': 'const PathAddOval(Rect oval)'},
-    getterSignatures: {'oval': 'Rect get oval'},
-  );
-}
-
-// =============================================================================
-// PathAddRect Bridge
-// =============================================================================
-
-BridgedClass _createPathAddRectBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathAddRect,
-    name: 'PathAddRect',
-    isAssignable: (v) => v is $dartnative_6.PathAddRect,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'PathAddRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'PathAddRect',
-        );
-        return $dartnative_6.PathAddRect(rect);
-      },
-    },
-    getters: {
-      'rect': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathAddRect>(target, 'PathAddRect')
-          .rect,
-    },
-    constructorSignatures: {'': 'const PathAddRect(Rect rect)'},
-    getterSignatures: {'rect': 'Rect get rect'},
-  );
-}
-
-// =============================================================================
-// PathAddRRect Bridge
-// =============================================================================
-
-BridgedClass _createPathAddRRectBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.PathAddRRect,
-    name: 'PathAddRRect',
-    isAssignable: (v) => v is $dartnative_6.PathAddRRect,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'PathAddRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'PathAddRRect',
-        );
-        return $dartnative_6.PathAddRRect(rrect);
-      },
-    },
-    getters: {
-      'rrect': (visitor, target) => D4
-          .validateTarget<$dartnative_6.PathAddRRect>(target, 'PathAddRRect')
-          .rrect,
-    },
-    constructorSignatures: {'': 'const PathAddRRect(RRect rrect)'},
-    getterSignatures: {'rrect': 'RRect get rrect'},
-  );
-}
-
-// =============================================================================
-// CanvasImage Bridge
-// =============================================================================
-
-BridgedClass _createCanvasImageBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.CanvasImage,
-    name: 'CanvasImage',
-    isAssignable: (v) => v is $dartnative_6.CanvasImage,
-    isAbstract: true,
-    constructors: {
-      'network': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'CanvasImage');
-        final url = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'url',
-          'CanvasImage',
-        );
-        final width = D4.getNamedArgWithDefault<int>(named, 'width', 0);
-        final height = D4.getNamedArgWithDefault<int>(named, 'height', 0);
-        return $dartnative_6.CanvasImage.network(
-          url,
-          width: width,
-          height: height,
-        );
-      },
-      'asset': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'CanvasImage');
-        final name = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'name',
-          'CanvasImage',
-        );
-        final width = D4.getNamedArgWithDefault<int>(named, 'width', 0);
-        final height = D4.getNamedArgWithDefault<int>(named, 'height', 0);
-        return $dartnative_6.CanvasImage.asset(
-          name,
-          width: width,
-          height: height,
-        );
-      },
-    },
-    getters: {
-      'width': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CanvasImage>(target, 'CanvasImage')
-          .width,
-      'height': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CanvasImage>(target, 'CanvasImage')
-          .height,
-      'cacheKey': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CanvasImage>(target, 'CanvasImage')
-          .cacheKey,
-    },
-    methods: {
-      'dispose': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.CanvasImage>(
-          target,
-          'CanvasImage',
-        );
-        (t as dynamic).dispose();
-        return null;
-      },
-    },
-    constructorSignatures: {
-      'network':
-          'factory CanvasImage.network(String url, {int width = 0, int height = 0})',
-      'asset':
-          'factory CanvasImage.asset(String name, {int width = 0, int height = 0})',
-    },
-    methodSignatures: {'dispose': 'void dispose()'},
-    getterSignatures: {
-      'width': 'int get width',
-      'height': 'int get height',
-      'cacheKey': 'String get cacheKey',
-    },
-  );
-}
-
-// =============================================================================
-// NetworkCanvasImage Bridge
-// =============================================================================
-
-BridgedClass _createNetworkCanvasImageBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.NetworkCanvasImage,
-    name: 'NetworkCanvasImage',
-    isAssignable: (v) => v is $dartnative_6.NetworkCanvasImage,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        final cacheKey = D4.getRequiredNamedArg<String>(
-          named,
-          'cacheKey',
-          'NetworkCanvasImage',
-        );
-        final width = D4.getNamedArgWithDefault<int>(named, 'width', 0);
-        final height = D4.getNamedArgWithDefault<int>(named, 'height', 0);
-        return $dartnative_6.NetworkCanvasImage(
-          cacheKey: cacheKey,
-          width: width,
-          height: height,
-        );
-      },
-    },
-    getters: {
-      'cacheKey': (visitor, target) => D4
-          .validateTarget<$dartnative_6.NetworkCanvasImage>(
-            target,
-            'NetworkCanvasImage',
-          )
-          .cacheKey,
-      'width': (visitor, target) => D4
-          .validateTarget<$dartnative_6.NetworkCanvasImage>(
-            target,
-            'NetworkCanvasImage',
-          )
-          .width,
-      'height': (visitor, target) => D4
-          .validateTarget<$dartnative_6.NetworkCanvasImage>(
-            target,
-            'NetworkCanvasImage',
-          )
-          .height,
-    },
-    methods: {
-      'dispose': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.NetworkCanvasImage>(
-          target,
-          'NetworkCanvasImage',
-        );
-        (t as dynamic).dispose();
-        return null;
-      },
-    },
-    constructorSignatures: {
-      '': 'const NetworkCanvasImage({required String cacheKey, int width = 0, int height = 0})',
-    },
-    methodSignatures: {'dispose': 'void dispose()'},
-    getterSignatures: {
-      'cacheKey': 'String get cacheKey',
-      'width': 'int get width',
-      'height': 'int get height',
-    },
-  );
-}
-
-// =============================================================================
-// Paragraph Bridge
-// =============================================================================
-
-BridgedClass _createParagraphBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.Paragraph,
-    name: 'Paragraph',
-    isAssignable: (v) => v is $dartnative_6.Paragraph,
-    isAbstract: true,
-    constructors: {},
-    getters: {
-      'width': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph').width,
-      'height': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .height,
-      'longestLine': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .longestLine,
-      'lineCount': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .lineCount,
-      'didExceedMaxLines': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .didExceedMaxLines,
-      'minIntrinsicWidth': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .minIntrinsicWidth,
-      'maxIntrinsicWidth': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .maxIntrinsicWidth,
-      'alphabeticBaseline': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .alphabeticBaseline,
-      'ideographicBaseline': (visitor, target) => D4
-          .validateTarget<$dartnative_6.Paragraph>(target, 'Paragraph')
-          .ideographicBaseline,
-    },
-    methods: {
-      'layout': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Paragraph>(
-          target,
-          'Paragraph',
-        );
-        D4.requireMinArgs(positional, 1, 'layout');
-        final constraints = D4
-            .getRequiredArg<$dartnative_6.ParagraphConstraints>(
-              positional,
-              0,
-              'constraints',
-              'layout',
-            );
-        t.layout(constraints);
-        return null;
-      },
-      'getLineMetrics': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Paragraph>(
-          target,
-          'Paragraph',
-        );
-        return t.getLineMetrics();
-      },
-      'getBoxesForRange': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Paragraph>(
-          target,
-          'Paragraph',
-        );
-        D4.requireMinArgs(positional, 2, 'getBoxesForRange');
-        final start = D4.getRequiredArg<int>(
-          positional,
-          0,
-          'start',
-          'getBoxesForRange',
-        );
-        final end = D4.getRequiredArg<int>(
-          positional,
-          1,
-          'end',
-          'getBoxesForRange',
-        );
-        final boxHeightStyle = D4.getNamedArgWithDefault<int>(
-          named,
-          'boxHeightStyle',
-          0,
-        );
-        final boxWidthStyle = D4.getNamedArgWithDefault<int>(
-          named,
-          'boxWidthStyle',
-          0,
-        );
-        return t.getBoxesForRange(
-          start,
-          end,
-          boxHeightStyle: boxHeightStyle,
-          boxWidthStyle: boxWidthStyle,
-        );
-      },
-      'getPositionForOffset': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Paragraph>(
-          target,
-          'Paragraph',
-        );
-        D4.requireMinArgs(positional, 1, 'getPositionForOffset');
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          0,
-          'offset',
-          'getPositionForOffset',
-        );
-        return t.getPositionForOffset(offset);
-      },
-    },
-    methodSignatures: {
-      'layout': 'void layout(ParagraphConstraints constraints)',
-      'getLineMetrics': 'List<LineMetrics> getLineMetrics()',
-      'getBoxesForRange':
-          'List<TextBox> getBoxesForRange(int start, int end, {int boxHeightStyle = 0, int boxWidthStyle = 0})',
-      'getPositionForOffset':
-          'TextPosition getPositionForOffset(Offset offset)',
-    },
-    getterSignatures: {
-      'width': 'double get width',
-      'height': 'double get height',
-      'longestLine': 'double get longestLine',
-      'lineCount': 'int get lineCount',
-      'didExceedMaxLines': 'bool get didExceedMaxLines',
-      'minIntrinsicWidth': 'double get minIntrinsicWidth',
-      'maxIntrinsicWidth': 'double get maxIntrinsicWidth',
-      'alphabeticBaseline': 'double get alphabeticBaseline',
-      'ideographicBaseline': 'double get ideographicBaseline',
-    },
-  );
-}
-
-// =============================================================================
-// ParagraphConstraints Bridge
-// =============================================================================
-
-BridgedClass _createParagraphConstraintsBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.ParagraphConstraints,
-    name: 'ParagraphConstraints',
-    isAssignable: (v) => v is $dartnative_6.ParagraphConstraints,
-    constructors: {
-      '': (visitor, positional, named) {
-        final width = D4.getRequiredNamedArg<double>(
-          named,
-          'width',
-          'ParagraphConstraints',
-        );
-        return $dartnative_6.ParagraphConstraints(width: width);
-      },
-    },
-    getters: {
-      'width': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphConstraints>(
-            target,
-            'ParagraphConstraints',
-          )
-          .width,
-    },
-    constructorSignatures: {
-      '': 'const ParagraphConstraints({required double width})',
-    },
-    getterSignatures: {'width': 'double get width'},
-  );
-}
-
-// =============================================================================
-// LineMetrics Bridge
-// =============================================================================
-
-BridgedClass _createLineMetricsBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.LineMetrics,
-    name: 'LineMetrics',
-    isAssignable: (v) => v is $dartnative_6.LineMetrics,
-    constructors: {
-      '': (visitor, positional, named) {
-        final hardBreak = D4.getRequiredNamedArg<bool>(
-          named,
-          'hardBreak',
-          'LineMetrics',
-        );
-        final ascent = D4.getRequiredNamedArg<double>(
-          named,
-          'ascent',
-          'LineMetrics',
-        );
-        final descent = D4.getRequiredNamedArg<double>(
-          named,
-          'descent',
-          'LineMetrics',
-        );
-        final unscaledAscent = D4.getRequiredNamedArg<double>(
-          named,
-          'unscaledAscent',
-          'LineMetrics',
-        );
-        final height = D4.getRequiredNamedArg<double>(
-          named,
-          'height',
-          'LineMetrics',
-        );
-        final width = D4.getRequiredNamedArg<double>(
-          named,
-          'width',
-          'LineMetrics',
-        );
-        final left = D4.getRequiredNamedArg<double>(
-          named,
-          'left',
-          'LineMetrics',
-        );
-        final baseline = D4.getRequiredNamedArg<double>(
-          named,
-          'baseline',
-          'LineMetrics',
-        );
-        final lineNumber = D4.getRequiredNamedArg<int>(
-          named,
-          'lineNumber',
-          'LineMetrics',
-        );
-        return $dartnative_6.LineMetrics(
-          hardBreak: hardBreak,
-          ascent: ascent,
-          descent: descent,
-          unscaledAscent: unscaledAscent,
-          height: height,
-          width: width,
-          left: left,
-          baseline: baseline,
-          lineNumber: lineNumber,
-        );
-      },
-    },
-    getters: {
-      'hardBreak': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .hardBreak,
-      'ascent': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .ascent,
-      'descent': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .descent,
-      'unscaledAscent': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .unscaledAscent,
-      'height': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .height,
-      'width': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .width,
-      'left': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .left,
-      'baseline': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .baseline,
-      'lineNumber': (visitor, target) => D4
-          .validateTarget<$dartnative_6.LineMetrics>(target, 'LineMetrics')
-          .lineNumber,
-    },
-    staticGetters: {
-      'wireFloatsPerLine': (visitor) =>
-          $dartnative_6.LineMetrics.wireFloatsPerLine,
-    },
-    constructorSignatures: {
-      '': 'const LineMetrics({required bool hardBreak, required double ascent, required double descent, required double unscaledAscent, required double height, required double width, required double left, required double baseline, required int lineNumber})',
-    },
-    getterSignatures: {
-      'hardBreak': 'bool get hardBreak',
-      'ascent': 'double get ascent',
-      'descent': 'double get descent',
-      'unscaledAscent': 'double get unscaledAscent',
-      'height': 'double get height',
-      'width': 'double get width',
-      'left': 'double get left',
-      'baseline': 'double get baseline',
-      'lineNumber': 'int get lineNumber',
-    },
-    staticGetterSignatures: {'wireFloatsPerLine': 'int get wireFloatsPerLine'},
-  );
-}
-
-// =============================================================================
-// TextBox Bridge
-// =============================================================================
-
-BridgedClass _createTextBoxBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.TextBox,
-    name: 'TextBox',
-    isAssignable: (v) => v is $dartnative_6.TextBox,
-    constructors: {
-      'fromLTRBD': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 5, 'TextBox');
-        final left = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'left',
-          'TextBox',
-        );
-        final top = D4.getRequiredArg<double>(positional, 1, 'top', 'TextBox');
-        final right = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'right',
-          'TextBox',
-        );
-        final bottom = D4.getRequiredArg<double>(
-          positional,
-          3,
-          'bottom',
-          'TextBox',
-        );
-        final direction = D4.getRequiredArg<$dartnative_3.TextDirection>(
-          positional,
-          4,
-          'direction',
-          'TextBox',
-        );
-        return $dartnative_6.TextBox.fromLTRBD(
-          left,
-          top,
-          right,
-          bottom,
-          direction,
-        );
-      },
-    },
-    getters: {
-      'left': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').left,
-      'top': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').top,
-      'right': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').right,
-      'bottom': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').bottom,
-      'direction': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').direction,
-      'width': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').width,
-      'height': (visitor, target) =>
-          D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox').height,
-    },
-    methods: {
-      'toRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.TextBox>(target, 'TextBox');
-        return t.toRect();
-      },
-    },
-    staticGetters: {
-      'wireFloatsPerBox': (visitor) => $dartnative_6.TextBox.wireFloatsPerBox,
-    },
-    constructorSignatures: {
-      'fromLTRBD':
-          'const TextBox.fromLTRBD(double left, double top, double right, double bottom, TextDirection direction)',
-    },
-    methodSignatures: {'toRect': 'Rect toRect()'},
-    getterSignatures: {
-      'left': 'double get left',
-      'top': 'double get top',
-      'right': 'double get right',
-      'bottom': 'double get bottom',
-      'direction': 'TextDirection get direction',
-      'width': 'double get width',
-      'height': 'double get height',
-    },
-    staticGetterSignatures: {'wireFloatsPerBox': 'int get wireFloatsPerBox'},
-  );
-}
-
-// =============================================================================
-// ParagraphStyle Bridge
-// =============================================================================
-
-BridgedClass _createParagraphStyleBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.ParagraphStyle,
-    name: 'ParagraphStyle',
-    isAssignable: (v) => v is $dartnative_6.ParagraphStyle,
-    constructors: {
-      '': (visitor, positional, named) {
-        final textAlign = D4.getOptionalNamedArg<$dartnative_3.TextAlign?>(
-          named,
-          'textAlign',
-        );
-        final textDirection = D4
-            .getOptionalNamedArg<$dartnative_3.TextDirection?>(
-              named,
-              'textDirection',
-            );
-        final fontFamily = D4.getOptionalNamedArg<String?>(named, 'fontFamily');
-        final fontSize = D4.getOptionalNamedArg<double?>(named, 'fontSize');
-        final fontWeight = D4.getOptionalNamedArg<$dartnative_3.FontWeight?>(
-          named,
-          'fontWeight',
-        );
-        final fontStyle = D4.getOptionalNamedArg<$dartnative_3.FontStyle?>(
-          named,
-          'fontStyle',
-        );
-        final maxLines = D4.getOptionalNamedArg<int?>(named, 'maxLines');
-        final ellipsis = D4.getOptionalNamedArg<String?>(named, 'ellipsis');
-        final height = D4.getOptionalNamedArg<double?>(named, 'height');
-        final locale = D4.getOptionalNamedArg<String?>(named, 'locale');
-        final strutStyle = D4.getOptionalNamedArg<$dartnative_2.StrutStyle?>(
-          named,
-          'strutStyle',
-        );
-        final leadingDistribution = D4
-            .getOptionalNamedArg<$dartnative_3.TextLeadingDistribution?>(
-              named,
-              'leadingDistribution',
-            );
-        return $dartnative_6.ParagraphStyle(
-          textAlign: textAlign,
-          textDirection: textDirection,
-          fontFamily: fontFamily,
-          fontSize: fontSize,
-          fontWeight: fontWeight,
-          fontStyle: fontStyle,
-          maxLines: maxLines,
-          ellipsis: ellipsis,
-          height: height,
-          locale: locale,
-          strutStyle: strutStyle,
-          leadingDistribution: leadingDistribution,
-        );
-      },
-    },
-    getters: {
-      'textAlign': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .textAlign,
-      'textDirection': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .textDirection,
-      'fontFamily': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .fontFamily,
-      'fontSize': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .fontSize,
-      'fontWeight': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .fontWeight,
-      'fontStyle': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .fontStyle,
-      'maxLines': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .maxLines,
-      'ellipsis': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .ellipsis,
-      'height': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .height,
-      'locale': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .locale,
-      'strutStyle': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .strutStyle,
-      'leadingDistribution': (visitor, target) => D4
-          .validateTarget<$dartnative_6.ParagraphStyle>(
-            target,
-            'ParagraphStyle',
-          )
-          .leadingDistribution,
-    },
-    constructorSignatures: {
-      '': 'const ParagraphStyle({TextAlign? textAlign, TextDirection? textDirection, String? fontFamily, double? fontSize, FontWeight? fontWeight, FontStyle? fontStyle, int? maxLines, String? ellipsis, double? height, String? locale, StrutStyle? strutStyle, TextLeadingDistribution? leadingDistribution})',
-    },
-    getterSignatures: {
-      'textAlign': 'TextAlign? get textAlign',
-      'textDirection': 'TextDirection? get textDirection',
-      'fontFamily': 'String? get fontFamily',
-      'fontSize': 'double? get fontSize',
-      'fontWeight': 'FontWeight? get fontWeight',
-      'fontStyle': 'FontStyle? get fontStyle',
-      'maxLines': 'int? get maxLines',
-      'ellipsis': 'String? get ellipsis',
-      'height': 'double? get height',
-      'locale': 'String? get locale',
-      'strutStyle': 'StrutStyle? get strutStyle',
-      'leadingDistribution': 'TextLeadingDistribution? get leadingDistribution',
-    },
-  );
-}
-
-// =============================================================================
-// ParagraphBuilder Bridge
-// =============================================================================
-
-BridgedClass _createParagraphBuilderBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.ParagraphBuilder,
-    name: 'ParagraphBuilder',
-    isAssignable: (v) => v is $dartnative_6.ParagraphBuilder,
-    constructors: {
-      '': (visitor, positional, named) {
-        D4.requireMinArgs(positional, 1, 'ParagraphBuilder');
-        final paragraphStyle = D4.getRequiredArg<$dartnative_6.ParagraphStyle>(
-          positional,
-          0,
-          '_paragraphStyle',
-          'ParagraphBuilder',
-        );
-        return $dartnative_6.ParagraphBuilder(paragraphStyle);
-      },
-    },
-    methods: {
-      'pushStyle': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.ParagraphBuilder>(
-          target,
-          'ParagraphBuilder',
-        );
-        D4.requireMinArgs(positional, 1, 'pushStyle');
-        final style = D4.getRequiredArg<$dartnative_3.TextStyle>(
-          positional,
-          0,
-          'style',
-          'pushStyle',
-        );
-        t.pushStyle(style);
-        return null;
-      },
-      'popStyle': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.ParagraphBuilder>(
-          target,
-          'ParagraphBuilder',
-        );
-        t.popStyle();
-        return null;
-      },
-      'addText': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.ParagraphBuilder>(
-          target,
-          'ParagraphBuilder',
-        );
-        D4.requireMinArgs(positional, 1, 'addText');
-        final text = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'text',
-          'addText',
-        );
-        t.addText(text);
-        return null;
-      },
-      'build': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.ParagraphBuilder>(
-          target,
-          'ParagraphBuilder',
-        );
-        return (t as dynamic).build();
-      },
-    },
-    constructorSignatures: {
-      '': 'ParagraphBuilder(ParagraphStyle _paragraphStyle)',
-    },
-    methodSignatures: {
-      'pushStyle': 'void pushStyle(TextStyle style)',
-      'popStyle': 'void popStyle()',
-      'addText': 'void addText(String text)',
-      'build': 'Paragraph build()',
-    },
-  );
-}
-
-// =============================================================================
-// Canvas Bridge
-// =============================================================================
-
-BridgedClass _createCanvasBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.Canvas,
-    name: 'Canvas',
-    isAssignable: (v) => v is $dartnative_6.Canvas,
-    isAbstract: true,
-    constructors: {},
-    methods: {
-      'save': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        t.save();
-        return null;
-      },
-      'saveLayer': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'saveLayer');
-        final bounds = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'bounds',
-          'saveLayer',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'saveLayer',
-        );
-        t.saveLayer(bounds, paint);
-        return null;
-      },
-      'restore': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        t.restore();
-        return null;
-      },
-      'translate': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'translate');
-        final dx = D4.getRequiredArg<double>(positional, 0, 'dx', 'translate');
-        final dy = D4.getRequiredArg<double>(positional, 1, 'dy', 'translate');
-        t.translate(dx, dy);
-        return null;
-      },
-      'rotate': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'rotate');
-        final radians = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'radians',
-          'rotate',
-        );
-        t.rotate(radians);
-        return null;
-      },
-      'scale': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'scale');
-        final sx = D4.getRequiredArg<double>(positional, 0, 'sx', 'scale');
-        final sy = D4.getOptionalArg<double?>(positional, 1, 'sy');
-        t.scale(sx, sy);
-        return null;
-      },
-      'drawRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'drawRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'drawRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawRect',
-        );
-        t.drawRect(rect, paint);
-        return null;
-      },
-      'drawRRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'drawRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'drawRRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawRRect',
-        );
-        t.drawRRect(rrect, paint);
-        return null;
-      },
-      'drawCircle': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 3, 'drawCircle');
-        final center = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          0,
-          'center',
-          'drawCircle',
-        );
-        final radius = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'radius',
-          'drawCircle',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawCircle',
-        );
-        t.drawCircle(center, radius, paint);
-        return null;
-      },
-      'drawLine': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 3, 'drawLine');
-        final p1 = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          0,
-          'p1',
-          'drawLine',
-        );
-        final p2 = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'p2',
-          'drawLine',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawLine',
-        );
-        t.drawLine(p1, p2, paint);
-        return null;
-      },
-      'drawPath': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'drawPath');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'drawPath',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawPath',
-        );
-        t.drawPath(path, paint);
-        return null;
-      },
-      'drawArc': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 5, 'drawArc');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'drawArc',
-        );
-        final startAngle = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'startAngle',
-          'drawArc',
-        );
-        final sweepAngle = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'sweepAngle',
-          'drawArc',
-        );
-        final useCenter = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'useCenter',
-          'drawArc',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          4,
-          'paint',
-          'drawArc',
-        );
-        t.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
-        return null;
-      },
-      'drawParagraph': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'drawParagraph');
-        final paragraph = D4.getRequiredArg<$dartnative_6.Paragraph>(
-          positional,
-          0,
-          'paragraph',
-          'drawParagraph',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawParagraph',
-        );
-        t.drawParagraph(paragraph, offset);
-        return null;
-      },
-      'drawText': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 2, 'drawText');
-        final text = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'text',
-          'drawText',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawText',
-        );
-        final fontSize = D4.getRequiredNamedArg<double>(
-          named,
-          'fontSize',
-          'drawText',
-        );
-        final color = D4.getRequiredNamedArg<$dartnative_3.Color>(
-          named,
-          'color',
-          'drawText',
-        );
-        final fontFamily = D4.getOptionalNamedArg<String?>(named, 'fontFamily');
-        final fontWeight = D4.getNamedArgWithDefault<int>(
-          named,
-          'fontWeight',
-          400,
-        );
-        final italic = D4.getNamedArgWithDefault<bool>(named, 'italic', false);
-        final textAlign = D4.getNamedArgWithDefault<int>(named, 'textAlign', 0);
-        t.drawText(
-          text,
-          offset,
-          fontSize: fontSize,
-          color: color,
-          fontFamily: fontFamily,
-          fontWeight: fontWeight,
-          italic: italic,
-          textAlign: textAlign,
-        );
-        return null;
-      },
-      'drawImage': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 3, 'drawImage');
-        final image = D4.getRequiredArg<$dartnative_6.CanvasImage>(
-          positional,
-          0,
-          'image',
-          'drawImage',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawImage',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawImage',
-        );
-        t.drawImage(image, offset, paint);
-        return null;
-      },
-      'drawImageRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 4, 'drawImageRect');
-        final image = D4.getRequiredArg<$dartnative_6.CanvasImage>(
-          positional,
-          0,
-          'image',
-          'drawImageRect',
-        );
-        final src = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          1,
-          'src',
-          'drawImageRect',
-        );
-        final dst = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          2,
-          'dst',
-          'drawImageRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          3,
-          'paint',
-          'drawImageRect',
-        );
-        t.drawImageRect(image, src, dst, paint);
-        return null;
-      },
-      'clipRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'clipRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'clipRect',
-        );
-        t.clipRect(rect);
-        return null;
-      },
-      'clipRRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'clipRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'clipRRect',
-        );
-        t.clipRRect(rrect);
-        return null;
-      },
-      'clipPath': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'clipPath');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'clipPath',
-        );
-        t.clipPath(path);
-        return null;
-      },
-      'drawPaint': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 1, 'drawPaint');
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          0,
-          'paint',
-          'drawPaint',
-        );
-        t.drawPaint(paint);
-        return null;
-      },
-      'drawShadow': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.Canvas>(target, 'Canvas');
-        D4.requireMinArgs(positional, 4, 'drawShadow');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'drawShadow',
-        );
-        final color = D4.getRequiredArg<$dartnative_3.Color>(
-          positional,
-          1,
-          'color',
-          'drawShadow',
-        );
-        final elevation = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'elevation',
-          'drawShadow',
-        );
-        final transparentOccluder = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'transparentOccluder',
-          'drawShadow',
-        );
-        t.drawShadow(path, color, elevation, transparentOccluder);
-        return null;
-      },
-    },
-    methodSignatures: {
-      'save': 'void save()',
-      'saveLayer': 'void saveLayer(Rect bounds, Paint paint)',
-      'restore': 'void restore()',
-      'translate': 'void translate(double dx, double dy)',
-      'rotate': 'void rotate(double radians)',
-      'scale': 'void scale(double sx, [double? sy])',
-      'drawRect': 'void drawRect(Rect rect, Paint paint)',
-      'drawRRect': 'void drawRRect(RRect rrect, Paint paint)',
-      'drawCircle':
-          'void drawCircle(Offset center, double radius, Paint paint)',
-      'drawLine': 'void drawLine(Offset p1, Offset p2, Paint paint)',
-      'drawPath': 'void drawPath(Path path, Paint paint)',
-      'drawArc':
-          'void drawArc(Rect rect, double startAngle, double sweepAngle, bool useCenter, Paint paint)',
-      'drawParagraph': 'void drawParagraph(Paragraph paragraph, Offset offset)',
-      'drawText':
-          'void drawText(String text, Offset offset, {required double fontSize, required Color color, String? fontFamily, int fontWeight = 400, bool italic = false, int textAlign = 0})',
-      'drawImage':
-          'void drawImage(CanvasImage image, Offset offset, Paint paint)',
-      'drawImageRect':
-          'void drawImageRect(CanvasImage image, Rect src, Rect dst, Paint paint)',
-      'clipRect': 'void clipRect(Rect rect)',
-      'clipRRect': 'void clipRRect(RRect rrect)',
-      'clipPath': 'void clipPath(Path path)',
-      'drawPaint': 'void drawPaint(Paint paint)',
-      'drawShadow':
-          'void drawShadow(Path path, Color color, double elevation, bool transparentOccluder)',
-    },
-  );
-}
-
-// =============================================================================
-// CustomPainter Bridge
-// =============================================================================
-
-BridgedClass _createCustomPainterBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.CustomPainter,
-    name: 'CustomPainter',
-    isAssignable: (v) => v is $dartnative_6.CustomPainter,
-    isAbstract: true,
-    constructors: {},
-    getters: {
-      'repaint': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPainter>(target, 'CustomPainter')
-          .repaint,
-    },
-    methods: {
-      'paint': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.CustomPainter>(
-          target,
-          'CustomPainter',
-        );
-        D4.requireMinArgs(positional, 2, 'paint');
-        final canvas = D4.getRequiredArg<$dartnative_6.Canvas>(
-          positional,
-          0,
-          'canvas',
-          'paint',
-        );
-        final size = D4.getRequiredArg<$dartnative_3.Size>(
-          positional,
-          1,
-          'size',
-          'paint',
-        );
-        t.paint(canvas, size);
-        return null;
-      },
-      'preferredHeight': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.CustomPainter>(
-          target,
-          'CustomPainter',
-        );
-        D4.requireMinArgs(positional, 1, 'preferredHeight');
-        final availableWidth = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'availableWidth',
-          'preferredHeight',
-        );
-        return t.preferredHeight(availableWidth);
-      },
-      'shouldRepaint': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.CustomPainter>(
-          target,
-          'CustomPainter',
-        );
-        D4.requireMinArgs(positional, 1, 'shouldRepaint');
-        final oldDelegate = D4.getRequiredArg<$dartnative_6.CustomPainter>(
-          positional,
-          0,
-          'oldDelegate',
-          'shouldRepaint',
-        );
-        return t.shouldRepaint(oldDelegate);
-      },
-    },
-    methodSignatures: {
-      'paint': 'void paint(Canvas canvas, Size size)',
-      'preferredHeight': 'double? preferredHeight(double availableWidth)',
-      'shouldRepaint': 'bool shouldRepaint(CustomPainter oldDelegate)',
-    },
-    getterSignatures: {'repaint': 'Listenable? get repaint'},
-  );
-}
-
-// =============================================================================
-// CustomPaint Bridge
-// =============================================================================
-
-BridgedClass _createCustomPaintBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.CustomPaint,
-    name: 'CustomPaint',
-    isAssignable: (v) => v is $dartnative_6.CustomPaint,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        final key = D4.getOptionalNamedArg<$dartnative_1.Key?>(named, 'key');
-        final painter = D4.getOptionalNamedArg<$dartnative_6.CustomPainter?>(
-          named,
-          'painter',
-        );
-        final foregroundPainter = D4
-            .getOptionalNamedArg<$dartnative_6.CustomPainter?>(
-              named,
-              'foregroundPainter',
-            );
-        final child = D4.getOptionalNamedArg<$dartnative_1.Widget?>(
-          named,
-          'child',
-        );
-        final size = D4.getOptionalNamedArg<$dartnative_3.Size?>(named, 'size');
-        return $dartnative_6.CustomPaint(
-          key: key,
-          painter: painter,
-          foregroundPainter: foregroundPainter,
-          child: child,
-          size: size,
-        );
-      },
-    },
-    getters: {
-      'painter': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPaint>(target, 'CustomPaint')
-          .painter,
-      'foregroundPainter': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPaint>(target, 'CustomPaint')
-          .foregroundPainter,
-      'child': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPaint>(target, 'CustomPaint')
-          .child,
-      'size': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPaint>(target, 'CustomPaint')
-          .size,
-      'key': (visitor, target) => D4
-          .validateTarget<$dartnative_6.CustomPaint>(target, 'CustomPaint')
-          .key,
-    },
-    constructorSignatures: {
-      '': 'const CustomPaint({Key? key, CustomPainter? painter, CustomPainter? foregroundPainter, Widget? child, Size? size})',
-    },
-    getterSignatures: {
-      'painter': 'CustomPainter? get painter',
-      'foregroundPainter': 'CustomPainter? get foregroundPainter',
-      'child': 'Widget? get child',
-      'size': 'Size? get size',
-      'key': 'Key? get key',
-    },
-  );
-}
-
-// =============================================================================
-// BinaryCanvasRecorder Bridge
-// =============================================================================
-
-BridgedClass _createBinaryCanvasRecorderBridge() {
-  return BridgedClass(
-    nativeType: $dartnative_6.BinaryCanvasRecorder,
-    name: 'BinaryCanvasRecorder',
-    isAssignable: (v) => v is $dartnative_6.BinaryCanvasRecorder,
-    hierarchyDepth: 1,
-    constructors: {
-      '': (visitor, positional, named) {
-        final initialCapacity = D4.getOptionalArgWithDefault<int>(
-          positional,
-          0,
-          'initialCapacity',
-          1024,
-        );
-        return $dartnative_6.BinaryCanvasRecorder(initialCapacity);
-      },
-    },
-    getters: {
-      'bytesWritten': (visitor, target) => D4
-          .validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-            target,
-            'BinaryCanvasRecorder',
-          )
-          .bytesWritten,
-    },
-    methods: {
-      'save': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        t.save();
-        return null;
-      },
-      'saveLayer': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'saveLayer');
-        final bounds = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'bounds',
-          'saveLayer',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'saveLayer',
-        );
-        t.saveLayer(bounds, paint);
-        return null;
-      },
-      'restore': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        t.restore();
-        return null;
-      },
-      'translate': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'translate');
-        final dx = D4.getRequiredArg<double>(positional, 0, 'dx', 'translate');
-        final dy = D4.getRequiredArg<double>(positional, 1, 'dy', 'translate');
-        t.translate(dx, dy);
-        return null;
-      },
-      'rotate': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'rotate');
-        final radians = D4.getRequiredArg<double>(
-          positional,
-          0,
-          'radians',
-          'rotate',
-        );
-        t.rotate(radians);
-        return null;
-      },
-      'scale': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'scale');
-        final sx = D4.getRequiredArg<double>(positional, 0, 'sx', 'scale');
-        final sy = D4.getOptionalArg<double?>(positional, 1, 'sy');
-        t.scale(sx, sy);
-        return null;
-      },
-      'drawRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'drawRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'drawRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawRect',
-        );
-        t.drawRect(rect, paint);
-        return null;
-      },
-      'drawRRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'drawRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'drawRRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawRRect',
-        );
-        t.drawRRect(rrect, paint);
-        return null;
-      },
-      'drawCircle': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 3, 'drawCircle');
-        final center = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          0,
-          'center',
-          'drawCircle',
-        );
-        final radius = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'radius',
-          'drawCircle',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawCircle',
-        );
-        t.drawCircle(center, radius, paint);
-        return null;
-      },
-      'drawLine': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 3, 'drawLine');
-        final p1 = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          0,
-          'p1',
-          'drawLine',
-        );
-        final p2 = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'p2',
-          'drawLine',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawLine',
-        );
-        t.drawLine(p1, p2, paint);
-        return null;
-      },
-      'drawPath': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'drawPath');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'drawPath',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          1,
-          'paint',
-          'drawPath',
-        );
-        t.drawPath(path, paint);
-        return null;
-      },
-      'drawArc': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 5, 'drawArc');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'drawArc',
-        );
-        final startAngle = D4.getRequiredArg<double>(
-          positional,
-          1,
-          'startAngle',
-          'drawArc',
-        );
-        final sweepAngle = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'sweepAngle',
-          'drawArc',
-        );
-        final useCenter = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'useCenter',
-          'drawArc',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          4,
-          'paint',
-          'drawArc',
-        );
-        t.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
-        return null;
-      },
-      'drawParagraph': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'drawParagraph');
-        final paragraph = D4.getRequiredArg<$dartnative_6.Paragraph>(
-          positional,
-          0,
-          'paragraph',
-          'drawParagraph',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawParagraph',
-        );
-        t.drawParagraph(paragraph, offset);
-        return null;
-      },
-      'drawText': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 2, 'drawText');
-        final text = D4.getRequiredArg<String>(
-          positional,
-          0,
-          'text',
-          'drawText',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawText',
-        );
-        final fontSize = D4.getRequiredNamedArg<double>(
-          named,
-          'fontSize',
-          'drawText',
-        );
-        final color = D4.getRequiredNamedArg<$dartnative_3.Color>(
-          named,
-          'color',
-          'drawText',
-        );
-        final fontFamily = D4.getOptionalNamedArg<String?>(named, 'fontFamily');
-        final fontWeight = D4.getNamedArgWithDefault<int>(
-          named,
-          'fontWeight',
-          400,
-        );
-        final italic = D4.getNamedArgWithDefault<bool>(named, 'italic', false);
-        final textAlign = D4.getNamedArgWithDefault<int>(named, 'textAlign', 0);
-        t.drawText(
-          text,
-          offset,
-          fontSize: fontSize,
-          color: color,
-          fontFamily: fontFamily,
-          fontWeight: fontWeight,
-          italic: italic,
-          textAlign: textAlign,
-        );
-        return null;
-      },
-      'drawImage': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 3, 'drawImage');
-        final image = D4.getRequiredArg<$dartnative_6.CanvasImage>(
-          positional,
-          0,
-          'image',
-          'drawImage',
-        );
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
-          positional,
-          1,
-          'offset',
-          'drawImage',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          2,
-          'paint',
-          'drawImage',
-        );
-        t.drawImage(image, offset, paint);
-        return null;
-      },
-      'drawImageRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 4, 'drawImageRect');
-        final image = D4.getRequiredArg<$dartnative_6.CanvasImage>(
-          positional,
-          0,
-          'image',
-          'drawImageRect',
-        );
-        final src = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          1,
-          'src',
-          'drawImageRect',
-        );
-        final dst = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          2,
-          'dst',
-          'drawImageRect',
-        );
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          3,
-          'paint',
-          'drawImageRect',
-        );
-        t.drawImageRect(image, src, dst, paint);
-        return null;
-      },
-      'clipRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'clipRect');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
-          positional,
-          0,
-          'rect',
-          'clipRect',
-        );
-        t.clipRect(rect);
-        return null;
-      },
-      'clipRRect': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'clipRRect');
-        final rrect = D4.getRequiredArg<$dartnative_6.RRect>(
-          positional,
-          0,
-          'rrect',
-          'clipRRect',
-        );
-        t.clipRRect(rrect);
-        return null;
-      },
-      'clipPath': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'clipPath');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'clipPath',
-        );
-        t.clipPath(path);
-        return null;
-      },
-      'drawPaint': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 1, 'drawPaint');
-        final paint = D4.getRequiredArg<$dartnative_6.Paint>(
-          positional,
-          0,
-          'paint',
-          'drawPaint',
-        );
-        t.drawPaint(paint);
-        return null;
-      },
-      'drawShadow': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        D4.requireMinArgs(positional, 4, 'drawShadow');
-        final path = D4.getRequiredArg<$dartnative_6.Path>(
-          positional,
-          0,
-          'path',
-          'drawShadow',
-        );
-        final color = D4.getRequiredArg<$dartnative_3.Color>(
-          positional,
-          1,
-          'color',
-          'drawShadow',
-        );
-        final elevation = D4.getRequiredArg<double>(
-          positional,
-          2,
-          'elevation',
-          'drawShadow',
-        );
-        final transparentOccluder = D4.getRequiredArg<bool>(
-          positional,
-          3,
-          'transparentOccluder',
-          'drawShadow',
-        );
-        t.drawShadow(path, color, elevation, transparentOccluder);
-        return null;
-      },
-      'reset': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        t.reset();
-        return null;
-      },
-      'finish': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-          target,
-          'BinaryCanvasRecorder',
-        );
-        return t.finish();
-      },
-      'writeParagraphForMeasure':
-          (visitor, target, positional, named, typeArgs) {
-            final t = D4.validateTarget<$dartnative_6.BinaryCanvasRecorder>(
-              target,
-              'BinaryCanvasRecorder',
-            );
-            D4.requireMinArgs(positional, 1, 'writeParagraphForMeasure');
-            final paragraph = D4.getRequiredArg<$dartnative_6.Paragraph>(
-              positional,
-              0,
-              'paragraph',
-              'writeParagraphForMeasure',
-            );
-            t.writeParagraphForMeasure(paragraph);
-            return null;
-          },
-    },
-    constructorSignatures: {
-      '': 'BinaryCanvasRecorder([int initialCapacity = 1024])',
-    },
-    methodSignatures: {
-      'save': 'void save()',
-      'saveLayer': 'void saveLayer(Rect bounds, Paint paint)',
-      'restore': 'void restore()',
-      'translate': 'void translate(double dx, double dy)',
-      'rotate': 'void rotate(double radians)',
-      'scale': 'void scale(double sx, [double? sy])',
-      'drawRect': 'void drawRect(Rect rect, Paint paint)',
-      'drawRRect': 'void drawRRect(RRect rrect, Paint paint)',
-      'drawCircle':
-          'void drawCircle(Offset center, double radius, Paint paint)',
-      'drawLine': 'void drawLine(Offset p1, Offset p2, Paint paint)',
-      'drawPath': 'void drawPath(Path path, Paint paint)',
-      'drawArc':
-          'void drawArc(Rect rect, double startAngle, double sweepAngle, bool useCenter, Paint paint)',
-      'drawParagraph': 'void drawParagraph(Paragraph paragraph, Offset offset)',
-      'drawText':
-          'void drawText(String text, Offset offset, {required double fontSize, required Color color, String? fontFamily, int fontWeight = 400, bool italic = false, int textAlign = 0})',
-      'drawImage':
-          'void drawImage(CanvasImage image, Offset offset, Paint paint)',
-      'drawImageRect':
-          'void drawImageRect(CanvasImage image, Rect src, Rect dst, Paint paint)',
-      'clipRect': 'void clipRect(Rect rect)',
-      'clipRRect': 'void clipRRect(RRect rrect)',
-      'clipPath': 'void clipPath(Path path)',
-      'drawPaint': 'void drawPaint(Paint paint)',
-      'drawShadow':
-          'void drawShadow(Path path, Color color, double elevation, bool transparentOccluder)',
-      'reset': 'void reset()',
-      'finish': 'Uint8List finish()',
-      'writeParagraphForMeasure':
-          'void writeParagraphForMeasure(Paragraph paragraph)',
-    },
-    getterSignatures: {'bytesWritten': 'int get bytesWritten'},
   );
 }
 
@@ -4658,11 +1774,11 @@ BridgedClass _createSimpleParagraphBridge() {
           'fontSize',
           'SimpleParagraph',
         );
-        final color = D4.getOptionalArgWithDefault<$dartnative_3.Color>(
+        final color = D4.getOptionalArgWithDefault<$dartnative_2.Color>(
           positional,
           2,
           'color',
-          const $dartnative_3.Color(0xFF000000),
+          const $dartnative_2.Color(0xFF000000),
         );
         final maxWidth = D4.getOptionalArgWithDefault<double>(
           positional,
@@ -4766,7 +1882,7 @@ BridgedClass _createSimpleParagraphBridge() {
         );
         D4.requireMinArgs(positional, 1, 'layout');
         final constraints = D4
-            .getRequiredArg<$dartnative_6.ParagraphConstraints>(
+            .getRequiredArg<$dartnative_5.ParagraphConstraints>(
               positional,
               0,
               'constraints',
@@ -4823,7 +1939,7 @@ BridgedClass _createSimpleParagraphBridge() {
           'SimpleParagraph',
         );
         D4.requireMinArgs(positional, 1, 'getPositionForOffset');
-        final offset = D4.getRequiredArg<$dartnative_3.Offset>(
+        final offset = D4.getRequiredArg<$dartnative_2.Offset>(
           positional,
           0,
           'offset',
@@ -5062,12 +2178,12 @@ BridgedClass _createCanvasLinearGradientBridge() {
     isAssignable: (v) => v is $dartnative_skia_2.CanvasLinearGradient,
     constructors: {
       '': (visitor, positional, named) {
-        final begin = D4.getRequiredNamedArg<$dartnative_3.Offset>(
+        final begin = D4.getRequiredNamedArg<$dartnative_2.Offset>(
           named,
           'begin',
           'CanvasLinearGradient',
         );
-        final end = D4.getRequiredNamedArg<$dartnative_3.Offset>(
+        final end = D4.getRequiredNamedArg<$dartnative_2.Offset>(
           named,
           'end',
           'CanvasLinearGradient',
@@ -5077,7 +2193,7 @@ BridgedClass _createCanvasLinearGradientBridge() {
             'CanvasLinearGradient: Missing required named argument "colors"',
           );
         }
-        final colors = D4.coerceList<$dartnative_3.Color>(
+        final colors = D4.coerceList<$dartnative_2.Color>(
           named['colors'],
           'colors',
         );
@@ -5123,7 +2239,7 @@ BridgedClass _createCanvasLinearGradientBridge() {
           'CanvasLinearGradient',
         );
         D4.requireMinArgs(positional, 1, 'createShader');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
+        final rect = D4.getRequiredArg<$dartnative_2.Rect>(
           positional,
           0,
           'rect',
@@ -5164,7 +2280,7 @@ BridgedClass _createCanvasRadialGradientBridge() {
             'CanvasRadialGradient: Missing required named argument "colors"',
           );
         }
-        final colors = D4.coerceList<$dartnative_3.Color>(
+        final colors = D4.coerceList<$dartnative_2.Color>(
           named['colors'],
           'colors',
         );
@@ -5203,7 +2319,7 @@ BridgedClass _createCanvasRadialGradientBridge() {
           'CanvasRadialGradient',
         );
         D4.requireMinArgs(positional, 1, 'createShader');
-        final rect = D4.getRequiredArg<$dartnative_3.Rect>(
+        final rect = D4.getRequiredArg<$dartnative_2.Rect>(
           positional,
           0,
           'rect',
@@ -5814,21 +2930,21 @@ BridgedClass _createTextParticleEffectBridge() {
           'textureHeight',
           260,
         );
-        final textColor = D4.getNamedArgWithDefault<$dartnative_3.Color>(
+        final textColor = D4.getNamedArgWithDefault<$dartnative_2.Color>(
           named,
           'textColor',
-          const $dartnative_3.Color(0xFFFFFFFF),
+          const $dartnative_2.Color(0xFFFFFFFF),
         );
-        final backgroundColor = D4.getNamedArgWithDefault<$dartnative_3.Color>(
+        final backgroundColor = D4.getNamedArgWithDefault<$dartnative_2.Color>(
           named,
           'backgroundColor',
-          const $dartnative_3.Color(0xFF0A0A1A),
+          const $dartnative_2.Color(0xFF0A0A1A),
         );
         final period = D4.getNamedArgWithDefault<double>(named, 'period', 10.0);
-        final textOffset = D4.getNamedArgWithDefault<$dartnative_3.Offset>(
+        final textOffset = D4.getNamedArgWithDefault<$dartnative_2.Offset>(
           named,
           'textOffset',
-          const $dartnative_3.Offset(40, 50),
+          const $dartnative_2.Offset(40, 50),
         );
         final sampleStep = D4.getNamedArgWithDefault<int>(
           named,
@@ -5929,13 +3045,13 @@ BridgedClass _createTextParticleEffectBridge() {
           'TextParticleEffect',
         );
         D4.requireMinArgs(positional, 2, 'paint');
-        final canvas = D4.getRequiredArg<$dartnative_6.Canvas>(
+        final canvas = D4.getRequiredArg<$dartnative_5.Canvas>(
           positional,
           0,
           'canvas',
           'paint',
         );
-        final size = D4.getRequiredArg<$dartnative_3.Size>(
+        final size = D4.getRequiredArg<$dartnative_2.Size>(
           positional,
           1,
           'size',
@@ -5964,7 +3080,7 @@ BridgedClass _createTextParticleEffectBridge() {
           'TextParticleEffect',
         );
         D4.requireMinArgs(positional, 1, 'shouldRepaint');
-        final oldDelegate = D4.getRequiredArg<$dartnative_6.CustomPainter>(
+        final oldDelegate = D4.getRequiredArg<$dartnative_5.CustomPainter>(
           positional,
           0,
           'oldDelegate',

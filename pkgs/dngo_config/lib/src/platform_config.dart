@@ -20,6 +20,9 @@ enum IosOrientation {
 
   /// Portrait plus both landscapes. Upside-down portrait is omitted because
   /// it is rarely wanted on iPhone and is no longer a DartNative default.
+  /// This is the iPhone set: when the app supports iPad, prebuild writes
+  /// [all] to `UISupportedInterfaceOrientations~ipad` instead, because App
+  /// Store Connect requires every orientation for iPad multitasking.
   static const Set<IosOrientation> defaults = {
     portrait,
     landscapeLeft,
