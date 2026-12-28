@@ -1,3 +1,4 @@
+import 'package:tom_ast_generator/tom_ast_generator.dart';
 import 'package:dart_conformance/dart_conformance.dart';
 import 'package:path/path.dart' as p;
 Future<void> main(List<String> args) async {

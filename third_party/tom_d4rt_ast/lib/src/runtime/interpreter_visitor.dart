@@ -17208,9 +17208,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     final known = access == null
         ? null
         : _staticExtensionTypeArgumentsOf(access);
-    if (names.contains('T')) {
-      Zone.root.print('DBG_BIND names=$names target=$target expr=$expression access=${access?.runtimeType} known=$known onType=$onType');
-    }
     if (known != null && known.length == names.length) {
       return {for (var i = 0; i < names.length; i++) names[i]: known[i]};
     }
@@ -21282,7 +21279,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 onTypeNode,
                 preserveTypeArguments: true,
               );
-            } catch (_) {
+            } catch (e, s) {
+              Zone.root.print('DBG_ON_TYPE $onTypeName node=${onTypeNode.runtimeType} ${onTypeNode.toJson()} err=$e\n$s');
               resolved = null;
             }
             if (resolved != null) {
