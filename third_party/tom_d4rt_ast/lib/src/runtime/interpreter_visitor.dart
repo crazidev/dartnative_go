@@ -10264,9 +10264,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // If this is a const list, return an unmodifiable version
     if (node.isConst) {
-      return List.unmodifiable(list);
+      final result = List.unmodifiable(list);
+      _recordLiteralWrittenTypeArguments(node.typeArguments, result);
+      return result;
     }
 
+    _recordLiteralWrittenTypeArguments(node.typeArguments, list);
     return list;
   }
 
@@ -15779,6 +15782,18 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   /// Check if a List matches the expected generic type argument
   bool _checkGenericListType(List list, SAstNode elementTypeNode) {
+    final written = writtenCollectionTypeArgumentsOf(list);
+    if (written != null && written.length == 1) {
+      try {
+        final expected = _resolveTypeAnnotation(
+          elementTypeNode,
+          preserveTypeArguments: true,
+        );
+        return writtenTypeArgumentIsSubtype(written[0], expected);
+      } catch (_) {
+        // Fall through to the element-wise check.
+      }
+    }
     // If list is empty, we can't verify element types
     if (list.isEmpty) {
       return true; // Accept empty lists for any type
@@ -15799,6 +15814,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     SAstNode keyTypeNode,
     SAstNode valueTypeNode,
   ) {
+    final written = writtenCollectionTypeArgumentsOf(map);
+    if (written != null && written.length == 2) {
+      try {
+        final expectedKey = _resolveTypeAnnotation(
+          keyTypeNode,
+          preserveTypeArguments: true,
+        );
+        final expectedValue = _resolveTypeAnnotation(
+          valueTypeNode,
+          preserveTypeArguments: true,
+        );
+        return writtenTypeArgumentIsSubtype(written[0], expectedKey) &&
+            writtenTypeArgumentIsSubtype(written[1], expectedValue);
+      } catch (_) {
+        // Fall through to the entry-wise check.
+      }
+    }
     // If map is empty, we can't verify key/value types
     if (map.isEmpty) {
       return true; // Accept empty maps for any type
@@ -17264,11 +17296,32 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final Object canonical = isMap
           ? _canonicalizeConstMap(typeKey, collection as Map<Object?, Object?>)
           : _canonicalizeConstSet(typeKey, collection as Set<Object?>);
+      _recordLiteralWrittenTypeArguments(node.typeArguments, canonical);
       if (node.isConst) _constCollectionCache[node] = canonical;
       return canonical;
     }
 
+    _recordLiteralWrittenTypeArguments(node.typeArguments, collection);
     return collection;
+  }
+
+  void _recordLiteralWrittenTypeArguments(
+    STypeArgumentList? typeArguments,
+    Object? collection,
+  ) {
+    final args = typeArguments?.arguments;
+    if (args == null || args.isEmpty) return;
+    final resolved = <RuntimeType>[];
+    for (final arg in args) {
+      try {
+        resolved.add(
+          _resolveTypeAnnotation(arg, preserveTypeArguments: true),
+        );
+      } catch (_) {
+        return;
+      }
+    }
+    recordWrittenCollectionTypeArguments(collection, resolved);
   }
 
   Map<Object?, Object?> _canonicalizeConstMap(

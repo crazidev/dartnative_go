@@ -48,6 +48,16 @@ class ConformanceAstConverter extends AstConverter {
     if (node is analyzer.FunctionTypeAlias) {
       return _convertFunctionTypeAlias(node);
     }
+    if (node is analyzer.CastPattern) {
+      // Upstream casts the cast-pattern type to SNamedType, which rejects
+      // record types (`_ as (int,)`) and function types (`_ as int Function()`).
+      return SCastPattern(
+        offset: node.offset,
+        length: node.length,
+        pattern: convert(node.pattern) as SDartPattern,
+        type: convert(node.type) as STypeAnnotation,
+      );
+    }
     if (node is analyzer.PrimaryConstructorBody) {
       return null;
     }
