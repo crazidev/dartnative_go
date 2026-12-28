@@ -8945,13 +8945,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       final gp = cc.guardedPattern;
       final pattern = gp.pattern;
       final guard = gp.whenClause?.expression;
+      Object? matchValue = expressionValue;
+      while (matchValue is InterpretedExtensionTypeInstance) {
+        matchValue = matchValue.representationValue;
+      }
 
       // Create a temporary environment for pattern variable bindings
       final caseEnvironment = Environment(enclosing: environment);
 
       try {
         // Attempt to match the pattern against the expression value
-        _matchAndBind(pattern, expressionValue, caseEnvironment);
+        _matchAndBind(pattern, matchValue, caseEnvironment);
         if (Logger.isDebug) {
           Logger.debug(
             "[SIfStatement] Pattern ${pattern.runtimeType} matched value ${expressionValue?.runtimeType}",
@@ -15103,6 +15107,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    // Interface lookup for enum implements clauses.
+    if (node.implementsClause != null) {
+      for (final interfaceType in node.implementsClause!.interfaces) {
+        final bareName = interfaceType.name!.name;
+        final qualifiedName = interfaceType.importPrefix != null
+            ? '${interfaceType.importPrefix!.name}.$bareName'
+            : bareName;
+        final potentialInterface = environment.get(qualifiedName);
+        if (potentialInterface is InterpretedClass) {
+          enumObj.interfaces.add(potentialInterface);
+        } else if (potentialInterface is BridgedClass) {
+          enumObj.bridgedInterfaces.add(potentialInterface);
+        } else if (potentialInterface is InterpretedEnum) {
+          // Enums can implement other enums only as interface types.
+          if (!enumObj.enumInterfaces.any(potentialInterface.isSameEnumAs)) {
+            enumObj.enumInterfaces.add(potentialInterface);
+          }
+        } else {
+          throw RuntimeD4rtException(
+            "Interface '$bareName' not found for enum '$enumName'. Ensure it's defined.",
+          );
+        }
+      }
+    }
+
     // Process Members (Static and Instance)
     // Members defined in the enum body (methods, getters, fields, constructors)
     final originalVisitorEnv = environment; // Save original environment
@@ -16542,6 +16571,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
     final base = type is AppliedRuntimeType ? type.baseType : type;
     final args = type is AppliedRuntimeType ? type.typeArguments : null;
+    if (base is InterpretedExtensionType) {
+      if (value is InterpretedExtensionTypeInstance &&
+          identical(value.extensionType, base)) {
+        return true;
+      }
+      final rep = value is InterpretedExtensionTypeInstance
+          ? value.representationValue
+          : value;
+      final repType = base.representationType;
+      return repType == null || valueHasRuntimeType(rep, repType);
+    }
+    if (value is InterpretedExtensionTypeInstance) {
+      return valueHasRuntimeType(value.representationValue, type);
+    }
     final shape = value is BridgedInstance ? value.nativeObject : value;
     switch (base.name) {
       case 'dynamic':
@@ -16711,6 +16754,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             if (candidate is TypeParameter) {
               candidate = candidate.bound ?? const NamedRuntimeType('dynamic');
             }
+            if (candidate is InterpretedExtensionType) {
+              final rep = candidate.representationType;
+              if (rep == null || valueHasRuntimeType(null, rep)) return true;
+            }
             if (valueHasRuntimeType(null, candidate)) return true;
           } catch (_) {
             // Unresolvable name: not nullable.
@@ -16719,6 +16766,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return false;
       }
       return typeNode?.isNullable ?? false;
+    }
+
+    // Extension types are erased to their representation at run time.
+    while (expressionValue is InterpretedExtensionTypeInstance) {
+      expressionValue = expressionValue.representationValue;
+      if (expressionValue == null) {
+        return _valueHasType(typeNode, null);
+      }
     }
 
     bool result = false;
@@ -16944,7 +16999,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     );
               }
             } else if (targetType is InterpretedClass) {
-              if (expressionValue is InterpretedInstance) {
+              if (expressionValue is InterpretedEnumValue) {
+                result = expressionValue.parentEnum.isSubtypeOf(
+                  targetType,
+                  value: expressionValue,
+                );
+              } else if (expressionValue is InterpretedInstance) {
                 // DFUB6: when the test carries applied type arguments
                 // (`is Box<int>`), compare the value's applied runtime type
                 // against an `AppliedRuntimeType(targetClass, resolvedArgs)`
@@ -16988,19 +17048,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 );
               }
             } else if (targetType is InterpretedExtensionType) {
-              if (expressionValue is InterpretedExtensionTypeInstance) {
-                result = expressionValue.extensionType.isSubtypeOf(targetType);
-              } else {
-                final repType = targetType.representationType;
-                if (repType != null) {
-                  final valueType = environment.getRuntimeType(expressionValue);
-                  result =
-                      valueType != null &&
-                      valueType.isSubtypeOf(repType, value: expressionValue);
-                } else {
-                  result = false;
-                }
-              }
+              result = valueHasRuntimeType(expressionValue, targetType);
             } else if (targetType is TypeParameter) {
               // `value is T` / `value is! T` where `T` is a type parameter of
               // the enclosing class or function. Without this the operand fell
@@ -17028,6 +17076,17 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   for (final argNode in typeArgNodes)
                     _resolveTypeAnnotation(argNode),
               ];
+              // An uninstantiated method/function type parameter (no explicit
+              // type arguments at the call site) instantiates to its bound,
+              // or `dynamic` when unbounded, when used as a type argument.
+              for (var i = 0; i < resolvedArgs.length; i++) {
+                var arg = resolvedArgs[i];
+                var guard = 0;
+                while (arg is TypeParameter && guard++ < 16) {
+                  arg = arg.bound ?? const NamedRuntimeType('dynamic');
+                }
+                resolvedArgs[i] = arg;
+              }
               final fnType = targetType.resolveWithArgs(
                 resolvedArgs,
                 resolver: (node, env) => _resolveTypeAnnotationWithEnvironment(
@@ -18990,7 +19049,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   @override
   Object? visitSwitchStatement(SSwitchStatement node) {
     final labels = _labelsOf(node);
-    final switchValue = node.expression!.accept<Object?>(this);
+    Object? switchValue = node.expression!.accept<Object?>(this);
+    while (switchValue is InterpretedExtensionTypeInstance) {
+      switchValue = switchValue.representationValue;
+    }
     final switchEnvironment = Environment(enclosing: environment);
     final previousEnvironment = environment;
     environment = switchEnvironment;
@@ -19391,6 +19453,174 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   /// regardless of the scrutinee. Neither branch had any path that could
   /// throw, which is why a corpus of ~2270 green tests never noticed: every
   /// one of them exercised an arm that was meant to match.
+  Object? _invokePatternGetter(Object? target, Object? member) {
+    if (member is ExtensionMemberCallable) {
+      if (member.isGetter) {
+        return member.call(this, [target], const {});
+      }
+    }
+    if (member is InterpretedFunction && member.isGetter) {
+      return member.call(this, [], const {});
+    }
+    return member;
+  }
+
+  Object? _readPatternField(
+    Object? originalValue,
+    Object? value,
+    String fieldName,
+  ) {
+    // A wrapper's own extension-type getters win over the representation.
+    if (originalValue is InterpretedExtensionTypeInstance) {
+      try {
+        final member = originalValue.get(fieldName, this);
+        return _invokePatternGetter(originalValue, member);
+      } catch (_) {
+        // Fall through to representation.
+      }
+    }
+    if (value == null) {
+      switch (fieldName) {
+        case 'hashCode':
+          return null.hashCode;
+        case 'runtimeType':
+          return Null;
+        case 'toString':
+          return NativeFunction(
+            (_, pos, named, __) => 'null',
+            arity: 0,
+            name: 'toString',
+          );
+      }
+      final ext = environment.findExtensionMember(
+        null,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(null, ext);
+      throw PatternMatchD4rtException(
+        "Object pattern field '$fieldName' not found on 'null'",
+      );
+    }
+    if (value is InterpretedInstance) {
+      try {
+        final member = value.get(fieldName, visitor: this);
+        final result = _invokePatternGetter(value, member);
+        return result;
+      } catch (_) {
+        final ext = environment.findExtensionMember(
+          value,
+          fieldName,
+          visitor: this,
+        );
+        if (ext != null) return _invokePatternGetter(value, ext);
+        throw PatternMatchD4rtException(
+          "Object pattern field '$fieldName' not found on '${value.klass.name}'",
+        );
+      }
+    }
+    if (value is InterpretedEnumValue) {
+      try {
+        final member = value.get(fieldName, this);
+        return _invokePatternGetter(value, member);
+      } catch (_) {
+        final ext = environment.findExtensionMember(
+          value,
+          fieldName,
+          visitor: this,
+        );
+        if (ext != null) return _invokePatternGetter(value, ext);
+      }
+    }
+    if (value is InterpretedRecord) {
+      if (fieldName.startsWith(r'$') && fieldName.length > 1) {
+        final index = int.tryParse(fieldName.substring(1));
+        if (index != null &&
+            index >= 1 &&
+            index <= value.positionalFields.length) {
+          return value.positionalFields[index - 1];
+        }
+      }
+      if (value.namedFields.containsKey(fieldName)) {
+        return value.namedFields[fieldName];
+      }
+      final ext = environment.findExtensionMember(
+        value,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(value, ext);
+    }
+    if (value is Record) {
+      try {
+        return _accessNativeRecordField(value, fieldName);
+      } catch (_) {
+        // Fall through to extension/Object members.
+      }
+    }
+    if (value is Map && value.containsKey(fieldName)) {
+      return value[fieldName];
+    }
+    final bridged = toBridgedInstance(value);
+    if (bridged.$2) {
+      final bridgedInstance = bridged.$1!;
+      final native = bridgedInstance.nativeObject;
+      switch (fieldName) {
+        case 'runtimeType':
+          return native.runtimeType;
+        case 'hashCode':
+          return native.hashCode;
+        case 'toString':
+          return NativeFunction(
+            (_, pos, named, __) => native.toString(),
+            arity: 0,
+            name: 'toString',
+          );
+      }
+      final getterAdapter = bridgedInstance.bridgedClass
+          .findInstanceGetterAdapter(fieldName);
+      if (getterAdapter != null) {
+        return getterAdapter(this, native);
+      }
+      final supertypeMatch = lookupOnBridgedSupertypes(
+        bridgedInstance,
+        fieldName,
+      );
+      if (supertypeMatch.$2) return supertypeMatch.$1;
+      final ext = environment.findExtensionMember(
+        bridgedInstance,
+        fieldName,
+        visitor: this,
+      );
+      if (ext != null) return _invokePatternGetter(bridgedInstance, ext);
+    }
+    // Any other value (functions, primitives, lists, enums, types, ...).
+    final ext = environment.findExtensionMember(
+      value,
+      fieldName,
+      visitor: this,
+    );
+    if (ext != null) return _invokePatternGetter(value, ext);
+    switch (fieldName) {
+      case 'hashCode':
+        return value.hashCode;
+      case 'runtimeType':
+        if (value is Callable) {
+          return environment.getRuntimeType(value) ?? value.runtimeType;
+        }
+        return value.runtimeType;
+      case 'toString':
+        return NativeFunction(
+          (_, pos, named, __) => value.toString(),
+          arity: 0,
+          name: 'toString',
+        );
+    }
+    throw PatternMatchD4rtException(
+      "Object pattern field '$fieldName' not found on '${value.runtimeType}'",
+    );
+  }
+
   void _requireDeclaredType(STypeAnnotation? typeNode, Object? value) {
     if (typeNode == null) return;
     if (_valueHasType(typeNode, value)) return;
@@ -19401,6 +19631,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   }
 
   void _matchAndBind(SAstNode pattern, Object? value, Environment environment) {
+    final Object? originalPatternValue = value;
+    Object? unwrappedValue = value;
+    while (unwrappedValue is InterpretedExtensionTypeInstance) {
+      unwrappedValue = unwrappedValue.representationValue;
+    }
+    value = unwrappedValue;
     if (Logger.isDebug) {
       Logger.debug(
         "[_matchAndBind] Matching pattern ${pattern.runtimeType} against value ${value?.runtimeType}",
@@ -19837,49 +20073,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
 
         // Extract the field value from the object
-        Object? fieldValue;
-
-        if (value is InterpretedInstance) {
-          // Use InterpretedInstance.get() to access fields/getters
-          try {
-            fieldValue = value.get(fieldNameStr, visitor: this);
-          } catch (e) {
-            throw PatternMatchD4rtException(
-              "Object pattern field '$fieldNameStr' not found on '${value.klass.name}': $e",
-            );
-          }
-        } else if (value is Map && value.containsKey(fieldNameStr)) {
-          fieldValue = value[fieldNameStr];
-        } else if (toBridgedInstance(value).$2) {
-          // SCC18: `int(isEven: true)` and `String(length: 3)` are ordinary
-          // Dart, but a native operand reached neither branch above and the
-          // pattern failed with "field access is not supported". Reading the
-          // member through the value's bridge — getter adapter first, then the
-          // registered supertype walk — is the same route `value.isEven` takes
-          // in an expression, so the two cannot disagree.
-          final bridgedInstance = toBridgedInstance(value).$1!;
-          final getterAdapter = bridgedInstance.bridgedClass
-              .findInstanceGetterAdapter(fieldNameStr);
-          if (getterAdapter != null) {
-            fieldValue = getterAdapter(this, bridgedInstance.nativeObject);
-          } else {
-            final supertypeMatch = lookupOnBridgedSupertypes(
-              bridgedInstance,
-              fieldNameStr,
-            );
-            if (!supertypeMatch.$2) {
-              throw PatternMatchD4rtException(
-                "Object pattern field '$fieldNameStr' not found on "
-                "'${bridgedInstance.bridgedClass.name}'",
-              );
-            }
-            fieldValue = supertypeMatch.$1;
-          }
-        } else {
-          throw PatternMatchD4rtException(
-            "Object pattern field access '$fieldNameStr' is not supported for type '${value?.runtimeType}'",
-          );
-        }
+        final fieldValue = _readPatternField(
+          originalPatternValue,
+          value,
+          fieldNameStr,
+        );
 
         if (Logger.isDebug) {
           Logger.debug(
@@ -20100,7 +20298,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
   @override
   Object? visitSwitchExpression(SSwitchExpression node) {
-    final switchValue = node.expression.accept<Object?>(this);
+    Object? switchValue = node.expression.accept<Object?>(this);
+    while (switchValue is InterpretedExtensionTypeInstance) {
+      switchValue = switchValue.representationValue;
+    }
     final originalEnvironment = environment; // Backup current environment
 
     for (final caseExpr in node.cases) {
@@ -20210,11 +20411,33 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
 
     // Resolve the type name from the AST node
-    String onTypeName;
-    bool isOnNullableType = false; // G-DOV-10/11: Track nullable on-type
+    String onTypeName = '';
+    bool isOnNullableType = onTypeNode.isNullable; // G-DOV-10/11: Track nullable on-type
+    RuntimeType? preResolvedOnRuntimeType;
     if (onTypeNode is SNamedType) {
       onTypeName = onTypeNode.name!.name;
       isOnNullableType = onTypeNode.isNullable; // Check for 'T?' syntax
+    } else if (onTypeNode is SRecordTypeAnnotation ||
+        onTypeNode is SGenericFunctionType) {
+      // Resolve structural on-types (e.g. extensions on records) with the
+      // extension's own type parameters bound as dynamic wildcards.
+      final extEnv = Environment(enclosing: environment);
+      for (final tp
+          in node.typeParameters?.typeParameters ?? const <STypeParameter>[]) {
+        final tpName = tp.name?.name;
+        if (tpName != null) {
+          extEnv.define(tpName, const NamedRuntimeType('dynamic'));
+        }
+      }
+      try {
+        preResolvedOnRuntimeType = _resolveTypeAnnotationWithEnvironment(
+          onTypeNode,
+          extEnv,
+          preserveTypeArguments: true,
+        );
+      } catch (_) {
+        preResolvedOnRuntimeType = const NamedRuntimeType('dynamic');
+      }
     } else {
       Logger.warn(
         "[visitExtensionDeclaration] Unsupported 'on' type node for resolution: ${onTypeNode.runtimeType}. Skipping extension.",
@@ -20225,6 +20448,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // Look up the RuntimeType in the environment (or match an extension type
     // parameter such as `extension E<T> on T` or `extension E<T extends num> on T`).
     RuntimeType onRuntimeType;
+    if (preResolvedOnRuntimeType != null) {
+      onRuntimeType = preResolvedOnRuntimeType;
+    } else {
     final matchedTypeParam = node.typeParameters?.typeParameters
         .where((tp) => tp.name?.name == onTypeName)
         .firstOrNull;
@@ -20310,6 +20536,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
       }
+    }
     }
 
     // 2. Process members (methods, getters, setters, operators) - both instance and static
@@ -20469,15 +20696,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       );
     }
 
-    // Resolve the representation type
+    // Resolve the representation type (preserving nullability and type args).
     RuntimeType? representationType;
-    if (representationTypeNode is SNamedType) {
-      final representationTypeName = representationTypeNode.name!.name;
+    if (representationTypeNode != null) {
       try {
-        final typeValue = environment.get(representationTypeName);
-        if (typeValue is RuntimeType) {
-          representationType = typeValue;
-        }
+        representationType = _resolveTypeAnnotation(
+          representationTypeNode,
+          preserveTypeArguments: true,
+        );
       } catch (e) {
         // Type not found, leave as null
         if (Logger.isDebug) {

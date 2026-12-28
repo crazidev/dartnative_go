@@ -2892,6 +2892,12 @@ class Environment {
 
   // Placeholder helper to get RuntimeType - needs actual implementation
   RuntimeType? getRuntimeType(Object? value) {
+    if (value is InterpretedExtensionTypeInstance) {
+      // The interpreter models extension-type values as wrappers; their
+      // runtime type is the extension type itself (which knows how to compare
+      // as a subtype of its representation type).
+      return value.extensionType;
+    }
     if (value is InterpretedInstance) {
       final args = value.typeArguments;
       if (args == null || args.isEmpty) {

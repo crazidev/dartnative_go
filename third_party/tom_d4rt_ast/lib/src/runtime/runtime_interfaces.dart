@@ -900,8 +900,10 @@ class FunctionRuntimeType implements RuntimeType {
           return false;
         }
       }
-      // Return type is covariant.
-      if (!_runtimeTypeCompatible(
+      // Return type is covariant. Unlike record-field compatibility,
+      // `dynamic` on the left is a top type, not a wildcard: a
+      // `dynamic Function(dynamic)` does not satisfy `int Function(int)`.
+      if (!_functionParamCompatible(
         _renameRuntimeTypeParameters(returnType, renameLeft),
         other.returnType,
       )) {
@@ -1429,7 +1431,24 @@ bool futureOrAcceptsValue(
   RuntimeType? valueType,
   RuntimeType inner,
 ) {
-  if (value is Future) return true;
+  final futureBase = valueType is AppliedRuntimeType
+      ? valueType.baseType
+      : valueType;
+  final isFutureValue =
+      value is Future ||
+      (value is BridgedInstance && value.nativeObject is Future) ||
+      (futureBase != null && futureBase.name == 'Future');
+  if (isFutureValue) {
+    if (isTopTypeName(inner.name)) return true;
+    List<RuntimeType>? args;
+    if (valueType is AppliedRuntimeType && valueType.typeArguments.isNotEmpty) {
+      args = valueType.typeArguments;
+    } else if (value is BridgedInstance && value.typeArguments.isNotEmpty) {
+      args = value.typeArguments;
+    }
+    if (args == null || args.isEmpty) return true;
+    return args.first.isSubtypeOf(inner, value: value);
+  }
   if (valueType == null) return true;
   return valueType.isSubtypeOf(inner, value: value);
 }
