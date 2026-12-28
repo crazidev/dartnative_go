@@ -1430,7 +1430,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       if (registry == null) {
-        if (initializerNode != null && !list.isConst) {
+        if (list.isLate && initializerNode == null) {
+          // `late int v;` with no initializer: reading before assignment
+          // must throw LateInitializationError, not yield null. (The
+          // registry branch below gets this from the cell's
+          // initialized/isLate flags; this branch defined a plain null.)
+          environment.define(
+            varName,
+            LateVariable(varName, null, isFinal: list.isFinal),
+          );
+        } else if (initializerNode != null && !list.isConst) {
           final definingEnv = environment;
           environment.define(
             varName,
@@ -16777,7 +16786,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           final literalType = isMap ? "Map" : "Set";
           // Check if error already contains context to avoid duplication
           if (!e.message.contains('in $literalType literal')) {
-            throw RuntimeD4rtException("${e.message} (in $literalType literal)");
+            // Preserve the original error object: re-wrapping a
+            // LateInitializationError (or a bridged TypeError) into a plain
+            // RuntimeD4rtException here made `on Error` / Expect.throws<Error>
+            // miss it (`{lateFinal = 456}` in a set literal).
+            throw RuntimeD4rtException(
+              "${e.message} (in $literalType literal)",
+              originalException: e,
+              originalStackTrace: e.originalStackTrace,
+            );
           } else {
             rethrow; // Rethrow original error with context
           }

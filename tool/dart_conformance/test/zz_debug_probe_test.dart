@@ -565,6 +565,30 @@ void main() {
       return '${d.runtimeType}:${j['variables']?['isLate']}:${j['variables']?['isFinal']}';
     }).join(' | ');
     out.add('dump-isLate => $dump');
+    out.add(await runSnippet('late-global-direct', r'''
+import 'package:expect/expect.dart';
+late int v;
+void main() {
+  Expect.equals('x', v);
+}
+'''));
+    out.add(await runSnippet('late-global-viafn', r'''
+import 'package:expect/expect.dart';
+late int v;
+int readV() => v;
+void main() {
+  Expect.equals('x', readV());
+}
+'''));
+    out.add(await runSnippet('late-global-assign-first', r'''
+import 'package:expect/expect.dart';
+late int v;
+void main() {
+  v = 456;
+  Expect.equals(456, v);
+  Expect.equals('x', v);
+}
+'''));
     expect(out.join('\n'), contains('ALLPASSMARKER'));
   });
 }
