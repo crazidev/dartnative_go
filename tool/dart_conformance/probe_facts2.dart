@@ -8,7 +8,7 @@ Future<void> main(List<String> args) async {
   final sdkCache = p.normalize(p.absolute('.sdk_cache'));
   final bundler = ConformanceBundler(sdkCacheDir: sdkCache);
   final source = File(testPath).readAsStringSync();
-  final compiled = bundler.compileLanguageTest(entryFilePath: testPath, entrySource: source);
+  final compiled = await bundler.compileLanguageTest(entryFilePath: testPath, entrySource: source);
   final modules = compiled.bundle.sources!;
   String root;
   if (args.length > 1) root = p.normalize(p.absolute(args[1]));

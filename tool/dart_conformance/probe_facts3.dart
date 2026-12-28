@@ -9,7 +9,7 @@ Future<void> main(List<String> args) async {
   final tests = discoverLanguageTests(sdkCache, filter: args[0]);
   for (final tc in tests) {
     if (tc.isSkipped) continue;
-    final compiled = bundler.compileLanguageTest(entryFilePath: tc.filePath, entrySource: tc.source);
+    final compiled = await bundler.compileLanguageTest(entryFilePath: tc.filePath, entrySource: tc.source);
     final modules = compiled.bundle.sources!;
     var parts = <String>[];
     for (final uri in modules.keys) {
