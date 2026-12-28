@@ -1524,7 +1524,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return fn;
     }
     while (target is NullableRuntimeType) {
-      target = target!.inner;
+      target = target.inner;
     }
     if (target is FunctionTypedefType) {
       final typedefType = target;
@@ -1543,7 +1543,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return fn;
       }
       while (target is NullableRuntimeType) {
-        target = target!.inner;
+        target = target.inner;
       }
     }
     if (target is FunctionRuntimeType || target is BridgedClass) {
