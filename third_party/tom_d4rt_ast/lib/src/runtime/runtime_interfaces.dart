@@ -1021,7 +1021,25 @@ class FunctionRuntimeType implements RuntimeType {
   }
 
   @override
-  String toString() => name;
+  String toString() {
+    final tps = typeParameterCount > 0
+        ? '<${List.generate(typeParameterCount, (i) {
+            final bound = _typeParameterBoundAt(i);
+            final base = _typeParameterNameAt(i);
+            return bound == null
+                ? base
+                : '$base extends ${vmRuntimeTypeName(bound)}';
+          }).join(', ')}>'
+        : '';
+    final parts = <String>[
+      ...positionalParameterTypes.map(vmRuntimeTypeName),
+      if (optionalPositionalParameterTypes.isNotEmpty)
+        '[${optionalPositionalParameterTypes.map(vmRuntimeTypeName).join(', ')}]',
+      if (namedParameterTypes.isNotEmpty)
+        '{${namedParameterTypes.entries.map((e) => '${requiredNamedParameters.contains(e.key) ? 'required ' : ''}${vmRuntimeTypeName(e.value)} ${e.key}').join(', ')}}',
+    ];
+    return '$tps(${parts.join(', ')}) => ${vmRuntimeTypeName(returnType)}';
+  }
 }
 
 /// Runtime model of a record type such as `(int, String)` or
