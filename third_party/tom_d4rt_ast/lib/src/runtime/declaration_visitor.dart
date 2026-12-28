@@ -145,11 +145,19 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
           ? '${type.importPrefix!.name}.$targetName'
           : targetName;
       environment.defineTypeAlias(aliasName, node);
-      _defineNamedTypedefAlias(aliasName, qualifiedTarget);
+      _defineNamedTypedefAlias(
+        aliasName,
+        qualifiedTarget,
+        nullable: type.isNullable,
+      );
     }
   }
 
-  void _defineNamedTypedefAlias(String aliasName, String qualifiedTarget) {
+  void _defineNamedTypedefAlias(
+    String aliasName,
+    String qualifiedTarget, {
+    bool nullable = false,
+  }) {
     var resolving = false;
     environment.define(
       aliasName,
@@ -161,11 +169,22 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
         }
         resolving = true;
         try {
-          final resolved = environment.lookup(qualifiedTarget);
-          if (!identical(resolved, Environment.kNotFound)) {
-            return resolved;
+          var resolved = environment.lookup(qualifiedTarget);
+          if (identical(resolved, Environment.kNotFound)) {
+            resolved =
+                _fallbackSpecialType(qualifiedTarget) ?? Environment.kNotFound;
           }
-          return _fallbackSpecialType(qualifiedTarget) ?? Environment.kNotFound;
+          if (nullable && resolved is RuntimeType) {
+            if (resolved is NullableRuntimeType ||
+                resolved.name == 'dynamic' ||
+                resolved.name == 'void' ||
+                resolved.name == 'Null' ||
+                resolved.name == 'Object?') {
+              return resolved;
+            }
+            resolved = NullableRuntimeType(resolved);
+          }
+          return resolved;
         } finally {
           resolving = false;
         }

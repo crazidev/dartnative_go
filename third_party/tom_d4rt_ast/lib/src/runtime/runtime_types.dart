@@ -4204,6 +4204,7 @@ class InterpretedEnum implements RuntimeType {
     bridgedMixins = next.bridgedMixins;
     interfaces = next.interfaces;
     bridgedInterfaces = next.bridgedInterfaces;
+    enumInterfaces = next.enumInterfaces;
     declaringVisitor = next.declaringVisitor;
   }
 
@@ -4330,6 +4331,7 @@ class InterpretedEnum implements RuntimeType {
   /// The interpreted and bridged types of the enum's `implements` clause.
   List<InterpretedClass> interfaces = [];
   List<BridgedClass> bridgedInterfaces = [];
+  List<InterpretedEnum> enumInterfaces = [];
 
   /// An enum is a subtype of itself, of `Enum` and `Object`, and of every
   /// mixin it applies and interface it implements, with their supertypes
@@ -4360,6 +4362,7 @@ class InterpretedEnum implements RuntimeType {
       ...bridgedMixins,
       ...interfaces,
       ...bridgedInterfaces,
+      ...enumInterfaces,
     ]) {
       if (identical(supertype, other) || supertype.isSubtypeOf(other)) {
         return true;

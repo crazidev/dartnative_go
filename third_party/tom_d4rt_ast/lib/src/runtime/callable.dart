@@ -1350,6 +1350,7 @@ class InterpretedFunction implements Callable {
         ],
         typeParameterCount: type.typeParameterCount,
         isUntyped: false,
+        returnTypeIsUnknown: type.returnTypeIsUnknown,
       );
     }
     if (type is RecordRuntimeType) {
@@ -1444,6 +1445,10 @@ class InterpretedFunction implements Callable {
       typeEnv = _closure;
     }
     final rawReturnTypeNode = currentCode.returnTypeNode;
+    final hasExplicitReturnType =
+        declaredReturnTypeApplied != null ||
+        declaredReturnType != null ||
+        rawReturnTypeNode != null;
     var returnType =
         declaredReturnTypeApplied ??
         declaredReturnType ??
@@ -1574,6 +1579,7 @@ class InterpretedFunction implements Callable {
         typeParameterNames: tpNames,
         typeParameterBounds: tpBounds,
         typeParameterCount: tpNames.length,
+        returnTypeIsUnknown: !hasExplicitReturnType,
       ),
     ) as FunctionRuntimeType;
   }
@@ -1589,7 +1595,23 @@ class InterpretedFunction implements Callable {
           ? typeArgs[i]
           : const NamedRuntimeType('dynamic');
     }
-    final substituted = _substituteTypeParams(base, subst);
+    final RuntimeType substituted;
+    if (base is FunctionRuntimeType) {
+      // Substitute the callable's own type parameters before `_substituteTypeParams`
+      // treats them as nested function-type parameters (which it shadows).
+      final outer = FunctionRuntimeType(
+        returnType: base.returnType,
+        positionalParameterTypes: base.positionalParameterTypes,
+        optionalPositionalParameterTypes:
+            base.optionalPositionalParameterTypes,
+        namedParameterTypes: base.namedParameterTypes,
+        requiredNamedParameters: base.requiredNamedParameters,
+        returnTypeIsUnknown: base.returnTypeIsUnknown,
+      );
+      substituted = _substituteTypeParams(outer, subst);
+    } else {
+      substituted = _substituteTypeParams(base, subst);
+    }
     if (substituted is FunctionRuntimeType) {
       return normalizeRuntimeType(
         FunctionRuntimeType(
@@ -1600,6 +1622,7 @@ class InterpretedFunction implements Callable {
           namedParameterTypes: substituted.namedParameterTypes,
           requiredNamedParameters: substituted.requiredNamedParameters,
           typeParameterCount: 0,
+          returnTypeIsUnknown: substituted.returnTypeIsUnknown,
         ),
       );
     }
@@ -3981,19 +4004,27 @@ class InterpretedFunction implements Callable {
           // and will be handled by the suspension logic below.
         } else if (currentNode is SForStatement &&
             (currentNode.forLoopParts is SForEachPartsWithDeclaration ||
-                currentNode.forLoopParts is SForEachPartsWithIdentifier)) {
+                currentNode.forLoopParts is SForEachPartsWithIdentifier ||
+                (currentNode.forLoopParts is SForEachPartsWithPattern &&
+                    (currentNode.forLoopParts as SForEachPartsWithPattern)
+                        .isAwait))) {
           final forNode = currentNode;
           final parts = forNode.forLoopParts!;
-          // Extract the iterable from the parts (both types have it)
-          final SAstNode? partsIterable =
-              (parts is SForEachPartsWithDeclaration)
-              ? parts.iterable
-              : (parts as SForEachPartsWithIdentifier).iterable;
+          // Extract the iterable from the parts (all types have it)
+          final SAstNode? partsIterable = switch (parts) {
+            SForEachPartsWithDeclaration() => parts.iterable,
+            SForEachPartsWithIdentifier() => parts.iterable,
+            SForEachPartsWithPattern() => parts.iterable,
+            _ => null,
+          };
 
           // Check if this is an await for loop
-          final bool isAwaitFor =
-              (parts is SForEachPartsWithDeclaration && parts.isAwait) ||
-              (parts is SForEachPartsWithIdentifier && parts.isAwait);
+          final bool isAwaitFor = switch (parts) {
+            SForEachPartsWithDeclaration() => parts.isAwait,
+            SForEachPartsWithIdentifier() => parts.isAwait,
+            SForEachPartsWithPattern() => parts.isAwait,
+            _ => false,
+          };
           if (isAwaitFor) {
             // This is an await for loop - handle it natively in the state machine
             if (Logger.isDebug) {
@@ -4127,6 +4158,29 @@ class InterpretedFunction implements Callable {
                   visitor.environment.assign(
                     parts.identifier!.name,
                     currentItem,
+                  );
+                } else if (parts is SForEachPartsWithPattern) {
+                  // A pattern-declared loop gets a fresh iteration scope so
+                  // closures in the body capture this iteration's bindings.
+                  // Replace the persistent loop environment at the slot the
+                  // loop reserved, keeping its enclosing scope.
+                  final depths = currentState.loopEntryDepths[forNode];
+                  if (depths != null &&
+                      depths.environments <
+                          currentState.loopEnvironmentStack.length) {
+                    final previousLoopEnv = currentState
+                        .loopEnvironmentStack[depths.environments];
+                    final iterationEnvironment = Environment(
+                      enclosing: previousLoopEnv.enclosing,
+                    );
+                    currentState.loopEnvironmentStack[depths.environments] =
+                        iterationEnvironment;
+                    visitor.environment = iterationEnvironment;
+                  }
+                  visitor.bindIrrefutablePattern(
+                    parts.pattern!,
+                    currentItem,
+                    visitor.environment,
                   );
                 }
 
@@ -7785,6 +7839,9 @@ class InterpretedFunction implements Callable {
                     .isAwait) ||
             (awaitContextNode.forLoopParts is SForEachPartsWithIdentifier &&
                 (awaitContextNode.forLoopParts as SForEachPartsWithIdentifier)
+                    .isAwait) ||
+            (awaitContextNode.forLoopParts is SForEachPartsWithPattern &&
+                (awaitContextNode.forLoopParts as SForEachPartsWithPattern)
                     .isAwait))) {
       if (Logger.isDebug) {
         Logger.debug(
