@@ -724,6 +724,7 @@ class AstModuleLoader implements ModuleContext {
       }
 
       final interpretedExt = extDef.buildInterpretedExtension(onType);
+      interpretedExt.libraryUri = uriString;
       // Unnamed and named extensions are both reachable through the
       // implicit-extension-member lookup walk, so always add to the
       // unnamed-extension list. Named extensions additionally get a

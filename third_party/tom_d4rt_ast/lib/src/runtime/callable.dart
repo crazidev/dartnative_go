@@ -9791,7 +9791,16 @@ class BoundExtensionCallable implements Callable {
   final Object? target;
   final ExtensionMemberCallable extensionCallable;
 
-  BoundExtensionCallable(this.target, this.extensionCallable);
+  /// The explicit type arguments of an extension override this binding came
+  /// from (`E<T>(x).m`); they bind the extension's own type parameters for
+  /// the call. Null for an ordinary extension member access.
+  final List<RuntimeType>? extensionTypeArguments;
+
+  BoundExtensionCallable(
+    this.target,
+    this.extensionCallable, {
+    this.extensionTypeArguments,
+  });
 
   @override
   int get arity => extensionCallable.arity;
@@ -9811,9 +9820,54 @@ class BoundExtensionCallable implements Callable {
       );
     }
 
-    return extensionCallable.call(
+    return visitor.withExtensionTypeArguments(
+      target,
+      extensionTypeArguments,
+      () => extensionCallable.call(
+        visitor,
+        actualPositionalArgs,
+        namedArguments,
+        typeArguments,
+      ),
+    );
+  }
+}
+
+/// An extension's unary and binary `-` operators under one member name.
+///
+/// Dart allows `operator -()` and `operator -(other)` side by side; a
+/// name-keyed member map keeps only the second. This callable dispatches
+/// on the argument count (the receiver is argument 0 at every call site,
+/// as for [InterpretedExtensionMethod]).
+class ExtensionOperatorOverloadCallable implements ExtensionMemberCallable {
+  final ExtensionMemberCallable unary;
+  final ExtensionMemberCallable binary;
+
+  ExtensionOperatorOverloadCallable(this.unary, this.binary);
+
+  @override
+  bool get isGetter => false;
+
+  @override
+  bool get isSetter => false;
+
+  @override
+  bool get isOperator => true;
+
+  @override
+  int get arity => binary.arity;
+
+  @override
+  Object? call(
+    InterpreterVisitor visitor,
+    List<Object?> positionalArguments, [
+    Map<String, Object?> namedArguments = const {},
+    List<RuntimeType>? typeArguments,
+  ]) {
+    final delegate = positionalArguments.length <= 1 ? unary : binary;
+    return delegate.call(
       visitor,
-      actualPositionalArgs,
+      positionalArguments,
       namedArguments,
       typeArguments,
     );
@@ -9885,6 +9939,11 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
   /// The `on` type as written, which the receiver's type is matched against
   /// to bind [extensionTypeParameters].
   final STypeAnnotation? onTypeAnnotation;
+
+  /// The extension declaring this member, set when the extension is built.
+  /// A bare identifier inside the member resolves to this extension's own
+  /// members before the enclosing scope's names.
+  InterpretedExtension? extensionDef;
 
   InterpretedExtensionMethod(
     this.declaration,
@@ -10052,6 +10111,12 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
     final method = InterpretedFunction.method(declaration, closure, onType);
     visitor.currentFunction = method;
     visitor.environment = executionEnvironment; // USE THE NEW ENVIRONMENT
+    // Bare identifiers in the body resolve to this extension's own members
+    // ahead of the enclosing scope (see visitSimpleIdentifier).
+    final previousExtension = visitor.executingExtension;
+    final previousExtensionEnv = visitor.executingExtensionEnv;
+    visitor.executingExtension = extensionDef;
+    visitor.executingExtensionEnv = executionEnvironment;
     if (Logger.isDebug) {
       Logger.debug(
         "[InterpretedExtensionMethod.call] Set visitor environment to executionEnvironment (${executionEnvironment.hashCode}) before executing body.",
@@ -10124,6 +10189,8 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
       visitor.environment = previousEnvironment;
       visitor.currentFunction =
           previousFunction; // Restaurer aussi currentFunction
+      visitor.executingExtension = previousExtension;
+      visitor.executingExtensionEnv = previousExtensionEnv;
     }
   }
 }
