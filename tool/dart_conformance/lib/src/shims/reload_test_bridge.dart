@@ -66,7 +66,7 @@ class HotReloadSession {
     // Step 1: Compile next generation's files into an AstBundle.
     CompiledBundle compiled;
     try {
-      compiled = bundler.compileVirtualProject(
+      compiled = await bundler.compileVirtualProject(
         files: nextFiles,
         packageName: packageName,
       );
@@ -124,7 +124,7 @@ class HotReloadSession {
     }
     _fileGeneration = nextGen;
     _hotRestartGeneration++;
-    final compiled = bundler.compileVirtualProject(
+    final compiled = await bundler.compileVirtualProject(
       files: nextFiles,
       packageName: packageName,
     );

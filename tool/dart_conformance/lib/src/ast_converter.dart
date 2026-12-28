@@ -14,7 +14,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart' as analyzer;
 import 'package:path/path.dart' as p;
 import 'package:tom_ast_generator/tom_ast_generator.dart';
-import 'package:tom_d4rt_ast/runtime.dart' show AstBundle;
+import 'package:tom_d4rt_ast/runtime.dart' show AstBundle, SStaticFacts;
 
 /// Extended [AstConverter] matching `dartnative_go/lib/src/cli/packaging/safe_ast_converter.dart`.
 class ConformanceAstConverter extends AstConverter {
@@ -1432,10 +1432,10 @@ class ConformanceBundler {
   /// Compiles an on-disk language test (possibly with modified multi-test
   /// source for the entry file) plus all transitively imported/exported/part
   /// relative files and helper packages into an [AstBundle].
-  CompiledBundle compileLanguageTest({
+  Future<CompiledBundle> compileLanguageTest({
     required String entryFilePath,
     required String entrySource,
-  }) {
+  }) async {
     final entryAbs = p.normalize(p.absolute(entryFilePath));
     final entryUri = Uri.file(entryAbs).toString();
     final modules = <String, SCompilationUnit>{};
@@ -1479,11 +1479,17 @@ class ConformanceBundler {
 
     visitFile(entryAbs, overrideSource: entrySource);
 
+    final facts = await _collectFacts(
+      modules: sources,
+      projectRoot: _commonFileProjectRoot(modules),
+    );
+
     return CompiledBundle(
       bundle: AstBundle(
         entryPointUri: entryUri,
         modules: modules,
         sources: sources,
+        facts: facts,
       ),
       fingerprints: fingerprints,
     );
@@ -1492,11 +1498,11 @@ class ConformanceBundler {
   /// Compiles a virtual multi-file project (used for `tests/hot_reload`
   /// generations where `files` maps relative path e.g. `main.dart`, `lib.dart`
   /// to source text) under `package:<packageName>/...`.
-  CompiledBundle compileVirtualProject({
+  Future<CompiledBundle> compileVirtualProject({
     required Map<String, String> files,
     String entryFile = 'main.dart',
     String packageName = 'hot_reload_test',
-  }) {
+  }) async {
     if (!files.containsKey(entryFile)) {
       throw AstCompileException(
         'Virtual project missing entry "$entryFile". '
@@ -1545,14 +1551,66 @@ class ConformanceBundler {
 
     visitVirtual(entryFile);
 
+    final facts = await _collectFacts(modules: sources, projectRoot: null);
+
     return CompiledBundle(
       bundle: AstBundle(
         entryPointUri: entryUri,
         modules: modules,
         sources: sources,
+        facts: facts,
       ),
       fingerprints: fingerprints,
     );
+  }
+
+  /// Resolves the bundled sources and records the analyzer's static facts
+  /// (extension selections and inferred type arguments). Facts are an
+  /// optional optimization: resolver errors or failures simply yield null,
+  /// and the runtime falls back to its non-fact behaviour.
+  Future<SStaticFacts?> _collectFacts({
+    required Map<String, String> modules,
+    required String? projectRoot,
+  }) async {
+    try {
+      final report = await AstResolver().checkModules(
+        modules: modules,
+        runtimeOnlyLibraries: kConformanceBridgedUris,
+        projectRoot: projectRoot,
+        collectFacts: true,
+      );
+      if (report.errors.isNotEmpty) return null;
+      return report.facts;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The deepest directory containing every `file:` module, so the analyzer
+  /// workspace includes all of them while keeping package helpers virtual.
+  static String? _commonFileProjectRoot(
+    Map<String, SCompilationUnit> modules,
+  ) {
+    List<String>? common;
+    for (final uri in modules.keys) {
+      final parsed = Uri.parse(uri);
+      if (!parsed.isScheme('file')) continue;
+      final segments = p
+          .normalize(p.absolute(parsed.toFilePath()))
+          .split(p.separator);
+      if (common == null) {
+        common = segments;
+        continue;
+      }
+      var i = 0;
+      while (i < common.length && i < segments.length && common[i] == segments[i]) {
+        i++;
+      }
+      common = common.sublist(0, i);
+    }
+    if (common == null || common.isEmpty) return null;
+    final root = common.join(p.separator);
+    return root.isEmpty ? p.separator : root;
   }
 
   /// Resolves pure-Dart SDK helper package URIs that are NOT natively bridged
