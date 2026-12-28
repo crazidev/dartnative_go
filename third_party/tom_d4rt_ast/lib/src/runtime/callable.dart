@@ -353,9 +353,11 @@ class InterpretedFunction implements Callable, GenericCallable {
   }
 
   // Store type parameter names from the original declaration
+  @override
   List<String> get typeParameterNames => currentCode.typeParameterNames;
 
   // Store type parameter bounds (constraints) from the original declaration
+  @override
   Map<String, RuntimeType?> get typeParameterBounds =>
       currentCode.typeParameterBounds;
 
@@ -1448,6 +1450,7 @@ class InterpretedFunction implements Callable, GenericCallable {
 
   /// DFUB5: the structural function type of this callable, used by `is`/`as`
   /// and return-type checks against `T Function(...)` annotations.
+  @override
   RuntimeType get callableRuntimeType {
     final cached = _cachedCallableRuntimeType;
     if (cached != null) return cached;
@@ -1678,6 +1681,7 @@ class InterpretedFunction implements Callable, GenericCallable {
 
   /// Instantiate this generic function's type parameters to their declared
   /// bounds for a dynamic invocation (`(f as dynamic)()`).
+  @override
   List<RuntimeType> instantiateToBoundsTypeArguments({
     bool rejectCycles = false,
   }) {
@@ -1824,6 +1828,7 @@ class InterpretedFunction implements Callable, GenericCallable {
   /// function target type, inferring type arguments structurally from the
   /// target signature (e.g. `int Function(int) f = genericId;` -> `<int>`).
   /// Returns null when no valid instantiation fits [target].
+  @override
   InstantiatedCallable? tryInstantiateForTarget(RuntimeType target) =>
       tryInstantiateGenericCallableForTarget(
         this,
@@ -2001,6 +2006,7 @@ class InterpretedFunction implements Callable, GenericCallable {
 
   /// The structural runtime type of this callable after binding its generic
   /// type parameters to [typeArgs] (used for instantiated tear-offs).
+  @override
   RuntimeType instantiateCallableRuntimeType(List<RuntimeType> typeArgs) =>
       instantiateGenericCallableRuntimeType(
         callableRuntimeType,

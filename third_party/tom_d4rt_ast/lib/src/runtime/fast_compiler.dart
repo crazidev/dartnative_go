@@ -2118,7 +2118,16 @@ class AstFastCompiler {
 
     switch (name) {
       case 'dynamic':
-        return expr;
+        return (v, frame, thisVal) {
+          final val = expr(v, frame, thisVal);
+          // `f as dynamic` erases the static generic function type: a later
+          // non-generic binding must reject it rather than implicitly
+          // instantiating the tear-off.
+          if (val is Callable) {
+            InterpretedFunction.markNoImplicitInstantiation(val);
+          }
+          return val;
+        };
       case 'Object':
         return (v, frame, thisVal) {
           final val = expr(v, frame, thisVal);
