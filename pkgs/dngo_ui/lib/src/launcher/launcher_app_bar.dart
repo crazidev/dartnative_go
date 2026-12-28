@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dartnative/dartnative.dart';
 
 import '../theme/host_ui_theme.dart';
@@ -14,44 +16,41 @@ import '../theme/host_ui_theme.dart';
 AppBar buildLauncherAppBar(
   BuildContext context, {
   String title = 'DartNative Go',
+  Function? onScanQr,
 }) {
   return AppBar(
+    key: ValueKey('launcher-appbar-$title'),
     brightness: context.theme.brightness,
-    backgroundColor: context.theme.background,
+    backgroundColor: Platform.isAndroid ? context.theme.background : null,
     automaticallyImplyLeading: false,
-    // toolbarHeight: 50,
     centerTitle: false,
-    // leading: Padding(
-    //   padding: EdgeInsets.only(left: Platform.isAndroid ? 10 : 0),
-    //   child: SizedBox(
-    //     width: 40,
-    //     height: 40,
-    //     child: Image.asset(
-    //       'assets/dn-logo.png',
-    //     ),
-    //   ),
-    // ),
-    actions: [],
-    titleGlassBackground: false,
-    title: Row(
-      children: [
-        SizedBox(
-          width: 35,
-          height: 35,
-          child: Image.asset(
-            'assets/dn-logo.png',
-          ),
+    titleGlassBackground: true,
+    actions: [
+      if (onScanQr != null)
+        BarButtonItem(
+          icon: 'qrcode.viewfinder',
+          fontIcon: CupertinoIcons.qrcode_viewfinder,
+          titleStyle: TextStyle(color: context.theme.foreground),
+          onPressed: () => onScanQr(),
         ),
-        SizedBox(width: 5),
-        Text(
-          title,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 20,
-            color: context.theme.foreground,
-          ),
-        ),
-      ],
+    ],
+    title: Text(
+      title,
+      key: ValueKey('launcher-title-$title'),
+      style: TextStyle(
+        color: context.theme.foreground,
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    largeTitle: Text(
+      title,
+      key: ValueKey('launcher-large-title-$title'),
+      style: TextStyle(
+        color: context.theme.foreground,
+        fontSize: Platform.isAndroid ? 28 : 34,
+        fontWeight: Platform.isAndroid ? FontWeight.w400 : FontWeight.bold,
+      ),
     ),
   );
 }

@@ -168,6 +168,19 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
   /// native DNTree) can flip when the host socket drops or reconnects without
   /// waiting for the parent builder to run again.
   late bool _isConnected;
+  bool _copiedUrl = false;
+
+  Future<void> _copyServerUrl() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.serverUrl));
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _copiedUrl = true);
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      setState(() => _copiedUrl = false);
+    });
+  }
 
   @override
   void initState() {
@@ -285,7 +298,7 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
   Widget build(BuildContext context) {
     final theme = _resolveTheme(context);
     return Container(
-      color: theme.background,
+      color: theme.popover,
       child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 15, 12, 20),
@@ -312,45 +325,46 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              margin: const EdgeInsets.only(left: 10),
-                              decoration: BoxDecoration(
-                                color: _isConnected
-                                    ? const Color(0x2234C759)
-                                    : const Color(0x22FF9500),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: _isConnected
-                                          ? const Color(0xFF34C759)
-                                          : const Color(0xFFFF9500),
-                                      shape: BoxShape.circle,
+                            if (widget.isDevServer)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                margin: const EdgeInsets.only(left: 10),
+                                decoration: BoxDecoration(
+                                  color: _isConnected
+                                      ? const Color(0x2234C759)
+                                      : const Color(0x22FF9500),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: _isConnected
+                                            ? const Color(0xFF34C759)
+                                            : const Color(0xFFFF9500),
+                                        shape: BoxShape.circle,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _isConnected ? 'Connected' : 'Offline',
-                                    style: TextStyle(
-                                      color: _isConnected
-                                          ? const Color(0xFF34C759)
-                                          : const Color(0xFFFF9500),
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _isConnected ? 'Connected' : 'Offline',
+                                      style: TextStyle(
+                                        color: _isConnected
+                                            ? const Color(0xFF34C759)
+                                            : const Color(0xFFFF9500),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -382,28 +396,30 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
               ),
               const SizedBox(height: 18),
 
-              // Action buttons (Go Home / Reload, or Remove / Open Project)
+              // Action buttons (Go Home / Reload, or Remove / Preview)
               Row(
                 children: [
                   if (widget.secondaryActionIsRemove)
-                    Button(
-                      variant: ButtonVariant.tinted,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(40),
-                      ),
-                      color: theme.destructive,
-                      onPressed: () {
-                        widget.controller.dismiss();
-                        widget.onGoHome();
-                      },
-                      child: Icon(
-                        CupertinoIcons.trash_1,
-                        size: 20,
-                        color: theme.destructive,
+                    Expanded(
+                      child: Button(
+                        title: 'Remove',
+                        variant: ButtonVariant.bordered,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        onPressed: () async {
+                          final choice = await showAlert(
+                            context: context,
+                            title: 'Remove Project',
+                            message: 'Remove "${widget.appName}" from recents?',
+                            actions: const ['Cancel', 'Remove'],
+                          );
+                          if (choice == 1) {
+                            widget.controller.dismiss();
+                            widget.onGoHome();
+                          }
+                        },
                       ),
                     )
                   else
@@ -423,15 +439,27 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
                     ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Button(
-                      title: widget.primaryActionTitle,
-                      variant: ButtonVariant.prominentGlass,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      onPressed: () {
-                        widget.controller.dismiss();
-                        widget.onReload();
-                      },
-                    ),
+                    child: widget.secondaryActionIsRemove && !widget.isDevServer
+                        ? Button(
+                            title: widget.primaryActionTitle,
+                            variant: ButtonVariant.prominentGlass,
+                            color: const Color(0xFFE5A00D),
+                            foregroundColor: const Color(0xFF000000),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            onPressed: () {
+                              widget.controller.dismiss();
+                              widget.onReload();
+                            },
+                          )
+                        : Button(
+                            title: widget.primaryActionTitle,
+                            variant: ButtonVariant.prominentGlass,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            onPressed: () {
+                              widget.controller.dismiss();
+                              widget.onReload();
+                            },
+                          ),
                   ),
                 ],
               ),
@@ -440,28 +468,50 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
               DevToolContainers(
                 theme: theme,
                 children: [
-                  // Server URL details
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Dev Server',
-                        style: TextStyle(
-                          color: theme.foreground,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
+                  // Server URL details with copy support
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _copyServerUrl,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.isDevServer
+                                    ? 'Development URL'
+                                    : 'Preview URL',
+                                style: TextStyle(
+                                  color: theme.foreground,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.serverUrl,
+                                style: TextStyle(
+                                  color: theme.mutedForeground,
+                                  fontSize: 13,
+                                  fontFamily: 'Courier',
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.serverUrl,
-                        style: TextStyle(
-                          color: theme.mutedForeground,
-                          fontSize: 13,
-                          fontFamily: 'Courier',
+                        const SizedBox(width: 10),
+                        Icon(
+                          _copiedUrl
+                              ? CupertinoIcons.checkmark_alt
+                              : CupertinoIcons.doc_on_doc,
+                          size: 18,
+                          color: _copiedUrl
+                              ? const Color(0xFF34C759)
+                              : theme.mutedForeground,
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
 
                   if (widget.runtimeModes.length > 1) ...[
@@ -602,33 +652,34 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
                   //     ],
                   //   ),
                   // ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Verbose Logs',
-                          style: TextStyle(
-                            color: theme.foreground,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
+                  if (widget.isDevServer)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Verbose Logs',
+                            style: TextStyle(
+                              color: theme.foreground,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                      SizedBox(
-                        height: 26,
-                        child: Switch(
-                          value: _verbose,
-                          android: AndroidSwitchStyle(checkIcon: true),
-                          onChanged: (v) {
-                            setState(() {
-                              _verbose = v;
-                            });
-                            widget.onToggleVerbose?.call(v);
-                          },
+                        SizedBox(
+                          height: 26,
+                          child: Switch(
+                            value: _verbose,
+                            android: AndroidSwitchStyle(checkIcon: true),
+                            onChanged: (v) {
+                              setState(() {
+                                _verbose = v;
+                              });
+                              widget.onToggleVerbose?.call(v);
+                            },
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   Row(
                     children: [
                       Expanded(
