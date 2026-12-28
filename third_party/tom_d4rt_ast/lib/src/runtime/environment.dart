@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:async' show Zone;
 
 import 'package:tom_d4rt_ast/runtime.dart';
 import 'package:tom_d4rt_ast/src/runtime/unbridged_reasons.dart';
@@ -2561,6 +2562,7 @@ class Environment {
         "[Env.assign] Variable '$name' not found for assignment, throwing error.",
       );
     }
+    Zone.root.print('DBG_ASSIGN_NOT_FOUND $name\n${StackTrace.current}');
     throw RuntimeD4rtException.resolutionFailure(
       "Assigning to undefined variable '$name'.",
     );

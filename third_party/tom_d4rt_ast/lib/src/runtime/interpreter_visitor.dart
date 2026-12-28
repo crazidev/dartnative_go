@@ -2568,7 +2568,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     // ghissues70: the access's static fact names the extension Dart picked
     // by the receiver's static type - it wins over the receiver's own
     // (runtime) members, which a more-derived runtime type may shadow.
-    if (_extensionFactOf(node) != null && prefixValue is not Environment) {
+    if (_extensionFactOf(node) != null && prefixValue is! Environment) {
       final member = environment.findExtensionMember(prefixValue, memberName);
       if (member is ExtensionMemberCallable) {
         if (member.isGetter) {
@@ -4355,6 +4355,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           !_hasLocalAboveExtensionEnv(variableName)) {
         final thisValue = environment.lookup('this');
         final ownSetter = ownExtension.findSetter(variableName);
+        if (variableName.startsWith('setterInGlobalScope')) {
+          Zone.root.print('DBG_OWN ownSetter=$ownSetter name=${ownExtension.name} keys=${ownExtension.setters.keys.toList()}');
+        }
         if (ownSetter is ExtensionMemberCallable) {
           if (operatorType == '=') {
             ownSetter.call(this, [thisValue, rhsValue], const {});
@@ -4393,6 +4396,21 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       Environment? definingEnv = environment.findDefiningEnvironment(
         variableName,
       );
+      if (variableName.startsWith('setterInGlobalScope')) {
+        final sk = Environment.setterKey(variableName);
+        final se = environment.findDefiningEnvironment(sk);
+        Zone.root.print('DBG_ASSIGN name=$variableName ownExt=$ownExtension defining=$definingEnv raw=${definingEnv?.getRawValueIfDefined(variableName)} setterEnv=$se setterRaw=${se?.getRawValueIfDefined(sk)} this=${environment.lookup('this')?.runtimeType}');
+        var depth = 0;
+        for (Environment? e2 = environment; e2 != null; e2 = e2.enclosing, depth++) {
+          final hits = e2.bindingNames.where((n) => n.contains('setterInGlobalScope')).toList();
+          if (hits.isNotEmpty) {
+            for (final h in hits) {
+              final v = e2.getRawValueIfDefined(h);
+              Zone.root.print('  scope$depth hit=$h val=$v type=${v?.runtimeType}');
+            }
+          }
+        }
+      }
 
       if (definingEnv == null) {
         final setterKey = Environment.setterKey(variableName);
@@ -4786,6 +4804,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               return rhsValue;
             }
           }
+          Zone.root.print('DBG_THROW1 $variableName\n${StackTrace.current}');
           throw RuntimeD4rtException(
             "Assigning to undefined variable '$variableName'.",
           );
@@ -4813,7 +4832,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // ghissues70: the LHS fact names the extension setter Dart picked by
       // the target's static type - it wins over the runtime type's setter.
       if (_extensionFactOf(lhs) != null &&
-          targetValue is not ExtensionOverrideValue) {
+          targetValue is! ExtensionOverrideValue) {
         _noteOperatorReceiver(targetValue, lhs.target, lhs);
         final factSetter = environment.findExtensionMember(
           targetValue,
@@ -8610,7 +8629,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // ghissues70: the fact names the extension Dart picked by the target's
     // static type - it wins over the runtime type's own member.
-    if (_extensionFactOf(node) != null && target is not Environment) {
+    if (_extensionFactOf(node) != null && target is! Environment) {
       final member = environment.findExtensionMember(target, propertyName);
       if (member is ExtensionMemberCallable) {
         if (member.isGetter) {
