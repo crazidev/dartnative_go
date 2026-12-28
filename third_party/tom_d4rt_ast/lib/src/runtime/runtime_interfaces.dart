@@ -900,10 +900,8 @@ class FunctionRuntimeType implements RuntimeType {
           return false;
         }
       }
-      // Return type is covariant. Unlike record-field compatibility,
-      // `dynamic` on the left is a top type, not a wildcard: a
-      // `dynamic Function(dynamic)` does not satisfy `int Function(int)`.
-      if (!_functionParamCompatible(
+      // Return type is covariant.
+      if (!_runtimeTypeCompatible(
         _renameRuntimeTypeParameters(returnType, renameLeft),
         other.returnType,
       )) {
@@ -1479,6 +1477,11 @@ bool futureOrAcceptsValue(
       args = value.typeArguments;
     }
     if (args == null || args.isEmpty) return true;
+    // A `FutureOr<T>` admits either a `T` or a `Future<T>`. When `T` is itself
+    // a future type (e.g. `FutureOr<Future<void>>`), the value may satisfy the
+    // union directly as a `T` even though its awaited type argument differs.
+    final futureType = AppliedRuntimeType(canonicalFutureType, args);
+    if (futureType.isSubtypeOf(inner, value: value)) return true;
     return args.first.isSubtypeOf(inner, value: value);
   }
   if (valueType == null) return true;

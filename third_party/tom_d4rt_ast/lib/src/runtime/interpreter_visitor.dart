@@ -1785,7 +1785,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // Match and bind the pattern to the value
     try {
-      _matchAndBind(pattern, rhsValue, environment);
+      _matchAndBind(pattern, rhsValue, environment, irrefutable: true);
     } on PatternMatchD4rtException catch (e) {
       // Convert pattern match failures to standard RuntimeError for now
       throw RuntimeD4rtException("Pattern match failed: ${e.message}");
@@ -9651,7 +9651,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final iterationEnv = Environment(enclosing: previousEnvironment);
         environment = iterationEnv;
         try {
-          _matchAndBind(pattern, element, iterationEnv);
+          _matchAndBind(
+            pattern,
+            element,
+            iterationEnv,
+            irrefutable: true,
+          );
           body.accept<Object?>(this);
         } on BreakException catch (e) {
           if (e.label == null || labels.contains(e.label)) {
@@ -11790,7 +11795,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             // scoped to a single trip through the body.
             final iterationEnv = Environment(enclosing: previousEnvironment);
             environment = iterationEnv;
-            _matchAndBind(pattern!, item, iterationEnv);
+            _matchAndBind(
+              pattern!,
+              item,
+              iterationEnv,
+              irrefutable: true,
+            );
             _processCollectionElement(element.body!, collection, isMap: isMap);
           }
         } finally {
@@ -19089,6 +19099,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    // Consecutive pattern cases with empty bodies form a shared-body group:
+    // `case A: case B: body;`. The last member of the group owns the body and
+    // all group members share its pattern variables.
+    final groupEndFor = List<int>.generate(node.members.length, (i) => i);
+    final groupSizeFor = List<int>.filled(node.members.length, 1);
+    for (var i = 0; i < node.members.length;) {
+      if (node.members[i] is SSwitchPatternCase) {
+        var end = i;
+        while (end + 1 < node.members.length &&
+            node.members[end] is SSwitchPatternCase &&
+            (node.members[end] as SSwitchPatternCase).statements.isEmpty &&
+            node.members[end + 1] is SSwitchPatternCase) {
+          end++;
+        }
+        final size = end - i + 1;
+        for (var j = i; j <= end; j++) {
+          groupEndFor[j] = end;
+          groupSizeFor[j] = size;
+        }
+        i = end + 1;
+      } else {
+        i++;
+      }
+    }
+
     bool matched = false; // Has any case matched the switchValue?
     bool execute =
         false; // Should we execute statements in the current/next section?
@@ -19131,123 +19166,101 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
               statementsToExecute = member.statements;
             } else if (member is SSwitchPatternCase) {
-              // Try explicit cast to potentially help the linter
               final gp = member.guardedPattern;
               final pattern = gp.pattern;
-              if (pattern is SConstantPattern) {
-                // This handles 'case <constant>:'
-                if (!matched) {
-                  // Access expression from the SConstantPattern
-                  _constContextDepth++;
-                  final Object? caseValue;
-                  try {
-                    caseValue = pattern.expression.accept<Object?>(this);
-                  } finally {
-                    _constContextDepth--;
-                  }
+              if (!matched) {
+                // Create a temporary environment for pattern matching in switch
+                final tempEnvironment = Environment(enclosing: environment);
+                var patternMatched = false;
+                try {
+                  _matchAndBind(pattern, switchValue, tempEnvironment);
+                  patternMatched = true;
+                } on PatternMatchD4rtException catch (e) {
                   if (Logger.isDebug) {
                     Logger.debug(
-                      "[Switch] Checking pattern case value: $caseValue against $switchValue",
+                      "[Switch] Pattern ${pattern.runtimeType} did not match: ${e.message}",
                     );
                   }
-                  // Cluster-26: see _matchAndBind SConstantPattern — the
-                  // native enum / BridgedEnumValue boundary is asymmetric.
-                  if (switchValue == caseValue ||
-                      (caseValue != null && caseValue == switchValue)) {
-                    matched = true;
-                    execute = true; // Start executing
-                    patternCaseMatchedThisIteration = true;
-                    if (Logger.isDebug) {
-                      Logger.debug("[Switch] Matched pattern case: $caseValue");
-                    }
-                  }
                 }
-                statementsToExecute = member.statements;
-              } else {
-                // Handle other pattern types using our improved _matchAndBind function
-                if (!matched) {
-                  // Create a temporary environment for pattern matching in switch
-                  final tempEnvironment = Environment(enclosing: environment);
-                  try {
-                    _matchAndBind(pattern, switchValue, tempEnvironment);
-                    // If we get here, the pattern matched
-                    matched = true;
-                    // G-DOV-8 FIX: Execute pattern case body in the pattern's own scope
-                    // and do NOT fall through to subsequent cases (Dart 3 semantics).
-                    if (Logger.isDebug) {
-                      Logger.debug(
-                        "[Switch] Matched pattern case: ${pattern.runtimeType}",
-                      );
-                    }
-
-                    // Check guard clause (when)
-                    final gpWhenClause = gp.whenClause;
-                    if (gpWhenClause != null) {
-                      final prevEnv = environment;
-                      environment = tempEnvironment;
-                      try {
-                        final guardResult = gpWhenClause.expression
-                            .accept<Object?>(this);
-                        if (guardResult != true) {
-                          environment = prevEnv;
-                          // Guard failed, pattern doesn't match - reset matched so other cases can try
-                          matched = false;
-                          if (Logger.isDebug) {
-                            Logger.debug(
-                              "[Switch] Guard clause failed, skipping case",
-                            );
-                          }
-                          statementsToExecute = member.statements;
-                          continue; // Skip to next case member
-                        }
-                      } catch (e) {
-                        environment = prevEnv;
-                        rethrow;
-                      }
-                      environment = prevEnv;
-                    }
-
-                    // Execute statements in the pattern environment
+                if (patternMatched) {
+                  if (Logger.isDebug) {
+                    Logger.debug(
+                      "[Switch] Matched pattern case: ${pattern.runtimeType}",
+                    );
+                  }
+                  final gpWhenClause = gp.whenClause;
+                  if (gpWhenClause != null) {
                     final prevEnv = environment;
                     environment = tempEnvironment;
                     try {
-                      for (final statement in member.statements) {
-                        statement.accept<Object?>(this);
-                      }
-                    } on BreakException catch (e) {
+                      patternMatched =
+                          gpWhenClause.expression.accept<Object?>(this) == true;
+                    } finally {
                       environment = prevEnv;
-                      if (e.label == null || labels.contains(e.label)) {
-                        break; // Exit the loop over members
-                      } else {
-                        rethrow;
-                      }
-                    } on ContinueException catch (e) {
-                      environment = prevEnv;
-                      if (e.label != null &&
-                          labelToIndex.containsKey(e.label)) {
-                        startIndex = labelToIndex[e.label]!;
-                        matched = true;
-                        execute = true;
-                        throw ContinueSwitchLabel();
-                      } else {
-                        rethrow;
-                      }
-                    } catch (e) {
-                      environment = prevEnv;
-                      rethrow;
                     }
-                    environment = prevEnv;
-                    // Pattern cases do not fall through - break out
-                    break;
-                  } on PatternMatchD4rtException catch (e) {
-                    if (Logger.isDebug) {
+                    if (!patternMatched && Logger.isDebug) {
                       Logger.debug(
-                        "[Switch] Pattern ${pattern.runtimeType} did not match: ${e.message}",
+                        "[Switch] Guard clause failed, skipping case",
                       );
                     }
-                    // Pattern didn't match, continue to next case
                   }
                 }
+                if (patternMatched) {
+                  matched = true;
+                  final groupEnd = groupEndFor[i];
+                  final groupSize = groupSizeFor[i];
+                  final bodyMember = node.members[groupEnd];
+                  final bodyStatements =
+                      bodyMember is SSwitchPatternCase
+                      ? bodyMember.statements
+                      : member.statements;
+                  Environment bodyEnv = tempEnvironment;
+                  if (groupSize > 1) {
+                    // Shared case variables: the body gets its own binding
+                    // cells, so closures captured by guards do not observe
+                    // assignments made in the body.
+                    bodyEnv = Environment(enclosing: environment);
+                    for (final name in _patternVariableNames(pattern)) {
+                      try {
+                        bodyEnv.define(name, tempEnvironment.get(name));
+                        final declared = tempEnvironment.getDeclaredType(name);
+                        if (declared != null) {
+                          bodyEnv.setDeclaredType(name, declared);
+                        }
+                      } catch (_) {
+                        // Variable not present in this case's pattern.
+                      }
+                    }
+                  }
+                  final prevEnv = environment;
+                  environment = bodyEnv;
+                  try {
+                    for (final statement in bodyStatements) {
+                      statement.accept<Object?>(this);
+                    }
+                  } on BreakException catch (e) {
+                    if (e.label == null || labels.contains(e.label)) {
+                      // Exit the loop over members.
+                    } else {
+                      rethrow;
+                    }
+                  } on ContinueException catch (e) {
+                    if (e.label != null && labelToIndex.containsKey(e.label)) {
+                      startIndex = labelToIndex[e.label]!;
+                      matched = true;
+                      execute = true;
+                      throw ContinueSwitchLabel();
+                    } else {
+                      rethrow;
+                    }
+                  } finally {
+                    environment = prevEnv;
+                  }
+                  i = groupEnd;
+                  // Pattern cases do not fall through - break out.
+                  break;
+                }
+              } else {
                 statementsToExecute = member.statements;
               }
             } else if (member is SSwitchDefault) {
@@ -19642,7 +19655,163 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     );
   }
 
-  void _matchAndBind(SAstNode pattern, Object? value, Environment environment) {
+  /// Applies the context-type conversions that an irrefutable variable
+  /// pattern declaration performs (int-to-double widening, implicit `.call`
+  /// tear-off, and implicit generic function instantiation). Refutable
+  /// patterns in `if-case`/`switch` must not coerce.
+  Object? _coercePatternBoundValue(
+    Object? value,
+    STypeAnnotation? typeNode,
+    RuntimeType? contextType,
+    String name,
+  ) {
+    if (typeNode != null) {
+      value = ResolvedBinding.fieldValue(typeNode, value);
+      if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+        value = _maybeInstantiateGenericCallable(typeNode, value);
+      }
+      if (value is InterpretedInstance) {
+        try {
+          final declared = _resolveTypeAnnotationWithEnvironment(
+            typeNode,
+            environment,
+            preserveTypeArguments: true,
+          );
+          value = ResolvedBinding.implicitCallTearOff(
+            environment,
+            declared,
+            value,
+          );
+        } catch (_) {
+          // Leave the value alone when the annotation cannot be resolved.
+        }
+      }
+      return value;
+    }
+    if (contextType == null) return value;
+    var target = contextType;
+    while (target is NullableRuntimeType) {
+      target = target.inner;
+    }
+    if (target.name == 'double' && value is int) return value.toDouble();
+    if (value is InterpretedFunction && value.typeParameterNames.isNotEmpty) {
+      if (target is FunctionRuntimeType && target.typeParameterCount == 0) {
+        final typeArgs = List<RuntimeType>.filled(
+          value.typeParameterNames.length,
+          const NamedRuntimeType('dynamic'),
+        );
+        final instantiated = InstantiatedCallable(value, typeArgs);
+        final instType = environment.getRuntimeType(instantiated);
+        if (instType != null &&
+            instType.isSubtypeOf(target, value: instantiated)) {
+          return instantiated;
+        }
+      }
+    }
+    if (value is InterpretedInstance) {
+      value = ResolvedBinding.implicitCallTearOff(environment, target, value);
+    }
+    return value;
+  }
+
+  /// The context type of an object-pattern field, resolved from the object
+  /// pattern's written type and the field's declared type (with class type
+  /// parameters substituted by the pattern's type arguments).
+  RuntimeType? _patternFieldContextType(
+    SObjectPattern pattern,
+    String fieldName,
+  ) {
+    try {
+      final resolved = _resolveTypeAnnotation(
+        pattern.type,
+        preserveTypeArguments: true,
+      );
+      final base = resolved is AppliedRuntimeType
+          ? resolved.baseType
+          : resolved;
+      final args = resolved is AppliedRuntimeType
+          ? resolved.typeArguments
+          : const <RuntimeType>[];
+      if (base is InterpretedClass) {
+        final fieldTypeNode = base.fieldDeclaredTypeOf(fieldName);
+        if (fieldTypeNode != null) {
+          final fieldEnv = Environment(enclosing: environment);
+          for (var i = 0; i < base.typeParameterNames.length; i++) {
+            fieldEnv.define(
+              base.typeParameterNames[i],
+              i < args.length ? args[i] : const NamedRuntimeType('dynamic'),
+            );
+          }
+          return _resolveTypeAnnotationWithEnvironment(
+            fieldTypeNode,
+            fieldEnv,
+            preserveTypeArguments: true,
+          );
+        }
+      }
+    } catch (_) {
+      // Context type unavailable; leave untyped.
+    }
+    return null;
+  }
+
+  /// Names of variables bound by [pattern], used when a shared case body needs
+  /// its own binding cells distinct from the guard's cells.
+  List<String> _patternVariableNames(SAstNode pattern) {
+    final names = <String>{};
+    void collect(SAstNode node) {
+      if (node is SDeclaredVariablePattern) {
+        if (node.name != '_') names.add(node.name);
+      } else if (node is SObjectPattern) {
+        for (final field in node.fields) {
+          collect(field.pattern);
+        }
+      } else if (node is SRecordPattern) {
+        for (final field in node.fields) {
+          collect(field.pattern);
+        }
+      } else if (node is SListPattern) {
+        for (final element in node.elements) {
+          collect(element);
+        }
+      } else if (node is SMapPattern) {
+        for (final element in node.elements) {
+          if (element is SMapPatternEntry) {
+            collect(element.value);
+          } else {
+            collect(element);
+          }
+        }
+      } else if (node is SRestPatternElement) {
+        if (node.pattern != null) collect(node.pattern!);
+      } else if (node is SLogicalOrPattern) {
+        collect(node.leftOperand);
+        collect(node.rightOperand);
+      } else if (node is SLogicalAndPattern) {
+        collect(node.leftOperand);
+        collect(node.rightOperand);
+      } else if (node is SCastPattern) {
+        collect(node.pattern);
+      } else if (node is SParenthesizedPattern) {
+        collect(node.pattern);
+      } else if (node is SNullCheckPattern) {
+        collect(node.pattern);
+      } else if (node is SNullAssertPattern) {
+        collect(node.pattern);
+      }
+    }
+
+    collect(pattern);
+    return names.toList();
+  }
+
+  void _matchAndBind(
+    SAstNode pattern,
+    Object? value,
+    Environment environment, {
+    bool irrefutable = false,
+    RuntimeType? contextType,
+  }) {
     final Object? originalPatternValue = value;
     Object? unwrappedValue = value;
     while (unwrappedValue is InterpretedExtensionTypeInstance) {
@@ -19657,6 +19826,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     if (pattern is SDeclaredVariablePattern) {
       // Handles: var x, final T x, int x
+      if (irrefutable) {
+        value = _coercePatternBoundValue(
+          value,
+          pattern.type,
+          contextType,
+          pattern.name,
+        );
+      }
       _requireDeclaredType(pattern.type, value);
       final name = pattern.name;
       if (name == '_') {
@@ -19666,12 +19843,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         return;
       }
+      if (irrefutable && pattern.type != null) {
+        environment.setDeclaredType(name, pattern.type!);
+      }
       environment.define(name, value);
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] Bound variable '$name' = $value");
       }
     } else if (pattern is SWildcardPattern) {
       // Handles: `_` and `T _` when used as a standalone sub-pattern
+      if (irrefutable) {
+        value = _coercePatternBoundValue(
+          value,
+          pattern.type,
+          contextType,
+          pattern.name,
+        );
+      }
       _requireDeclaredType(pattern.type, value);
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] Wildcard (sub-pattern) match success.");
@@ -19688,6 +19876,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         return;
       }
       try {
+        if (irrefutable) {
+          final defining = environment.findDefiningEnvironment(name);
+          final declared = defining?.getDeclaredType(name);
+          if (declared != null) {
+            value = _coercePatternBoundValue(value, declared, null, name);
+            value = checkAssignmentType(declared, value, name: name);
+          }
+        }
         environment.assign(name, value);
         if (Logger.isDebug) {
           Logger.debug("[_matchAndBind] Assigned variable '$name' = $value");
@@ -19760,7 +19956,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $i: ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
       } else {
         // Has rest element: more complex matching
@@ -19786,7 +19987,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $i (before rest): ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
 
         // Handle rest element
@@ -19801,7 +20007,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching rest element: ${restElement.pattern!.runtimeType} against List of ${restValues.length} elements",
             );
           }
-          _matchAndBind(restElement.pattern!, restValues, environment);
+          _matchAndBind(
+            restElement.pattern!,
+            restValues,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
         // If restElement.pattern is null, it's just "..." (anonymous rest), no binding needed
 
@@ -19817,7 +20028,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching list element $valueIndex (after rest): ${element.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(element, subValue, environment);
+          _matchAndBind(
+            element,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
         }
       }
       if (Logger.isDebug) {
@@ -19922,7 +20138,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               "[_matchAndBind]   Matching map entry '$keyToLookup': ${valuePattern.runtimeType} against ${subValue?.runtimeType}",
             );
           }
-          _matchAndBind(valuePattern, subValue, environment);
+          _matchAndBind(
+            valuePattern,
+            subValue,
+            environment,
+            irrefutable: irrefutable,
+          );
           matchedKeys.add(keyToLookup);
         } else if (element is SRestPatternElement) {
           // Handle rest element
@@ -19948,7 +20169,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 "[_matchAndBind]   Matching rest element: ${element.pattern!.runtimeType} against Map of ${remainingEntries.length} entries",
               );
             }
-            _matchAndBind(element.pattern!, remainingEntries, environment);
+            _matchAndBind(
+              element.pattern!,
+              remainingEntries,
+              environment,
+              irrefutable: irrefutable,
+            );
           }
           // If element.pattern is null, it's just "..." (anonymous rest), no binding needed
         } else {
@@ -20053,7 +20279,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final fieldPattern = (fieldPatternNode as dynamic).pattern;
 
         // Recursive call, rely on exceptions for failure
-        _matchAndBind(fieldPattern, fieldValue, environment);
+        _matchAndBind(
+          fieldPattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             'DEBUG [_matchAndBind]     Positional field $i match success.',
@@ -20097,7 +20328,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final fieldValue = value.namedFields[fieldName];
 
         // Recursive match on the pattern inside the field
-        _matchAndBind(fieldNode.pattern, fieldValue, environment);
+        _matchAndBind(
+          fieldNode.pattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             'DEBUG [_matchAndBind]     Named field \'$fieldName\' match success.',
@@ -20170,7 +20406,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             "[_matchAndBind]   Matching object field '$fieldNameStr': ${fieldPattern.runtimeType} against ${fieldValue?.runtimeType}",
           );
         }
-        _matchAndBind(fieldPattern, fieldValue, environment);
+        _matchAndBind(
+          fieldPattern,
+          fieldValue,
+          environment,
+          irrefutable: irrefutable,
+          contextType: irrefutable
+              ? _patternFieldContextType(pattern, fieldNameStr)
+              : null,
+        );
       }
 
       if (Logger.isDebug) {
@@ -20229,7 +20473,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
       try {
-        _matchAndBind(pattern.leftOperand, value, environment);
+        _matchAndBind(
+          pattern.leftOperand,
+          value,
+          environment,
+          irrefutable: irrefutable,
+          contextType: contextType,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             "[_matchAndBind] SLogicalOrPattern: left operand matched",
@@ -20243,7 +20493,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             "[_matchAndBind] SLogicalOrPattern: left failed, trying right operand ${pattern.rightOperand.runtimeType}",
           );
         }
-        _matchAndBind(pattern.rightOperand, value, environment);
+        _matchAndBind(
+          pattern.rightOperand,
+          value,
+          environment,
+          irrefutable: irrefutable,
+          contextType: contextType,
+        );
         if (Logger.isDebug) {
           Logger.debug(
             "[_matchAndBind] SLogicalOrPattern: right operand matched",
@@ -20259,13 +20515,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           "[_matchAndBind] SLogicalAndPattern: trying left operand ${pattern.leftOperand.runtimeType}",
         );
       }
-      _matchAndBind(pattern.leftOperand, value, environment);
+      _matchAndBind(
+        pattern.leftOperand,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchAndBind] SLogicalAndPattern: left matched, trying right operand ${pattern.rightOperand.runtimeType}",
         );
       }
-      _matchAndBind(pattern.rightOperand, value, environment);
+      _matchAndBind(
+        pattern.rightOperand,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug(
           "[_matchAndBind] SLogicalAndPattern: both operands matched",
@@ -20309,24 +20577,48 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       // Cast succeeded, now match the sub-pattern
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
       if (Logger.isDebug) {
         Logger.debug("[_matchAndBind] SCastPattern: matched successfully");
       }
     } else if (pattern is SParenthesizedPattern) {
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else if (pattern is SNullAssertPattern) {
       if (value == null) {
         throw D4rtTypeError('Null check operator used on a null value');
       }
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else if (pattern is SNullCheckPattern) {
       if (value == null) {
         throw PatternMatchD4rtException(
           'Null check pattern did not match null',
         );
       }
-      _matchAndBind(pattern.pattern, value, environment);
+      _matchAndBind(
+        pattern.pattern,
+        value,
+        environment,
+        irrefutable: irrefutable,
+        contextType: contextType,
+      );
     } else {
       throw UnimplementedD4rtException(
         "Pattern type not yet supported in _matchAndBind: ${pattern.runtimeType}",
@@ -20369,7 +20661,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
 
     // 2. Match the pattern against the value and bind variables
     try {
-      _matchAndBind(node.pattern, rhsValue, environment);
+      _matchAndBind(node.pattern, rhsValue, environment, irrefutable: true);
     } on PatternMatchD4rtException catch (e) {
       // Convert pattern match failures into standard RuntimeErrors for assignment expressions
       throw RuntimeD4rtException("Pattern assignment failed: ${e.message}");
