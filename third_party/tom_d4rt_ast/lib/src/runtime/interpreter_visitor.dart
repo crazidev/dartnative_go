@@ -6044,6 +6044,41 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  /// Builds the [Invocation] a `noSuchMethod` fallback receives for a method
+  /// call, preserving explicit type arguments as [Invocation.genericMethod].
+  Invocation _methodInvocationForNoSuchMethod(
+    SMethodInvocation node,
+    String methodName,
+    List<Object?> positionalArgs,
+    Map<String, Object?> namedArgs,
+  ) {
+    final namedSymbols = namedArgs.map(
+      (key, value) => MapEntry(Symbol(key), value),
+    );
+    final typeArgsNode = node.typeArguments;
+    if (typeArgsNode != null && typeArgsNode.arguments.isNotEmpty) {
+      final typeArguments = typeArgsNode.arguments
+          .map(
+            (typeNode) =>
+                _resolveTypeAnnotation(typeNode, preserveTypeArguments: true),
+          )
+          .toList();
+      if (typeArguments.isNotEmpty) {
+        return Invocation.genericMethod(
+          Symbol(methodName),
+          typeArguments,
+          positionalArgs,
+          namedSymbols,
+        );
+      }
+    }
+    return Invocation.method(
+      Symbol(methodName),
+      positionalArgs,
+      namedSymbols,
+    );
+  }
+
   @override
   Object? visitMethodInvocation(SMethodInvocation node) {
     Object? calleeValue;
@@ -6210,7 +6245,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // extending or mixing in `ListMixin` & co. Without a visitor those
           // helpers were invisible to a method call (`interceptors.add(...)`
           // failed) even though property access resolved them.
-          calleeValue = targetValue.get(methodName, visitor: this);
+          calleeValue = targetValue.getForInvocation(
+            methodName,
+            visitor: this,
+          );
           if (Logger.isDebug) {
             Logger.debug(
               "[SMethodInvocation] Found direct instance member '$methodName' on ${targetValue.klass.name}. Type: ${calleeValue?.runtimeType}",
@@ -6314,14 +6352,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                   final (positionalArgs, namedArgs) =
                       evaluationResult as (List<Object?>, Map<String, Object?>);
 
-                  // Create an Invocation.method for this method call
-                  final namedArgsSymbol = namedArgs.map(
-                    (key, value) => MapEntry(Symbol(key), value),
-                  );
-                  final invocation = Invocation.method(
-                    Symbol(methodName),
+                  final invocation = _methodInvocationForNoSuchMethod(
+                    node,
+                    methodName,
                     positionalArgs,
-                    namedArgsSymbol,
+                    namedArgs,
                   );
 
                   final boundNoSuchMethod = noSuchMethod.bind(targetValue);
@@ -6365,14 +6400,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 final (positionalArgs, namedArgs) =
                     evaluationResult as (List<Object?>, Map<String, Object?>);
 
-                // Create an Invocation.method for this method call
-                final namedArgsSymbol = namedArgs.map(
-                  (key, value) => MapEntry(Symbol(key), value),
-                );
-                final invocation = Invocation.method(
-                  Symbol(methodName),
+                final invocation = _methodInvocationForNoSuchMethod(
+                  node,
+                  methodName,
                   positionalArgs,
-                  namedArgsSymbol,
+                  namedArgs,
                 );
 
                 final boundNoSuchMethod = noSuchMethod.bind(targetValue);
@@ -10683,11 +10715,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       // noSuchMethod fallback on InterpretedInstance
       final nsm = interpreted.klass.findInstanceMethod('noSuchMethod');
       if (nsm != null) {
-        final invocation = Invocation.method(
-          Symbol(methodName),
-          positionalArgs,
-          namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+        final namedSymbols = namedArgs.map(
+          (k, v) => MapEntry(Symbol(k), v),
         );
+        final invocation =
+            (evaluatedTypeArguments != null &&
+                evaluatedTypeArguments.isNotEmpty)
+            ? Invocation.genericMethod(
+                Symbol(methodName),
+                evaluatedTypeArguments,
+                positionalArgs,
+                namedSymbols,
+              )
+            : Invocation.method(
+                Symbol(methodName),
+                positionalArgs,
+                namedSymbols,
+              );
         try {
           return nsm.bind(interpreted).call(this, [invocation], const {});
         } on ReturnException catch (e) {
