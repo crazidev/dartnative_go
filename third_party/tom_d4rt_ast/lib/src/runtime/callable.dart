@@ -2953,14 +2953,21 @@ class InterpretedFunction implements Callable, GenericCallable {
               final BridgedClass? bridgedSuperClass =
                   ownerClass.bridgedSuperclass;
 
-              if (dartSuperClass == null && bridgedSuperClass == null) {
-                throw RuntimeD4rtException(
-                  "Cannot call 'super' in constructor of class '${ownerType?.name}' because it has no superclass.",
-                ); // Use ownerType?.name
-              }
-
-              final superConstructorName =
+              final rawSuperCtorName =
                   initializer.constructorName?.name ?? '';
+              final superConstructorName =
+                  rawSuperCtorName == 'new' ? '' : rawSuperCtorName;
+
+              if (dartSuperClass == null && bridgedSuperClass == null) {
+                if (superConstructorName.isEmpty) {
+                  // Every Dart class without an `extends` clause implicitly
+                  // extends `Object`, whose unnamed constructor is a no-op.
+                  continue;
+                }
+                throw RuntimeD4rtException(
+                  "Cannot call 'super.$superConstructorName' in constructor of class '${ownerType?.name}' because it has no superclass.",
+                );
+              }
 
               if (dartSuperClass != null) {
                 InterpretedFunction? superConstructor = dartSuperClass
@@ -3197,8 +3204,10 @@ class InterpretedFunction implements Callable, GenericCallable {
                 );
               }
 
-              final targetConstructorName =
+              final rawTargetCtorName =
                   initializer.constructorName?.name ?? '';
+              final targetConstructorName =
+                  rawTargetCtorName == 'new' ? '' : rawTargetCtorName;
               InterpretedFunction? targetConstructor;
               if (ownerType is InterpretedClass) {
                 final ownerClass =
@@ -4010,6 +4019,42 @@ class InterpretedFunction implements Callable, GenericCallable {
       // The factory body is empty, so this short-circuits normal execution.
       // The outer finally restores visitor.currentFunction.
       if (isFactory && redirectedFactoryTarget != null) {
+        if (visitor.checkedImplicitDowncasts && _parameters != null) {
+          final posParams = _parameters!.parameters
+              .where((p) => !p.isNamed)
+              .toList(growable: false);
+          for (
+            var i = 0;
+            i < positionalArguments.length && i < posParams.length;
+            i++
+          ) {
+            final p = posParams[i];
+            final pType = p is SRegularFormalParameter ? p.type : null;
+            if (pType != null) {
+              visitor.checkAssignmentType(
+                pType,
+                positionalArguments[i],
+                name: p.name?.name,
+              );
+            }
+          }
+          if (namedArguments.isNotEmpty) {
+            for (final p in _parameters!.parameters) {
+              if (!p.isNamed) continue;
+              final pName = p.name?.name;
+              if (pName != null && namedArguments.containsKey(pName)) {
+                final pType = p is SRegularFormalParameter ? p.type : null;
+                if (pType != null) {
+                  visitor.checkAssignmentType(
+                    pType,
+                    namedArguments[pName],
+                    name: pName,
+                  );
+                }
+              }
+            }
+          }
+        }
         return _instantiateRedirectedFactory(
           visitor,
           positionalArguments,
@@ -4327,20 +4372,52 @@ class InterpretedFunction implements Callable, GenericCallable {
     // in visitInstanceCreationExpression).
     String className;
     String namedCtorPart;
+    Object? typeValue;
     if (target.name != null) {
-      className = typeNode.name?.name ?? '';
       namedCtorPart = target.name!.name;
+      if (typeNode.importPrefix != null) {
+        final prefixName = typeNode.importPrefix!.name;
+        final targetName = typeNode.name?.name ?? '';
+        className = '$prefixName.$targetName';
+        try {
+          final prefixVal = _closure.get(prefixName);
+          if (prefixVal is Environment) {
+            typeValue = prefixVal.get(targetName);
+          }
+        } on DeferredLibraryNotLoadedD4rtException {
+          rethrow;
+        } on RuntimeD4rtException {
+          typeValue = null;
+        }
+      } else {
+        className = typeNode.name?.name ?? '';
+      }
     } else if (typeNode.importPrefix != null) {
       final possibleClassName = typeNode.importPrefix!.name;
       Object? possibleType;
       try {
         possibleType = _closure.get(possibleClassName);
+      } on DeferredLibraryNotLoadedD4rtException {
+        rethrow;
       } on RuntimeD4rtException {
         possibleType = null;
       }
-      if (possibleType is InterpretedClass || possibleType is BridgedClass) {
+      if (possibleType is Environment) {
+        final targetName = typeNode.name?.name ?? '';
+        className = '$possibleClassName.$targetName';
+        namedCtorPart = '';
+        try {
+          typeValue = possibleType.get(targetName);
+        } on DeferredLibraryNotLoadedD4rtException {
+          rethrow;
+        } on RuntimeD4rtException {
+          typeValue = null;
+        }
+      } else if (possibleType is InterpretedClass ||
+          possibleType is BridgedClass) {
         className = possibleClassName;
         namedCtorPart = typeNode.name?.name ?? '';
+        typeValue = possibleType;
       } else {
         className = typeNode.name?.name ?? '';
         namedCtorPart = '';
@@ -4350,13 +4427,16 @@ class InterpretedFunction implements Callable, GenericCallable {
       namedCtorPart = '';
     }
 
-    Object? typeValue;
-    try {
-      typeValue = _closure.get(className);
-    } on RuntimeD4rtException {
-      throw RuntimeD4rtException(
-        "Redirecting factory target '$className' not found for '${_name ?? '<factory>'}'.",
-      );
+    if (typeValue == null) {
+      try {
+        typeValue = _closure.get(className);
+      } on DeferredLibraryNotLoadedD4rtException {
+        rethrow;
+      } on RuntimeD4rtException {
+        throw RuntimeD4rtException(
+          "Redirecting factory target '$className' not found for '${_name ?? '<factory>'}'.",
+        );
+      }
     }
 
     if (typeValue is InterpretedClass) {
@@ -4397,9 +4477,10 @@ class InterpretedFunction implements Callable, GenericCallable {
           factoryTypeArgs.length == klass.typeParameterNames.length) {
         targetTypeArgs = factoryTypeArgs;
       }
-      final targetConstructor = klass.findConstructor(namedCtorPart);
+      final effectiveCtorName = namedCtorPart == 'new' ? '' : namedCtorPart;
+      final targetConstructor = klass.findConstructor(effectiveCtorName);
       if (targetConstructor == null) {
-        if (namedCtorPart.isEmpty && klass.constructors.isEmpty) {
+        if (effectiveCtorName.isEmpty && klass.constructors.isEmpty) {
           if (positionalArguments.isNotEmpty || namedArguments.isNotEmpty) {
             throw RuntimeD4rtException(
               "Implicit default constructor for '${klass.name}' accepts 0 arguments.",
@@ -7297,6 +7378,11 @@ class InterpretedFunction implements Callable, GenericCallable {
           "[_determineNextNodeAfterAwait] Await context is SInstanceCreationExpression with arguments containing await.",
         );
       }
+    } else if (nodeThatCausedSuspension is SYieldStatement) {
+      awaitContextNode = nodeThatCausedSuspension;
+      awaitExpression = nodeThatCausedSuspension.expression is SAwaitExpression
+          ? nodeThatCausedSuspension.expression as SAwaitExpression
+          : null;
     } else {
       // Try to find await context by analyzing the node structure
       SAstNode? foundInvocation = _findInvocationWithAwaitInArguments(
@@ -8590,6 +8676,17 @@ class InterpretedFunction implements Callable, GenericCallable {
       // to do from `awaitingStreamMoveNext` and `lastAwaitResult`. It used to
       // advance an index here, which only made sense while the loop was
       // walking a pre-read list.
+      return awaitContextNode;
+    }
+
+    if (awaitContextNode is SYieldStatement) {
+      // An `await` inside `yield <expr>;` or `yield* <expr>;` just resolved.
+      // Re-run the yield statement so resolved await sites replay and the
+      // resulting value is emitted to the async* stream controller.
+      state.resumingStatementHasMoreAwaits = true;
+      if (visitor.environment != currentExecutionEnvironment) {
+        visitor.environment = currentExecutionEnvironment;
+      }
       return awaitContextNode;
     }
 

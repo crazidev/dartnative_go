@@ -4,6 +4,7 @@ class ErrorCore {
   static BridgedClass get definition => BridgedClass(
     nativeType: Error,
     name: 'Error',
+    isAssignable: (v) => v is Error,
     // SCE233 KEEP. No canonical instance resolves here, because every common
     // SDK error has its own bridge. But `Error` is extendable: an interpreted
     // `class MyError extends Error` reads these members through its bridged
@@ -628,6 +629,25 @@ class OutOfMemoryErrorCore {
   );
 }
 
+class LateInitializationErrorCore {
+  static BridgedClass get definition => BridgedClass(
+    nativeType: LateInitializationError,
+    name: 'LateInitializationError',
+    isAssignable: (v) => v is LateInitializationError,
+    typeParameterCount: 0,
+    getters: {
+      'hashCode': (visitor, target) => (target as Object).hashCode,
+      'runtimeType': (visitor, target) => (target as Object).runtimeType,
+      'stackTrace': (visitor, target) =>
+          target is Error ? target.stackTrace : null,
+    },
+    methods: {
+      'toString': (visitor, target, positionalArgs, namedArgs, _) =>
+          (target as Object).toString(),
+    },
+  );
+}
+
 /// Declares the `dart:core` error inheritance chain to the subtype registry.
 ///
 /// Bridges are registered flat — each `BridgedClass` knows only its own native
@@ -663,6 +683,7 @@ class ErrorHierarchyCore {
       'AssertionError': ['Error'],
       'StackOverflowError': ['Error'],
       'OutOfMemoryError': ['Error'],
+      'LateInitializationError': ['Error'],
     });
   }
 }

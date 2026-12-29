@@ -190,6 +190,141 @@ class ZoneAsync {
         }
         return (target as Zone).inSameErrorZone(positionalArgs[0] as Zone);
       },
+      'scheduleMicrotask': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 1) {
+          throw RuntimeD4rtException(
+            'Zone.scheduleMicrotask expects one function argument.',
+          );
+        }
+        final fn = positionalArgs[0];
+        if (fn is Callable) {
+          (target as Zone).scheduleMicrotask(
+            () => fn.call(visitor, const [], const {}),
+          );
+          return null;
+        }
+        if (fn is Function) {
+          (target as Zone).scheduleMicrotask(() => fn());
+          return null;
+        }
+        throw RuntimeD4rtException(
+          'Argument to Zone.scheduleMicrotask must be a function.',
+        );
+      },
+      'createTimer': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 2 || positionalArgs[0] is! Duration) {
+          throw RuntimeD4rtException(
+            'Zone.createTimer expects (Duration, Function).',
+          );
+        }
+        final duration = positionalArgs[0] as Duration;
+        final fn = positionalArgs[1];
+        if (fn is Callable) {
+          return (target as Zone).createTimer(
+            duration,
+            () => fn.call(visitor, const [], const {}),
+          );
+        }
+        if (fn is Function) {
+          return (target as Zone).createTimer(duration, () => fn());
+        }
+        throw RuntimeD4rtException(
+          'Second argument to Zone.createTimer must be a function.',
+        );
+      },
+      'createPeriodicTimer': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 2 || positionalArgs[0] is! Duration) {
+          throw RuntimeD4rtException(
+            'Zone.createPeriodicTimer expects (Duration, Function).',
+          );
+        }
+        final duration = positionalArgs[0] as Duration;
+        final fn = positionalArgs[1];
+        if (fn is Callable) {
+          return (target as Zone).createPeriodicTimer(
+            duration,
+            (t) => fn.call(visitor, [t], const {}),
+          );
+        }
+        if (fn is Function) {
+          return (target as Zone).createPeriodicTimer(duration, (t) => fn(t));
+        }
+        throw RuntimeD4rtException(
+          'Second argument to Zone.createPeriodicTimer must be a function.',
+        );
+      },
+      'runGuarded': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 1) {
+          throw RuntimeD4rtException(
+            'Zone.runGuarded expects one function argument.',
+          );
+        }
+        final fn = positionalArgs[0];
+        if (fn is Callable) {
+          (target as Zone).runGuarded(
+            () => fn.call(visitor, const [], const {}),
+          );
+          return null;
+        }
+        if (fn is Function) {
+          (target as Zone).runGuarded(() => fn());
+          return null;
+        }
+        throw RuntimeD4rtException(
+          'Argument to Zone.runGuarded must be a function.',
+        );
+      },
+      'runUnaryGuarded': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 2) {
+          throw RuntimeD4rtException(
+            'Zone.runUnaryGuarded expects (function, arg).',
+          );
+        }
+        final fn = positionalArgs[0];
+        final arg = positionalArgs[1];
+        if (fn is Callable) {
+          (target as Zone).runUnaryGuarded(
+            (a) => fn.call(visitor, [a], const {}),
+            arg,
+          );
+          return null;
+        }
+        if (fn is Function) {
+          (target as Zone).runUnaryGuarded((a) => fn(a), arg);
+          return null;
+        }
+        throw RuntimeD4rtException(
+          'Argument to Zone.runUnaryGuarded must be a function.',
+        );
+      },
+      'bindCallback': (visitor, target, positionalArgs, namedArgs, _) {
+        final fn = positionalArgs[0];
+        final zone = target as Zone;
+        return zone.bindCallback(() {
+          if (fn is Callable) return fn.call(visitor, const [], const {});
+          if (fn is Function) return fn();
+          throw RuntimeD4rtException('Zone.bindCallback expects a function.');
+        });
+      },
+      'bindUnaryCallback': (visitor, target, positionalArgs, namedArgs, _) {
+        final fn = positionalArgs[0];
+        final zone = target as Zone;
+        return zone.bindUnaryCallback((arg) {
+          if (fn is Callable) return fn.call(visitor, [arg], const {});
+          if (fn is Function) return fn(arg);
+          throw RuntimeD4rtException(
+            'Zone.bindUnaryCallback expects a function.',
+          );
+        });
+      },
+      'bindCallbackGuarded': (visitor, target, positionalArgs, namedArgs, _) {
+        final fn = positionalArgs[0];
+        final zone = target as Zone;
+        return zone.bindCallbackGuarded(() {
+          if (fn is Callable) fn.call(visitor, const [], const {});
+          if (fn is Function) fn();
+        });
+      },
     },
     getters: {
       'parent': (visitor, target) => (target as Zone).parent,

@@ -197,7 +197,8 @@ class FunctionCore {
     }
     final result = <String, Object?>{};
     for (final entry in raw.entries) {
-      final key = entry.key;
+      final rawKey = entry.key;
+      final key = rawKey is BridgedInstance ? rawKey.nativeObject : rawKey;
       if (key is! Symbol) {
         final wrote = key is String ? "{'$key': ...}" : '{$key: ...}';
         throw ArgumentD4rtException(

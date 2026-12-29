@@ -143,6 +143,16 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
               preserveTypeArguments: true,
             ),
         ];
+      } else if (superKlass.typeParameterNames.isNotEmpty &&
+          superKlass.onClauseTypes.isEmpty) {
+        // Raw generic supertype/mixin without `on`-clause inference
+        // constraints (e.g. `class C<T> = S with M;` where `M<U>` has no `on`
+        // clause): instantiate to bounds (default `dynamic`).
+        resolved = <RuntimeType>[
+          for (final p in superKlass.typeParameterNames)
+            superKlass.typeParameterBounds[p] ??
+                const NamedRuntimeType('dynamic'),
+        ];
       }
       if (superKlass.isSameClassAs(target)) {
         return resolved;
@@ -241,6 +251,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     final slots = <String, int>{};
     final names = <String>[];
     final isDouble = <bool>[];
+    final isFinal = <bool>[];
     final doubles = doubleFieldNames;
 
     void collect(InterpretedClass c) {
@@ -251,6 +262,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
       for (final decl in c.fieldDeclarations) {
         if (decl.isStatic) continue;
         if (decl.fields?.isLate == true) continue;
+        final declFinal = decl.fields?.isFinal == true;
         for (final v in decl.fields?.variables ?? const []) {
           final fname = v.name?.name;
           if (fname == null || fname.isEmpty || slots.containsKey(fname)) {
@@ -272,6 +284,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
           slots[fname] = names.length;
           names.add(fname);
           isDouble.add(doubles.contains(fname));
+          isFinal.add(declFinal);
         }
       }
     }
@@ -280,6 +293,17 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     _fastFieldSlots = slots;
     _fastFieldNames = names;
     _fastFieldIsDouble = isDouble;
+    _fastFieldIsFinal = isFinal;
+  }
+
+  List<bool>? _fastFieldIsFinal;
+
+  /// True when fast-slotted field at [slot] is declared `final`.
+  @pragma('vm:prefer-inline')
+  bool isFastFieldFinal(int slot) {
+    final flags = _fastFieldIsFinal;
+    if (flags == null || slot < 0 || slot >= flags.length) return false;
+    return flags[slot];
   }
 
   /// Dense field slot index for [name], or null if not fast-slotted.
@@ -686,7 +710,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
 
   @override
   String toString() {
-    return '<class $name>';
+    return name;
   }
 
   /// Freezes the per-class function tables once declaration wiring is done
@@ -736,10 +760,15 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     final cached = _methodResolutionCache[name];
     if (cached != null) return cached;
 
+    InterpretedFunction? abstractFallback;
+
     // Single-probe local hit (map value type is non-nullable, so a null read
     // means absent).
     final local = methods[name];
-    if (local != null) return _methodResolutionCache[name] = local;
+    if (local != null) {
+      if (!local.isAbstract) return _methodResolutionCache[name] = local;
+      abstractFallback ??= local;
+    }
 
     // Check applied mixins in reverse order
     for (int i = mixins.length - 1; i >= 0; i--) {
@@ -747,15 +776,28 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
       // context; the method returned here will be bound later if needed.
       final mixinMethod = mixins[i].findInstanceMethod(name);
       if (mixinMethod != null) {
-        return _methodResolutionCache[name] = mixinMethod;
+        if (!mixinMethod.isAbstract) {
+          return _methodResolutionCache[name] = mixinMethod;
+        }
+        abstractFallback ??= mixinMethod;
       }
     }
 
     if (superclass != null) {
       final superMethod = superclass!.findInstanceMethod(name);
       if (superMethod != null) {
-        return _methodResolutionCache[name] = superMethod;
+        if (!superMethod.isAbstract) {
+          return _methodResolutionCache[name] = superMethod;
+        }
+        abstractFallback ??= superMethod;
       }
+    }
+
+    if (abstractFallback != null) {
+      return _methodResolutionCache[name] = abstractFallback;
+    }
+
+    if (superclass != null) {
       return null;
     }
 
@@ -1349,6 +1391,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
                     },
                     isFinal: isFinal,
                     declaredDouble: declaredDouble,
+                    isField: true,
                   );
                   instance._fields[fieldName] = lateVar;
                   if (Logger.isDebug) {
@@ -1363,6 +1406,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
                     null,
                     isFinal: isFinal,
                     declaredDouble: declaredDouble,
+                    isField: true,
                   );
                   instance._fields[fieldName] = lateVar;
                   if (Logger.isDebug) {
@@ -2165,9 +2209,17 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     final base = other.baseType;
     if (base is InterpretedClass) {
       final target = base.classCell?.current ?? base;
+      final effectiveSelfArgs =
+          (selfArgs.isEmpty && self.typeParameterNames.isNotEmpty)
+          ? <RuntimeType>[
+              for (final p in self.typeParameterNames)
+                self.typeParameterBounds[p] ??
+                    const NamedRuntimeType('dynamic'),
+            ]
+          : selfArgs;
       final resolved = self.isSameClassAs(target)
-          ? selfArgs
-          : self.resolveSuperTypeArgs(target, selfArgs);
+          ? effectiveSelfArgs
+          : self.resolveSuperTypeArgs(target, effectiveSelfArgs);
       if (resolved != null && resolved.length == other.typeArguments.length) {
         for (var i = 0; i < resolved.length; i++) {
           if (!isDartSubtype(resolved[i], other.typeArguments[i])) {
@@ -3458,8 +3510,18 @@ class InterpretedInstance implements RuntimeValue {
       );
     }
 
-    // Handle Object properties that all objects have
-    if (name == 'runtimeType') return runtimeTypeValue;
+    // Handle Object properties that all objects have (honoring user overrides)
+    if (name == 'runtimeType') {
+      final overrideGetter = klass.findInstanceGetter('runtimeType');
+      if (overrideGetter != null && !overrideGetter.isAbstract && visitor != null) {
+        try {
+          return overrideGetter.bind(this).call(visitor, const [], const {});
+        } on ReturnException catch (e) {
+          return e.value;
+        }
+      }
+      return runtimeTypeValue;
+    }
     if (name == 'hashCode') return hashCode;
 
     // Fast slot hit when this instance already uses array-backed slots.
@@ -4364,11 +4426,10 @@ class InterpretedInstance implements RuntimeValue {
   /// identity equality. Mirror of tom_d4rt `InterpretedInstance.==`.
   @override
   bool operator ==(Object other) {
-    if (identical(this, other)) return true;
     final eq = klass.findOperator('==');
-    if (eq == null) return false;
+    if (eq == null) return identical(this, other);
     final visitor = D4.activeVisitor;
-    if (visitor == null) return false;
+    if (visitor == null) return identical(this, other);
     final id = identityHashCode(this);
     if (!_equalsInProgress.add(id)) {
       return false;

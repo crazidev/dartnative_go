@@ -2246,6 +2246,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
             }, isFinal: list.isFinal),
           );
+        } else if (!list.isConst) {
+          final cell = VariableCell(
+            varName,
+            isFinal: list.isFinal,
+            isConst: false,
+            isLate: false,
+            initialized: true,
+          );
+          environment.defineCell(varName, cell);
         } else {
           environment.define(varName, runInitializer());
         }
@@ -2760,6 +2769,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
         return member; // Return the field value or bound function (getter/method)
+      } else if (thisInstance is InterpretedRecord) {
+        return _getRecordMember(thisInstance, name);
       } else if (toBridgedInstance(thisInstance).$2) {
         final bridgedInstance = toBridgedInstance(thisInstance).$1!;
 
@@ -3132,6 +3143,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         // The call to get() on the prefixed environment could return a function (which must be called if it's a getter)
         // or a direct value.
         final member = prefixValue.get(memberName);
+        if (member is LibraryProperty) {
+          final getter = member.getter;
+          if (getter == null) {
+            throw RuntimeD4rtException(
+              "Prefixed property '$memberName' has no getter.",
+            );
+          }
+          return getter.call(this, const [], const {});
+        }
         // If it's an InterpretedFunction and a getter, it must be called.
         if (member is InterpretedFunction && member.isGetter) {
           if (Logger.isDebug) {
@@ -3151,6 +3171,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
         return member; // Return the value/function directly
+      } on DeferredLibraryNotLoadedD4rtException {
+        rethrow;
       } on RuntimeD4rtException catch (e) {
         throw RuntimeD4rtException(
           "Erreur lors de la récupération du membre '$memberName' de l'import préfixé '${node.prefix.toString()}': ${e.message}",
@@ -4565,25 +4587,25 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         if (left is int && right is int) return left ^ right;
         if (left is bool && right is bool) return left ^ right;
         if (left is BigInt && right is BigInt) return left ^ right;
-        throw RuntimeD4rtException('Unsupported binary operator "$operator"');
+        break;
       case '&':
         if (left is int && right is int) return left & right;
         if (left is bool && right is bool) return left & right;
         if (left is BigInt && right is BigInt) return left & right;
-        throw RuntimeD4rtException('Unsupported binary operator "$operator"');
+        break;
       case '|':
         if (left is int && right is int) return left | right;
         if (left is bool && right is bool) return left | right;
         if (left is BigInt && right is BigInt) return left | right;
-        throw RuntimeD4rtException('Unsupported binary operator "$operator"');
+        break;
       case '>>':
         if (left is int && right is int) return left >> right;
         if (left is BigInt && right is int) return left >> right;
-        throw RuntimeD4rtException('Unsupported binary operator "$operator"');
+        break;
       case '<<':
         if (left is int && right is int) return left << right;
         if (left is BigInt && right is int) return left << right;
-        throw RuntimeD4rtException('Unsupported binary operator "$operator"');
+        break;
       case '>>>':
         if (left is int && right is int) return left >>> right;
         break;
@@ -4635,6 +4657,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         // Fall through to the final standard error below.
       }
+    }
+
+    if (leftOperandValue is InterpretedInstance &&
+        leftOperandValue.klass.hasNonTrivialNoSuchMethod) {
+      return leftOperandValue.invokeNoSuchMethod(
+        this,
+        Invocation.method(canonicalSymbol(operatorName), [rightOperandValue]),
+      );
     }
 
     // Spell the failure the way the VM spells a missing operator method
@@ -4842,14 +4872,71 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    if (targetValue == null) {
+      throw D4rtNoSuchMethodError(
+        "NoSuchMethodError: The method '[]' was called on null.",
+      );
+    }
     throw RuntimeD4rtException(
-      'Unsupported target for indexing: ${targetValue?.runtimeType}',
+      'Unsupported target for indexing: ${targetValue.runtimeType}',
     );
   }
 
   @override
   Object? visitAssignmentExpression(SAssignmentExpression node) {
     final lhs = node.leftHandSide;
+    final operatorType = node.operator;
+
+    // Null-shorting on LHS: `a?.b = rhs`, `a?.b.c = rhs`, `a?[i] = rhs`,
+    // `a?.b[i] = rhs` must short-circuit to null WITHOUT evaluating the RHS
+    // (or index) when the null-aware receiver evaluates to null.
+    if (lhs is SPropertyAccess && _chainHasNullAwareSelector(lhs)) {
+      final probeTarget = lhs.target?.accept<Object?>(this);
+      if (probeTarget is AsyncSuspensionRequest) return probeTarget;
+      if (probeTarget == null) return null;
+      if (operatorType == '??=') {
+        final current = lhs.accept<Object?>(this);
+        if (current is AsyncSuspensionRequest) return current;
+        if (current != null) return current;
+      }
+    } else if (lhs is SIndexExpression && _chainHasNullAwareSelector(lhs)) {
+      final probeTarget = lhs.target?.accept<Object?>(this);
+      if (probeTarget is AsyncSuspensionRequest) return probeTarget;
+      if (probeTarget == null) return null;
+    } else if (operatorType == '??=' && lhs is SSimpleIdentifier) {
+      // `x ??= rhs` must NOT evaluate `rhs` when `x` is already non-null.
+      final current = lhs.accept<Object?>(this);
+      if (current is AsyncSuspensionRequest) return current;
+      if (current != null) return current;
+    } else if (operatorType == '??=' &&
+        (lhs is SPropertyAccess || lhs is SPrefixedIdentifier)) {
+      final current = lhs!.accept<Object?>(this);
+      if (current is AsyncSuspensionRequest) return current;
+      if (current != null) return current;
+    }
+
+    // Deferred library check: `deferredLib.x = rhs` and
+    // `deferredLib.list[i] = rhs` must throw DeferredLoadException BEFORE
+    // evaluating the RHS (or index).
+    if (lhs is SPrefixedIdentifier) {
+      final prefixName = lhs.prefix?.name;
+      if (prefixName != null) {
+        final prefixVal = environment.lookup(prefixName);
+        if (prefixVal is Environment && prefixVal.isUnloadedDeferred) {
+          throw DeferredLibraryNotLoadedD4rtException(prefixName);
+        }
+      }
+    } else if (lhs is SIndexExpression && lhs.target is SPrefixedIdentifier) {
+      final pref = lhs.target as SPrefixedIdentifier;
+      final prefixName = pref.prefix?.name;
+      if (prefixName != null) {
+        final prefixVal = environment.lookup(prefixName);
+        if (prefixVal is Environment && prefixVal.isUnloadedDeferred) {
+          throw DeferredLibraryNotLoadedD4rtException(prefixName);
+        }
+      }
+    }
+
     // Evaluate RHS once, used by multiple branches below
     Object? rhsValue = node.rightHandSide!.accept<Object?>(this);
 
@@ -4865,8 +4952,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       return rhsValue;
     }
     // END NEW
-
-    final operatorType = node.operator;
 
     // Case 1: Simple variable assignment (lexical or implicit this)
     if (lhs is SSimpleIdentifier) {
@@ -5671,6 +5756,13 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
             if (targetValue.klass.bridgedSuperclass == null &&
                 targetValue.klass.inheritedBridgedMixins.isEmpty) {
+              if (targetValue.klass.classCell != null &&
+                  targetValue.klass.classCell!.version > 0) {
+                throw D4rtNoSuchMethodError(
+                  "NoSuchMethodError: Class '${targetValue.klass.name}' has no instance setter '$propertyName=' "
+                  "(Lookup failed: $propertyName in @setters in ${targetValue.klass.name}).",
+                );
+              }
               throw D4rtNoSuchMethodError(
                 "Class '${targetValue.klass.name}' has no instance setter '$propertyName='.",
               );
@@ -6090,6 +6182,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
         _callOverrideMember(targetValue, setter, [newValue]);
         return newValue;
+      } else if (targetValue is InterpretedRecord) {
+        final viaExtension = _tryExtensionPropertyAssign(
+          targetValue,
+          propertyName,
+          operatorType,
+          rhsValue,
+          lhs.target,
+          lhs,
+        );
+        if (viaExtension.$1) return viaExtension.$2;
+        throw D4rtNoSuchMethodError(
+          "Record has no instance setter '$propertyName='.",
+        );
       } else {
         throw RuntimeD4rtException(
           "Assignment target must be an instance, class, or super property, got ${targetValue?.runtimeType}.",
@@ -8223,9 +8328,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           );
         }
 
-        // 1. Try to find a constructor adapter
+        // 1. Try to find a constructor adapter (`Class.new(...)` aliases `''`).
         final constructorAdapter = bridgedClass.findConstructorAdapter(
-          methodName,
+          methodName == 'new' ? '' : methodName,
         );
 
         if (constructorAdapter != null) {
@@ -8665,6 +8770,47 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // `JsonUnsupportedObjectError`) and calls `.toString()` on it,
           // dispatch to the native method directly when no bridge or
           // extension provides one. The method is no-arg and never fails.
+          if (targetValue is InterpretedRecord) {
+            final recMember = _getRecordMember(targetValue, methodName);
+            if (recMember is Callable) {
+              try {
+                return recMember.call(
+                  this,
+                  positionalArgs,
+                  namedArgs,
+                  evaluatedTypeArguments,
+                );
+              } on ReturnException catch (e) {
+                return e.value;
+              }
+            } else if (recMember is Function) {
+              return Function.apply(
+                recMember,
+                positionalArgs,
+                namedArgs.map((k, v) => MapEntry(Symbol(k), v)),
+              );
+            } else if (recMember is InterpretedInstance) {
+              final callFn = recMember.klass.findInstanceMethod('call');
+              if (callFn != null && !callFn.isAbstract) {
+                try {
+                  return callFn
+                      .bind(recMember)
+                      .call(
+                        this,
+                        positionalArgs,
+                        namedArgs,
+                        evaluatedTypeArguments,
+                      );
+                } on ReturnException catch (e) {
+                  return e.value;
+                }
+              }
+            }
+            throw D4rtNoSuchMethodError(
+              "Record field '$methodName' is not callable.",
+            );
+          }
+
           if (methodName == 'toString' &&
               positionalArgs.isEmpty &&
               namedArgs.isEmpty) {
@@ -8792,11 +8938,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     ),
                   )
                 : null;
-            evaluatedTypeArguments = _expandTypeAliasArgs(
-              aliasDecl,
-              evaluatedTypeArguments ?? inferredArgs ?? ctxArgs,
-              calleeValue.typeParameterNames.length,
-            );
+            final aliasArgs = evaluatedTypeArguments ?? inferredArgs ?? ctxArgs;
+            if (aliasArgs != null || !isBareParamAlias) {
+              evaluatedTypeArguments = _expandTypeAliasArgs(
+                aliasDecl,
+                aliasArgs,
+                calleeValue.typeParameterNames.length,
+              );
+            }
           }
         }
       }
@@ -9091,12 +9240,6 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         final callMethod = calleeValue.klass.findInstanceMethod('call');
         if (callMethod != null && !callMethod.isAbstract) {
           callMember = callMethod.bind(calleeValue);
-        } else {
-          try {
-            callMember = calleeValue.getForInvocation('call', visitor: this);
-          } on UndefinedMemberD4rtException {
-            // It may still be callable through an extension method below.
-          }
         }
 
         if (callMember is Callable) {
@@ -9272,7 +9415,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
 
       if (calleeValue is InterpretedInstance) {
-        throw RuntimeD4rtException(
+        throw D4rtNoSuchMethodError(
           "'$nameForError' (type: ${calleeValue.klass.name}) is not callable "
           "and has no 'call' method or extension.",
         );
@@ -9649,25 +9792,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         "Undefined static property '$propertyName' on enum '${target.name}'.",
       );
     } else if (target is AppliedRuntimeType) {
-      // `Check<int>.new` — a generic class constructor tear-off. The type
-      // arguments arrive as an AppliedRuntimeType target (visitFunctionReference);
-      // `.new` tears off the unnamed constructor instantiated with them.
+      // `Check<int>.new` / `Check<int>.named` — a generic class constructor
+      // tear-off instantiated with `target.typeArguments`.
       final base = target.baseType;
-      if (propertyName == 'new') {
-        if (base is InterpretedClass) {
-          final ctor = base.findConstructor('');
-          if (ctor != null) {
-            return InstantiatedCallable(ctor, target.typeArguments);
-          }
-          if (base.constructors.isEmpty) return base;
+      if (base is InterpretedClass) {
+        final ctorName = propertyName == 'new' ? '' : propertyName;
+        final ctor = base.findConstructor(ctorName);
+        if (ctor != null) {
+          return InstantiatedCallable(ctor, target.typeArguments);
+        }
+        if (propertyName == 'new' && base.constructors.isEmpty) {
+          return InstantiatedCallable(base, target.typeArguments);
+        }
+        if (propertyName == 'new') {
           throw RuntimeD4rtException(
             "Class '${base.name}' does not have an unnamed constructor.",
           );
         }
-        if (base is BridgedClass) {
-          throw UnimplementedD4rtException(
-            "Tear-off for bridged constructors ('${base.name}.new') is not yet supported.",
-          );
+      } else if (base is BridgedClass && propertyName == 'new') {
+        final ctor = base.findConstructorAdapter('');
+        if (ctor != null) {
+          return _BridgedConstructorTearOff(base, ctor, '');
         }
       }
       if (propertyName == 'hashCode') return target.hashCode;
@@ -9695,6 +9840,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             return staticMember;
           }
         } else {
+          // Constructor tear-off: `C.new` or `C.named`
+          final ctorName = propertyName == 'new' ? '' : propertyName;
+          final ctor = target.findConstructor(ctorName);
+          if (ctor != null) {
+            return ctor;
+          }
+          if (propertyName == 'new' && target.constructors.isEmpty) {
+            return target;
+          }
           // Cluster C32/C33: class-as-value (Type literal) semantics. When
           // a script binds a class identifier to a `Type` variable and
           // reads `Object` getters off it (`hashCode`, `runtimeType`), the
@@ -11505,8 +11659,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     } else {
       controller.addError(
-        RuntimeD4rtException(
-          "yield* expression must be a Stream or Iterable, got ${value.runtimeType}",
+        D4rtTypeError(
+          "type '${value.runtimeType}' is not a subtype of type 'Stream<dynamic>' in yield*",
         ),
       );
     }
@@ -11613,6 +11767,46 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     Object? collection,
     STypeArgumentList? typeArgs,
   ) {
+    bool shouldCheck(SAstNode typeNode, Object? val) =>
+        val != null &&
+        typeNode is SNamedType &&
+        !(val is Map &&
+            val.isEmpty &&
+            (typeNode.name?.name == 'Set' ||
+                typeNode.name?.name == 'Iterable'));
+    final argNodes = typeArgs?.arguments;
+    if (argNodes != null && argNodes.isNotEmpty) {
+      if (collection is List && collection.isNotEmpty && argNodes.length == 1) {
+        final elemType = argNodes[0];
+        for (final item in collection) {
+          if (shouldCheck(elemType, item)) {
+            checkAssignmentType(elemType, item);
+          }
+        }
+      } else if (collection is Set &&
+          collection.isNotEmpty &&
+          argNodes.length == 1) {
+        final elemType = argNodes[0];
+        for (final item in collection) {
+          if (shouldCheck(elemType, item)) {
+            checkAssignmentType(elemType, item);
+          }
+        }
+      } else if (collection is Map &&
+          collection.isNotEmpty &&
+          argNodes.length == 2) {
+        final keyType = argNodes[0];
+        final valType = argNodes[1];
+        for (final entry in collection.entries) {
+          if (shouldCheck(keyType, entry.key)) {
+            checkAssignmentType(keyType, entry.key);
+          }
+          if (shouldCheck(valType, entry.value)) {
+            checkAssignmentType(valType, entry.value);
+          }
+        }
+      }
+    }
     final resolved = _resolveLiteralTypeArguments(typeArgs);
     if (resolved != null) {
       recordWrittenCollectionTypeArguments(collection, resolved);
@@ -14592,8 +14786,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           }
         } else if (operandNode is SPropertyAccess) {
-          // Handle property access like obj.field++
+          // Handle property access like obj.field++ or ++c?.f
           final targetValue = operandNode.target?.accept<Object?>(this);
+          if (targetValue == null && _chainHasNullAwareSelector(operandNode)) {
+            return null;
+          }
           final propertyName = operandNode.propertyName!.name;
 
           if (targetValue is InterpretedInstance) {
@@ -14877,8 +15074,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             );
           }
         } else if (operandNode is SIndexExpression) {
-          // Handle index access like ++array[i]
+          // Handle index access like ++array[i] or ++c?[i]
           final targetValue = operandNode.target?.accept<Object?>(this);
+          if (targetValue == null && _chainHasNullAwareSelector(operandNode)) {
+            return null;
+          }
           final indexValue = operandNode.index!.accept<Object?>(this);
 
           if (_extensionFactOf(operandNode) != null ||
@@ -15237,9 +15437,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
     } else if (node.operand is SPropertyAccess) {
-      // Handle property access like obj.field++
+      // Handle property access like obj.field++ or c?.f++
       final propertyAccess = node.operand as SPropertyAccess;
       final targetValue = propertyAccess.target?.accept<Object?>(this);
+      if (targetValue == null && _chainHasNullAwareSelector(propertyAccess)) {
+        return null;
+      }
       final propertyName = propertyAccess.propertyName!.name;
 
       if (targetValue is InterpretedInstance) {
@@ -15516,12 +15719,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
     } else if (node.operand is SIndexExpression) {
-      // Handle index access like array[i]++
+      // Handle index access like array[i]++ or c?[i]++
       final indexExpression = node.operand as SIndexExpression;
       final rawTargetValue = indexExpression.target?.accept<Object?>(this);
       final targetValue = rawTargetValue is BridgedInstance
           ? rawTargetValue.nativeObject
           : rawTargetValue;
+      if (targetValue == null && _chainHasNullAwareSelector(indexExpression)) {
+        return null;
+      }
       final indexValue = indexExpression.index!.accept<Object?>(this);
 
       if (_extensionFactOf(indexExpression) != null ||
@@ -16468,7 +16674,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 } finally {
                   environment = savedEnv;
                 }
-              }, isFinal: isFinal);
+                },
+                isFinal: isFinal,
+                isField: true,
+              );
               klass.staticFields[fieldName] = lateVar;
               // Also define in eval environment for sibling access
               staticFieldEvalEnv.define(fieldName, lateVar);
@@ -16479,7 +16688,12 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
             } else {
               // Late static field without initializer
-              final lateVar = LateVariable(fieldName, null, isFinal: isFinal);
+              final lateVar = LateVariable(
+                fieldName,
+                null,
+                isFinal: isFinal,
+                isField: true,
+              );
               klass.staticFields[fieldName] = lateVar;
               staticFieldEvalEnv.define(fieldName, lateVar);
               if (Logger.isDebug) {
@@ -16715,7 +16929,7 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           return assertionMessage;
         }
       }
-      throw AssertionError(assertionMessage);
+      throw _StatementAssertionError(assertionMessage);
     }
 
     return null; // Assert statements don't produce a value.
@@ -17803,6 +18017,15 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
         // Fall through to the final unimplemented error
       }
+    }
+
+    if (currentValue is InterpretedInstance &&
+        currentValue.klass.hasNonTrivialNoSuchMethod &&
+        operatorName != null) {
+      return currentValue.invokeNoSuchMethod(
+        this,
+        Invocation.method(canonicalSymbol(operatorName), [rhsValue]),
+      );
     }
 
     throw UnimplementedD4rtException(
@@ -20814,6 +21037,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     Object? typeValue;
     try {
       typeValue = environment.get(lookupName);
+    } on DeferredLibraryNotLoadedD4rtException {
+      rethrow;
     } on RuntimeD4rtException {
       throw RuntimeD4rtException(
         "Type '$constructorName' not found for instantiation.",
@@ -21042,11 +21267,14 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                     ),
                   )
                 : null;
-            evaluatedTypeArguments = _expandTypeAliasArgs(
-              aliasDecl,
-              rawTypeArgs ?? inferredArgs ?? ctxArgs,
-              klass.typeParameterNames.length,
-            );
+            final aliasArgs = rawTypeArgs ?? inferredArgs ?? ctxArgs;
+            if (aliasArgs != null || !isBareParamAlias) {
+              evaluatedTypeArguments = _expandTypeAliasArgs(
+                aliasDecl,
+                aliasArgs,
+                klass.typeParameterNames.length,
+              );
+            }
           }
         } else if (rawTypeArgs != null) {
           evaluatedTypeArguments = rawTypeArgs;
@@ -21271,8 +21499,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         }
       }
 
+      final effectiveCtorLookupName =
+          constructorLookupName == 'new' ? '' : constructorLookupName;
       final constructorAdapter = bridgedClass.findConstructorAdapter(
-        constructorLookupName,
+        effectiveCtorLookupName,
       );
 
       if (constructorAdapter == null) {
@@ -24769,4 +24999,12 @@ class _ExtensionTypeCtorCallable implements Callable {
   String toString() => _ctorName.isEmpty
       ? '${_extType.name}.new'
       : '${_extType.name}.$_ctorName';
+}
+
+class _StatementAssertionError extends AssertionError {
+  _StatementAssertionError(super.message);
+
+  @override
+  String toString() =>
+      message == null ? 'Assertion failed: is not true' : super.toString();
 }
