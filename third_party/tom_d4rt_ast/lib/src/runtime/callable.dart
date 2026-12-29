@@ -2251,13 +2251,28 @@ class InterpretedFunction implements Callable, GenericCallable {
     SMethodDeclaration declaration,
     Environment closure,
   ) {
+    if (declaration.isAbstract || declaration.body is SEmptyFunctionBody) {
+      return null;
+    }
+    if (_isBodyAsync(declaration.body) || _isBodyGenerator(declaration.body)) {
+      return null;
+    }
     final rt = declaration.returnType;
     if (rt is! SNamedType) return null;
+    if (rt.isNullable) return null;
+    if (rt.typeArguments != null && rt.typeArguments!.arguments.isNotEmpty) {
+      return null;
+    }
     final name = rt.name?.name;
-    if (name == null || name.isEmpty) return null;
+    if (name == null || name.isEmpty || name == 'Object' || name == 'dynamic') {
+      return null;
+    }
+    if (closure.lookupTypeAlias(name) != null) return null;
     try {
       final resolved = closure.get(name);
-      if (resolved is RuntimeType) return resolved;
+      if (resolved is InterpretedClass || resolved is BridgedClass) {
+        return resolved;
+      }
     } catch (_) {
       // Not defined yet (sibling class declared later in the library).
     }
@@ -2266,9 +2281,7 @@ class InterpretedFunction implements Callable, GenericCallable {
         name == 'double' ||
         name == 'num' ||
         name == 'void' ||
-        name == 'String' ||
-        name == 'Object' ||
-        name == 'dynamic') {
+        name == 'String') {
       return BridgedClass(nativeType: Object, name: name);
     }
     return null;
@@ -2510,6 +2523,7 @@ class InterpretedFunction implements Callable, GenericCallable {
       declaredReturnType: currentCode.declaredReturnType,
       declaredReturnTypeApplied: currentCode.declaredReturnTypeApplied,
       returnTypeNode: currentCode.returnTypeNode,
+      isNullable: currentCode.isNullable,
       typeParameterNames: typeParameterNames, // Copy type parameter names
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
     );

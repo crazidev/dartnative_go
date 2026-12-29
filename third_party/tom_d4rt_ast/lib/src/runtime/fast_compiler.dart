@@ -2940,9 +2940,10 @@ class AstFastCompiler {
       final captureSlot = ctx.captureMutableOuter(name);
       InterpretedClass? icKlass;
       int icSlot = -1;
+      STypeAnnotation? icDeclType;
       if (op == '=') {
         return (v, frame, thisVal) {
-          final val = rhs(v, frame, thisVal);
+          var val = rhs(v, frame, thisVal);
           final captured = frame[captureSlot];
           if (!identical(captured, _kImplicitThisSentinel)) {
             frame[captureSlot] = val;
@@ -2951,13 +2952,21 @@ class AstFastCompiler {
           if (thisVal is InterpretedInstance) {
             final k = thisVal.klass;
             if (identical(k, icKlass)) {
+              if (icDeclType != null && v.checkedImplicitDowncasts) {
+                val = v.checkAssignmentType(icDeclType, val, name: name);
+              }
               thisVal.fastSetSlot(k, icSlot, val);
               return val;
             }
             final fslot = k.fastFieldSlotOf(name);
-            if (fslot != null) {
+            if (fslot != null && !k.isFastFieldFinal(fslot)) {
+              final declType = k.fieldDeclaredTypeOf(name);
+              if (declType != null && v.checkedImplicitDowncasts) {
+                val = v.checkAssignmentType(declType, val, name: name);
+              }
               icKlass = k;
               icSlot = fslot;
+              icDeclType = declType;
               thisVal.fastSetSlot(k, fslot, val);
               return val;
             }
