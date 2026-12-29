@@ -9689,13 +9689,16 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
 
   Iterator<Object?>? _nativeIterator;
   Object? _current;
+  late Environment _generatorEnv;
 
   _LazySyncGeneratorIterator(
     this.function,
     this.visitor,
     this.executionEnvironment,
     this.redirected,
-  );
+  ) {
+    _generatorEnv = executionEnvironment;
+  }
 
   @override
   Object? get current => _current;
@@ -9712,7 +9715,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
     final previousSyncGeneratorValues = visitor.syncGeneratorValues;
     final previousLazySyncContext = visitor.isLazySyncGeneratorContext;
     try {
-      visitor.environment = executionEnvironment;
+      visitor.environment = _generatorEnv;
       visitor.currentFunction = function;
       visitor.syncGeneratorValues = null;
       visitor.isLazySyncGeneratorContext = true;
@@ -9722,6 +9725,7 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
       }
       return false;
     } finally {
+      _generatorEnv = visitor.environment;
       visitor.environment = previousVisitorEnv;
       visitor.currentFunction = previousCurrentFunction;
       visitor.syncGeneratorValues = previousSyncGeneratorValues;
@@ -9799,8 +9803,8 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
     SAstNode statement, {
     Set<String>? labels,
   }) sync* {
-    // For while/for loops, we need to handle them specially
-    // because we need to resume execution after yielding
+    // For while/for/if/try statements, handle them directly in sync* so
+    // execution resumes cleanly after yielding.
     if (statement is SLabeledStatement) {
       final labelSet = statement.labels.map((l) => l.name.name).toSet();
       yield* _executeStatementWithYieldSuspension(
@@ -9811,6 +9815,33 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
       yield* _executeWhileWithYieldSuspension(statement, labels: labels);
     } else if (statement is SForStatement) {
       yield* _executeForWithYieldSuspension(statement, labels: labels);
+    } else if (statement is SIfStatement && statement.caseClause == null) {
+      final conditionValue = statement.condition!.accept<Object?>(visitor);
+      final bridgedInstance = visitor.toBridgedInstance(conditionValue);
+      final bool cond;
+      if (conditionValue is bool) {
+        cond = conditionValue;
+      } else if (bridgedInstance.$2 &&
+          bridgedInstance.$1?.nativeObject is bool) {
+        cond = bridgedInstance.$1!.nativeObject as bool;
+      } else {
+        throw D4rtTypeError(
+          "If condition must evaluate to a boolean, but got ${conditionValue?.runtimeType}.",
+        );
+      }
+      if (cond) {
+        yield* _executeStatementWithYieldSuspension(
+          statement.thenStatement!,
+          labels: labels,
+        );
+      } else if (statement.elseStatement != null) {
+        yield* _executeStatementWithYieldSuspension(
+          statement.elseStatement!,
+          labels: labels,
+        );
+      }
+    } else if (statement is STryStatement) {
+      yield* _executeTryWithYieldSuspension(statement, labels: labels);
     } else if (statement is SBlock) {
       yield* _executeBlockWithYieldSuspension(
         statement.statements,
@@ -9838,6 +9869,136 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
           yield e.value;
         }
       }
+    }
+  }
+
+  /// Execute a try/catch/finally statement lazily inside a sync* generator.
+  Iterable<Object?> _executeTryWithYieldSuspension(
+    STryStatement node, {
+    Set<String>? labels,
+  }) sync* {
+    final originalEnv = visitor.environment;
+    InternalInterpreterD4rtException? caughtInternalException;
+    StackTrace? caughtStackTrace;
+    Object? pendingControlFlow;
+
+    try {
+      yield* _executeBlockWithYieldSuspension(
+        node.body!.statements,
+        labels: labels,
+      );
+    } on ReturnException catch (e) {
+      pendingControlFlow = e;
+    } on BreakException catch (e) {
+      pendingControlFlow = e;
+    } on ContinueException catch (e) {
+      pendingControlFlow = e;
+    } on InternalInterpreterD4rtException catch (e, s) {
+      caughtInternalException = e;
+      caughtStackTrace = s;
+    } catch (userException, userStack) {
+      final thrownValue =
+          (userException is RuntimeD4rtException &&
+              userException.originalException != null)
+          ? userException.originalException
+          : userException;
+      caughtInternalException = InternalInterpreterD4rtException(thrownValue);
+      caughtStackTrace =
+          (userException is RuntimeD4rtException
+              ? userException.originalStackTrace
+              : null) ??
+          userStack;
+    }
+
+    if (caughtInternalException != null) {
+      final originalThrownValue = caughtInternalException.originalThrownValue;
+      final clause = visitor.selectCatchClause(node, originalThrownValue);
+      if (clause != null) {
+        visitor.environment = originalEnv;
+        final catchEnv = Environment(enclosing: originalEnv);
+        final excName = clause.exceptionParameter?.name;
+        if (excName != null && excName != '_') {
+          catchEnv.define(excName, originalThrownValue);
+        }
+        final stackName = clause.stackTraceParameter?.name;
+        if (stackName != null && stackName != '_') {
+          catchEnv.define(stackName, caughtStackTrace ?? StackTrace.empty);
+        }
+        visitor.environment = catchEnv;
+        final prevRethrow = visitor.pushSyncCatchRethrow(
+          caughtInternalException,
+          caughtStackTrace,
+        );
+        try {
+          yield* _executeBlockWithYieldSuspension(
+            clause.body!.statements,
+            labels: labels,
+          );
+          caughtInternalException = null;
+        } on ReturnException catch (e) {
+          caughtInternalException = null;
+          pendingControlFlow = e;
+        } on BreakException catch (e) {
+          caughtInternalException = null;
+          pendingControlFlow = e;
+        } on ContinueException catch (e) {
+          caughtInternalException = null;
+          pendingControlFlow = e;
+        } on InternalInterpreterD4rtException catch (catchErr, catchStack) {
+          if (identical(catchErr, caughtInternalException)) {
+            caughtStackTrace = caughtStackTrace ?? catchStack;
+          } else {
+            caughtInternalException = catchErr;
+            caughtStackTrace = catchStack;
+          }
+        } catch (nativeErr, nativeStack) {
+          caughtInternalException = InternalInterpreterD4rtException(nativeErr);
+          caughtStackTrace = nativeStack;
+        } finally {
+          visitor.popSyncCatchRethrow(prevRethrow);
+          visitor.environment = originalEnv;
+        }
+      }
+    }
+
+    InternalInterpreterD4rtException? finallyInternalException;
+    StackTrace? finallyStackTrace;
+    if (node.finallyBlock != null) {
+      visitor.environment = originalEnv;
+      try {
+        yield* _executeBlockWithYieldSuspension(
+          node.finallyBlock!.statements,
+          labels: labels,
+        );
+      } on ReturnException {
+        rethrow;
+      } on BreakException {
+        rethrow;
+      } on ContinueException {
+        rethrow;
+      } on InternalInterpreterD4rtException catch (e, s) {
+        finallyInternalException = e;
+        finallyStackTrace = s;
+      } catch (e, s) {
+        finallyInternalException = InternalInterpreterD4rtException(e);
+        finallyStackTrace = s;
+      }
+    }
+
+    if (finallyInternalException != null) {
+      if (finallyStackTrace != null) {
+        Error.throwWithStackTrace(finallyInternalException, finallyStackTrace);
+      }
+      throw finallyInternalException;
+    }
+    if (pendingControlFlow != null) {
+      throw pendingControlFlow;
+    }
+    if (caughtInternalException != null) {
+      if (caughtStackTrace != null) {
+        Error.throwWithStackTrace(caughtInternalException, caughtStackTrace);
+      }
+      throw caughtInternalException;
     }
   }
 
@@ -10656,6 +10817,18 @@ class BridgedMethodCallable implements Callable {
   final String _methodName;
 
   BridgedMethodCallable(this._instance, this._adapter, this._methodName);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is BridgedMethodCallable &&
+        identical(_instance.nativeObject, other._instance.nativeObject) &&
+        _methodName == other._methodName;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(identityHashCode(_instance.nativeObject), _methodName);
 
   @override
   int get arity {

@@ -492,12 +492,16 @@ class UndefinedStaticMemberD4rtException extends RuntimeD4rtException {
 /// failure compares a field rather than parsing a diagnostic.
 /// ghissues71: a deferred library's member was used before its
 /// `loadLibrary()` ran - Dart's `Deferred library <prefix> was not loaded.`
-class DeferredLibraryNotLoadedD4rtException extends RuntimeD4rtException {
+class DeferredLibraryNotLoadedD4rtException extends RuntimeD4rtException
+    implements Error {
   /// The import prefix of the deferred library.
   final String prefix;
 
   DeferredLibraryNotLoadedD4rtException(this.prefix)
     : super('Deferred library $prefix was not loaded.');
+
+  @override
+  StackTrace? get stackTrace => originalStackTrace;
 }
 
 class UndefinedNameD4rtException extends RuntimeD4rtException {

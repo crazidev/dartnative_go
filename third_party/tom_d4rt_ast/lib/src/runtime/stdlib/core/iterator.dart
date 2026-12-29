@@ -4,6 +4,7 @@ class IteratorCore {
   static BridgedClass get definition => BridgedClass(
     nativeType: Iterator,
     name: 'Iterator',
+    isAssignable: (v) => v is Iterator,
     typeParameterCount: 1,
     methods: {
       'moveNext': (visitor, target, positionalArgs, namedArgs, _) {

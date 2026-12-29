@@ -117,7 +117,13 @@ void registerExpectBridges(
         final unexpected = pos[0];
         final actual = pos[1];
         final reason = pos.length > 2 ? _asReason(pos[2]) : '';
-        if (_interpEquals(visitor, unexpected, actual)) {
+        if (_interpEquals(
+          visitor,
+          unexpected,
+          actual,
+          treatNaNAsEqual: false,
+          allowIdentityShortcut: false,
+        )) {
           _fail(
             'Expect.notEquals(unexpected: <$unexpected>, actual: <$actual>)$reason fails.',
           );
@@ -771,23 +777,58 @@ Object? _invokeCallable(
   );
 }
 
-bool _interpEquals(InterpreterVisitor visitor, Object? a, Object? b) {
-  if (identical(a, b)) return true;
-  if (a == null || b == null) return false;
+bool _interpEquals(
+  InterpreterVisitor visitor,
+  Object? a,
+  Object? b, {
+  bool treatNaNAsEqual = true,
+  bool allowIdentityShortcut = true,
+}) {
+  if (a == null || b == null) return a == null && b == null;
+  if (a is InterpretedRecord && b is InterpretedRecord) {
+    if (a.positionalFields.length != b.positionalFields.length ||
+        a.namedFields.length != b.namedFields.length) {
+      return false;
+    }
+    for (var i = 0; i < a.positionalFields.length; i++) {
+      if (!_interpEquals(
+        visitor,
+        a.positionalFields[i],
+        b.positionalFields[i],
+        treatNaNAsEqual: false,
+        allowIdentityShortcut: false,
+      )) {
+        return false;
+      }
+    }
+    for (final key in a.namedFields.keys) {
+      if (!b.namedFields.containsKey(key) ||
+          !_interpEquals(
+            visitor,
+            a.namedFields[key],
+            b.namedFields[key],
+            treatNaNAsEqual: false,
+            allowIdentityShortcut: false,
+          )) {
+        return false;
+      }
+    }
+    return true;
+  }
   if (a is InterpretedInstance) {
-    final op = a.klass.findInstanceMethod('==');
+    final op = a.klass.findOperator('==');
     if (op != null) {
       final res = op.bind(a).call(visitor, [b], const {});
       return identical(_unwrap(res), true);
     }
-    return a == b;
+    return identical(a, b);
   }
   final ua = _unwrap(a);
   final ub = _unwrap(b);
   if (ua is double && ub is double && ua.isNaN && ub.isNaN) {
-    // Expect.equals treats NaN == NaN as equal in Dart SDK's pkg/expect!
-    return true;
+    return treatNaNAsEqual;
   }
+  if (allowIdentityShortcut && identical(a, b)) return true;
   return ua == ub;
 }
 

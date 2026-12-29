@@ -380,6 +380,27 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return false;
   }
 
+  bool _isNonLateFinalField(InterpretedClass startClass, String name) {
+    InterpretedClass? current = startClass;
+    while (current != null) {
+      current = current.classCell?.current ?? current;
+      for (final cls in <InterpretedClass>[current, ...current.mixins.reversed]) {
+        for (final fieldDecl in cls.fieldDeclarations) {
+          if (fieldDecl.isStatic) continue;
+          final list = fieldDecl.fields;
+          if (list == null) continue;
+          for (final variable in list.variables) {
+            if ((variable.name?.name ?? '') == name) {
+              return list.isFinal && !list.isLate;
+            }
+          }
+        }
+      }
+      current = current.superclass;
+    }
+    return false;
+  }
+
   InterpretedFunction? _findConcreteLocalOrMixinMethod(
     InterpretedClass klass,
     String name,
@@ -4168,6 +4189,55 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
       }
     }
 
+    if (leftOperandValue is BoundSuper) {
+      final instance = leftOperandValue.instance;
+      if (operatorName == '==' || operatorName == '!=') {
+        if (rightOperandValue == null) {
+          return operatorName == '!=';
+        }
+        InterpretedFunction? superEq;
+        for (final cls in _superLookupChain(leftOperandValue)) {
+          final op = cls.operators['=='];
+          if (op != null && !op.isAbstract) {
+            superEq = op;
+            break;
+          }
+        }
+        final bool eq;
+        if (superEq != null) {
+          final raw = superEq.bind(instance).call(this, [rightOperandValue], {});
+          eq = raw == true;
+        } else {
+          eq = identical(instance, rightOperandValue);
+        }
+        return operatorName == '==' ? eq : !eq;
+      }
+      for (final cls in _superLookupChain(leftOperandValue)) {
+        final op = cls.operators[operatorName];
+        if (op != null && !op.isAbstract) {
+          try {
+            return op.bind(instance).call(this, [rightOperandValue], {});
+          } on ReturnException catch (e) {
+            return e.value;
+          }
+        }
+      }
+      final superNsm = _findConcreteSuperMethodInChain(
+        leftOperandValue,
+        'noSuchMethod',
+      );
+      if (superNsm != null) {
+        final inv = Invocation.method(
+          canonicalSymbol(operatorName),
+          [rightOperandValue],
+        );
+        return superNsm.bind(instance).call(this, [inv], const {});
+      }
+      throw D4rtNoSuchMethodError(
+        "Superclass of '${instance.klass.name}' has no operator '$operatorName'.",
+      );
+    }
+
     // DFUB9: dispatch a binary operator declared on an extension type before
     // the native comparison/arithmetic switch (operator methods are stored on
     // InterpretedExtensionType.methods keyed by the operator lexeme). This must
@@ -5452,6 +5522,33 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             instance.set(propertyName, rhsValue, this);
             return rhsValue;
           } else {
+            // Check for abstract setter stub in super chain (forwards to
+            // `this.noSuchMethod`), or concrete `super.noSuchMethod`.
+            InterpretedFunction? abstractSuperSetter;
+            for (final cls in _superLookupChain(targetValue)) {
+              final s = cls.setters[propertyName];
+              if (s != null && s.isAbstract) {
+                abstractSuperSetter = s;
+                break;
+              }
+            }
+            if (abstractSuperSetter != null &&
+                instance.klass.hasNonTrivialNoSuchMethod) {
+              abstractSuperSetter.bind(instance).call(this, [rhsValue], {});
+              return rhsValue;
+            }
+            final superNsm = _findConcreteSuperMethodInChain(
+              targetValue,
+              'noSuchMethod',
+            );
+            if (superNsm != null) {
+              superNsm.bind(instance).call(
+                this,
+                [Invocation.setter(canonicalSymbol('$propertyName='), rhsValue)],
+                const {},
+              );
+              return rhsValue;
+            }
             throw D4rtNoSuchMethodError(
               "Setter for '$propertyName' not found in superclass chain of '${instance.klass.name}' for 'super' assignment.",
             );
@@ -5485,6 +5582,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           )) {
             instance.set(propertyName, newValue, this);
           } else {
+            InterpretedFunction? abstractSuperSetter;
+            for (final cls in _superLookupChain(targetValue)) {
+              final s = cls.setters[propertyName];
+              if (s != null && s.isAbstract) {
+                abstractSuperSetter = s;
+                break;
+              }
+            }
+            if (abstractSuperSetter != null &&
+                instance.klass.hasNonTrivialNoSuchMethod) {
+              abstractSuperSetter.bind(instance).call(this, [newValue], {});
+              return newValue;
+            }
+            final superNsm = _findConcreteSuperMethodInChain(
+              targetValue,
+              'noSuchMethod',
+            );
+            if (superNsm != null) {
+              superNsm.bind(instance).call(
+                this,
+                [Invocation.setter(canonicalSymbol('$propertyName='), newValue)],
+                const {},
+              );
+              return newValue;
+            }
             throw D4rtNoSuchMethodError(
               "Setter for '$propertyName' not found in superclass chain of '${instance.klass.name}' for compound 'super' assignment.",
             );
@@ -5553,6 +5675,23 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
                 "Class '${targetValue.klass.name}' has no instance setter '$propertyName='.",
               );
             }
+          }
+          // A non-late `final` field has no implicit setter; writing to it
+          // dynamically must throw NoSuchMethodError (or call noSuchMethod).
+          if (_isNonLateFinalField(targetValue.klass, propertyName)) {
+            if (targetValue.klass.hasNonTrivialNoSuchMethod) {
+              targetValue.invokeNoSuchMethod(
+                this,
+                Invocation.setter(
+                  canonicalSymbol('$propertyName='),
+                  rhsValue,
+                ),
+              );
+              return rhsValue;
+            }
+            throw D4rtNoSuchMethodError(
+              "Class '${targetValue.klass.name}' has no instance setter '$propertyName='.",
+            );
           }
           // No direct or extension setter, assign to field
           if (Logger.isDebug) {
@@ -6050,6 +6189,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             }
           }
 
+          if (_isNonLateFinalField(target.klass, propertyName)) {
+            if (target.klass.hasNonTrivialNoSuchMethod) {
+              target.invokeNoSuchMethod(
+                this,
+                Invocation.setter(canonicalSymbol('$propertyName='), rhsValue),
+              );
+              return rhsValue;
+            }
+            throw D4rtNoSuchMethodError(
+              "Class '${target.klass.name}' has no instance setter '$propertyName='.",
+            );
+          }
+
           if (Logger.isDebug) {
             Logger.debug(
               "[Assignment] No direct or extension setter found for SPrefixedIdentifier '$propertyName', assigning to field.",
@@ -6460,6 +6612,19 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           target.assign(propertyName, newValue);
           return newValue;
         }
+      } else if (target is InterpretedRecord) {
+        final viaExtension = _tryExtensionPropertyAssign(
+          target,
+          propertyName,
+          operatorType,
+          rhsValue,
+          lhs.prefix,
+          lhs,
+        );
+        if (viaExtension.$1) return viaExtension.$2;
+        throw D4rtNoSuchMethodError(
+          "Record has no instance setter '$propertyName='.",
+        );
       } else {
         throw RuntimeD4rtException(
           "Assignment target must be an instance or class for SPrefixedIdentifier, got ${target?.runtimeType}.",
@@ -7166,6 +7331,8 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
           // The 'targetValue' for the call will be null because this is not an instance method on the environment itself,
           // but a function retrieved from this environment.
           // Functions obtained in this way are already "autonomous" or correctly bound if they come from classes.
+        } on DeferredLibraryNotLoadedD4rtException {
+          rethrow;
         } on RuntimeD4rtException catch (e) {
           final moduleName = node.target is SSimpleIdentifier
               ? (node.target as SSimpleIdentifier).name
@@ -7558,7 +7725,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             } finally {
               D4.popActiveVisitor(prevVisitor);
             }
-            if (getterValue is Callable || getterValue is Function) {
+            if (getterValue is Callable ||
+                getterValue is Function ||
+                (getterValue is InterpretedInstance &&
+                    getterValue.klass.findInstanceMethod('call') != null)) {
               final evaluationResult = _evaluateArgumentsAsync(
                 node.argumentList,
               );
@@ -7567,8 +7737,29 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               }
               final (positionalArgs, namedArgs) =
                   evaluationResult as (List<Object?>, Map<String, Object?>);
+              List<RuntimeType>? evalTypeArgs;
+              if (node.typeArguments != null) {
+                evalTypeArgs = [
+                  for (final arg in node.typeArguments!.arguments)
+                    _resolveTypeAnnotation(arg, preserveTypeArguments: true),
+                ];
+              }
               if (getterValue is Callable) {
-                return getterValue.call(this, positionalArgs, namedArgs);
+                return getterValue.call(
+                  this,
+                  positionalArgs,
+                  namedArgs,
+                  evalTypeArgs,
+                );
+              }
+              if (getterValue is InterpretedInstance) {
+                final callFn = getterValue.klass.findInstanceMethod('call')!;
+                return callFn.bind(getterValue).call(
+                  this,
+                  positionalArgs,
+                  namedArgs,
+                  evalTypeArgs,
+                );
               }
               final symbolNamed = namedArgs.isEmpty
                   ? const <Symbol, Object?>{}
@@ -8231,6 +8422,20 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
               final callFn = val.klass.findInstanceMethod('call');
               if (callFn != null && !callFn.isAbstract) {
                 calleeValue = callFn.bind(val);
+              }
+            }
+          }
+          if (calleeValue == null) {
+            // Check abstract method stubs in the super chain: in Dart, an
+            // abstract forwarder on a concrete superclass dispatches to
+            // `this.noSuchMethod` (virtual), not `super.noSuchMethod`.
+            for (final cls in _superLookupChain(targetValue)) {
+              final stub = cls.methods[methodName];
+              if (stub != null &&
+                  stub.isAbstract &&
+                  instance.klass.hasNonTrivialNoSuchMethod) {
+                calleeValue = stub.bind(instance);
+                break;
               }
             }
           }
@@ -9553,6 +9758,31 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
             arity: 0,
             name: 'toString',
           );
+      }
+      // Check abstract getter/method stubs in the super chain (in Dart, an
+      // abstract forwarder on a concrete superclass dispatches to
+      // `this.noSuchMethod`, or returns a bound tear-off for methods).
+      for (final currentClass in _superLookupChain(target)) {
+        final abstractGetter = currentClass.getters[propertyName];
+        if (abstractGetter != null &&
+            abstractGetter.isAbstract &&
+            instance.klass.hasNonTrivialNoSuchMethod) {
+          return abstractGetter.bind(instance).call(this, [], {});
+        }
+        final abstractMethod = currentClass.methods[propertyName];
+        if (abstractMethod != null &&
+            abstractMethod.isAbstract &&
+            instance.klass.hasNonTrivialNoSuchMethod) {
+          return abstractMethod.bind(instance);
+        }
+      }
+      final superNsm = _findConcreteSuperMethodInChain(target, 'noSuchMethod');
+      if (superNsm != null) {
+        return superNsm.bind(instance).call(
+          this,
+          [Invocation.getter(canonicalSymbol(propertyName))],
+          const {},
+        );
       }
       // Not found in superclass hierarchy
       throw UndefinedMemberD4rtException(
@@ -11283,8 +11513,53 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     return null;
   }
 
+  String _inferConstElementTypeName(Iterable<Object?> elements) {
+    String? common;
+    for (final e in elements) {
+      final String t;
+      if (e == null) {
+        t = 'Null';
+      } else if (e is int) {
+        t = 'int';
+      } else if (e is double) {
+        t = 'double';
+      } else if (e is String) {
+        t = 'String';
+      } else if (e is bool) {
+        t = 'bool';
+      } else if (e is Symbol) {
+        t = 'Symbol';
+      } else if (e is Type || e is RuntimeType) {
+        t = 'Type';
+      } else if (e is List) {
+        t = 'List';
+      } else if (e is Map) {
+        t = 'Map';
+      } else if (e is Set) {
+        t = 'Set';
+      } else if (e is InterpretedInstance) {
+        t = e.klass.name;
+      } else {
+        return 'Object';
+      }
+      if (common == null) {
+        common = t;
+      } else if (common != t) {
+        if ((common == 'int' && t == 'double') ||
+            (common == 'double' && t == 'int')) {
+          common = 'num';
+        } else {
+          return 'Object';
+        }
+      }
+    }
+    return common ?? 'dynamic';
+  }
+
   List<Object?> _canonicalizeConstList(String typeKey, List<Object?> list) {
-    final effectiveKey = list.isEmpty ? '' : typeKey;
+    final effectiveKey = list.isEmpty
+        ? ''
+        : (typeKey.isEmpty ? _inferConstElementTypeName(list) : typeKey);
     final bucket = _canonicalConstLists.putIfAbsent(
       effectiveKey,
       () => <List<Object?>>[],
@@ -15243,7 +15518,10 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     } else if (node.operand is SIndexExpression) {
       // Handle index access like array[i]++
       final indexExpression = node.operand as SIndexExpression;
-      final targetValue = indexExpression.target?.accept<Object?>(this);
+      final rawTargetValue = indexExpression.target?.accept<Object?>(this);
+      final targetValue = rawTargetValue is BridgedInstance
+          ? rawTargetValue.nativeObject
+          : rawTargetValue;
       final indexValue = indexExpression.index!.accept<Object?>(this);
 
       if (_extensionFactOf(indexExpression) != null ||
@@ -15372,14 +15650,24 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  static final Map<String, String> _canonicalStrings = <String, String>{};
+
+  static String canonicalString(String value) =>
+      _canonicalStrings.putIfAbsent(value, () => value);
+
   // Handle String Interpolation: "Value is ${expr}"
   @override
   Object? visitStringInterpolation(SStringInterpolation node) {
     final buffer = StringBuffer();
+    var allConst = true;
     for (final element in node.elements) {
       if (element is SInterpolationString) {
         buffer.write(element.value);
       } else if (element is SInterpolationExpression) {
+        if (allConst &&
+            !_isPureConstExpression(element.expression, inConstContext: true)) {
+          allConst = false;
+        }
         final value = element.expression!.accept<Object?>(this);
         // If the value is an async suspension, propagate it upward
         if (value is AsyncSuspensionRequest) {
@@ -15393,7 +15681,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
         );
       }
     }
-    return buffer.toString();
+    final result = buffer.toString();
+    if (_constContextDepth > 0 || allConst) {
+      return canonicalString(result);
+    }
+    return result;
   }
 
   @override
@@ -17750,6 +18042,29 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   InternalInterpreterD4rtException? _originalCaughtInternalExceptionForRethrow;
   StackTrace? _originalCaughtStackTraceForRethrow;
 
+  (bool, InternalInterpreterD4rtException?, StackTrace?) pushSyncCatchRethrow(
+    InternalInterpreterD4rtException error,
+    StackTrace? stackTrace,
+  ) {
+    final prev = (
+      _isInCatchBlock,
+      _originalCaughtInternalExceptionForRethrow,
+      _originalCaughtStackTraceForRethrow,
+    );
+    _isInCatchBlock = true;
+    _originalCaughtInternalExceptionForRethrow = error;
+    _originalCaughtStackTraceForRethrow = stackTrace;
+    return prev;
+  }
+
+  void popSyncCatchRethrow(
+    (bool, InternalInterpreterD4rtException?, StackTrace?) prev,
+  ) {
+    _isInCatchBlock = prev.$1;
+    _originalCaughtInternalExceptionForRethrow = prev.$2;
+    _originalCaughtStackTraceForRethrow = prev.$3;
+  }
+
   @override
   Object? visitTryStatement(STryStatement node) {
     exceptionControlFlowDepth++;
@@ -19782,7 +20097,11 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     String typeKey,
     Map<Object?, Object?> map,
   ) {
-    final effectiveKey = map.isEmpty ? '' : typeKey;
+    final effectiveKey = map.isEmpty
+        ? ''
+        : (typeKey.isEmpty
+              ? '${_inferConstElementTypeName(map.keys)},${_inferConstElementTypeName(map.values)}'
+              : typeKey);
     final bucket = _canonicalConstMaps.putIfAbsent(
       effectiveKey,
       () => <Map<Object?, Object?>>[],
@@ -19808,7 +20127,9 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   }
 
   Set<Object?> _canonicalizeConstSet(String typeKey, Set<Object?> set) {
-    final effectiveKey = set.isEmpty ? '' : typeKey;
+    final effectiveKey = set.isEmpty
+        ? ''
+        : (typeKey.isEmpty ? _inferConstElementTypeName(set) : typeKey);
     final bucket = _canonicalConstSets.putIfAbsent(
       effectiveKey,
       () => <Set<Object?>>[],
@@ -20312,7 +20633,16 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
   Object? canonicalizeConstInstance(Object? created) =>
       _canonicalizeConstInstance(created);
 
+  static const Object _canonicalConstObject = Object();
+
   Object? _canonicalizeConstInstance(Object? created, {SAstNode? sourceNode}) {
+    if (created != null && created.runtimeType == Object) {
+      return _canonicalConstObject;
+    }
+    if (created is BridgedInstance &&
+        created.nativeObject.runtimeType == Object) {
+      return _canonicalConstObject;
+    }
     if (created is! InterpretedInstance) return created;
     // Key by declaration identity + the generation of the code containing
     // the `const` literal. After a hot reload reshapes a const class, code
@@ -23176,32 +23506,71 @@ class InterpreterVisitor extends GeneralizingSAstVisitor<Object?> {
     }
   }
 
+  final List<InterpretedRecord> _canonicalConstRecords = <InterpretedRecord>[];
+
+  InterpretedRecord _canonicalizeConstRecord(InterpretedRecord record) {
+    for (final existing in _canonicalConstRecords) {
+      if (existing.positionalFields.length == record.positionalFields.length &&
+          existing.namedFields.length == record.namedFields.length) {
+        var same = true;
+        for (var i = 0; i < existing.positionalFields.length; i++) {
+          if (!identical(
+            existing.positionalFields[i],
+            record.positionalFields[i],
+          )) {
+            same = false;
+            break;
+          }
+        }
+        if (same) {
+          for (final entry in existing.namedFields.entries) {
+            if (!record.namedFields.containsKey(entry.key) ||
+                !identical(entry.value, record.namedFields[entry.key])) {
+              same = false;
+              break;
+            }
+          }
+        }
+        if (same) return existing;
+      }
+    }
+    _canonicalConstRecords.add(record);
+    return record;
+  }
+
   @override
   Object? visitRecordLiteral(SRecordLiteral node) {
+    final inConst = node.isConst || _constContextDepth > 0;
     final positional = <Object?>[];
     final named = <String, Object?>{};
 
-    for (final field in node.fields) {
-      if (field is SRecordLiteralNamedField) {
-        final name = field.name.name;
-        final value = field.fieldExpression.accept<Object?>(this);
-        if (named.containsKey(name)) {
-          throw RuntimeD4rtException(
-            "Record literal field '$name' specified more than once.",
-          );
+    if (inConst) _constContextDepth++;
+    try {
+      for (final field in node.fields) {
+        if (field is SRecordLiteralNamedField) {
+          final name = field.name.name;
+          final value = field.fieldExpression.accept<Object?>(this);
+          if (named.containsKey(name)) {
+            throw RuntimeD4rtException(
+              "Record literal field '$name' specified more than once.",
+            );
+          }
+          named[name] = value;
+        } else {
+          // Positional field: expression (Dart 3 allows interleaving with named fields)
+          positional.add(field.accept<Object?>(this));
         }
-        named[name] = value;
-      } else {
-        // Positional field: expression (Dart 3 allows interleaving with named fields)
-        positional.add(field.accept<Object?>(this));
       }
+    } finally {
+      if (inConst) _constContextDepth--;
     }
     if (Logger.isDebug) {
       Logger.debug(
         "[visitRecordLiteral] Created record: ($positional, $named)",
       );
     }
-    return InterpretedRecord(positional, named);
+    final record = InterpretedRecord(positional, named);
+    return inConst ? _canonicalizeConstRecord(record) : record;
   }
 
   @override

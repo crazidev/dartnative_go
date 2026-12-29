@@ -10,6 +10,7 @@ import 'package:tom_d4rt_ast/src/runtime/interpreter_visitor.dart';
 import 'package:tom_d4rt_ast/src/runtime/module_context.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/collection.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/convert.dart';
+import 'package:tom_d4rt_ast/src/runtime/stdlib/core.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/developer.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/ffi.dart';
 import 'package:tom_d4rt_ast/src/runtime/stdlib/isolate.dart';
@@ -479,10 +480,27 @@ class AstModuleLoader implements ModuleContext {
         return module;
       }
 
-      // dart:core / dart:async: registrar is null because they are
-      // pre-registered into globalEnvironment at runner construction.
-      // They stay shared so unprefixed names like `Object`, `String`,
-      // `Future`, `Stream` resolve without an explicit import.
+      // dart:core: explicit imports (especially prefixed imports like
+      // `import 'dart:core' as mycore;`) must resolve against clean dart:core
+      // stdlib definitions rather than user-defined top-level declarations
+      // (e.g. a user `class Map` or `class Object`).
+      if (libName == 'core') {
+        final stdlibEnv = _stdlibEnvironments.putIfAbsent(libName, () {
+          final env = Environment();
+          CoreStdlib.register(env);
+          return env;
+        });
+        final emptyAst = SCompilationUnit(offset: 0, length: 0);
+        final module = LoadedModule(
+          ast: emptyAst,
+          exportedEnvironment: stdlibEnv,
+          uri: uri,
+        );
+        _moduleCache[uri] = module;
+        return module;
+      }
+
+      // dart:async: pre-registered into globalEnvironment at runner construction.
       final emptyAst = SCompilationUnit(offset: 0, length: 0);
       final module = LoadedModule(
         ast: emptyAst,

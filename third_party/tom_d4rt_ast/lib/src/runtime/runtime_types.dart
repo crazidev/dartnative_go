@@ -4457,7 +4457,6 @@ class InterpretedRecord {
 
   @override
   bool operator ==(Object other) {
-    if (identical(this, other)) return true;
     if (other is! InterpretedRecord) return false;
 
     // Basic equality check (deep equality might be needed depending on use case)
