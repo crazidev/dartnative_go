@@ -47,6 +47,12 @@ android {
         versionName = dartnative.versionName
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {

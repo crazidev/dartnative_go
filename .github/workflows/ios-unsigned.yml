@@ -35,7 +35,8 @@ env:
   # and omits `static_framework = true`, which breaks `pod install` on
   # FlexLayout (a static binary).
   NATIVE_BOTTOMSHEET_REPO: https://github.com/crazidev/native_bottomsheet.git
-  NATIVE_BOTTOMSHEET_REF: dev
+  # Pinned to the commit matching pubspec.lock (0.1.2); dev moved to 0.1.3.
+  NATIVE_BOTTOMSHEET_REF: '8134e457b1e1de6028b061f7fef5402e3e4b43ea'
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
   # The release the lockfiles were resolved against; the installer only fetches
   # `latest`, so this is applied with `dn use`.
@@ -56,8 +57,10 @@ jobs:
           set -euo pipefail
           dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
           rm -rf "$dest"
-          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
-            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
+          git init "$dest"
+          git -C "$dest" remote add origin "$NATIVE_BOTTOMSHEET_REPO"
+          git -C "$dest" fetch --depth 1 origin "$NATIVE_BOTTOMSHEET_REF"
+          git -C "$dest" checkout --detach FETCH_HEAD
 
           expected="$(awk '
             /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
