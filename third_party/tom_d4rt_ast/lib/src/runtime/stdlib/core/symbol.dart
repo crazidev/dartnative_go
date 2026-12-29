@@ -11,6 +11,9 @@ class SymbolCore {
         final name = positionalArgs.isNotEmpty
             ? positionalArgs[0] as String
             : '';
+        if (visitor.isInConstContext) {
+          return InterpreterVisitor.canonicalSymbol(name);
+        }
         return Symbol(name);
       },
     },

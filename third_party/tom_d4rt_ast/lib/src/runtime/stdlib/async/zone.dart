@@ -17,6 +17,70 @@ import 'package:tom_d4rt_ast/runtime.dart';
 class ZoneAsync {
   static void register(Environment environment) {
     environment.defineBridge(definition);
+    environment.define(
+      'runZoned',
+      NativeFunction((visitor, positionalArgs, namedArgs, _) {
+        if (positionalArgs.isEmpty) {
+          throw RuntimeD4rtException('runZoned expects a body function.');
+        }
+        final body = positionalArgs[0];
+        Map<Object?, Object?>? zoneValues;
+        final zv = namedArgs['zoneValues'];
+        if (zv is Map) zoneValues = zv;
+        ZoneSpecification? zoneSpec;
+        final zs = namedArgs['zoneSpecification'];
+        if (zs is ZoneSpecification) zoneSpec = zs;
+        return runZoned<Object?>(
+          () {
+            if (body is Callable) {
+              return body.call(visitor, const [], const {});
+            }
+            if (body is Function) return body();
+            throw RuntimeD4rtException('runZoned body must be a function.');
+          },
+          zoneValues: zoneValues,
+          zoneSpecification: zoneSpec,
+        );
+      }, arity: 1, name: 'runZoned'),
+    );
+    environment.define(
+      'runZonedGuarded',
+      NativeFunction((visitor, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length < 2) {
+          throw RuntimeD4rtException(
+            'runZonedGuarded expects (body, onError) functions.',
+          );
+        }
+        final body = positionalArgs[0];
+        final onError = positionalArgs[1];
+        Map<Object?, Object?>? zoneValues;
+        final zv = namedArgs['zoneValues'];
+        if (zv is Map) zoneValues = zv;
+        ZoneSpecification? zoneSpec;
+        final zs = namedArgs['zoneSpecification'];
+        if (zs is ZoneSpecification) zoneSpec = zs;
+        return runZonedGuarded<Object?>(
+          () {
+            if (body is Callable) {
+              return body.call(visitor, const [], const {});
+            }
+            if (body is Function) return body();
+            throw RuntimeD4rtException(
+              'runZonedGuarded body must be a function.',
+            );
+          },
+          (Object error, StackTrace stack) {
+            if (onError is Callable) {
+              onError.call(visitor, [error, stack], const {});
+            } else if (onError is Function) {
+              onError(error, stack);
+            }
+          },
+          zoneValues: zoneValues,
+          zoneSpecification: zoneSpec,
+        );
+      }, arity: 2, name: 'runZonedGuarded'),
+    );
   }
 
   static BridgedClass get definition => BridgedClass(
@@ -111,6 +175,20 @@ class ZoneAsync {
           specification: specification,
           zoneValues: zoneValues,
         );
+      },
+      '[]': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 1) {
+          throw RuntimeD4rtException('Zone.[] expects one key argument.');
+        }
+        return (target as Zone)[positionalArgs[0]];
+      },
+      'inSameErrorZone': (visitor, target, positionalArgs, namedArgs, _) {
+        if (positionalArgs.length != 1 || positionalArgs[0] is! Zone) {
+          throw RuntimeD4rtException(
+            'Zone.inSameErrorZone expects one Zone argument.',
+          );
+        }
+        return (target as Zone).inSameErrorZone(positionalArgs[0] as Zone);
       },
     },
     getters: {

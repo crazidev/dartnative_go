@@ -854,7 +854,7 @@ class InterpretedFunction implements Callable, GenericCallable {
   ) {
     // A function-typed parameter (`int cb(String)`) carries its RETURN type in
     // `type` and its signature in `functionTypedSuffix`.
-    if (param is SRegularFormalParameter && param.functionTypedSuffix != null) {
+    if (param.functionTypedSuffix != null) {
       return functionTypedFormalParameterRuntimeType(
             param,
             env,
@@ -944,7 +944,7 @@ class InterpretedFunction implements Callable, GenericCallable {
     // A function-typed parameter (`void f(int cb(String))`) carries its
     // signature in `functionTypedSuffix`; check it structurally, just as a
     // `void Function(int)` annotation is checked.
-    if (param is SRegularFormalParameter && param.functionTypedSuffix != null) {
+    if (param.functionTypedSuffix != null) {
       final declared = functionTypedFormalParameterRuntimeType(
         param,
         env,
@@ -1657,9 +1657,7 @@ class InterpretedFunction implements Callable, GenericCallable {
           paramType = _paramRuntimeType(param, typeEnv);
         }
         if (paramName.isNotEmpty &&
-            (param.type != null ||
-                (param is SRegularFormalParameter &&
-                    param.functionTypedSuffix != null))) {
+            (param.type != null || param.functionTypedSuffix != null)) {
           paramTypesByName[paramName] = paramType;
         }
         if (param.isNamed) {
@@ -2196,6 +2194,7 @@ class InterpretedFunction implements Callable, GenericCallable {
              ), // Pass async generator flag
          declaredReturnType: declaredReturnType,
          declaredReturnTypeApplied: declaredReturnTypeApplied,
+         returnTypeNode: declaration.returnType,
          isNullable: isNullable,
          typeParameterNames: _extractTypeParameterNames(
            declaration.functionExpression?.typeParameters,
@@ -2418,6 +2417,7 @@ class InterpretedFunction implements Callable, GenericCallable {
       }
       for (int i = 0; i < klass.typeParameterNames.length; i++) {
         final paramName = klass.typeParameterNames[i];
+        if (paramName == '_') continue;
         final typeArg = i < instTypeArgs.length
             ? instTypeArgs[i]
             : const NamedRuntimeType('dynamic');
@@ -2636,8 +2636,11 @@ class InterpretedFunction implements Callable, GenericCallable {
         final paramName = effectiveTypeParameterNames[i];
         final typeArg = typeArguments[i];
 
-        // Define the type parameter in the execution environment
-        executionEnvironment.define(paramName, typeArg);
+        // Define the type parameter in the execution environment (skip Dart 3.7
+        // non-binding wildcard `_`).
+        if (paramName != '_') {
+          executionEnvironment.define(paramName, typeArg);
+        }
 
         if (Logger.isDebug) {
           Logger.debug(
@@ -2651,13 +2654,27 @@ class InterpretedFunction implements Callable, GenericCallable {
     // (needed for cases where a method or factory constructor has type
     // parameters but no explicit type args are provided)
     if (effectiveTypeParameterNames.isNotEmpty) {
-      for (final paramName in effectiveTypeParameterNames) {
+      final List<RuntimeType>? factoryDefaults =
+          (isFactory &&
+                  typeParameterNames.isEmpty &&
+                  ownerType is InterpretedClass)
+              ? (ownerType as InterpretedClass)
+                    .instantiateToBoundsTypeArguments()
+              : null;
+      for (var i = 0; i < effectiveTypeParameterNames.length; i++) {
+        final paramName = effectiveTypeParameterNames[i];
+        if (paramName == '_') continue;
         // Only define if not already defined by type arguments above
         if (!executionEnvironment.isDefinedLocally(paramName)) {
-          // No explicit type argument: keep an unresolved type parameter
-          // placeholder carrying the declared bound.
-          final declaredBound = typeParameterBounds[paramName];
-          final fallback = TypeParameter(paramName, bound: declaredBound);
+          final RuntimeType fallback;
+          if (factoryDefaults != null && i < factoryDefaults.length) {
+            fallback = factoryDefaults[i];
+          } else {
+            // No explicit type argument: keep an unresolved type parameter
+            // placeholder carrying the declared bound.
+            final declaredBound = typeParameterBounds[paramName];
+            fallback = TypeParameter(paramName, bound: declaredBound);
+          }
           executionEnvironment.define(paramName, fallback);
 
           if (Logger.isDebug) {
@@ -2808,7 +2825,9 @@ class InterpretedFunction implements Callable, GenericCallable {
             }
           }
           // Also define it in the local scope so it can be referenced in the body
-          executionEnvironment.define(paramName, valueToDefine);
+          if (paramName != '_') {
+            executionEnvironment.define(paramName, valueToDefine);
+          }
           if (hasThis && closureThis is RuntimeValue) {
             closureThis.set(paramName, valueToDefine);
           }
@@ -2830,12 +2849,15 @@ class InterpretedFunction implements Callable, GenericCallable {
             }
           }
         } else {
-          // It's a regular parameter. Define it in the execution environment.
-          executionEnvironment.define(paramName, valueToDefine);
-          // ghissues49: the written type, for an extension call on it.
-          final writtenType = actualParam.type;
-          if (writtenType != null) {
-            executionEnvironment.declareAnnotation(paramName, writtenType);
+          // It's a regular parameter. Define it in the execution environment
+          // (skip Dart 3.7 non-binding wildcard `_`).
+          if (paramName != '_') {
+            executionEnvironment.define(paramName, valueToDefine);
+            // ghissues49: the written type, for an extension call on it.
+            final writtenType = actualParam.type;
+            if (writtenType != null) {
+              executionEnvironment.declareAnnotation(paramName, writtenType);
+            }
           }
         }
       }
@@ -4139,11 +4161,43 @@ class InterpretedFunction implements Callable, GenericCallable {
           visitor.exceptionControlFlowDepth = 0;
           try {
             if (isAbstract) {
-              throw RuntimeD4rtException(
-                "Cannot call abstract method '${_name ?? '<abstract>'}'.",
-              );
-            }
-
+              final receiver = _closure.getRawValueIfDefined('this');
+              if (receiver is InterpretedInstance) {
+                final nsm = receiver.klass.findInstanceMethod('noSuchMethod');
+                if (nsm != null) {
+                  final invName = _name ?? '';
+                  final sym = InterpreterVisitor.canonicalSymbol(
+                    isSetter ? '$invName=' : invName,
+                  );
+                  final Invocation inv;
+                  if (isGetter) {
+                    inv = Invocation.getter(sym);
+                  } else if (isSetter) {
+                    inv = Invocation.setter(
+                      sym,
+                      positionalArguments.isNotEmpty
+                          ? positionalArguments[0]
+                          : null,
+                    );
+                  } else {
+                    final namedSym = <Symbol, Object?>{
+                      for (final e in namedArguments.entries)
+                        InterpreterVisitor.canonicalSymbol(e.key): e.value,
+                    };
+                    inv = Invocation.method(sym, positionalArguments, namedSym);
+                  }
+                  syncResult = nsm.bind(receiver).call(visitor, [inv], const {});
+                } else {
+                  throw RuntimeD4rtException(
+                    "Cannot call abstract method '${_name ?? '<abstract>'}'.",
+                  );
+                }
+              } else {
+                throw RuntimeD4rtException(
+                  "Cannot call abstract method '${_name ?? '<abstract>'}'.",
+                );
+              }
+            } else {
             final bodyToExecute = _body;
 
             if (!redirected) {
@@ -4189,6 +4243,7 @@ class InterpretedFunction implements Callable, GenericCallable {
               }
               // If redirected, the value is 'this'
               syncResult = _closure.get('this');
+            }
             }
           } on ReturnException catch (returnExc) {
             syncResult = returnExc.value;
@@ -4310,17 +4365,19 @@ class InterpretedFunction implements Callable, GenericCallable {
       final targetArgNodes = typeNode.typeArguments?.arguments;
       if (targetArgNodes != null && targetArgNodes.isNotEmpty) {
         final subEnv = Environment(enclosing: _closure);
-        if (ownerType is InterpretedClass &&
-            factoryTypeArgs != null &&
-            factoryTypeArgs.isNotEmpty) {
-          final ownerParams =
-              (ownerType as InterpretedClass).typeParameterNames;
+        if (ownerType is InterpretedClass) {
+          final ownerClass = ownerType as InterpretedClass;
+          final ownerParams = ownerClass.typeParameterNames;
+          final effectiveOwnerArgs =
+              (factoryTypeArgs != null && factoryTypeArgs.isNotEmpty)
+                  ? factoryTypeArgs
+                  : ownerClass.instantiateToBoundsTypeArguments();
           for (
             var i = 0;
-            i < ownerParams.length && i < factoryTypeArgs.length;
+            i < ownerParams.length && i < effectiveOwnerArgs.length;
             i++
           ) {
-            subEnv.define(ownerParams[i], factoryTypeArgs[i]);
+            subEnv.define(ownerParams[i], effectiveOwnerArgs[i]);
           }
         }
         final resolved = <RuntimeType>[];
@@ -6492,11 +6549,16 @@ class InterpretedFunction implements Callable, GenericCallable {
         }
       }
 
-      // Update the state for rethrow - store the original error
+      // Update the state for rethrow - store the original error and stack trace
       final internalError = InternalInterpreterD4rtException(
         caught ?? Exception("Unknown error caught"),
       ); // Pass only the error
       state.originalErrorForRethrow = internalError;
+      state.originalStackTraceForRethrow = caughtStackTrace;
+      state.catchRethrowTargets[matchingCatchClause] = (
+        internalError,
+        caughtStackTrace,
+      );
       // NOTE: We set isHandlingErrorForRethrow to true here to indicate we're in a catch block
       // and ready to handle potential rethrow statements
       state.isHandlingErrorForRethrow = true;
@@ -6530,24 +6592,28 @@ class InterpretedFunction implements Callable, GenericCallable {
       final exceptionParameter = matchingCatchClause.exceptionParameter;
       if (exceptionParameter != null) {
         final varName = exceptionParameter.name;
-        catchEnvironment.define(varName, caught);
-        if (Logger.isDebug) {
-          Logger.debug(
-            " [_handleAsyncError] Defined exception variable '$varName' in the "
-            "catch block's own environment.",
-          );
+        if (varName != '_') {
+          catchEnvironment.define(varName, caught);
+          if (Logger.isDebug) {
+            Logger.debug(
+              " [_handleAsyncError] Defined exception variable '$varName' in the "
+              "catch block's own environment.",
+            );
+          }
         }
 
         // Handle the stack trace parameter if it exists
         final stackTraceParameter = matchingCatchClause.stackTraceParameter;
         if (stackTraceParameter != null) {
           final stackVarName = stackTraceParameter.name;
-          catchEnvironment.define(stackVarName, caughtStackTrace);
-          if (Logger.isDebug) {
-            Logger.debug(
-              "[_handleAsyncError] Defined stack trace variable '$stackVarName' "
-              "in the catch block's own environment.",
-            );
+          if (stackVarName != '_') {
+            catchEnvironment.define(stackVarName, caughtStackTrace);
+            if (Logger.isDebug) {
+              Logger.debug(
+                "[_handleAsyncError] Defined stack trace variable '$stackVarName' "
+                "in the catch block's own environment.",
+              );
+            }
           }
         }
       }
@@ -6902,6 +6968,25 @@ class InterpretedFunction implements Callable, GenericCallable {
       }
       if (current is SFunctionBody) return null;
       current = parent;
+    }
+    return null;
+  }
+
+  /// Structural lookup of the innermost enclosing catch clause's rethrow
+  /// `(error, stackTrace)` target in an async function.
+  static (InternalInterpreterD4rtException, StackTrace?)? rethrowTargetFor(
+    AsyncExecutionState state,
+    SAstNode? node,
+  ) {
+    if (state.catchRethrowTargets.isEmpty) return null;
+    SAstNode? current = node;
+    while (current != null) {
+      if (current is SCatchClause) {
+        final found = state.catchRethrowTargets[current];
+        if (found != null) return found;
+      }
+      if (current is SFunctionBody) return null;
+      current = _parentOf(current);
     }
     return null;
   }
@@ -9431,50 +9516,57 @@ class InterpretedFunction implements Callable, GenericCallable {
       onCancel: gate.cancel,
       onListen: () async {
         try {
-          final previousVisitorEnv = visitor.environment;
-          final previousCurrentFunction = visitor.currentFunction;
-          final previousAsyncState = visitor.currentAsyncState;
+          if (isAbstract) {
+            controller.addError(
+              RuntimeD4rtException(
+                "Cannot call abstract method '${_name ?? '<abstract>'}'.",
+              ),
+            );
+            return;
+          }
 
-          try {
-            visitor.environment = executionEnvironment;
-            visitor.currentFunction = this;
-
-            if (isAbstract) {
-              controller.addError(
-                RuntimeD4rtException(
-                  "Cannot call abstract method '${_name ?? '<abstract>'}'.",
-                ),
-              );
-              return;
+          final bodyToExecute = _body;
+          if (!redirected && bodyToExecute is SBlockFunctionBody) {
+            // Use the real async state machine for generators. Do NOT mutate
+            // visitor.environment/currentFunction/currentAsyncState here:
+            // onListen runs synchronously inside `stream.listen(...)`, so
+            // mutating them before an `await` would leak the generator's
+            // environment back to the caller until the stream closes!
+            // `_runStateMachineSegment` sets and restores visitor state around
+            // each synchronous microtask step.
+            await _runAsyncGenerator(
+              visitor,
+              bodyToExecute,
+              controller,
+              executionEnvironment,
+              gate,
+            );
+          } else if (bodyToExecute is SExpressionFunctionBody) {
+            final previousVisitorEnv = visitor.environment;
+            final previousCurrentFunction = visitor.currentFunction;
+            final previousAsyncState = visitor.currentAsyncState;
+            Object? result;
+            try {
+              visitor.environment = executionEnvironment;
+              visitor.currentFunction = this;
+              result = bodyToExecute.expression!.accept<Object?>(visitor);
+            } on ReturnException catch (_) {
+              result = null;
+            } finally {
+              visitor.environment = previousVisitorEnv;
+              visitor.currentFunction = previousCurrentFunction;
+              visitor.currentAsyncState = previousAsyncState;
             }
-
-            final bodyToExecute = _body;
-            if (!redirected && bodyToExecute is SBlockFunctionBody) {
-              // Use the real async state machine for generators
-              await _runAsyncGenerator(
-                visitor,
-                bodyToExecute,
-                controller,
-                executionEnvironment,
-                gate,
-              );
-            } else if (bodyToExecute is SExpressionFunctionBody) {
-              final result = bodyToExecute.expression!.accept<Object?>(visitor);
-              if (result is YieldValue) {
-                if (result.isYieldStar) {
-                  await _handleYieldStar(result.value, controller);
-                } else {
-                  controller.add(result.value);
-                }
+            if (result is YieldValue) {
+              if (result.isYieldStar) {
+                await _handleYieldStar(result.value, controller);
+              } else {
+                controller.add(result.value);
               }
             }
-          } on ReturnException catch (_) {
-            // Generator completed with return
-          } finally {
-            visitor.environment = previousVisitorEnv;
-            visitor.currentFunction = previousCurrentFunction;
-            visitor.currentAsyncState = previousAsyncState;
           }
+        } on ReturnException catch (_) {
+          // Generator completed with return
         } catch (e, stackTrace) {
           // SCF4: a cancelled generator ends quietly — its listener is gone.
           if (e is! GeneratorCancelledSignal) {
@@ -9497,7 +9589,7 @@ class InterpretedFunction implements Callable, GenericCallable {
     StreamController<Object?> controller,
     Environment executionEnvironment,
     AsyncGeneratorGate gate,
-  ) async {
+  ) {
     final completer = Completer<Object?>();
 
     // Determine the first state (AST node)
@@ -9514,19 +9606,10 @@ class InterpretedFunction implements Callable, GenericCallable {
       generatorGate: gate,
     );
 
-    // Set the async state in visitor
-    final previousAsyncState = visitor.currentAsyncState;
-    visitor.currentAsyncState = asyncState;
+    // Schedule the real state machine to run (it manages visitor state per step)
+    _scheduleStateMachineRun(visitor, asyncState);
 
-    try {
-      // Schedule the real state machine to run
-      _scheduleStateMachineRun(visitor, asyncState);
-
-      // Wait for the generator to complete
-      await completer.future;
-    } finally {
-      visitor.currentAsyncState = previousAsyncState;
-    }
+    return completer.future.then((_) {});
   }
 
   // Create an Iterable for sync* generator functions
@@ -9739,9 +9822,17 @@ class _LazySyncGeneratorIterator implements Iterator<Object?> {
         statement.accept<Object?>(visitor);
       } on SyncGeneratorYieldSuspension catch (e) {
         if (e.isYieldStar) {
-          final iterable = e.value;
+          var iterable = e.value;
+          while (iterable is InterpretedExtensionTypeInstance) {
+            iterable = iterable.representationValue;
+          }
           if (iterable is Iterable) {
             yield* iterable;
+          } else {
+            final resolved = forInIterableOf(iterable, visitor);
+            if (resolved != null) {
+              yield* resolved;
+            }
           }
         } else {
           yield e.value;
@@ -10045,8 +10136,12 @@ class ResolvedBinding {
   ) {
     if (value is! InterpretedInstance) return value;
     RuntimeType target = declaredType;
-    while (target is NullableRuntimeType) {
-      target = target.inner;
+    while (target is NullableRuntimeType || target is FutureOrRuntimeType) {
+      if (target is NullableRuntimeType) {
+        target = target.inner;
+      } else if (target is FutureOrRuntimeType) {
+        target = target.inner;
+      }
     }
     final bool isFunctionTarget =
         target is FunctionRuntimeType ||
@@ -10943,7 +11038,7 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
     if (methodTypeParams != null && methodTypeParams.isNotEmpty) {
       for (var i = 0; i < methodTypeParams.length; i++) {
         final tpName = methodTypeParams[i].name?.name;
-        if (tpName == null) continue;
+        if (tpName == null || tpName == '_') continue;
         final RuntimeType boundType;
         if (typeArguments != null && i < typeArguments.length) {
           boundType = typeArguments[i];
@@ -11021,8 +11116,10 @@ class InterpretedExtensionMethod implements ExtensionMemberCallable {
             valueToDefine = null;
           }
         }
-        // Define the variable in the execution environment
-        executionEnvironment.define(paramName, valueToDefine);
+        // Define the variable in the execution environment (wildcard `_` is non-binding).
+        if (paramName != '_') {
+          executionEnvironment.define(paramName, valueToDefine);
+        }
         if (Logger.isDebug) {
           Logger.debug(
             " [InterpretedExtensionMethod.call] Bound param '$paramName' = $valueToDefine",

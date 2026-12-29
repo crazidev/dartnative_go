@@ -231,9 +231,11 @@ class DeclarationVisitor extends GeneralizingSAstVisitor<void> {
       // Create a temporary environment for type resolution
       tempEnvironment = Environment(enclosing: environment);
 
-      // Create temporary type parameter placeholders
+      // Create temporary type parameter placeholders (skip Dart 3.7 wildcard `_`
+      // which is non-binding and must not shadow an enclosing `typedef _`).
       for (final typeParam in typeParameters.typeParameters) {
         final paramName = typeParam.name?.name ?? '';
+        if (paramName.isEmpty || paramName == '_') continue;
         final typeParamPlaceholder = TypeParameter(paramName);
         tempEnvironment.define(paramName, typeParamPlaceholder);
 

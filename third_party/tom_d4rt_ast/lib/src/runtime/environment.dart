@@ -3397,24 +3397,27 @@ class Environment {
     Set<String>? showNames,
     Set<String>? hideNames,
   }) {
-    if (showNames != null && hideNames != null) {
-      throw ArgumentD4rtException(
-        'Cannot provide both showNames and hideNames to shallowCopyFiltered.',
-      );
-    }
-
     final newEnv = Environment();
+
+    bool isIncluded(String name, {String? shownAs}) {
+      bool include = true;
+      if (showNames != null) {
+        include =
+            showNames.contains(name) ||
+            (shownAs != null && showNames.contains(shownAs));
+      }
+      if (include && hideNames != null) {
+        include =
+            !hideNames.contains(name) &&
+            (shownAs == null || !hideNames.contains(shownAs));
+      }
+      return include;
+    }
 
     // Filter _values
     _values.forEach((name, value) {
-      bool include = true;
       final shownAs = _combinatorName(name);
-      if (showNames != null) {
-        include = showNames.contains(shownAs) || showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(shownAs) && !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name, shownAs: shownAs)) {
         newEnv._values[name] = value;
         if (value is InterpretedExtension) {
           (newEnv._namedExtensionsRaw ??= []).add(value);
@@ -3426,36 +3429,20 @@ class Environment {
     // observe the same storage as the exporting module, otherwise a reload or a
     // write in one frame would be invisible in the other.
     _cellsRaw?.forEach((name, cell) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._cellsOrNew[name] = cell;
       }
     });
 
     // Filter _bridgedClasses and rebuild _bridgedClassesLookupByType
     _bridgedClasses.forEach((name, bridgedClass) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._bridgedClassesOrNew[name] = bridgedClass;
         newEnv._bridgeNativeTypesOrNew[name] = bridgedClass.nativeType;
         newEnv._bridgedClassesLookupByTypeOrNew[bridgedClass.nativeType] =
             bridgedClass;
         final sourceUri = _bridgeSourceUrisRaw?[name];
         if (sourceUri != null) newEnv._bridgeSourceUrisOrNew[name] = sourceUri;
-        // An ambiguous name stays ambiguous in the copy: show/hide filters by
-        // simple name, so a filter that keeps the name keeps every candidate
-        // behind it. Carry the `<package>.Name` aliases across with it —
-        // ambiguity without its escape hatch would make the name unusable.
         final candidates = _ambiguousBridgeNamesRaw?[name];
         if (candidates != null) {
           newEnv._ambiguousBridgeNamesOrNew[name] = Map.of(candidates);
@@ -3469,28 +3456,15 @@ class Environment {
 
     // Filter _bridgedEnums
     _bridgedEnums.forEach((name, bridgedEnum) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._bridgedEnumsOrNew[name] = bridgedEnum;
       }
     });
 
     // Filter _prefixedImports
     _prefixedImports.forEach((name, environment) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
-        newEnv._prefixedImportsOrNew[name] =
-            environment; // Copy the reference to the prefixed environment
+      if (isIncluded(name)) {
+        newEnv._prefixedImportsOrNew[name] = environment;
       }
     });
 
@@ -3558,12 +3532,6 @@ class Environment {
     Set<String>? hide,
     bool errorOnConflict = false,
   }) {
-    if (show != null && hide != null) {
-      throw ArgumentD4rtException(
-        'Cannot provide both show and hide to importEnvironment.',
-      );
-    }
-
     Environment sourceEnvToImportFrom;
 
     if (show != null || hide != null) {

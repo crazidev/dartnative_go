@@ -513,6 +513,7 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
           scope.define(n, TypeParameter(n));
         }
       }
+      if (boundNode is! SNamedType) continue;
       final resolved = resolveTypeAnnotationDynamic(boundNode, scope);
       byIndex[i] = resolved;
       typeParameterBounds[paramName] = resolved;
@@ -1033,6 +1034,11 @@ class InterpretedClass implements Callable, RuntimeType, AppliedSubtypeSupport {
     }
 
     if (boundBaseName == 'Comparable') {
+      if (typeArg.name == 'Comparable' ||
+          (typeArg is AppliedRuntimeType &&
+              typeArg.baseType.name == 'Comparable')) {
+        return true;
+      }
       // Check if the type implements Comparable
       // Bug-97 FIX: num also implements Comparable<num>
       if (typeArg is BridgedClass) {
@@ -3114,7 +3120,7 @@ class InterpretedInstance implements RuntimeValue {
   String toString() => renderInterpretedToString(
     target: this,
     method: klass.findInstanceMethod('toString'),
-    visitor: klass.declaringVisitor,
+    visitor: klass.declaringVisitor ?? D4.activeVisitor,
     fallback: () => _defaultString,
   );
 
@@ -4493,8 +4499,9 @@ class InterpretedRecord {
   @override
   String toString() {
     final posStr = positionalFields.join(', ');
-    final namedStr = namedFields.entries
-        .map((e) => '${e.key}: ${e.value}')
+    final sortedNamedKeys = namedFields.keys.toList()..sort();
+    final namedStr = sortedNamedKeys
+        .map((k) => '$k: ${namedFields[k]}')
         .join(', ');
     final parts = [
       if (posStr.isNotEmpty) posStr,
@@ -4840,7 +4847,7 @@ class InterpretedEnumValue implements RuntimeValue /* Add RuntimeValue */ {
   String toString() => renderInterpretedToString(
     target: this,
     method: parentEnum.findInstanceMethod('toString'),
-    visitor: parentEnum.declaringVisitor,
+    visitor: parentEnum.declaringVisitor ?? D4.activeVisitor,
     fallback: () => '${parentEnum.name}.$_name',
   );
 
@@ -5715,6 +5722,28 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
             rep.klass.findInstanceMethod(propertyName) != null)) {
       return rep.get(propertyName, visitor: visitor);
     }
+    if (rep != null && visitor != null) {
+      final bridgedPair = visitor.toBridgedInstance(rep);
+      if (bridgedPair.$2) {
+        final bridged = bridgedPair.$1!;
+        final getter = bridged.bridgedClass.findReachableGetterAdapter(
+          propertyName,
+          visitor,
+        );
+        if (getter != null) {
+          return visitor.wrapNativeReturnValue(
+            getter(visitor, bridged.nativeObject),
+          );
+        }
+        final method = bridged.bridgedClass.findReachableMethodAdapter(
+          propertyName,
+          visitor,
+        );
+        if (method != null) {
+          return BridgedMethodCallable(bridged, method, propertyName);
+        }
+      }
+    }
 
     throw RuntimeD4rtException.resolutionFailure(
       "Extension type '${extensionType.name}' has no property '$propertyName'",
@@ -5741,7 +5770,7 @@ class InterpretedExtensionTypeInstance implements RuntimeValue {
   String toString() => renderInterpretedToString(
     target: this,
     method: extensionType.methods['toString'],
-    visitor: extensionType.declaringVisitor,
+    visitor: extensionType.declaringVisitor ?? D4.activeVisitor,
     fallback: () => _representationString,
   );
 
