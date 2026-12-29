@@ -1161,17 +1161,24 @@ class AstFastCompiler {
 
       final iterExpr = _compileExpr(iterNode, ctx, unwrapNative: false);
       if (iterExpr == null) return null;
+      final loopVarType = parts.loopVariable?.type;
       return (v, frame, thisVal, out) {
         final iter = _asIterable(iterExpr(v, frame, thisVal));
         if (iter == null) throw const _BailoutException();
         if (iter is List) {
           final len = iter.length;
           for (var i = 0; i < len; i++) {
-            frame[varSlot] = iter[i];
+            final item = loopVarType != null
+                ? v.checkAssignmentType(loopVarType, iter[i], name: varName)
+                : iter[i];
+            frame[varSlot] = item;
             bodyElem(v, frame, thisVal, out);
           }
         } else {
-          for (final item in iter) {
+          for (final rawItem in iter) {
+            final item = loopVarType != null
+                ? v.checkAssignmentType(loopVarType, rawItem, name: varName)
+                : rawItem;
             frame[varSlot] = item;
             bodyElem(v, frame, thisVal, out);
           }
@@ -1193,7 +1200,8 @@ class AstFastCompiler {
       if (initExpr == null) return null;
 
       ctx.pushScope();
-      final isDouble = ResolvedBinding.declaresDouble(parts.variables?.type);
+      final declType = parts.variables?.type;
+      final isDouble = ResolvedBinding.declaresDouble(declType);
       final varSlot = ctx.declareLocal(varName, isDouble: isDouble);
       final condExpr = _compileExpr(condNode, ctx, unwrapNative: false);
       if (condExpr == null) {
@@ -1215,6 +1223,9 @@ class AstFastCompiler {
 
       return (v, frame, thisVal, out) {
         var initVal = initExpr(v, frame, thisVal);
+        if (declType != null) {
+          initVal = v.checkAssignmentType(declType, initVal, name: varName);
+        }
         if (isDouble && initVal is int) initVal = initVal.toDouble();
         frame[varSlot] = initVal;
         while (true) {
@@ -2972,24 +2983,32 @@ class AstFastCompiler {
 
       InterpretedClass? icKlass;
       int icSlot = -1;
+      STypeAnnotation? icDeclType;
       return (v, frame, thisVal) {
         final obj = targetExpr(v, frame, thisVal);
-        final val = rhs(v, frame, thisVal);
+        var val = rhs(v, frame, thisVal);
         if (obj is InterpretedInstance) {
           final k = obj.klass;
           if (identical(k, icKlass)) {
+            if (icDeclType != null && v.checkedImplicitDowncasts) {
+              val = v.checkAssignmentType(icDeclType, val, name: propName);
+            }
             obj.fastSetSlot(k, icSlot, val);
             return val;
           }
           final slot = k.fastFieldSlotOf(propName);
-          if (slot != null) {
+          if (slot != null && !k.isFastFieldFinal(slot)) {
+            final declType = k.fieldDeclaredTypeOf(propName);
+            if (declType != null && v.checkedImplicitDowncasts) {
+              val = v.checkAssignmentType(declType, val, name: propName);
+            }
             icKlass = k;
             icSlot = slot;
+            icDeclType = declType;
             obj.fastSetSlot(k, slot, val);
             return val;
           }
-          obj.set(propName, val, v);
-          return val;
+          throw const _BailoutException();
         }
         throw const _BailoutException();
       };
@@ -3004,24 +3023,32 @@ class AstFastCompiler {
 
       InterpretedClass? icKlass;
       int icSlot = -1;
+      STypeAnnotation? icDeclType;
       return (v, frame, thisVal) {
         final obj = targetExpr(v, frame, thisVal);
-        final val = rhs(v, frame, thisVal);
+        var val = rhs(v, frame, thisVal);
         if (obj is InterpretedInstance) {
           final k = obj.klass;
           if (identical(k, icKlass)) {
+            if (icDeclType != null && v.checkedImplicitDowncasts) {
+              val = v.checkAssignmentType(icDeclType, val, name: propName);
+            }
             obj.fastSetSlot(k, icSlot, val);
             return val;
           }
           final slot = k.fastFieldSlotOf(propName);
-          if (slot != null) {
+          if (slot != null && !k.isFastFieldFinal(slot)) {
+            final declType = k.fieldDeclaredTypeOf(propName);
+            if (declType != null && v.checkedImplicitDowncasts) {
+              val = v.checkAssignmentType(declType, val, name: propName);
+            }
             icKlass = k;
             icSlot = slot;
+            icDeclType = declType;
             obj.fastSetSlot(k, slot, val);
             return val;
           }
-          obj.set(propName, val, v);
-          return val;
+          throw const _BailoutException();
         }
         throw const _BailoutException();
       };

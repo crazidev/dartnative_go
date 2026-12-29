@@ -133,6 +133,7 @@ class CoreStdlib {
     environment.defineBridge(AssertionErrorCore.definition);
     environment.defineBridge(StackOverflowErrorCore.definition);
     environment.defineBridge(OutOfMemoryErrorCore.definition);
+    environment.defineBridge(LateInitializationErrorCore.definition);
     ErrorHierarchyCore.register();
     ExceptionHierarchyCore.register();
     environment.defineBridge(InvocationCore.definition); // Bug-78 FIX

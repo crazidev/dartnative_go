@@ -476,6 +476,12 @@ class ConformanceAstConverter extends AstConverter {
         );
         if (primaryBody != null || leadingInitializers.isNotEmpty) {
           declaringNames.add(pName.lexeme);
+          // Wildcard `_` is non-binding as a regular parameter in Dart 3.7,
+          // so bind the synthesized declaring parameter under a unique internal
+          // name when initializing `this._`.
+          final syntheticParamName = pName.lexeme == '_'
+              ? '__dn_declaring_wildcard_${ctorParams.length}'
+              : pName.lexeme;
           declaringInits.add(
             SConstructorFieldInitializer(
               offset: p.offset,
@@ -488,7 +494,7 @@ class ConformanceAstConverter extends AstConverter {
               expression: SSimpleIdentifier(
                 offset: pName.offset,
                 length: pName.length,
-                name: pName.lexeme,
+                name: syntheticParamName,
               ),
             ),
           );
@@ -499,7 +505,7 @@ class ConformanceAstConverter extends AstConverter {
               name: SSimpleIdentifier(
                 offset: pName.offset,
                 length: pName.length,
-                name: pName.lexeme,
+                name: syntheticParamName,
                 inDeclarationContext: false,
               ),
               type: fieldType,
@@ -1213,10 +1219,14 @@ class ConformanceAstConverter extends AstConverter {
     }
 
     // 7. Equality (`lhs == .foo`, `lhs != .foo`).
+    // The LHS provides the shorthand namespace only; RHS type arguments are
+    // inferred against `Object` (not copied from the LHS's type arguments).
     if (parent is analyzer.BinaryExpression &&
         (parent.operator.lexeme == '==' || parent.operator.lexeme == '!=') &&
         identical(parent.rightOperand, outer)) {
-      return _inferExpressionType(parent.leftOperand);
+      final lhsCtx = _inferExpressionType(parent.leftOperand);
+      if (lhsCtx == null) return null;
+      return (prefix: lhsCtx.prefix, name: lhsCtx.name, typeArguments: null);
     }
 
     // 8. Patterns (`case == const .foo` / `case .foo`).

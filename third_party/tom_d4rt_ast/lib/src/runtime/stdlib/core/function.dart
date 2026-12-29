@@ -38,9 +38,50 @@ class FunctionCore {
     staticMethods: {
       'apply': (visitor, positionalArgs, namedArgs, _) {
         D4.checkArity(positionalArgs, 'Function.apply', atMost: 3);
-        if (positionalArgs.isEmpty ||
-            (positionalArgs[0] is! Callable &&
-                positionalArgs[0] is! Function)) {
+        final fn = positionalArgs.isEmpty ? null : positionalArgs[0];
+        Callable? resolvedCallable;
+        if (fn is Callable) {
+          resolvedCallable = fn;
+        } else if (fn is InterpretedInstance) {
+          final callMethod = fn.klass.findInstanceMethod('call');
+          if (callMethod != null) {
+            resolvedCallable = callMethod.bind(fn);
+          } else {
+            final nsm = fn.klass.findInstanceMethod('noSuchMethod');
+            if (nsm != null) {
+              final rawPositional = positionalArgs.length > 1
+                  ? positionalArgs[1]
+                  : null;
+              final argumentsToPass = rawPositional == null
+                  ? const <Object?>[]
+                  : D4.coerceList<Object?>(
+                      rawPositional,
+                      'positionalArguments',
+                    );
+              final namedArgumentsToPass = positionalArgs.length > 2
+                  ? _namedArgumentsFromSymbolKeys(positionalArgs[2])
+                  : const <String, Object?>{};
+              final symNamed = <Symbol, Object?>{
+                for (final e in namedArgumentsToPass.entries)
+                  Symbol(e.key): e.value,
+              };
+              final inv = Invocation.method(
+                const Symbol('call'),
+                argumentsToPass,
+                symNamed,
+              );
+              return D4.enterInterpreted(
+                visitor,
+                nsm.bind(fn),
+                [inv],
+                const {},
+              );
+            }
+            throw D4rtNoSuchMethodError(
+              "Class '${fn.klass.name}' has no instance method 'call'.",
+            );
+          }
+        } else if (fn is! Function) {
           throw RuntimeD4rtException(
             'Function.apply requires a Callable as the first argument.',
           );
@@ -60,11 +101,25 @@ class FunctionCore {
             // forwarding it and implying it could carry something.
             : const <String, Object?>{};
 
-        final fn = positionalArgs[0];
-        if (fn is Callable) {
+        if (resolvedCallable != null) {
+          if (fn is InterpretedInstance &&
+              resolvedCallable is InterpretedFunction) {
+            // In Dart, Function.apply(obj, args) tears off `obj.call` first;
+            // calling a tear-off with wrong arity throws NoSuchMethodError
+            // directly instead of invoking `obj.noSuchMethod`.
+            final posCount = argumentsToPass.length;
+            if (posCount < resolvedCallable.arity ||
+                posCount > resolvedCallable.maxPositionalArity) {
+              throw D4rtNoSuchMethodError(
+                "Closure call with mismatched arguments: function 'call' expected "
+                "${resolvedCallable.arity}..${resolvedCallable.maxPositionalArity} "
+                "positional arguments, got $posCount.",
+              );
+            }
+          }
           return D4.enterInterpreted(
             visitor,
-            fn,
+            resolvedCallable,
             argumentsToPass,
             namedArgumentsToPass,
           );
@@ -142,7 +197,8 @@ class FunctionCore {
     }
     final result = <String, Object?>{};
     for (final entry in raw.entries) {
-      final key = entry.key;
+      final rawKey = entry.key;
+      final key = rawKey is BridgedInstance ? rawKey.nativeObject : rawKey;
       if (key is! Symbol) {
         final wrote = key is String ? "{'$key': ...}" : '{$key: ...}';
         throw ArgumentD4rtException(

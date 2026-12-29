@@ -15,13 +15,21 @@ class LateVariable {
   /// it is initialized or assigned with widens ([ResolvedBinding.widen]).
   final bool _declaredDouble;
 
+  /// True for class/mixin/top-level fields (`Field 'x' ...`), false for local
+  /// variables (`Local 'x' ...`).
+  final bool _isField;
+
   LateVariable(
     this._name,
     this._initializer, {
     bool isFinal = false,
     bool declaredDouble = false,
+    bool isField = false,
   }) : _isFinal = isFinal,
-       _declaredDouble = declaredDouble;
+       _declaredDouble = declaredDouble,
+       _isField = isField;
+
+  String get _kindLabel => _isField ? 'Field' : 'Local';
 
   Object? _widened(Object? value) =>
       _declaredDouble ? ResolvedBinding.widen('double', value) : value;
@@ -37,8 +45,7 @@ class LateVariable {
         // next read runs it again, as in Dart.
         if (_isInitializing) {
           throw LateInitializationError(
-            "LateInitializationError: '$_name' is read during its initialization "
-            '(its initializer depends on itself).',
+            "LateInitializationError: $_kindLabel '$_name' has been assigned during initialization.",
           );
         }
         _isInitializing = true;
@@ -56,7 +63,7 @@ class LateVariable {
       } else {
         // Late variable without initializer accessed before assignment
         throw LateInitializationError(
-          "LateInitializationError: Late variable '$_name' without initializer is accessed before being assigned.",
+          "LateInitializationError: $_kindLabel '$_name' has not been initialized.",
         );
       }
     }
@@ -67,7 +74,7 @@ class LateVariable {
   void assign(Object? value) {
     if (_isFinal && _isInitialized) {
       throw LateInitializationError(
-        "LateInitializationError: Late final variable '$_name' has already been assigned.",
+        "LateInitializationError: $_kindLabel '$_name' has already been initialized.",
       );
     }
     _value = _widened(value);
@@ -81,7 +88,7 @@ class LateVariable {
   set value(Object? newValue) {
     if (_isInitialized && _isFinal) {
       throw LateInitializationError(
-        "LateInitializationError: Field '$_name' has already been initialized.",
+        "LateInitializationError: $_kindLabel '$_name' has already been initialized.",
       );
     }
     _value = _widened(newValue);
@@ -102,4 +109,7 @@ class LateInitializationError extends RuntimeD4rtException implements Error {
 
   @override
   StackTrace? get stackTrace => null;
+
+  @override
+  String toString() => message;
 }

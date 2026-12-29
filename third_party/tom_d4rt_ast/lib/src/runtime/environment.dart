@@ -2225,6 +2225,8 @@ class Environment {
               // No need to check _enclosing here, the prefixed environment will do that.
               try {
                 return prefixEnv.get(identifier);
+              } on DeferredLibraryNotLoadedD4rtException {
+                rethrow;
               } on RuntimeD4rtException catch (e) {
                 // If the identifier is not found in the prefixed environment, we want the original error to be propagated.
                 // Or, according to the desired semantics, we could raise a new error indicating that 'identifier' was not found IN 'prefix'.
@@ -2286,6 +2288,10 @@ class Environment {
         return _resolveAmbiguityInImportScope(name, env, ambiguous);
       }
       if (localValue != null || env._values.containsKey(name)) {
+        final snapshotOwner = env.staticFieldSnapshotOwner;
+        if (snapshotOwner != null && env.holdsStaticFieldSnapshot(name)) {
+          return snapshotOwner.staticFields[name];
+        }
         if (Logger.isDebug) {
           Logger.debug(
             '[Env.get] Found \'$name\' locally in env: ${env.hashCode}',
@@ -2396,6 +2402,8 @@ class Environment {
                 final hit = prefixEnv.get(parts[1]);
                 lastSeenThis = seenThis;
                 return hit;
+              } on DeferredLibraryNotLoadedD4rtException {
+                rethrow;
               } on RuntimeD4rtException catch (e) {
                 throw RuntimeD4rtException.resolutionFailure(
                   "Undefined name '${parts[1]}' in imported prefix '${parts[0]}'. Original error: ${e.message}",
@@ -2428,6 +2436,11 @@ class Environment {
         return _resolveAmbiguityInImportScope(name, env, ambiguous);
       }
       if (localValue != null || env._values.containsKey(name)) {
+        final snapshotOwner = env.staticFieldSnapshotOwner;
+        if (snapshotOwner != null && env.holdsStaticFieldSnapshot(name)) {
+          lastSeenThis = seenThis;
+          return snapshotOwner.staticFields[name];
+        }
         if (localValue is GlobalGetter) {
           final val = localValue();
           lastSeenThis = seenThis;
@@ -2502,6 +2515,10 @@ class Environment {
   }
 
   Object? assign(String name, Object? value) {
+    final deferred = _deferredPrefix;
+    if (deferred != null && !_deferredLoaded) {
+      throw DeferredLibraryNotLoadedD4rtException(deferred);
+    }
     if (Logger.isDebug) {
       Logger.debug(
         "[Env.assign] Attempting to assign '$name' = $value in env: $hashCode",
@@ -3397,24 +3414,27 @@ class Environment {
     Set<String>? showNames,
     Set<String>? hideNames,
   }) {
-    if (showNames != null && hideNames != null) {
-      throw ArgumentD4rtException(
-        'Cannot provide both showNames and hideNames to shallowCopyFiltered.',
-      );
-    }
-
     final newEnv = Environment();
+
+    bool isIncluded(String name, {String? shownAs}) {
+      bool include = true;
+      if (showNames != null) {
+        include =
+            showNames.contains(name) ||
+            (shownAs != null && showNames.contains(shownAs));
+      }
+      if (include && hideNames != null) {
+        include =
+            !hideNames.contains(name) &&
+            (shownAs == null || !hideNames.contains(shownAs));
+      }
+      return include;
+    }
 
     // Filter _values
     _values.forEach((name, value) {
-      bool include = true;
       final shownAs = _combinatorName(name);
-      if (showNames != null) {
-        include = showNames.contains(shownAs) || showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(shownAs) && !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name, shownAs: shownAs)) {
         newEnv._values[name] = value;
         if (value is InterpretedExtension) {
           (newEnv._namedExtensionsRaw ??= []).add(value);
@@ -3426,36 +3446,20 @@ class Environment {
     // observe the same storage as the exporting module, otherwise a reload or a
     // write in one frame would be invisible in the other.
     _cellsRaw?.forEach((name, cell) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._cellsOrNew[name] = cell;
       }
     });
 
     // Filter _bridgedClasses and rebuild _bridgedClassesLookupByType
     _bridgedClasses.forEach((name, bridgedClass) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._bridgedClassesOrNew[name] = bridgedClass;
         newEnv._bridgeNativeTypesOrNew[name] = bridgedClass.nativeType;
         newEnv._bridgedClassesLookupByTypeOrNew[bridgedClass.nativeType] =
             bridgedClass;
         final sourceUri = _bridgeSourceUrisRaw?[name];
         if (sourceUri != null) newEnv._bridgeSourceUrisOrNew[name] = sourceUri;
-        // An ambiguous name stays ambiguous in the copy: show/hide filters by
-        // simple name, so a filter that keeps the name keeps every candidate
-        // behind it. Carry the `<package>.Name` aliases across with it —
-        // ambiguity without its escape hatch would make the name unusable.
         final candidates = _ambiguousBridgeNamesRaw?[name];
         if (candidates != null) {
           newEnv._ambiguousBridgeNamesOrNew[name] = Map.of(candidates);
@@ -3469,28 +3473,15 @@ class Environment {
 
     // Filter _bridgedEnums
     _bridgedEnums.forEach((name, bridgedEnum) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
+      if (isIncluded(name)) {
         newEnv._bridgedEnumsOrNew[name] = bridgedEnum;
       }
     });
 
     // Filter _prefixedImports
     _prefixedImports.forEach((name, environment) {
-      bool include = true;
-      if (showNames != null) {
-        include = showNames.contains(name);
-      } else if (hideNames != null) {
-        include = !hideNames.contains(name);
-      }
-      if (include) {
-        newEnv._prefixedImportsOrNew[name] =
-            environment; // Copy the reference to the prefixed environment
+      if (isIncluded(name)) {
+        newEnv._prefixedImportsOrNew[name] = environment;
       }
     });
 
@@ -3558,12 +3549,6 @@ class Environment {
     Set<String>? hide,
     bool errorOnConflict = false,
   }) {
-    if (show != null && hide != null) {
-      throw ArgumentD4rtException(
-        'Cannot provide both show and hide to importEnvironment.',
-      );
-    }
-
     Environment sourceEnvToImportFrom;
 
     if (show != null || hide != null) {
@@ -3590,6 +3575,39 @@ class Environment {
       if (_values.containsKey(name)) {
         // Allow if it's the same value (e.g., same class/function imported via different paths)
         if (!identical(_values[name], value)) {
+          // A top-level getter and its corresponding setter may be imported or
+          // exported from different libraries: merge them into a LibraryProperty
+          // instead of overwriting or reporting a conflict.
+          final existing = _values[name];
+          if (existing is InterpretedFunction &&
+              value is InterpretedFunction &&
+              (existing.isGetter || existing.isSetter) &&
+              (value.isGetter || value.isSetter) &&
+              existing.isGetter != value.isGetter) {
+            _values[name] = LibraryProperty(
+              getter: existing.isGetter ? existing : value,
+              setter: existing.isSetter ? existing : value,
+            );
+            return;
+          }
+          if (existing is LibraryProperty &&
+              value is InterpretedFunction &&
+              ((value.isGetter && existing.getter == null) ||
+                  (value.isSetter && existing.setter == null))) {
+            _values[name] = value.isGetter
+                ? existing.withGetter(value)
+                : existing.withSetter(value);
+            return;
+          }
+          if (value is LibraryProperty &&
+              existing is InterpretedFunction &&
+              ((existing.isGetter && value.getter == null) ||
+                  (existing.isSetter && value.setter == null))) {
+            _values[name] = existing.isGetter
+                ? value.withGetter(existing)
+                : value.withSetter(existing);
+            return;
+          }
           // ghissues18: a class, mixin or enum this environment declares
           // shadows an imported one of the same name; the import does not
           // replace it.
@@ -3885,6 +3903,10 @@ class Environment {
   /// Whether the deferred library's `loadLibrary()` has run.
   bool _deferredLoaded = false;
 
+  /// True when this environment is a deferred import prefix whose
+  /// `loadLibrary()` has not yet completed.
+  bool get isUnloadedDeferred => _deferredPrefix != null && !_deferredLoaded;
+
   /// Makes this prefix surface a deferred library's, as Dart does: its
   /// `loadLibrary()` returns a completed `Future<void>` (the library is
   /// already loaded with the program) and marks it loaded; a member read
@@ -3907,6 +3929,13 @@ class Environment {
       Logger.debug(
         "[Env.definePrefixedImport] Defining prefixed import '$prefix' with environment $importEnvironment (hash: ${importEnvironment.hashCode})",
       );
+    }
+    final existing = _prefixedImportsRaw?[prefix];
+    if (existing != null && !identical(existing, importEnvironment)) {
+      final merged = existing.shallowCopyFiltered();
+      merged.importEnvironment(importEnvironment, errorOnConflict: false);
+      _prefixedImportsOrNew[prefix] = merged;
+      return;
     }
     _prefixedImportsOrNew[prefix] = importEnvironment;
   }

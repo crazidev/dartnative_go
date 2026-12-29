@@ -259,6 +259,14 @@ class AsyncExecutionState {
   /// Store the original exception wrapped for potential rethrow.
   InternalInterpreterD4rtException? originalErrorForRethrow;
 
+  /// Original stack trace paired with [originalErrorForRethrow].
+  StackTrace? originalStackTraceForRethrow;
+
+  /// Per-catch-clause `(error, stackTrace)` targets for structural `rethrow`
+  /// lookup across nested `try`/`catch` blocks in async functions.
+  final Map<SCatchClause, (InternalInterpreterD4rtException, StackTrace?)>
+  catchRethrowTargets = {};
+
   /// Flag to indicate we are currently executing a rethrow statement
   /// (as opposed to just being in a catch block)
   bool isCurrentlyRethrowing = false;
