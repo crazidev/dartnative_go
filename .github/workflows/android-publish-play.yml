@@ -1,0 +1,65 @@
+name: Android Publish (Google Play)
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        type: string
+        required: true
+      play_track:
+        type: string
+        required: false
+        default: internal
+      release_name:
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Source Android build run ID whose signed AAB should be uploaded
+        type: string
+        required: true
+      play_track:
+        type: choice
+        default: internal
+        options: [internal, alpha, beta, production]
+      release_name:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    name: Upload AAB to Google Play (${{ inputs.play_track || 'internal' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          pattern: dngo-android-aab-*
+          path: downloaded-aab
+          merge-multiple: true
+
+      - name: Upload AAB to Play track
+        env:
+          CI_VAULT_URL: ${{ vars.CI_VAULT_URL }}
+          CI_VAULT_TOKEN: ${{ secrets.CI_VAULT_TOKEN }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACK: ${{ inputs.play_track || 'internal' }}
+          RELEASE_NAME: ${{ inputs.release_name || '' }}
+        run: |
+          ./tool/ci.sh pull-env --scope android-play
+          aab="$(find downloaded-aab -type f -name '*.aab' | sort | head -1)"
+          [ -n "$aab" ] || { echo "::error::No .aab found in run ${{ inputs.run_id }}."; exit 1; }
+          args=(--aab "$aab" --track "$PLAY_TRACK")
+          [ -n "$RELEASE_NAME" ] && args+=(--release-name "$RELEASE_NAME")
+          ./tool/ci.sh upload-play "${args[@]}"

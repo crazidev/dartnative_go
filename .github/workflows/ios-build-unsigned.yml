@@ -1,0 +1,196 @@
+name: iOS Build (Unsigned)
+
+on:
+  workflow_call:
+    inputs:
+      marketing_version:
+        type: string
+        required: false
+        default: ""
+      build_number:
+        type: string
+        required: false
+        default: ""
+      skip_simulator:
+        type: boolean
+        required: false
+        default: true
+      macos_runner:
+        type: string
+        required: false
+        default: ""
+    outputs:
+      ipa_artifact:
+        value: ${{ jobs.build.outputs.ipa_artifact }}
+      ipa_filename:
+        value: ${{ jobs.build.outputs.ipa_filename }}
+      sdk_version:
+        value: ${{ jobs.build.outputs.sdk_version }}
+      run_id:
+        value: ${{ jobs.build.outputs.run_id }}
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: CFBundleShortVersionString override (empty = DN_RELEASE)
+        type: string
+        required: false
+        default: ""
+      build_number:
+        description: CFBundleVersion override (empty = github.run_id)
+        type: string
+        required: false
+        default: ""
+      skip_simulator:
+        description: Skip Simulator debug build
+        type: boolean
+        required: false
+        default: true
+      macos_runner:
+        type: choice
+        default: macos-latest
+        options: [macos-latest, macos-15, macos-15-intel]
+      chain_appdrop:
+        description: Trigger AppDrop publish workflow after build succeeds
+        type: boolean
+        required: false
+        default: false
+      chain_resign:
+        description: Trigger iOS re-sign workflow after build succeeds
+        type: choice
+        default: none
+        options: [none, ad_hoc, app_store]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: ${{ inputs.macos_runner || vars.MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 90
+    outputs:
+      ipa_artifact: ${{ steps.build.outputs.artifact }}
+      ipa_filename: ${{ steps.build.outputs.name }}
+      sdk_version: ${{ steps.build.outputs.sdk }}
+      run_id: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve cache inputs
+        id: cache
+        run: |
+          dn_rel="$(sed -n 's/^# Built with DartNative \([0-9][0-9.]*\)\..*/\1/p' dn_plugins.lock | head -n1)"
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz.sha256 | cut -d' ' -f1)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "dn_rel=${dn_rel:-1.17.0}" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.dn_rel }}-${{ steps.cache.outputs.sdk }}
+          restore-keys: dn-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.dn_rel }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
+          restore-keys: dn-pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cocoapods
+            ~/Library/Caches/CocoaPods
+          key: dn-pods-specs-${{ runner.os }}-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: dn-pods-specs-${{ runner.os }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ios/.symlinks
+            build/ios/pod_inputs.fingerprint
+          key: dn-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: dn-pods-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.sdk }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: build
+          key: dn-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.dn_rel }}-${{ steps.cache.outputs.xcode }}-${{ steps.cache.outputs.sdk }}-${{ hashFiles('ios/Podfile.lock', 'ios/Podfile', 'ios/Runner.xcodeproj/project.pbxproj', 'pubspec.yaml', 'pubspec.lock') }}
+          restore-keys: dn-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.dn_rel }}-${{ steps.cache.outputs.xcode }}-
+
+      - name: Setup & build unsigned IPA
+        id: build
+        env:
+          CI_VAULT_URL: ${{ vars.CI_VAULT_URL }}
+          CI_VAULT_TOKEN: ${{ secrets.CI_VAULT_TOKEN }}
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+          TELLING_API_KEY: ${{ secrets.TELLING_API_KEY }}
+          MARKETING_VERSION: ${{ inputs.marketing_version }}
+          BUILD_NUMBER: ${{ inputs.build_number || github.run_id }}
+          SKIP_SIM: ${{ inputs.skip_simulator }}
+        run: |
+          ./tool/ci.sh pull-env --scope ios-build
+          ./tool/ci.sh setup-dn --platform ios --require-license
+          ./tool/ci.sh write-firebase --platform ios
+          args=(--mode unsigned --build-number "$BUILD_NUMBER")
+          [ -n "$MARKETING_VERSION" ] && args+=(--marketing-version "$MARKETING_VERSION")
+          [ "$SKIP_SIM" != "true" ] && args+=(--simulator)
+          ./tool/ci.sh build-ios "${args[@]}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.artifact }}
+          path: ${{ steps.build.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - if: ${{ inputs.skip_simulator != true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-simulator-${{ inputs.build_number || github.run_id }}
+          path: ${{ steps.build.outputs.simulator_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Trim exported binaries before cache save
+        if: always()
+        run: |
+          if [ -d build ]; then
+            find build -type f \( -name '*.ipa' -o -name '*.zip' -o -name 'appdrop*.json' \) -delete
+            find build -depth -type d -name ipa -exec rm -rf {} +
+          fi
+
+  chain:
+    name: Trigger chained workflows
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.chain_appdrop == true || inputs.chain_resign != 'none') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch downstream publish / resign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.build.outputs.run_id }}
+          ARTIFACT: ${{ needs.build.outputs.ipa_artifact }}
+          CHAIN_APPDROP: ${{ inputs.chain_appdrop }}
+          CHAIN_RESIGN: ${{ inputs.chain_resign }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$CHAIN_APPDROP" = "true" ]; then
+            gh workflow run ios-publish-appdrop.yml -R "$REPO" --ref "$REF_NAME" \
+              -f run_id="$RUN_ID" -f artifact_name="$ARTIFACT" -f label="$REF_NAME"
+          fi
+          if [ "$CHAIN_RESIGN" != "none" ]; then
+            gh workflow run ios-resign.yml -R "$REPO" --ref "$REF_NAME" \
+              -f source=artifact -f run_id="$RUN_ID" -f artifact_name="$ARTIFACT" -f mode="$CHAIN_RESIGN"
+          fi

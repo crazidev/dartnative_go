@@ -1,0 +1,75 @@
+name: Setup DartNative iOS
+
+inputs:
+  - name: branch
+    default_value: ''
+  - name: marketing_version
+    default_value: ''
+  - name: build_number
+    default_value: auto
+  - name: skip_app_groups
+    default_value: 'true'
+
+runs:
+  steps:
+    - name: Checkout target branch
+      run: |
+        set -euo pipefail
+        REF="$(printf '%s' "${{ inputs.branch }}" | xargs)"
+        if [ -z "$REF" ]; then
+          git log -1 --oneline 2>/dev/null || true
+          exit 0
+        fi
+        REF="${REF#refs/heads/}"
+        REF="${REF#origin/}"
+        git fetch origin --depth 1 --no-tags "refs/heads/$REF" 2>/dev/null || git fetch origin --depth 1 --no-tags "$REF"
+        git checkout -B "$REF" FETCH_HEAD 2>/dev/null || git checkout --detach FETCH_HEAD
+
+    - name: Restore DartNative SDK cache
+      id: restore_sdk_cache
+      uses: eas/restore_cache
+      with:
+        key: dn-sdk-v3-ios-${{ hashFiles('dn_plugins.lock') }}
+        restore_keys: dn-sdk-v3-ios-
+        path: /Users/expo/dn-sdk-cache.tar
+
+    - name: Restore pub cache
+      id: restore_pub_cache
+      uses: eas/restore_cache
+      with:
+        key: dn-pub-v3-${{ hashFiles('pubspec.lock') }}
+        restore_keys: dn-pub-v3-
+        path: /Users/expo/dn-pub-cache.tar
+
+    - name: Setup DartNative iOS toolchain via tool/ci.sh
+      run: |
+        set -euo pipefail
+        ./tool/ci.sh cache-unpack /Users/expo
+        ./tool/ci.sh pull-env --scope ios-build
+        ./tool/ci.sh stamp-version --version "${{ inputs.marketing_version }}" --build "${{ inputs.build_number }}"
+        ./tool/ci.sh write-firebase --platform ios --inject-podfile
+        ./tool/ci.sh setup-dn --platform ios --require-license
+        if [ "${{ inputs.skip_app_groups }}" = "true" ]; then
+          ./tool/ci.sh strip-app-groups
+        fi
+
+    - name: Pack caches
+      if: ${{ steps.restore_sdk_cache.outputs.cache_hit != 'true' || steps.restore_pub_cache.outputs.cache_hit != 'true' }}
+      run: ./tool/ci.sh cache-pack /Users/expo
+
+    - name: Save DartNative SDK cache
+      if: ${{ steps.restore_sdk_cache.outputs.cache_hit != 'true' }}
+      uses: eas/save_cache
+      with:
+        key: dn-sdk-v3-ios-${{ hashFiles('dn_plugins.lock') }}
+        path: /Users/expo/dn-sdk-cache.tar
+
+    - name: Save pub cache
+      if: ${{ steps.restore_pub_cache.outputs.cache_hit != 'true' }}
+      uses: eas/save_cache
+      with:
+        key: dn-pub-v3-${{ hashFiles('pubspec.lock') }}
+        path: /Users/expo/dn-pub-cache.tar
+
+    - name: Clean cache archives
+      run: rm -f /Users/expo/dn-sdk-cache.tar /Users/expo/dn-pub-cache.tar

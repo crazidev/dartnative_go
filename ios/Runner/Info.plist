@@ -38,6 +38,8 @@
 		<string>$(DN_BUILD_NUMBER)</string>
 		<key>DartNativeAppGroup</key>
 		<string>group.com.beatcodestudio.dartnativego</string>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<!-- The dev server serves guest assets over plain HTTP (a LAN IP or a

@@ -47,6 +47,11 @@ pkgs/*/build/
 .env
 .env.*
 !.env.example
+!.env.ci.example
+.ci-vault*
+tool/ci-dashboard/node_modules/
+tool/ci-dashboard/.next/
+tool/ci-dashboard/.ci-vault*
 .dnkeys
 *.pem
 *.p12

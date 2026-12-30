@@ -1,0 +1,43 @@
+name: CodePush (EAS)
+run_name: "CodePush ${{ inputs.platform || 'ios' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [ios, android]
+        default: ios
+        required: false
+
+jobs:
+  patch_ios:
+    name: Patch iOS
+    if: ${{ (inputs.platform || 'ios') == 'ios' }}
+    runs_on: macos-medium
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - name: Publish iOS patch
+        run: |
+          set -euo pipefail
+          ./tool/ci.sh pull-env --scope codepush
+          ./tool/ci.sh setup-dn --platform ios --require-license
+          ./tool/ci.sh write-firebase --platform ios
+          ./tool/ci.sh codepush --platform ios
+
+  patch_android:
+    name: Patch Android
+    if: ${{ inputs.platform == 'android' }}
+    runs_on: linux-medium
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - name: Publish Android patch
+        run: |
+          set -euo pipefail
+          ./tool/ci.sh pull-env --scope codepush
+          ./tool/ci.sh setup-android-sdk
+          ./tool/ci.sh setup-dn --platform android --require-license
+          ./tool/ci.sh write-firebase --platform android
+          ./tool/ci.sh codepush --platform android
