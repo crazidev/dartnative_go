@@ -1,6 +1,8 @@
 name: Build and Sign DartNative iOS (Base64 Env Fallback)
 
 inputs:
+  - name: branch
+    default_value: ''
   - name: mode
     default_value: app_store
   - name: dn_release
@@ -40,6 +42,7 @@ runs:
     - name: Setup DartNative iOS toolchain
       uses: ./.eas/functions/setup-dartnative-ios
       with:
+        branch: "${{ inputs.branch }}"
         dn_release: "${{ inputs.dn_release }}"
         marketing_version: "${{ inputs.marketing_version }}"
         build_number: auto
@@ -120,8 +123,10 @@ runs:
 
         APP_ID="$(prep "$tmp/app.mobileprovision" app)"
         WIDGETS_ID="$(prep "$tmp/widgets.mobileprovision" widgets)"
+        patch_script=".eas/scripts/patch_ios_bundle.py"
+        [ -f "$patch_script" ] || patch_script="${TMPDIR:-/tmp}/dn-patch_ios_bundle.py"
         APP_ID="$APP_ID" WIDGETS_ID="$WIDGETS_ID" APPEX_MAP="$tmp/appex-map.tsv" \
-          python3 .eas/scripts/patch_ios_bundle.py "$app"
+          python3 "$patch_script" "$app"
 
         sign() {
           cp "$2" "$1/embedded.mobileprovision"

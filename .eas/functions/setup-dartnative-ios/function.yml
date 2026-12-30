@@ -1,6 +1,8 @@
 name: Setup DartNative iOS
 
 inputs:
+  - name: branch
+    default_value: ''
   - name: dn_release
     default_value: '1.17.0'
   - name: marketing_version
@@ -10,6 +12,34 @@ inputs:
 
 runs:
   steps:
+    - name: Checkout target branch
+      run: |
+        set -euo pipefail
+        REF="$(printf '%s' "${{ inputs.branch }}" | xargs)"
+        if [ -z "$REF" ]; then
+          git log -1 --oneline 2>/dev/null || true
+          exit 0
+        fi
+
+        if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+          echo "ERROR: Cannot checkout '$REF' because this build was not checked out from Git." >&2
+          exit 1
+        fi
+
+        # Preserve helper script before switching in case the target branch lacks .eas/.
+        if [ -f .eas/scripts/patch_ios_bundle.py ]; then
+          cp .eas/scripts/patch_ios_bundle.py "${TMPDIR:-/tmp}/dn-patch_ios_bundle.py"
+        fi
+
+        REF="${REF#refs/heads/}"
+        REF="${REF#origin/}"
+        echo "Fetching and checking out '$REF'..."
+        if ! git fetch origin --depth 1 --no-tags "refs/heads/$REF" 2>/dev/null; then
+          git fetch origin --depth 1 --no-tags "$REF"
+        fi
+        git checkout -B "$REF" FETCH_HEAD 2>/dev/null || git checkout --detach FETCH_HEAD
+        git log -1 --oneline
+
     # eas/save_cache uses fast-glob with dot:false, which strips dotfiles like
     # ~/zero/.git (required by `dn`) and symlinks. Cache single .tar archives
     # instead so .git, permissions, and framework symlinks survive intact.

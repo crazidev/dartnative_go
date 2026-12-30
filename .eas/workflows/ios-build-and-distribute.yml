@@ -1,5 +1,5 @@
 name: iOS Build & Distribute
-run_name: "iOS ${{ inputs.target || 'all' }} (${{ inputs.signing || 'eas' }})"
+run_name: "iOS ${{ inputs.target || 'all' }} (${{ inputs.signing || 'eas' }} · ${{ inputs.branch || github.ref_name || 'default' }})"
 
 # Builds DartNative Go iOS IPAs on Expo Workflows:
 #   * `target: testflight` — App Store IPA -> uploaded & submitted to TestFlight.
@@ -18,6 +18,11 @@ run_name: "iOS ${{ inputs.target || 'all' }} (${{ inputs.signing || 'eas' }})"
 on:
   workflow_dispatch:
     inputs:
+      branch:
+        description: 'Branch, tag, or commit SHA to build from (empty = current branch)'
+        type: string
+        default: ''
+        required: false
       target:
         description: 'What to build: all, testflight (App Store), or adhoc (internal)'
         type: choice
@@ -42,7 +47,7 @@ on:
         required: false
 
 concurrency:
-  group: ${{ workflow.filename }}-${{ github.ref || 'manual' }}
+  group: ${{ workflow.filename }}-${{ inputs.branch || github.ref || 'manual' }}
 
 jobs:
   # --- Expo-managed signing (`signing: eas`) ---
@@ -61,11 +66,12 @@ jobs:
       xcode_scheme: Runner
       xcode_configuration: Release
       auto_increment: false
-      message: "DartNative Go App Store IPA (${{ github.ref_name || 'manual' }})"
+      message: "DartNative Go App Store IPA (${{ inputs.branch || github.ref_name || 'manual' }})"
     hooks:
       after_checkout:
         - uses: ./.eas/functions/setup-dartnative-ios
           with:
+            branch: "${{ inputs.branch || '' }}"
             dn_release: '1.17.0'
             marketing_version: "${{ inputs.marketing_version || '' }}"
             build_number: auto
@@ -95,11 +101,12 @@ jobs:
       xcode_scheme: Runner
       xcode_configuration: Release
       auto_increment: false
-      message: "DartNative Go Ad Hoc IPA (${{ github.ref_name || 'manual' }})"
+      message: "DartNative Go Ad Hoc IPA (${{ inputs.branch || github.ref_name || 'manual' }})"
     hooks:
       after_checkout:
         - uses: ./.eas/functions/setup-dartnative-ios
           with:
+            branch: "${{ inputs.branch || '' }}"
             dn_release: '1.17.0'
             marketing_version: "${{ inputs.marketing_version || '' }}"
             build_number: auto
@@ -114,6 +121,7 @@ jobs:
       - uses: eas/checkout
       - uses: ./.eas/functions/build-and-sign-dartnative-ios
         with:
+          branch: "${{ inputs.branch || '' }}"
           mode: app_store
           dn_release: '1.17.0'
           marketing_version: "${{ inputs.marketing_version || '' }}"
@@ -127,6 +135,7 @@ jobs:
       - uses: eas/checkout
       - uses: ./.eas/functions/build-and-sign-dartnative-ios
         with:
+          branch: "${{ inputs.branch || '' }}"
           mode: ad_hoc
           dn_release: '1.17.0'
           marketing_version: "${{ inputs.marketing_version || '' }}"
