@@ -14,7 +14,6 @@ import 'package:dngo_ui/dngo_ui.dart'
     hide PushDeviceRegistrar, PushDeviceRegistration;
 
 import 'src/app_shell.dart';
-import 'src/benchmark/in_app_benchmark_overlay.dart';
 import 'src/push/push_device_registration.dart';
 import 'src/runner/ast_guest_runner.dart';
 import 'src/runner/crashlytics_reporter.dart';
@@ -148,9 +147,7 @@ Future<void> main(List<String> args) async {
     () {
       runApp(
         const ProviderScope(
-          child: InAppBenchmarkGate(
-            child: DartNativeGo(createRunner: AstGuestRunner.create),
-          ),
+          child: DartNativeGo(createRunner: AstGuestRunner.create),
         ),
       );
     },
