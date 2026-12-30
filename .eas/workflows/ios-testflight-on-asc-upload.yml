@@ -1,0 +1,17 @@
+name: TestFlight on App Store Connect Upload
+run_name: "TestFlight ${{ app_store_connect.build_upload.cf_bundle_short_version_string || 'iOS' }} (${{ app_store_connect.build_upload.cf_bundle_version || 'upload' }})"
+
+on:
+  app_store_connect:
+    build_upload:
+      states:
+        - complete
+
+jobs:
+  distribute_testflight:
+    name: Distribute processed build to TestFlight
+    type: testflight
+    params:
+      asc_build_id: ${{ app_store_connect.build_upload.build.id }}
+      changelog: "DartNative Go ${{ app_store_connect.build_upload.cf_bundle_short_version_string || '' }} (build ${{ app_store_connect.build_upload.cf_bundle_version || '' }})"
+      submit_beta_review: false

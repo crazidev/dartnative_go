@@ -1,0 +1,47 @@
+name: Android Build (EAS)
+run_name: "Android (${{ inputs.branch || github.ref_name || 'default' }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        type: string
+        default: ''
+        required: false
+      marketing_version:
+        type: string
+        default: ''
+        required: false
+      play_track:
+        type: choice
+        options: [none, internal, alpha, beta, production]
+        default: none
+        required: false
+
+jobs:
+  build_android:
+    name: Build Android AAB & APK
+    runs_on: linux-medium
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - name: Build Android via tool/ci.sh
+        run: |
+          set -euo pipefail
+          ./tool/ci.sh pull-env --scope android-build
+          ./tool/ci.sh setup-android-sdk
+          ./tool/ci.sh setup-dn --platform android --require-license
+          ./tool/ci.sh write-firebase --platform android
+          args=(--build-number "$(date -u +%y%m%d%H%M)")
+          [ -n "${{ inputs.marketing_version }}" ] && args+=(--build-name "${{ inputs.marketing_version }}")
+          ./tool/ci.sh build-android "${args[@]}"
+          if [ "${{ inputs.play_track }}" != "none" ]; then
+            ./tool/ci.sh pull-env --scope android-play
+            aab="$(find build/app/outputs/dist -name '*.aab' | head -1)"
+            ./tool/ci.sh upload-play --aab "$aab" --track "${{ inputs.play_track }}"
+          fi
+      - uses: eas/upload_artifact
+        with:
+          type: other
+          name: dngo-android-dist
+          path: build/app/outputs/dist/*

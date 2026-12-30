@@ -1,17 +1,24 @@
 name: Tests
 
-# Host-side checks on Linux: the analyzer and the full `dn test` suite.
-#
-# The macOS IPA workflow (`ios.yml`) is triggered by this workflow's completion
-# on `main`, so a change that fails analysis or tests never builds or publishes
-# a release. Pull requests run this too, without publishing anything.
-#
-# Device-gated groups inside the suites skip themselves on the host (they need
-# `-d <device> --dart-define=DN_DEVICE_TEST=true`).
-
 on:
   push:
     branches: [main]
+    paths:
+      - "lib/**"
+      - "pkgs/**"
+      - "third_party/**"
+      - "test/**"
+      - "tool/**"
+      - "bin/**"
+      - "example/**"
+      - "playground/**"
+      - "assets/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - "dn_plugins.lock"
+      - "buildkit.yaml"
+      - "analysis_options.yaml"
+      - ".github/workflows/test.yml"
   pull_request:
     paths:
       - "lib/**"
@@ -27,7 +34,6 @@ on:
       - "pubspec.lock"
       - "dn_plugins.lock"
       - "buildkit.yaml"
-      - "buildkit_ast.yaml"
       - "analysis_options.yaml"
       - ".github/workflows/test.yml"
   workflow_dispatch:
@@ -37,220 +43,47 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  # The release the lockfiles were resolved against. The installer fetches
-  # `latest`, so the pin is applied with `dn use` below.
-  DN_RELEASE: "1.17.0"
-  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  cancel-in-progress: true
 
 jobs:
   host:
     name: Analyze + host tests
     runs-on: ubuntu-latest
     timeout-minutes: 180
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      # The SDK tarball sha256 identifies the published tool; the release is
-      # part of the key so a cache from another release is never mistaken for
-      # this one.
-      - name: Resolve cache inputs
-        id: cache-inputs
+      - name: Resolve cache key
+        id: cache
         run: |
-          set -euo pipefail
-          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          dn_rel="$(sed -n 's/^# Built with DartNative \([0-9][0-9.]*\)\..*/\1/p' dn_plugins.lock | head -n1)"
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz.sha256 | cut -d' ' -f1)"
+          echo "dn_rel=${dn_rel:-1.17.0}" >> "$GITHUB_OUTPUT"
           echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
 
-      - name: Cache DartNative SDK and engine
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: ~/zero
-          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
-          restore-keys: |
-            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+          key: dn-sdk-${{ runner.os }}-${{ steps.cache.outputs.dn_rel }}-${{ steps.cache.outputs.sdk }}
+          restore-keys: dn-sdk-${{ runner.os }}-${{ steps.cache.outputs.dn_rel }}-
 
-      - name: Cache pub packages
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: ~/.pub-cache
           key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'dn_plugins.lock') }}
-          restore-keys: |
-            dn-pub-${{ runner.os }}-
+          restore-keys: dn-pub-${{ runner.os }}-
 
-      - name: Install the DartNative SDK
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/zero/bin:$PATH"
-          if [ -x "$HOME/zero/bin/dn" ]; then
-            echo "Using the cached DartNative SDK."
-          else
-            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
-          fi
-          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
-
-          dn use "$DN_RELEASE"
-          row="$(dn releases | grep -E "^${DN_RELEASE}[[:space:]]" || true)"
-          case "$row" in
-            *"in use"*) echo "dn is on $DN_RELEASE" ;;
-            *)
-              echo "::error::dn is not on $DN_RELEASE after 'dn use $DN_RELEASE'."
-              dn releases
-              exit 1
-              ;;
-          esac
-          dn --version
-
-      - name: Configure DartNative license
+      - name: Setup & test
         env:
+          CI_VAULT_URL: ${{ vars.CI_VAULT_URL }}
+          CI_VAULT_TOKEN: ${{ secrets.CI_VAULT_TOKEN }}
           DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
         run: |
-          set -euo pipefail
-          if [ -n "${DN_LICENSE_KEY:-}" ]; then
-            dn config --license-key "$DN_LICENSE_KEY"
-          else
-            echo "::warning::DN_LICENSE_KEY is not set; running with the free demo token."
-          fi
+          ./tool/ci.sh pull-env --scope test
+          ./tool/ci.sh setup-dn --platform linux
+          ./tool/ci.sh test
 
-      - name: Fetch dependencies
-        run: dn pub get
-
-      - name: Precache the Linux tester engine
-        run: dn precache --linux
-
-      # The tree carries pre-existing warnings and info lints, so the gate is
-      # analyzer *errors*. `dn analyze` exits non-zero for warnings as well.
-      - name: Analyze
-        run: |
-          set -euo pipefail
-          status=0
-          dn analyze > analyze.log 2>&1 || status=$?
-          cat analyze.log
-          if grep -q "error •" analyze.log; then
-            echo "::error::Analyzer reported errors."
-            exit 1
-          fi
-          if [ "$status" -ne 0 ]; then
-            if ! grep -q "issues found" analyze.log; then
-              echo "::error::dn analyze failed without reporting issues (exit $status)."
-              exit 1
-            fi
-            echo "::warning::dn analyze exited $status without errors (warnings/info only)."
-          fi
-
-      # DartNative 1.16.0's Linux `flutter_tester` occasionally terminates a test
-      # subprocess with SIGSEGV (`TestDeviceException(Shell subprocess crashed
-      # with segmentation fault.)` inside `kDartSnapshotText`). Re-run ONLY the
-      # crashed file(s) when every `[E]` line in the run belongs to a SIGSEGV'd
-      # subprocess; any real test or compile failure exits non-zero immediately.
-      - name: Run host test suite
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          import subprocess
-          import sys
-          from pathlib import Path
-
-          LOG_PATH = Path("test.log")
-          SEGFAULT_MARKER = "TestDeviceException(Shell subprocess crashed with segmentation fault.)"
-          TEST_RESULT_RE = re.compile(r"^\d+:\d+ \+\d+(?: ~\d+)?(?: -\d+)?: (.*)$")
-
-          def run_dn_test(targets: list[str], *, append: bool = False) -> tuple[int, str]:
-              cmd = ["dn", "test", *targets, "--reporter", "expanded"]
-              if append:
-                  cmd.insert(2, "-j")
-                  cmd.insert(3, "1")
-              lines: list[str] = []
-              mode = "a" if append else "w"
-              with LOG_PATH.open(mode, encoding="utf-8") as log_file:
-                  if append:
-                      banner = f"\n=== Retrying SIGSEGV-crashed test(s): {' '.join(targets)} ===\n"
-                      sys.stdout.write(banner)
-                      log_file.write(banner)
-                  proc = subprocess.Popen(
-                      cmd,
-                      stdout=subprocess.PIPE,
-                      stderr=subprocess.STDOUT,
-                      text=True,
-                      bufsize=1,
-                  )
-                  assert proc.stdout is not None
-                  for line in proc.stdout:
-                      sys.stdout.write(line)
-                      sys.stdout.flush()
-                      log_file.write(line)
-                      lines.append(line.rstrip("\r\n"))
-                  return proc.wait(), "\n".join(lines)
-
-          def segfault_only_targets(output: str, targets: list[str]) -> list[str] | None:
-              lines = output.splitlines()
-              crashed: list[str] = []
-              for i, line in enumerate(lines):
-                  if line.strip() == SEGFAULT_MARKER and i >= 2:
-                      if lines[i - 2].strip() == "unhandled error during finalization of test:":
-                          path = lines[i - 1].strip()
-                          if path and path not in crashed:
-                              crashed.append(path)
-              if not crashed:
-                  return None
-              crashed_set = set(crashed)
-              single_file = (
-                  len(targets) == 1
-                  and targets[0].endswith(".dart")
-                  and crashed_set == {os.path.abspath(targets[0])}
-              )
-              saw_error_line = False
-              for line in lines:
-                  m = TEST_RESULT_RE.match(line)
-                  if not m:
-                      continue
-                  body = m.group(1)
-                  if not body.endswith("[E]"):
-                      continue
-                  saw_error_line = True
-                  if body.endswith(" - did not complete [E]"):
-                      matched = single_file or any(
-                          body.startswith(f"{p}: ") for p in crashed_set
-                      )
-                  elif body.startswith("loading "):
-                      path = body[len("loading "):-len(" [E]")].strip()
-                      matched = path in crashed_set
-                  else:
-                      matched = False
-                  if not matched:
-                      return None
-              if not saw_error_line:
-                  return None
-              return crashed
-
-          targets = ["test/"]
-          max_retries = 3
-          for attempt in range(max_retries + 1):
-              rc, out = run_dn_test(targets, append=attempt > 0)
-              if rc == 0:
-                  sys.exit(0)
-              retry_targets = segfault_only_targets(out, targets)
-              if not retry_targets:
-                  print("::error::Host tests failed with real test/compilation errors (not a flutter_tester SIGSEGV).")
-                  sys.exit(rc)
-              if attempt == max_retries:
-                  print(f"::error::flutter_tester still segfaulted after {max_retries} retries: {', '.join(retry_targets)}")
-                  sys.exit(rc)
-              rel = [os.path.relpath(p) if os.path.isabs(p) else p for p in retry_targets]
-              print(
-                  f"::warning::Retrying {len(rel)} test file(s) after Linux flutter_tester SIGSEGV "
-                  f"(attempt {attempt + 1}/{max_retries}): {', '.join(rel)}"
-              )
-              targets = rel
-          PY
-
-      - name: Upload logs
-        if: ${{ failure() }}
+      - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-logs-${{ github.run_id }}

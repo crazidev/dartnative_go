@@ -1,0 +1,44 @@
+name: Build and Sign DartNative iOS
+
+inputs:
+  - name: branch
+    default_value: ''
+  - name: mode
+    default_value: app_store
+  - name: marketing_version
+    default_value: ''
+
+runs:
+  steps:
+    - name: Setup DartNative iOS toolchain
+      uses: ./.eas/functions/setup-dartnative-ios
+      with:
+        branch: "${{ inputs.branch }}"
+        marketing_version: "${{ inputs.marketing_version }}"
+        build_number: auto
+
+    - name: Build & sign iOS IPA via tool/ci.sh
+      run: |
+        set -euo pipefail
+        MODE="${{ inputs.mode }}"
+        scope="ios-sign-appstore"
+        [ "$MODE" = "ad_hoc" ] && scope="ios-sign-adhoc"
+        [ "$MODE" = "development" ] && scope="ios-sign-dev"
+        ./tool/ci.sh pull-env --scope "$scope" --mode "$MODE"
+        ./tool/ci.sh build-ios --mode unsigned
+        ./tool/ci.sh sign-ios --mode "$MODE" --out-dir build/ios/ipa-signed --no-dsym
+
+    - name: Upload signed IPA artifact
+      uses: eas/upload_artifact
+      with:
+        type: other
+        name: dngo-ios-${{ inputs.mode }}
+        path: build/ios/ipa-signed/*.ipa
+
+    - name: Upload IPA to App Store Connect
+      if: ${{ inputs.mode == 'app_store' }}
+      run: |
+        set -euo pipefail
+        ./tool/ci.sh pull-env --scope ios-asc
+        ipa="$(find build/ios/ipa-signed -maxdepth 1 -name '*.ipa' -type f | head -1)"
+        ./tool/ci.sh upload-asc --ipa "$ipa"

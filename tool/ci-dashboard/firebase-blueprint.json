@@ -1,0 +1,38 @@
+{
+  "entities": {
+    "User": {
+      "title": "Operator Profile",
+      "description": "Authenticated operator profile for the DartNative Go CI/CD dashboard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "CiVault": {
+      "title": "Encrypted CI Vault",
+      "description": "Server-only AES-256-GCM encrypted CI/CD credentials, scoped tokens, and OTA records accessed exclusively via Firebase Admin SDK.",
+      "type": "object",
+      "properties": {
+        "iv": { "type": "string" },
+        "tag": { "type": "string" },
+        "data": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["iv", "tag", "data", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Owner-only operator profile document."
+    },
+    "/ci_vault/{docId}": {
+      "schema": { "$ref": "#/entities/CiVault" },
+      "description": "Server-only encrypted vault document (denied to all client SDKs)."
+    }
+  }
+}

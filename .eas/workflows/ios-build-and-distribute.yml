@@ -1,0 +1,110 @@
+name: iOS Build & Distribute
+run_name: "iOS ${{ inputs.target || 'all' }} (${{ inputs.signing || 'eas' }} · ${{ inputs.branch || github.ref_name || 'default' }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        type: string
+        default: ''
+        required: false
+      target:
+        type: choice
+        options: [all, testflight, adhoc]
+        default: all
+        required: false
+      signing:
+        type: choice
+        options: [eas, env]
+        default: eas
+        required: false
+      marketing_version:
+        type: string
+        default: ''
+        required: false
+
+concurrency:
+  group: ${{ workflow.filename }}-${{ inputs.branch || github.ref || 'manual' }}
+
+jobs:
+  build_ios_store:
+    name: Build IPA (App Store)
+    if: ${{ (inputs.signing || 'eas') == 'eas' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
+    type: build
+    environment: production
+    params:
+      platform: ios
+      builder: xcode
+      distribution: store
+      app_identifier: com.beatcodestudio.dartnativego
+      project_directory: ios
+      xcode_project_file: Runner.xcworkspace
+      xcode_scheme: Runner
+      xcode_configuration: Release
+      auto_increment: false
+    hooks:
+      after_checkout:
+        - uses: ./.eas/functions/setup-dartnative-ios
+          with:
+            branch: "${{ inputs.branch || '' }}"
+            marketing_version: "${{ inputs.marketing_version || '' }}"
+            build_number: auto
+
+  submit_testflight:
+    name: Submit to TestFlight
+    needs: [build_ios_store]
+    type: testflight
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+      changelog: "${{ github.commit_message || 'DartNative Go TestFlight build' }}"
+      submit_beta_review: false
+
+  build_ios_adhoc:
+    name: Build IPA (Ad Hoc)
+    if: ${{ (inputs.signing || 'eas') == 'eas' && ((inputs.target || 'all') == 'all' || inputs.target == 'adhoc') }}
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      builder: xcode
+      distribution: internal
+      enterprise_provisioning: adhoc
+      app_identifier: com.beatcodestudio.dartnativego
+      project_directory: ios
+      xcode_project_file: Runner.xcworkspace
+      xcode_scheme: Runner
+      xcode_configuration: Release
+      auto_increment: false
+    hooks:
+      after_checkout:
+        - uses: ./.eas/functions/setup-dartnative-ios
+          with:
+            branch: "${{ inputs.branch || '' }}"
+            marketing_version: "${{ inputs.marketing_version || '' }}"
+            build_number: auto
+
+  build_ios_store_env:
+    name: Build & Sign IPA (App Store, env/vault)
+    if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
+    runs_on: macos-medium
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - uses: ./.eas/functions/build-and-sign-dartnative-ios
+        with:
+          branch: "${{ inputs.branch || '' }}"
+          mode: app_store
+          marketing_version: "${{ inputs.marketing_version || '' }}"
+
+  build_ios_adhoc_env:
+    name: Build & Sign IPA (Ad Hoc, env/vault)
+    if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'adhoc') }}
+    runs_on: macos-medium
+    environment: preview
+    steps:
+      - uses: eas/checkout
+      - uses: ./.eas/functions/build-and-sign-dartnative-ios
+        with:
+          branch: "${{ inputs.branch || '' }}"
+          mode: ad_hoc
+          marketing_version: "${{ inputs.marketing_version || '' }}"

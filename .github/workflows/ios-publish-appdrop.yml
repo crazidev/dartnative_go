@@ -1,0 +1,113 @@
+name: iOS Publish (AppDrop)
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        type: string
+        required: true
+      artifact_name:
+        type: string
+        required: false
+        default: ""
+      label:
+        type: string
+        required: false
+        default: ""
+      expected_version:
+        type: string
+        required: false
+        default: ""
+      force:
+        type: boolean
+        required: false
+        default: false
+    outputs:
+      appdrop_url:
+        value: ${{ jobs.publish.outputs.appdrop_url }}
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Source iOS build run ID (empty = newest unexpired dngo-ipa-* artifact)
+        type: string
+        required: false
+        default: ""
+      artifact_name:
+        type: string
+        required: false
+        default: ""
+      label:
+        type: string
+        required: false
+        default: ""
+      force:
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    name: Publish IPA to AppDrop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      appdrop_url: ${{ steps.appdrop.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download unsigned IPA artifact
+        id: dl
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "$RUN_ID" ]; then
+            api_url="repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100"
+          else
+            api_url="repos/$REPO/actions/artifacts?per_page=100"
+          fi
+          if [ -n "$ARTIFACT_NAME" ]; then
+            aid="$(gh api "$api_url" --jq ".artifacts[]|select(.expired==false and .name==\"$ARTIFACT_NAME\")|.id" | head -1)"
+          else
+            aid="$(gh api "$api_url" --jq '.artifacts[]|select(.expired==false and ((.name|startswith("dngo-ipa-")) or (.name|startswith("dngo-unsigned-ipa-"))))|.id' | head -1)"
+          fi
+          [ -n "$aid" ] || { echo "::error::No IPA artifact found."; exit 1; }
+          gh api "repos/$REPO/actions/artifacts/$aid/zip" > ipa.zip
+          unzip -o -q ipa.zip -d downloaded-ipa
+          ipa="$(find downloaded-ipa -name '*.ipa' -type f | head -1)"
+          [ -n "$ipa" ] || { echo "::error::No .ipa file inside artifact."; exit 1; }
+          echo "ipa=$ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to AppDrop
+        id: appdrop
+        env:
+          CI_VAULT_URL: ${{ vars.CI_VAULT_URL }}
+          CI_VAULT_TOKEN: ${{ secrets.CI_VAULT_TOKEN }}
+          APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_UPDATE_LINK }}
+          APPDROP_MANAGE_KEY: ${{ secrets.APPDROP_MANAGE_KEY }}
+          LABEL: ${{ inputs.label || github.ref_name }}
+          EXPECTED_VERSION: ${{ inputs.expected_version || '' }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          ./tool/ci.sh pull-env --scope ios-appdrop
+          args=(--ipa "${{ steps.dl.outputs.ipa }}" --label "$LABEL")
+          [ -n "$EXPECTED_VERSION" ] && args+=(--expected-version "$EXPECTED_VERSION")
+          [ "$FORCE" = "true" ] && args+=(--force)
+          ./tool/ci.sh publish-appdrop "${args[@]}"
+
+      - if: always() && hashFiles('build/ios/appdrop.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dngo-appdrop-${{ github.run_id }}
+          path: build/ios/appdrop.json
+          retention-days: 14
