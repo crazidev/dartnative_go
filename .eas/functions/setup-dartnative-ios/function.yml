@@ -139,29 +139,6 @@ runs:
             print("Injected GoogleService-Info.plist CocoaPods script_phase into ios/Podfile")
         PY
 
-    # TODO: Remove this step once `group.com.beatcodestudio.dartnativego` is
-    # enabled on both App IDs and regenerated profiles are uploaded to Expo.
-    - name: Skip App Group entitlement for now
-      run: |
-        set -euo pipefail
-        python3 - <<'PY'
-        import pathlib, plistlib
-
-        for rel in (
-            "ios/Runner/Runner.entitlements",
-            "ios/DartNativeWidgets/DartNativeWidgets.entitlements",
-        ):
-            p = pathlib.Path(rel)
-            if not p.is_file():
-                continue
-            with p.open("rb") as f:
-                data = plistlib.load(f)
-            if data.pop("com.apple.security.application-groups", None) is not None:
-                with p.open("wb") as f:
-                    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
-                print(f"Stripped com.apple.security.application-groups from {rel}")
-        PY
-
     - name: Stamp version in pubspec.yaml
       run: |
         set -euo pipefail
@@ -223,6 +200,79 @@ runs:
         test -f ios/DartNative/Generated.xcconfig
         grep -q '^DN_ROOT=' ios/DartNative/Generated.xcconfig
         cat ios/DartNative/Generated.xcconfig
+
+    # TODO: Remove this step once `group.com.beatcodestudio.dartnativego` is
+    # enabled on both App IDs and regenerated profiles are uploaded to Expo.
+    - name: Skip App Group entitlement for now
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import pathlib, plistlib, re
+
+        for rel in (
+            "ios/Runner/Runner.entitlements",
+            "ios/DartNativeWidgets/DartNativeWidgets.entitlements",
+        ):
+            p = pathlib.Path(rel)
+            if not p.is_file():
+                continue
+            with p.open("rb") as f:
+                data = plistlib.load(f)
+            if data.pop("com.apple.security.application-groups", None) is not None:
+                with p.open("wb") as f:
+                    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
+                print(f"Stripped com.apple.security.application-groups from {rel}")
+            print(f"--- {rel} ---")
+            print(p.read_text(encoding="utf-8").strip())
+
+        for rel in ("ios/Runner/Info.plist", "ios/DartNativeWidgets/Info.plist"):
+            p = pathlib.Path(rel)
+            if not p.is_file():
+                continue
+            with p.open("rb") as f:
+                data = plistlib.load(f)
+            if data.pop("DartNativeAppGroup", None) is not None:
+                with p.open("wb") as f:
+                    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
+                print(f"Stripped DartNativeAppGroup from {rel}")
+
+        # DartNativeWidgets has no other entitlements; drop CODE_SIGN_ENTITLEMENTS
+        # for that target so Xcode does not require any entitlement file for it.
+        pbx = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+        if pbx.is_file():
+            text = pbx.read_text(encoding="utf-8")
+            updated, n = re.subn(
+                r"^[ \t]*CODE_SIGN_ENTITLEMENTS = DartNativeWidgets/DartNativeWidgets\.entitlements;\n",
+                "",
+                text,
+                flags=re.MULTILINE,
+            )
+            if n:
+                pbx.write_text(updated, encoding="utf-8")
+                print(f"Removed DartNativeWidgets CODE_SIGN_ENTITLEMENTS ({n} configs)")
+
+        # Guard against pod install / plugin hooks re-adding the App Group key.
+        podfile = pathlib.Path("ios/Podfile")
+        if podfile.is_file():
+            text = podfile.read_text(encoding="utf-8")
+            marker = "# eas-skip-app-groups"
+            if marker not in text and "post_install do |installer|" in text:
+                guard = (
+                    "  " + marker + "\n"
+                    "  %w[Runner/Runner.entitlements DartNativeWidgets/DartNativeWidgets.entitlements].each do |rel|\n"
+                    "    ep = File.expand_path(rel, __dir__)\n"
+                    "    next unless File.exist?(ep)\n"
+                    "    system('/usr/libexec/PlistBuddy', '-c', 'Delete :com.apple.security.application-groups', ep)\n"
+                    "  end\n"
+                )
+                text = text.replace(
+                    "post_install do |installer|\n",
+                    "post_install do |installer|\n" + guard,
+                    1,
+                )
+                podfile.write_text(text, encoding="utf-8")
+                print("Injected post_install App Group strip guard into ios/Podfile")
+        PY
 
     - name: Pack DartNative SDK cache
       if: ${{ steps.restore_sdk_cache.outputs.cache_hit != 'true' }}
