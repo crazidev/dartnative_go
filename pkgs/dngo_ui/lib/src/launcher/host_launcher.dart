@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
+import 'package:dartnative_shared_preferences/dartnative_shared_preferences.dart';
 import 'package:dngo_api/host_api.dart';
 import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../devtool/host_devtool_button.dart';
 import '../devtool/host_devtool_sheet.dart';
 import '../theme/host_ui_theme.dart';
+import '../widgets/go_logo.dart';
 import 'launcher_app_bar.dart';
+import 'learn_tab.dart';
 import 'project_card.dart';
 import 'qr_scanner_page.dart';
 import 'recent_projects_list.dart';
@@ -89,8 +92,23 @@ class _HostLauncherState extends State<HostLauncher>
   bool _shakeToShowDevtools = true;
   int currentTab = 0;
 
+  static const String _kDoubleTapGestureKey = 'dngo_devtool_double_tap_action';
+  static const String _kLongPressGestureKey = 'dngo_devtool_long_press_action';
+  static const String _kTripleTapGestureKey = 'dngo_devtool_triple_tap_action';
+  static const String _kFloatingToolIconKey = 'dngo_floating_tool_icon';
+
+  FloatingToolIcon _floatingToolIcon = FloatingToolIcon.gear;
+  DevToolGestureAction _doubleTapAction = DevToolGestureAction.reload;
+  DevToolGestureAction _longPressAction = DevToolGestureAction.toggleTheme;
+  DevToolGestureAction _tripleTapAction = DevToolGestureAction.goHome;
+
   /// True when this copy runs as an interpreted guest previewed by the shell.
   bool _isPreviewed = false;
+
+  /// True while this guest currently owns the shell DevTools overlay claim.
+  /// Released whenever the floating button is hidden so the shell's native
+  /// shake detector stays active.
+  bool _hasClaimedDevTools = false;
 
   /// Normalized URLs detected as static preview servers via manifest.json.
   final List<String> _previewUrls = <String>[];
@@ -111,10 +129,6 @@ class _HostLauncherState extends State<HostLauncher>
       WidgetsBinding.instance.addObserver(this);
     } catch (_) {}
     _isPreviewed = DartGoHost.isPreviewed;
-    if (_isPreviewed) {
-      // Hide the shell's floating DevTools; this package renders its own.
-      unawaited(_claimDevTools());
-    }
     DartGoHost.addListener(_syncFromHost);
     DartGoHost.trackScreenView('launcher_home');
     _bootstrap();
@@ -133,7 +147,8 @@ class _HostLauncherState extends State<HostLauncher>
     try {
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}
-    if (_isPreviewed) {
+    if (_isPreviewed && _hasClaimedDevTools) {
+      _hasClaimedDevTools = false;
       unawaited(_releaseDevTools());
     }
     try {
@@ -143,6 +158,17 @@ class _HostLauncherState extends State<HostLauncher>
     DartGoHost.removeListener(_syncFromHost);
     _urlController.dispose();
     super.dispose();
+  }
+
+  void _syncDevToolsClaim() {
+    if (!_isPreviewed) return;
+    if (_devtoolVisible && !_hasClaimedDevTools) {
+      _hasClaimedDevTools = true;
+      unawaited(_claimDevTools());
+    } else if (!_devtoolVisible && _hasClaimedDevTools) {
+      _hasClaimedDevTools = false;
+      unawaited(_releaseDevTools());
+    }
   }
 
   /// Claims DevTools, tolerating an unbound host (standalone `dart run`).
@@ -259,6 +285,104 @@ class _HostLauncherState extends State<HostLauncher>
 
   Future<void> _bootstrap() async {
     _syncFromHost();
+    await _loadGestureActions();
+  }
+
+  Future<void> _loadGestureActions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final icon = floatingToolIconFromName(
+        prefs.getString(_kFloatingToolIconKey),
+      );
+      final doubleTap = devToolGestureActionFromName(
+        prefs.getString(_kDoubleTapGestureKey),
+        fallback: DevToolGestureAction.reload,
+      );
+      final longPress = devToolGestureActionFromName(
+        prefs.getString(_kLongPressGestureKey),
+        fallback: DevToolGestureAction.toggleTheme,
+      );
+      final tripleTap = devToolGestureActionFromName(
+        prefs.getString(_kTripleTapGestureKey),
+        fallback: DevToolGestureAction.goHome,
+      );
+      if (!mounted) return;
+      setState(() {
+        _floatingToolIcon = icon;
+        _doubleTapAction = doubleTap;
+        _longPressAction = longPress;
+        _tripleTapAction = tripleTap;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _savePreferenceString(String key, String value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, value);
+    } catch (_) {}
+  }
+
+  void _toggleShowFloatingToolButton(bool visible) {
+    final autoEnableShake = !visible && !_shakeToShowDevtools;
+    setState(() {
+      _devtoolVisible = visible;
+      if (autoEnableShake) {
+        _shakeToShowDevtools = true;
+      }
+    });
+    _syncDevToolsClaim();
+    _run(() async {
+      await DartGoHost.setDevtoolVisibleFor(_serverUrl, visible);
+      if (autoEnableShake) {
+        await DartGoHost.setShakeToShowDevtoolsEnabled(true);
+      }
+    });
+  }
+
+  void _selectFloatingToolIcon(FloatingToolIcon icon) {
+    setState(() => _floatingToolIcon = icon);
+    unawaited(_savePreferenceString(_kFloatingToolIconKey, icon.name));
+  }
+
+  void _selectDoubleTapAction(DevToolGestureAction action) {
+    setState(() => _doubleTapAction = action);
+    unawaited(_savePreferenceString(_kDoubleTapGestureKey, action.name));
+  }
+
+  void _selectLongPressAction(DevToolGestureAction action) {
+    setState(() => _longPressAction = action);
+    unawaited(_savePreferenceString(_kLongPressGestureKey, action.name));
+  }
+
+  void _selectTripleTapAction(DevToolGestureAction action) {
+    setState(() => _tripleTapAction = action);
+    unawaited(_savePreferenceString(_kTripleTapGestureKey, action.name));
+  }
+
+  void _runGestureAction(DevToolGestureAction action) {
+    switch (action) {
+      case DevToolGestureAction.none:
+        break;
+      case DevToolGestureAction.openDevTools:
+        _openSheet();
+        break;
+      case DevToolGestureAction.reload:
+        _run(() => DartGoHost.reload());
+        break;
+      case DevToolGestureAction.toggleTheme:
+        final nextIndex = (_themeIndex + 1) % _themeNames.length;
+        _selectTheme(nextIndex);
+        break;
+      case DevToolGestureAction.goHome:
+        _run(() => DartGoHost.goHome());
+        break;
+      case DevToolGestureAction.toggleVerbose:
+        final next = !_verbose;
+        setState(() => _verbose = next);
+        _run(() => DartGoHost.setVerbose(next));
+        break;
+    }
   }
 
   void _syncFromHost() {
@@ -270,6 +394,7 @@ class _HostLauncherState extends State<HostLauncher>
         _recentProjects = DartGoHost.recentProjects;
       } catch (_) {}
     });
+    _syncDevToolsClaim();
     _probePreviewServers();
   }
 
@@ -471,7 +596,8 @@ class _HostLauncherState extends State<HostLauncher>
             appBar: buildLauncherAppBar(
               context,
               title: switch (currentTab) {
-                1 => "Settings",
+                1 => "Learn",
+                2 => "Settings",
                 _ => "Home",
               },
               onScanQr: currentTab == 0
@@ -490,6 +616,10 @@ class _HostLauncherState extends State<HostLauncher>
             ),
             bottomNavigationBar: BottomNavigationBar(
               currentIndex: currentTab,
+              labelFontStyle: const TextStyle(fontSize: 0),
+              selectedLabelFontStyle: const TextStyle(fontSize: 0),
+              iconColor: theme.mutedForeground,
+              selectedIconColor: theme.foreground,
               onTap: (value) {
                 setState(
                   () {
@@ -497,20 +627,26 @@ class _HostLauncherState extends State<HostLauncher>
                   },
                 );
                 DartGoHost.trackScreenView(switch (value) {
-                  1 => 'launcher_settings',
+                  1 => 'launcher_learn',
+                  2 => 'launcher_settings',
                   _ => 'launcher_home',
                 });
               },
               items: [
                 BottomNavigationBarItem(
                   label: "Home",
-                  icon: Icon(CupertinoIcons.house_alt),
-                  activeIcon: Icon(CupertinoIcons.house_alt_fill),
+                  icon: Icon(GoLogo.icon, size: 25.2),
+                  activeIcon: Icon(GoLogo.icon, size: 25.2),
+                ),
+                BottomNavigationBarItem(
+                  label: "Learn",
+                  icon: Icon(CupertinoIcons.book, size: 25.2),
+                  activeIcon: Icon(CupertinoIcons.book_fill, size: 25.2),
                 ),
                 BottomNavigationBarItem(
                   label: "Settings",
-                  icon: Icon(CupertinoIcons.gear_alt),
-                  activeIcon: Icon(CupertinoIcons.gear_alt_fill),
+                  icon: Icon(CupertinoIcons.gear_alt, size: 25.2),
+                  activeIcon: Icon(CupertinoIcons.gear_alt_fill, size: 25.2),
                 ),
               ],
             ),
@@ -639,7 +775,9 @@ class _HostLauncherState extends State<HostLauncher>
                   ),
                 ),
 
-                1 => HostSettingsTab(
+                1 => const HostLearnTab(),
+
+                2 => HostSettingsTab(
                   themeIndex: _themeIndex,
                   themeLabels: _themeLabels,
                   themeIcons: _themeIcons,
@@ -660,8 +798,19 @@ class _HostLauncherState extends State<HostLauncher>
                   onToggleRemoteNotifications: (v) => _run(
                     () => DartGoHost.setRemoteNotificationsEnabled(v == true),
                   ),
+                  showFloatingToolButton: _devtoolVisible,
+                  onToggleShowFloatingToolButton: _toggleShowFloatingToolButton,
+                  floatingToolIcon: _floatingToolIcon,
+                  onSelectFloatingToolIcon: _selectFloatingToolIcon,
                   shakeToShowDevtools: _shakeToShowDevtools,
                   onToggleShakeToShowDevtools: _toggleShakeToShowDevtools,
+                  doubleTapAction: _doubleTapAction,
+                  longPressAction: _longPressAction,
+                  tripleTapAction: _tripleTapAction,
+                  onSelectDoubleTapAction: _selectDoubleTapAction,
+                  onSelectLongPressAction: _selectLongPressAction,
+                  onSelectTripleTapAction: _selectTripleTapAction,
+                  onRunGestureAction: _runGestureAction,
                   statLabels: _statLabels,
                   statValues: [
                     DartGoHost.dartNativeVersion,
@@ -682,7 +831,13 @@ class _HostLauncherState extends State<HostLauncher>
                     theme: theme,
                     isConnected: _isConnected,
                     showConnectionStatus: !_currentServerIsPreview,
+                    icon: _floatingToolIcon,
+                    topInset: Platform.isIOS ? 96.0 : 56.0,
+                    bottomInset: Platform.isIOS ? 66.0 : 56.0,
                     onTap: _openSheet,
+                    onDoubleTap: () => _runGestureAction(_doubleTapAction),
+                    onLongPress: () => _runGestureAction(_longPressAction),
+                    onTripleTap: () => _runGestureAction(_tripleTapAction),
                   ),
                 ]
               : <Widget>[launcher];

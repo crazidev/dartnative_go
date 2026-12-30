@@ -1450,18 +1450,18 @@ class _DartNativeGoState extends State<DartNativeGo> {
     if (project == null) return null;
     final splash = decodeLaunchImage(project.splashBase64);
     final icon = decodeLaunchImage(project.iconBase64);
-    if (splash == null && icon == null) return null;
+    if (splash == null) return null;
     return ProjectLaunchMetadata(
       appName: project.appName,
       appVersion: project.appVersion,
       iconUrl: project.iconUrl,
       splashBackgroundColor: project.splashBackgroundColor,
       splashBackgroundColorDark: project.splashBackgroundColorDark,
-      splashBytes: splash?.bytes,
+      splashBytes: splash.bytes,
       iconBytes: icon?.bytes,
-      splashBase64: splash?.base64,
+      splashBase64: splash.base64,
       iconBase64: icon?.base64,
-      splashHash: project.splashHash ?? splash?.hash,
+      splashHash: project.splashHash ?? splash.hash,
       iconHash: project.iconHash ?? icon?.hash,
     );
   }
@@ -1599,7 +1599,11 @@ class _DartNativeGoState extends State<DartNativeGo> {
           manifest,
           fallbackAppName: fallbackAppName,
         );
-        if (!loaded.hasRaster) {
+        final missingSplash =
+            (loaded.splashBytes == null || loaded.splashBytes!.isEmpty) &&
+            loaded.splashUrl != null &&
+            loaded.splashUrl!.isNotEmpty;
+        if (!loaded.hasRaster || missingSplash) {
           loaded = await _bundleLoader.loadLaunchImages(loaded);
         }
         if (!mounted || launchSeq != _reloadSeq) return;
@@ -2371,7 +2375,7 @@ class _DartNativeGoState extends State<DartNativeGo> {
           return ShellThemeScope(
             child: DevToolOverlay(
               isEnabled: devToolsEnabled,
-              shakeEnabled: _shakeToShowDevtoolsEnabled,
+              shakeEnabled: s.isAppMounted && _shakeToShowDevtoolsEnabled,
               appName: s.appName,
               appVersion: s.appVersion,
               serverUrl: s.serverUrl,

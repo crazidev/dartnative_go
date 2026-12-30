@@ -158,21 +158,19 @@ class _DevToolOverlayState extends ConsumerState<DevToolOverlay> {
     DevToolsHost.register(_openFromHost);
     _shakeDetector = ShakeDetector(
       onShake: () {
-        if (mounted) {
-          showDevtools(context);
+        if (mounted && widget.shakeEnabled) {
+          showDevtools(context, force: true);
         }
       },
     );
-    if (widget.isEnabled && widget.shakeEnabled) _shakeDetector.start();
+    if (widget.shakeEnabled) _shakeDetector.start();
   }
 
   @override
   void didUpdateWidget(covariant DevToolOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final wasShakeActive = oldWidget.isEnabled && oldWidget.shakeEnabled;
-    final isShakeActive = widget.isEnabled && widget.shakeEnabled;
-    if (wasShakeActive != isShakeActive) {
-      if (isShakeActive) {
+    if (oldWidget.shakeEnabled != widget.shakeEnabled) {
+      if (widget.shakeEnabled) {
         _shakeDetector.start();
       } else {
         _shakeDetector.stop();

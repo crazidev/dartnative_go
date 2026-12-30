@@ -38,6 +38,13 @@ enum GoLogoVariant {
 /// Image.asset(GoLogo.path(GoLogoVariant.tinted), width: 64)
 /// ```
 class GoLogo extends StatelessWidget {
+  /// Font icon glyph for the DartNative Go brand mark (`DartNativeGoIcons`),
+  /// usable in native widgets like `BottomNavigationBarItem`.
+  static const IconData icon = IconData(
+    0xe900,
+    fontFamily: 'DartNativeGoIcons',
+  );
+
   /// Returns the bundled asset path for [variant], for use in custom image
   /// widgets such as `Image.asset` or `AssetImage`.
   ///

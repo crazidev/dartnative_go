@@ -108,7 +108,7 @@ class RecentProjectsList extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          CupertinoIcons.trash,
+                          CupertinoIcons.minus_circle,
                           size: 18,
                           color: Color(0xFFFFFFFF),
                         ),
