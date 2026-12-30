@@ -2238,6 +2238,55 @@ class InterpretedFunction implements Callable, GenericCallable {
     if (code != null) code.generation = generation;
   }
 
+  /// Leniently resolves a method's declared return type.
+  ///
+  /// Methods previously carried no declared return type at all (`null` =
+  /// dynamic), which made every method ineligible as a native-VM module
+  /// entry point and every internal module task default to `int`. Resolve
+  /// the annotation when it is a primitive name or already defined in the
+  /// closure environment; leave `null` (legacy dynamic behavior) for
+  /// forward references not defined yet, so Tier1 return checking is
+  /// unchanged for those.
+  static RuntimeType? _resolveMethodReturnType(
+    SMethodDeclaration declaration,
+    Environment closure,
+  ) {
+    if (declaration.isAbstract || declaration.body is SEmptyFunctionBody) {
+      return null;
+    }
+    if (_isBodyAsync(declaration.body) || _isBodyGenerator(declaration.body)) {
+      return null;
+    }
+    final rt = declaration.returnType;
+    if (rt is! SNamedType) return null;
+    if (rt.isNullable) return null;
+    if (rt.typeArguments != null && rt.typeArguments!.arguments.isNotEmpty) {
+      return null;
+    }
+    final name = rt.name?.name;
+    if (name == null || name.isEmpty || name == 'Object' || name == 'dynamic') {
+      return null;
+    }
+    if (closure.lookupTypeAlias(name) != null) return null;
+    try {
+      final resolved = closure.get(name);
+      if (resolved is InterpretedClass || resolved is BridgedClass) {
+        return resolved;
+      }
+    } catch (_) {
+      // Not defined yet (sibling class declared later in the library).
+    }
+    if (name == 'int' ||
+        name == 'bool' ||
+        name == 'double' ||
+        name == 'num' ||
+        name == 'void' ||
+        name == 'String') {
+      return BridgedClass(nativeType: Object, name: name);
+    }
+    return null;
+  }
+
   // Constructor for methods
   // [lenientBounds]: see [resolveTypeParameterBounds].
   InterpretedFunction.method(
@@ -2261,7 +2310,11 @@ class InterpretedFunction implements Callable, GenericCallable {
          isAsyncGenerator:
              _isBodyAsync(declaration.body) &&
              _isBodyGenerator(declaration.body), // Pass async generator flag
+         declaredReturnType: _resolveMethodReturnType(declaration, closure),
          returnTypeNode: declaration.returnType,
+         isNullable:
+             declaration.returnType is SNamedType &&
+             (declaration.returnType as SNamedType).isNullable,
          typeParameterNames: _extractTypeParameterNames(
            declaration.typeParameters,
          ),
@@ -2470,6 +2523,7 @@ class InterpretedFunction implements Callable, GenericCallable {
       declaredReturnType: currentCode.declaredReturnType,
       declaredReturnTypeApplied: currentCode.declaredReturnTypeApplied,
       returnTypeNode: currentCode.returnTypeNode,
+      isNullable: currentCode.isNullable,
       typeParameterNames: typeParameterNames, // Copy type parameter names
       typeParameterBounds: typeParameterBounds, // Copy type parameter bounds
     );
@@ -3717,6 +3771,28 @@ class InterpretedFunction implements Callable, GenericCallable {
         }
         if (!identical(fastResult, AstFastCompiler.kNotHandled)) {
           return fastResult;
+        }
+      } else if (compiled == null && positionalArguments.isEmpty) {
+        final nmod = AstFastCompiler.tryGetNativeModuleFunction0(this);
+        if (nmod != null) {
+          final nmodResult = nmod.tryInvoke0External(boundThis);
+          if (!identical(nmodResult, AstFastCompiler.kNotHandled)) {
+            return nmodResult;
+          }
+          // Bailout: possibly a stale closed world (hot-reloaded subclass
+          // missing from the guard chain). Evict once per FunctionCode so
+          // the next call recompiles against the current hierarchy.
+          if (AstFastCompiler.shouldEvictNativeModule(currentCode)) {
+            AstFastCompiler.invalidateNativeModuleFunction0(this);
+          }
+        }
+      } else if (compiled == null && positionalArguments.length == 1) {
+        final nbc = AstFastCompiler.tryGetNativeBytecodeFunction(this);
+        if (nbc != null) {
+          final nbcResult = nbc.tryInvoke1External(positionalArguments[0]);
+          if (!identical(nbcResult, AstFastCompiler.kNotHandled)) {
+            return nbcResult;
+          }
         }
       }
     }
