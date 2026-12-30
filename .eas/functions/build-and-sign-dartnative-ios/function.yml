@@ -7,16 +7,6 @@ inputs:
     default_value: '1.17.0'
   - name: marketing_version
     default_value: ''
-  - name: build_number
-    default_value: auto
-  - name: submit_mode
-    default_value: testflight
-  - name: internal_group
-    default_value: ''
-  - name: external_group
-    default_value: ''
-  - name: changelog
-    default_value: ''
 
 runs:
   steps:
@@ -24,17 +14,14 @@ runs:
       run: |
         set -euo pipefail
         MODE="${{ inputs.mode }}"
-        SUBMIT_MODE="${{ inputs.submit_mode }}"
 
         missing=()
         required=(DN_LICENSE_KEY IOS_DISTRIBUTION_CERT_P12 IOS_DISTRIBUTION_CERT_PASSWORD)
         if [ "$MODE" = "ad_hoc" ]; then
           required+=(IOS_ADHOC_PROFILE_APP IOS_ADHOC_PROFILE_WIDGETS)
         elif [ "$MODE" = "app_store" ]; then
-          required+=(IOS_APPSTORE_PROFILE_APP IOS_APPSTORE_PROFILE_WIDGETS)
-          if [ "$SUBMIT_MODE" != "none" ]; then
-            required+=(ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8)
-          fi
+          required+=(IOS_APPSTORE_PROFILE_APP IOS_APPSTORE_PROFILE_WIDGETS \
+                     ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8)
         else
           echo "ERROR: Unknown mode '$MODE' (expected app_store or ad_hoc)." >&2
           exit 1
@@ -55,7 +42,7 @@ runs:
       with:
         dn_release: "${{ inputs.dn_release }}"
         marketing_version: "${{ inputs.marketing_version }}"
-        build_number: "${{ inputs.build_number }}"
+        build_number: auto
 
     - name: Build unsigned DartNative iOS release app
       run: |
@@ -177,11 +164,13 @@ runs:
         name: dngo-ios-${{ inputs.mode }}
         path: build/ios/ipa-signed/*.ipa
 
-    - name: Upload to App Store Connect and distribute to TestFlight
-      if: ${{ inputs.mode == 'app_store' && inputs.submit_mode != 'none' }}
+    # Uploads the signed App Store IPA to App Store Connect. Once Apple finishes
+    # processing, `ios-testflight-on-asc-upload.yml` (`on.app_store_connect` ->
+    # EAS native `type: testflight`) distributes it to TestFlight automatically.
+    - name: Upload IPA to App Store Connect
+      if: ${{ inputs.mode == 'app_store' }}
       run: |
         set -euo pipefail
-        SUBMIT_MODE="${{ inputs.submit_mode }}"
         app="build/ios/iphoneos/Runner.app"
         ipa="$(find build/ios/ipa-signed -maxdepth 1 -name '*.ipa' -type f | head -1)"
         test -n "$ipa"
@@ -201,17 +190,3 @@ runs:
         echo "Uploading $(basename "$ipa") ($bundle_id $version build $build_no) to App Store Connect..."
         xcrun altool --upload-app --type ios --file "$ipa" \
           --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
-
-        if [ "$SUBMIT_MODE" != "testflight" ]; then
-          echo "Upload complete; leaving TestFlight distribution to on.app_store_connect."
-          exit 0
-        fi
-
-        APP_BUNDLE_ID="$bundle_id" \
-        MARKETING_VERSION="$version" \
-        BUILD_VERSION="$build_no" \
-        KEY_PATH="$key_path" \
-        INTERNAL_GROUP="${{ inputs.internal_group }}" \
-        EXTERNAL_GROUP="${{ inputs.external_group }}" \
-        CHANGELOG="${{ inputs.changelog }}" \
-        python3 .eas/scripts/asc_testflight.py

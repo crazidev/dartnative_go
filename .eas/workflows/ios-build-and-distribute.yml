@@ -1,36 +1,25 @@
 name: iOS Build & Distribute
-run_name: "iOS ${{ inputs.target || 'all' }}/${{ inputs.signing || 'eas' }} (${{ github.ref_name || 'manual' }})"
+run_name: "iOS ${{ inputs.target || 'all' }} (${{ inputs.signing || 'eas' }})"
 
-# Builds DartNative Go iOS IPAs on Expo Workflows with two signing backends:
+# Builds DartNative Go iOS IPAs on Expo Workflows:
+#   * `target: testflight` — App Store IPA -> uploaded & submitted to TestFlight.
+#   * `target: adhoc`      — Ad Hoc IPA -> uploaded for internal distribution.
+#   * `target: all`        — Both in parallel.
 #
-#   1. `signing: eas` (default) — Expo `builder: xcode` + Expo Credentials:
-#      * App Store IPA (`distribution: store`) -> uploaded to App Store Connect
-#        and submitted to TestFlight (`type: testflight` or `type: submit`).
-#      * Ad Hoc IPA (`distribution: internal`, `enterprise_provisioning: adhoc`)
-#        -> uploaded to Expo Internal Distribution for direct device install.
-#      Requires credentials on expo.dev -> Project -> Credentials -> iOS for BOTH
-#      Application Identifiers (add a second Application Identifier entry for the
-#      widget extension):
-#        - com.beatcodestudio.dartnativego
-#        - com.beatcodestudio.dartnativego.Widgets
-#      (each with App Store profiles for store builds and Ad-hoc profiles for adhoc).
-#
-#   2. `signing: env` (base64 env fallback) — Custom macOS job signing with the
-#      same base64 secrets used by .github/workflows/ios-resign.yml:
-#        - DN_LICENSE_KEY, GOOGLE_SERVICE_INFO_PLIST (optional)
-#        - IOS_DISTRIBUTION_CERT_P12, IOS_DISTRIBUTION_CERT_PASSWORD
-#        - IOS_APPSTORE_PROFILE_APP, IOS_APPSTORE_PROFILE_WIDGETS (App Store)
-#        - IOS_ADHOC_PROFILE_APP, IOS_ADHOC_PROFILE_WIDGETS (Ad Hoc)
-#        - ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8 (App Store upload)
-#      Uploads signed IPAs as workflow artifacts (`eas/upload_artifact`), uploads
-#      App Store builds via `xcrun altool` (triggering `on.app_store_connect`),
-#      and optionally distributes to TestFlight groups in the same run.
+# Signing backends (`signing` input):
+#   * `eas` (default) — Expo `builder: xcode` + native `type: testflight`.
+#     Requires credentials on expo.dev -> Credentials -> iOS for BOTH:
+#       - com.beatcodestudio.dartnativego
+#       - com.beatcodestudio.dartnativego.Widgets
+#   * `env` (fallback) — Custom macOS job signing with base64 cert/profile env
+#     vars (`IOS_DISTRIBUTION_CERT_P12`, `IOS_*_PROFILE_{APP,WIDGETS}`, `ASC_*`).
+#     App Store uploads trigger `ios-testflight-on-asc-upload.yml` (`type: testflight`).
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Build target: all (App Store + Ad Hoc), testflight (App Store only), or adhoc (internal only)'
+        description: 'What to build: all, testflight (App Store), or adhoc (internal)'
         type: choice
         options:
           - all
@@ -39,53 +28,24 @@ on:
         default: all
         required: false
       signing:
-        description: 'Signing source: eas (Expo Credentials for both bundle IDs) or env (base64 cert/profile env vars)'
+        description: 'Signing source: eas (Expo Credentials) or env (base64 env vars fallback)'
         type: choice
         options:
           - eas
           - env
         default: eas
         required: false
-      submit_mode:
-        description: 'App Store upload mode: testflight (upload + distribute), submit (upload only; pair with on.app_store_connect), or none'
-        type: choice
-        options:
-          - testflight
-          - submit
-          - none
-        default: testflight
-        required: false
-      internal_group:
-        description: 'TestFlight internal group name without auto-distribute (leave empty for ASC auto-distribute internal groups)'
-        type: string
-        default: ''
-        required: false
-      external_group:
-        description: 'Optional TestFlight external beta group name (submits for Beta App Review when set)'
-        type: string
-        default: ''
-        required: false
-      changelog:
-        description: 'What to Test notes for TestFlight testers'
-        type: string
-        default: ''
-        required: false
       marketing_version:
-        description: 'Override CFBundleShortVersionString (empty = version from pubspec.yaml)'
+        description: 'Override CFBundleShortVersionString (empty = pubspec.yaml)'
         type: string
         default: ''
-        required: false
-      build_number:
-        description: 'Override CFBundleVersion ("auto" = UTC YYYYMMDDHHMM, empty = build number from pubspec.yaml)'
-        type: string
-        default: auto
         required: false
 
 concurrency:
   group: ${{ workflow.filename }}-${{ github.ref || 'manual' }}
 
 jobs:
-  # --- Option 1: Expo-managed signing (`signing: eas`) ---
+  # --- Expo-managed signing (`signing: eas`) ---
   build_ios_store:
     name: Build DartNative IPA (App Store)
     if: ${{ (inputs.signing || 'eas') == 'eas' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
@@ -100,8 +60,6 @@ jobs:
       xcode_project_file: Runner.xcworkspace
       xcode_scheme: Runner
       xcode_configuration: Release
-      # Both Runner and DartNativeWidgets resolve CFBundleVersion from
-      # $(DN_BUILD_NUMBER) in Generated.xcconfig, stamped before `dn pub get`.
       auto_increment: false
       message: "DartNative Go App Store IPA (${{ github.ref_name || 'manual' }})"
     hooks:
@@ -110,63 +68,16 @@ jobs:
           with:
             dn_release: '1.17.0'
             marketing_version: "${{ inputs.marketing_version || '' }}"
-            build_number: "${{ inputs.build_number || '' }}"
+            build_number: auto
 
-  upload_app_store:
-    name: Upload IPA to App Store Connect
+  submit_testflight:
+    name: Submit to TestFlight
     needs: [build_ios_store]
-    if: ${{ inputs.submit_mode == 'submit' }}
-    type: submit
-    params:
-      build_id: ${{ needs.build_ios_store.outputs.build_id }}
-
-  submit_testflight_internal_auto:
-    name: Submit to TestFlight (auto-distribute internal)
-    needs: [build_ios_store]
-    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') == '' && (inputs.external_group || '') == '' }}
     type: testflight
     params:
       build_id: ${{ needs.build_ios_store.outputs.build_id }}
-      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight build' }}"
+      changelog: "${{ github.commit_message || 'DartNative Go TestFlight build' }}"
       submit_beta_review: false
-
-  submit_testflight_internal_group:
-    name: Submit to TestFlight (internal group)
-    needs: [build_ios_store]
-    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') != '' && (inputs.external_group || '') == '' }}
-    type: testflight
-    params:
-      build_id: ${{ needs.build_ios_store.outputs.build_id }}
-      internal_groups:
-        - "${{ inputs.internal_group }}"
-      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight build' }}"
-      submit_beta_review: false
-
-  submit_testflight_external_group:
-    name: Submit to TestFlight (external beta)
-    needs: [build_ios_store]
-    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') == '' && (inputs.external_group || '') != '' }}
-    type: testflight
-    params:
-      build_id: ${{ needs.build_ios_store.outputs.build_id }}
-      external_groups:
-        - "${{ inputs.external_group }}"
-      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight beta build' }}"
-      submit_beta_review: true
-
-  submit_testflight_all_groups:
-    name: Submit to TestFlight (internal + external groups)
-    needs: [build_ios_store]
-    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') != '' && (inputs.external_group || '') != '' }}
-    type: testflight
-    params:
-      build_id: ${{ needs.build_ios_store.outputs.build_id }}
-      internal_groups:
-        - "${{ inputs.internal_group }}"
-      external_groups:
-        - "${{ inputs.external_group }}"
-      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight beta build' }}"
-      submit_beta_review: true
 
   build_ios_adhoc:
     name: Build DartNative IPA (Ad Hoc / Internal)
@@ -191,11 +102,11 @@ jobs:
           with:
             dn_release: '1.17.0'
             marketing_version: "${{ inputs.marketing_version || '' }}"
-            build_number: "${{ inputs.build_number || '' }}"
+            build_number: auto
 
-  # --- Option 2: Base64 env signing fallback (`signing: env`) ---
+  # --- Base64 env signing fallback (`signing: env`) ---
   build_ios_store_env:
-    name: Build & Sign DartNative IPA (App Store, env fallback)
+    name: Build & Sign DartNative IPA (App Store, env)
     if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
     runs_on: macos-medium
     environment: production
@@ -206,14 +117,9 @@ jobs:
           mode: app_store
           dn_release: '1.17.0'
           marketing_version: "${{ inputs.marketing_version || '' }}"
-          build_number: "${{ inputs.build_number || '' }}"
-          submit_mode: "${{ inputs.submit_mode || 'testflight' }}"
-          internal_group: "${{ inputs.internal_group || '' }}"
-          external_group: "${{ inputs.external_group || '' }}"
-          changelog: "${{ inputs.changelog || github.commit_message || '' }}"
 
   build_ios_adhoc_env:
-    name: Build & Sign DartNative IPA (Ad Hoc, env fallback)
+    name: Build & Sign DartNative IPA (Ad Hoc, env)
     if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'adhoc') }}
     runs_on: macos-medium
     environment: preview
@@ -224,5 +130,3 @@ jobs:
           mode: ad_hoc
           dn_release: '1.17.0'
           marketing_version: "${{ inputs.marketing_version || '' }}"
-          build_number: "${{ inputs.build_number || '' }}"
-          submit_mode: none
