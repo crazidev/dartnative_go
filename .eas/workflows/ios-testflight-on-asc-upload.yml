@@ -1,0 +1,37 @@
+name: TestFlight on App Store Connect Upload
+run_name: "TestFlight ${{ app_store_connect.build_upload.cf_bundle_short_version_string || 'iOS' }} (${{ app_store_connect.build_upload.cf_bundle_version || app_store_connect.build_upload.id || 'upload' }})"
+
+# Event-driven TestFlight distribution using `on.app_store_connect`:
+# https://docs.expo.dev/eas/workflows/syntax/#onapp_store_connect
+#
+# Fires automatically whenever an uploaded iOS build finishes processing in
+# App Store Connect (whether uploaded by `ios-build-and-distribute.yml` with
+# `submit_mode=submit`, Codemagic, GitHub Actions `ios-resign.yml`, or Xcode).
+# Uses `asc_build_id`, so it runs without allocating a macOS/Linux worker VM.
+#
+# Prerequisite (expo.dev):
+#   Project settings -> General -> Connections -> connect App Store Connect app.
+
+on:
+  app_store_connect:
+    build_upload:
+      states:
+        - complete
+
+jobs:
+  distribute_testflight:
+    name: Distribute processed build to TestFlight
+    type: testflight
+    params:
+      asc_build_id: ${{ app_store_connect.build_upload.build.id }}
+      # Uncomment `internal_groups` only for internal groups that do NOT have
+      # automatic distribution enabled in App Store Connect (groups with
+      # auto-distribute receive the build automatically).
+      # internal_groups:
+      #   - Internal Testers
+      # Uncomment `external_groups` (and set `submit_beta_review: true`) to
+      # submit every processed build for external TestFlight Beta App Review:
+      # external_groups:
+      #   - Public Beta
+      changelog: "DartNative Go ${{ app_store_connect.build_upload.cf_bundle_short_version_string || '' }} (build ${{ app_store_connect.build_upload.cf_bundle_version || '' }})"
+      submit_beta_review: false

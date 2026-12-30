@@ -1,0 +1,167 @@
+name: Setup DartNative iOS
+
+inputs:
+  - name: dn_release
+    default_value: '1.17.0'
+  - name: marketing_version
+    default_value: ''
+  - name: build_number
+    default_value: ''
+
+runs:
+  steps:
+    - name: Restore DartNative SDK cache
+      uses: eas/restore_cache
+      with:
+        key: dn-sdk-ios-${{ inputs.dn_release }}
+        restore_keys: dn-sdk-ios-
+        path: /Users/expo/zero
+
+    - name: Restore pub cache
+      uses: eas/restore_cache
+      with:
+        key: dn-pub-${{ hashFiles('pubspec.lock') }}
+        restore_keys: dn-pub-
+        path: /Users/expo/.pub-cache
+
+    - name: Install and configure DartNative SDK
+      run: |
+        set -euo pipefail
+        export PATH="$HOME/zero/bin:$PATH"
+
+        if [ ! -x "$HOME/zero/bin/dn" ]; then
+          curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+        fi
+
+        dn use "${{ inputs.dn_release }}"
+
+        # Fail loudly rather than silently building with an unintended SDK release.
+        row="$(dn releases | grep -E "^${{ inputs.dn_release }}[[:space:]]" || true)"
+        case "$row" in
+          *"in use"*) echo "dn is on ${{ inputs.dn_release }}" ;;
+          *)
+            echo "ERROR: dn is not on ${{ inputs.dn_release }} after 'dn use'." >&2
+            dn releases >&2
+            exit 1
+            ;;
+        esac
+        dn --version
+
+        if [ -z "${DN_LICENSE_KEY:-}" ]; then
+          echo "ERROR: DN_LICENSE_KEY is not set. Add it in Expo project environment variables." >&2
+          exit 1
+        fi
+        dn config --license-key "$DN_LICENSE_KEY"
+
+    - name: Write GoogleService-Info.plist
+      run: |
+        set -euo pipefail
+        if [ -z "${GOOGLE_SERVICE_INFO_PLIST:-}" ]; then
+          echo "WARNING: GOOGLE_SERVICE_INFO_PLIST is not set; Firebase/push notifications will not initialize." >&2
+          exit 0
+        fi
+
+        mkdir -p ios/Runner
+        case "$GOOGLE_SERVICE_INFO_PLIST" in
+          "{"*|"<"*) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > ios/Runner/GoogleService-Info.plist ;;
+          *) printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" | base64 -d > ios/Runner/GoogleService-Info.plist ;;
+        esac
+
+        # ios/Runner.xcodeproj does not list GoogleService-Info.plist in Copy Bundle
+        # Resources because the file is gitignored. Inject an ephemeral CocoaPods
+        # script_phase before `builder: xcode` runs `pod install` so Xcode bundles it
+        # into Runner.app prior to code signing.
+        python3 - <<'PY'
+        import pathlib
+
+        p = pathlib.Path("ios/Podfile")
+        text = p.read_text(encoding="utf-8")
+        marker = "Bundle GoogleService-Info.plist"
+        if marker not in text:
+            snippet = (
+                "  script_phase :name => 'Bundle GoogleService-Info.plist',\n"
+                "    :script => 'if [ -f \"${SRCROOT}/Runner/GoogleService-Info.plist\" ]; then "
+                "cp \"${SRCROOT}/Runner/GoogleService-Info.plist\" "
+                "\"${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist\"; fi',\n"
+                "    :execution_position => :after_compile\n\n"
+            )
+            target = "  dartnative_install_all_ios_pods"
+            if target not in text:
+                raise SystemExit("Could not locate dartnative_install_all_ios_pods in ios/Podfile")
+            p.write_text(text.replace(target, snippet + target, 1), encoding="utf-8")
+            print("Injected GoogleService-Info.plist CocoaPods script_phase into ios/Podfile")
+        PY
+
+    - name: Stamp version in pubspec.yaml
+      run: |
+        set -euo pipefail
+        python3 - "${{ inputs.marketing_version }}" "${{ inputs.build_number }}" <<'PY'
+        import datetime, pathlib, re, sys
+
+        ver_in, build_in = sys.argv[1].strip(), sys.argv[2].strip()
+        if build_in == "auto":
+            build_in = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d%H%M")
+        if not ver_in and not build_in:
+            print("Using version from pubspec.yaml as-is.")
+            sys.exit(0)
+
+        p = pathlib.Path("pubspec.yaml")
+        text = p.read_text(encoding="utf-8")
+        m = re.search(r"^version:\s*([^\s+#]+)(?:\+([^\s#]+))?", text, flags=re.MULTILINE)
+        if not m:
+            raise SystemExit("Could not find version: line in pubspec.yaml")
+
+        ver = ver_in or m.group(1)
+        build = build_in or (m.group(2) or "1")
+        updated, n = re.subn(
+            r"^version:\s*.*$",
+            f"version: {ver}+{build}",
+            text,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if n != 1:
+            raise SystemExit("Could not update version in pubspec.yaml")
+
+        p.write_text(updated, encoding="utf-8")
+        print(f"Stamped pubspec.yaml version: {ver}+{build}")
+        PY
+
+    - name: Fetch Dart dependencies and precache iOS engine
+      run: |
+        set -euo pipefail
+        export PATH="$HOME/zero/bin:$PATH"
+
+        # Align Podfile.lock mtime so CocoaPods does not treat a fresh checkout as stale.
+        if [ -f ios/Podfile.lock ]; then
+          touch -r ios/Podfile ios/Podfile.lock
+        fi
+
+        # Generates ios/DartNative/Generated.xcconfig (DN_ROOT, DN_BUILD_NAME, DN_BUILD_NUMBER)
+        # needed by ios/Podfile and Xcode's xcode_backend.sh build phases.
+        dn pub get
+
+        dn config \
+          --no-enable-android \
+          --no-enable-web \
+          --no-enable-macos-desktop \
+          --no-enable-linux-desktop \
+          --no-enable-windows-desktop 2>/dev/null || true
+        dn precache --ios --no-android --no-web --no-macos --no-linux --no-windows --no-fuchsia
+        rm -rf "$HOME/zero/bin/cache/artifacts/engine"/android*
+
+        test -f ios/DartNative/Generated.xcconfig
+        grep -q '^DN_ROOT=' ios/DartNative/Generated.xcconfig
+        cat ios/DartNative/Generated.xcconfig
+
+    - name: Save DartNative SDK cache
+      uses: eas/save_cache
+      with:
+        key: dn-sdk-ios-${{ inputs.dn_release }}
+        path: /Users/expo/zero
+
+    - name: Save pub cache
+      uses: eas/save_cache
+      with:
+        key: dn-pub-${{ hashFiles('pubspec.lock') }}
+        path: /Users/expo/.pub-cache

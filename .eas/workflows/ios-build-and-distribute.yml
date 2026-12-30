@@ -1,0 +1,178 @@
+name: iOS Build & Distribute
+run_name: "iOS ${{ inputs.target || 'all' }} (${{ github.ref_name || 'manual' }})"
+
+# Builds DartNative Go iOS IPAs using Expo Workflows' `builder: xcode` job:
+#   * App Store IPA (`distribution: store`) -> uploaded to App Store Connect and
+#     submitted to TestFlight (internal and/or external testing).
+#   * Ad Hoc IPA (`distribution: internal`, `enterprise_provisioning: adhoc`) ->
+#     uploaded to Expo Internal Distribution for direct install on registered devices.
+#
+# Required Expo project setup (expo.dev):
+#   1. Credentials -> iOS:
+#      - App Store distribution cert + App Store profiles for:
+#          com.beatcodestudio.dartnativego
+#          com.beatcodestudio.dartnativego.Widgets
+#      - Ad Hoc distribution cert + Ad Hoc profiles for the same two bundle IDs.
+#      - App Store Connect API key configured for iOS submissions (and App Store
+#        Connect connection under Project settings -> General -> Connections).
+#   2. Environment variables (`production` for store builds, `preview` for ad hoc):
+#      - DN_LICENSE_KEY            (sensitive) DartNative license key
+#      - GOOGLE_SERVICE_INFO_PLIST (sensitive, optional) raw XML or base64 plist
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target: all (App Store + Ad Hoc), testflight (App Store only), or adhoc (internal only)'
+        type: choice
+        options:
+          - all
+          - testflight
+          - adhoc
+        default: all
+        required: false
+      submit_mode:
+        description: 'App Store upload mode: testflight (upload + distribute), submit (upload only; pair with on.app_store_connect), or none'
+        type: choice
+        options:
+          - testflight
+          - submit
+          - none
+        default: testflight
+        required: false
+      internal_group:
+        description: 'TestFlight internal group name without auto-distribute (leave empty for ASC auto-distribute internal groups)'
+        type: string
+        default: ''
+        required: false
+      external_group:
+        description: 'Optional TestFlight external beta group name (submits for Beta App Review when set)'
+        type: string
+        default: ''
+        required: false
+      changelog:
+        description: 'What to Test notes for TestFlight testers'
+        type: string
+        default: ''
+        required: false
+      marketing_version:
+        description: 'Override CFBundleShortVersionString (empty = version from pubspec.yaml)'
+        type: string
+        default: ''
+        required: false
+      build_number:
+        description: 'Override CFBundleVersion ("auto" = UTC YYYYMMDDHHMM, empty = build number from pubspec.yaml)'
+        type: string
+        default: auto
+        required: false
+
+concurrency:
+  group: ${{ workflow.filename }}-${{ github.ref || 'manual' }}
+
+jobs:
+  build_ios_store:
+    name: Build DartNative IPA (App Store)
+    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'testflight' }}
+    type: build
+    environment: production
+    params:
+      platform: ios
+      builder: xcode
+      distribution: store
+      app_identifier: com.beatcodestudio.dartnativego
+      project_directory: ios
+      xcode_project_file: Runner.xcworkspace
+      xcode_scheme: Runner
+      xcode_configuration: Release
+      # Both Runner and DartNativeWidgets resolve CFBundleVersion from
+      # $(DN_BUILD_NUMBER) in Generated.xcconfig, stamped before `dn pub get`.
+      auto_increment: false
+      message: "DartNative Go App Store IPA (${{ github.ref_name || 'manual' }})"
+    hooks:
+      after_checkout:
+        - uses: ./.eas/functions/setup-dartnative-ios
+          with:
+            dn_release: '1.17.0'
+            marketing_version: "${{ inputs.marketing_version || '' }}"
+            build_number: "${{ inputs.build_number || '' }}"
+
+  upload_app_store:
+    name: Upload IPA to App Store Connect
+    needs: [build_ios_store]
+    if: ${{ inputs.submit_mode == 'submit' }}
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+
+  submit_testflight_internal_auto:
+    name: Submit to TestFlight (auto-distribute internal)
+    needs: [build_ios_store]
+    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') == '' && (inputs.external_group || '') == '' }}
+    type: testflight
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight build' }}"
+      submit_beta_review: false
+
+  submit_testflight_internal_group:
+    name: Submit to TestFlight (internal group)
+    needs: [build_ios_store]
+    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') != '' && (inputs.external_group || '') == '' }}
+    type: testflight
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+      internal_groups:
+        - "${{ inputs.internal_group }}"
+      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight build' }}"
+      submit_beta_review: false
+
+  submit_testflight_external_group:
+    name: Submit to TestFlight (external beta)
+    needs: [build_ios_store]
+    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') == '' && (inputs.external_group || '') != '' }}
+    type: testflight
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+      external_groups:
+        - "${{ inputs.external_group }}"
+      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight beta build' }}"
+      submit_beta_review: true
+
+  submit_testflight_all_groups:
+    name: Submit to TestFlight (internal + external groups)
+    needs: [build_ios_store]
+    if: ${{ (inputs.submit_mode || 'testflight') == 'testflight' && (inputs.internal_group || '') != '' && (inputs.external_group || '') != '' }}
+    type: testflight
+    params:
+      build_id: ${{ needs.build_ios_store.outputs.build_id }}
+      internal_groups:
+        - "${{ inputs.internal_group }}"
+      external_groups:
+        - "${{ inputs.external_group }}"
+      changelog: "${{ inputs.changelog || github.commit_message || 'DartNative Go TestFlight beta build' }}"
+      submit_beta_review: true
+
+  build_ios_adhoc:
+    name: Build DartNative IPA (Ad Hoc / Internal)
+    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'adhoc' }}
+    type: build
+    environment: preview
+    params:
+      platform: ios
+      builder: xcode
+      distribution: internal
+      enterprise_provisioning: adhoc
+      app_identifier: com.beatcodestudio.dartnativego
+      project_directory: ios
+      xcode_project_file: Runner.xcworkspace
+      xcode_scheme: Runner
+      xcode_configuration: Release
+      auto_increment: false
+      message: "DartNative Go Ad Hoc IPA (${{ github.ref_name || 'manual' }})"
+    hooks:
+      after_checkout:
+        - uses: ./.eas/functions/setup-dartnative-ios
+          with:
+            dn_release: '1.17.0'
+            marketing_version: "${{ inputs.marketing_version || '' }}"
+            build_number: "${{ inputs.build_number || '' }}"
