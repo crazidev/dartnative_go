@@ -10,28 +10,45 @@ inputs:
 
 runs:
   steps:
+    # eas/save_cache uses fast-glob with dot:false, which strips dotfiles like
+    # ~/zero/.git (required by `dn`) and symlinks. Cache single .tar archives
+    # instead so .git, permissions, and framework symlinks survive intact.
     - name: Restore DartNative SDK cache
+      id: restore_sdk_cache
       uses: eas/restore_cache
       with:
-        key: dn-sdk-ios-${{ inputs.dn_release }}
-        restore_keys: dn-sdk-ios-
-        path: /Users/expo/zero
+        key: dn-sdk-v2-ios-${{ inputs.dn_release }}
+        restore_keys: dn-sdk-v2-ios-
+        path: /Users/expo/dn-sdk-cache.tar
 
     - name: Restore pub cache
+      id: restore_pub_cache
       uses: eas/restore_cache
       with:
-        key: dn-pub-${{ hashFiles('pubspec.lock') }}
-        restore_keys: dn-pub-
-        path: /Users/expo/.pub-cache
+        key: dn-pub-v2-${{ hashFiles('pubspec.lock') }}
+        restore_keys: dn-pub-v2-
+        path: /Users/expo/dn-pub-cache.tar
 
     - name: Install and configure DartNative SDK
       run: |
         set -euo pipefail
         export PATH="$HOME/zero/bin:$PATH"
 
-        if [ ! -x "$HOME/zero/bin/dn" ]; then
+        if [ -f /Users/expo/dn-sdk-cache.tar ]; then
+          echo "Unpacking cached DartNative SDK..."
+          tar -xf /Users/expo/dn-sdk-cache.tar -C "$HOME"
+          rm -f /Users/expo/dn-sdk-cache.tar
+        fi
+        if [ -f /Users/expo/dn-pub-cache.tar ]; then
+          echo "Unpacking cached pub packages..."
+          tar -xf /Users/expo/dn-pub-cache.tar -C "$HOME"
+          rm -f /Users/expo/dn-pub-cache.tar
+        fi
+
+        if [ ! -x "$HOME/zero/bin/dn" ] || [ ! -d "$HOME/zero/.git" ]; then
           curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
         fi
+        git config --global --add safe.directory "$HOME/zero" || true
 
         dn use "${{ inputs.dn_release }}"
 
@@ -154,14 +171,33 @@ runs:
         grep -q '^DN_ROOT=' ios/DartNative/Generated.xcconfig
         cat ios/DartNative/Generated.xcconfig
 
+    - name: Pack DartNative SDK cache
+      if: ${{ steps.restore_sdk_cache.outputs.cache_hit != 'true' }}
+      run: |
+        set -euo pipefail
+        tar -cf /Users/expo/dn-sdk-cache.tar -C "$HOME" zero
+
     - name: Save DartNative SDK cache
+      if: ${{ steps.restore_sdk_cache.outputs.cache_hit != 'true' }}
       uses: eas/save_cache
       with:
-        key: dn-sdk-ios-${{ inputs.dn_release }}
-        path: /Users/expo/zero
+        key: dn-sdk-v2-ios-${{ inputs.dn_release }}
+        path: /Users/expo/dn-sdk-cache.tar
+
+    - name: Pack pub cache
+      if: ${{ steps.restore_pub_cache.outputs.cache_hit != 'true' }}
+      run: |
+        set -euo pipefail
+        if [ -d "$HOME/.pub-cache" ]; then
+          tar -cf /Users/expo/dn-pub-cache.tar -C "$HOME" .pub-cache
+        fi
 
     - name: Save pub cache
+      if: ${{ steps.restore_pub_cache.outputs.cache_hit != 'true' }}
       uses: eas/save_cache
       with:
-        key: dn-pub-${{ hashFiles('pubspec.lock') }}
-        path: /Users/expo/.pub-cache
+        key: dn-pub-v2-${{ hashFiles('pubspec.lock') }}
+        path: /Users/expo/dn-pub-cache.tar
+
+    - name: Clean temporary cache archives
+      run: rm -f /Users/expo/dn-sdk-cache.tar /Users/expo/dn-pub-cache.tar
