@@ -51,27 +51,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Check out native_bottomsheet path dependency
-        run: |
-          set -euo pipefail
-          dest="$(dirname "$GITHUB_WORKSPACE")/dartnative_bottomsheet"
-          rm -rf "$dest"
-          git clone --depth 1 --branch "$NATIVE_BOTTOMSHEET_REF" \
-            "$NATIVE_BOTTOMSHEET_REPO" "$dest"
-
-          expected="$(awk '
-            /^  [A-Za-z0-9_]+:$/ { pkg = $1; sub(":$", "", pkg) }
-            pkg == "native_bottomsheet" && /^    version:/ {
-              v = $2; gsub(/"/, "", v); print v; exit
-            }
-          ' pubspec.lock)"
-          actual="$(sed -n 's/^version:[[:space:]]*//p' "$dest/pubspec.yaml" | head -1)"
-          echo "native_bottomsheet: expected $expected (pubspec.lock), got $actual ($NATIVE_BOTTOMSHEET_REF)"
-          if [ "$expected" != "$actual" ]; then
-            echo "::error::$NATIVE_BOTTOMSHEET_REF is at $actual but pubspec.lock expects $expected."
-            exit 1
-          fi
-
       - name: Resolve cache inputs
         id: cache-inputs
         run: |
