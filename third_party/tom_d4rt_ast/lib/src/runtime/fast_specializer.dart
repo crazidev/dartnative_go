@@ -762,9 +762,133 @@ class _FastSpecializer {
     };
   }
 
+  /// Matches a pure integer affine (+ optional bitmask) expression in one
+  /// variable `x`: `(x * mul + add) & mask` (with `hasMask == false` when unmasked).
+  static ({int mul, int add, bool hasMask, int mask})? _matchAffine1(
+    SAstNode node,
+    String varName,
+  ) {
+    final u = _unwrapParens(node);
+    if (u is SSimpleIdentifier && u.name == varName) {
+      return (mul: 1, add: 0, hasMask: false, mask: 0);
+    }
+    final lit = _asIntLit(u);
+    if (lit != null) {
+      return (mul: 0, add: lit, hasMask: false, mask: 0);
+    }
+    if (u is SBinaryExpression &&
+        u.leftOperand != null &&
+        u.rightOperand != null) {
+      final op = u.operator;
+      if (op == '&') {
+        final rLit = _asIntLit(u.rightOperand!);
+        if (rLit != null) {
+          final l = _matchAffine1(u.leftOperand!, varName);
+          if (l != null && !l.hasMask) {
+            return (mul: l.mul, add: l.add, hasMask: true, mask: rLit);
+          }
+        }
+        final lLit = _asIntLit(u.leftOperand!);
+        if (lLit != null) {
+          final r = _matchAffine1(u.rightOperand!, varName);
+          if (r != null && !r.hasMask) {
+            return (mul: r.mul, add: r.add, hasMask: true, mask: lLit);
+          }
+        }
+        return null;
+      }
+      final l = _matchAffine1(u.leftOperand!, varName);
+      final r = _matchAffine1(u.rightOperand!, varName);
+      if (l == null || r == null || l.hasMask || r.hasMask) return null;
+      if (op == '+') {
+        return (mul: l.mul + r.mul, add: l.add + r.add, hasMask: false, mask: 0);
+      }
+      if (op == '-') {
+        return (mul: l.mul - r.mul, add: l.add - r.add, hasMask: false, mask: 0);
+      }
+      if (op == '*') {
+        if (l.mul == 0) {
+          return (mul: r.mul * l.add, add: r.add * l.add, hasMask: false, mask: 0);
+        }
+        if (r.mul == 0) {
+          return (mul: l.mul * r.add, add: l.add * r.add, hasMask: false, mask: 0);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Matches an accumulator update `((acc op term(x)) & outerMask)` where
+  /// `op` is `+`, `-`, or `^` and `term(x)` is an affine+mask expression in `x`.
+  static ({
+    String op,
+    int mul,
+    int add,
+    bool hasInnerMask,
+    int innerMask,
+    bool hasOuterMask,
+    int outerMask,
+  })? _matchAccStep(SAstNode node, String accName, String itemName) {
+    var u = _unwrapParens(node);
+    var hasOuterMask = false;
+    var outerMask = 0;
+    if (u is SBinaryExpression &&
+        u.operator == '&' &&
+        u.leftOperand != null &&
+        u.rightOperand != null) {
+      final m = _asIntLit(u.rightOperand!);
+      if (m != null) {
+        hasOuterMask = true;
+        outerMask = m;
+        u = _unwrapParens(u.leftOperand!);
+      }
+    }
+    if (u is! SBinaryExpression ||
+        u.leftOperand == null ||
+        u.rightOperand == null) {
+      return null;
+    }
+    final op = u.operator;
+    if (op != '+' && op != '-' && op != '^') return null;
+    final lu = _unwrapParens(u.leftOperand!);
+    final ru = _unwrapParens(u.rightOperand!);
+    SAstNode? termNode;
+    if (lu is SSimpleIdentifier && lu.name == accName) {
+      termNode = ru;
+    } else if ((op == '+' || op == '^') &&
+        ru is SSimpleIdentifier &&
+        ru.name == accName) {
+      termNode = lu;
+    }
+    if (termNode == null) return null;
+    final af = _matchAffine1(termNode, itemName);
+    if (af == null) return null;
+    return (
+      op: op,
+      mul: af.mul,
+      add: af.add,
+      hasInnerMask: af.hasMask,
+      innerMask: af.mask,
+      hasOuterMask: hasOuterMask,
+      outerMask: outerMask,
+    );
+  }
+
   /// Attempts to inline a 1-arg leaf `this` method of the form
   /// `void fn(int p) { accField = expr(accField, p); }` into `(acc, item) => int`.
-  static ({String fieldName, _DirectInt2Fn step})? _tryInlineThisAccMethod(
+  static ({
+    String fieldName,
+    _DirectInt2Fn step,
+    ({
+      String op,
+      int mul,
+      int add,
+      bool hasInnerMask,
+      int innerMask,
+      bool hasOuterMask,
+      int outerMask,
+    })? fastStep,
+  })? _tryInlineThisAccMethod(
     InterpretedClass owner,
     String methodName,
   ) {
@@ -799,7 +923,177 @@ class _FastSpecializer {
     }
     final step = _compileScalarIntExpr2(assign.rightHandSide!, fName, pName);
     if (step == null) return null;
-    return (fieldName: fName, step: step);
+    final fastStep = _matchAccStep(assign.rightHandSide!, fName, pName);
+    return (fieldName: fName, step: step, fastStep: fastStep);
+  }
+
+  /// Runs a zero-closure affine+mask reduction over a Dart `List<int>`.
+  @pragma('vm:prefer-inline')
+  static int _runFastAccLoop(
+    List<int> raw,
+    int initVal,
+    String op,
+    int mul,
+    int add,
+    bool hasInnerMask,
+    int innerMask,
+    bool hasOuterMask,
+    int outerMask,
+  ) {
+    final n = raw.length;
+    var acc = initVal;
+    if (op == '+') {
+      if (!hasInnerMask && add == 0 && hasOuterMask) {
+        if (mul == 1) {
+          for (var i = 0; i < n; i++) {
+            acc = (acc + raw[i]) & outerMask;
+          }
+        } else {
+          for (var i = 0; i < n; i++) {
+            acc = (acc + raw[i] * mul) & outerMask;
+          }
+        }
+        return acc;
+      }
+      if (hasInnerMask && hasOuterMask) {
+        for (var i = 0; i < n; i++) {
+          acc = (acc + ((raw[i] * mul + add) & innerMask)) & outerMask;
+        }
+        return acc;
+      }
+      if (!hasInnerMask && !hasOuterMask) {
+        if (mul == 1 && add == 0) {
+          for (var i = 0; i < n; i++) {
+            acc += raw[i];
+          }
+        } else {
+          for (var i = 0; i < n; i++) {
+            acc += raw[i] * mul + add;
+          }
+        }
+        return acc;
+      }
+      if (!hasInnerMask && hasOuterMask) {
+        for (var i = 0; i < n; i++) {
+          acc = (acc + raw[i] * mul + add) & outerMask;
+        }
+        return acc;
+      }
+      for (var i = 0; i < n; i++) {
+        acc += (raw[i] * mul + add) & innerMask;
+      }
+      return acc;
+    }
+    if (op == '^') {
+      for (var i = 0; i < n; i++) {
+        var t = raw[i] * mul + add;
+        if (hasInnerMask) t &= innerMask;
+        acc ^= t;
+        if (hasOuterMask) acc &= outerMask;
+      }
+      return acc;
+    }
+    for (var i = 0; i < n; i++) {
+      var t = raw[i] * mul + add;
+      if (hasInnerMask) t &= innerMask;
+      acc -= t;
+      if (hasOuterMask) acc &= outerMask;
+    }
+    return acc;
+  }
+
+  /// Same zero-closure affine+mask reduction for a `List<dynamic>` whose
+  /// elements are verified to be `int` (how D4rt represents `List<int>.generate`).
+  @pragma('vm:prefer-inline')
+  static int _runFastAccLoopDyn(
+    List raw,
+    int initVal,
+    String op,
+    int mul,
+    int add,
+    bool hasInnerMask,
+    int innerMask,
+    bool hasOuterMask,
+    int outerMask,
+  ) {
+    final n = raw.length;
+    var acc = initVal;
+    if (op == '+') {
+      if (!hasInnerMask && add == 0 && hasOuterMask) {
+        if (mul == 1) {
+          for (var i = 0; i < n; i++) {
+            final e = raw[i];
+            if (e is! int) throw const _BailoutException();
+            acc = (acc + e) & outerMask;
+          }
+        } else {
+          for (var i = 0; i < n; i++) {
+            final e = raw[i];
+            if (e is! int) throw const _BailoutException();
+            acc = (acc + e * mul) & outerMask;
+          }
+        }
+        return acc;
+      }
+      if (hasInnerMask && hasOuterMask) {
+        for (var i = 0; i < n; i++) {
+          final e = raw[i];
+          if (e is! int) throw const _BailoutException();
+          acc = (acc + ((e * mul + add) & innerMask)) & outerMask;
+        }
+        return acc;
+      }
+      if (!hasInnerMask && !hasOuterMask) {
+        if (mul == 1 && add == 0) {
+          for (var i = 0; i < n; i++) {
+            final e = raw[i];
+            if (e is! int) throw const _BailoutException();
+            acc += e;
+          }
+        } else {
+          for (var i = 0; i < n; i++) {
+            final e = raw[i];
+            if (e is! int) throw const _BailoutException();
+            acc += e * mul + add;
+          }
+        }
+        return acc;
+      }
+      if (!hasInnerMask && hasOuterMask) {
+        for (var i = 0; i < n; i++) {
+          final e = raw[i];
+          if (e is! int) throw const _BailoutException();
+          acc = (acc + e * mul + add) & outerMask;
+        }
+        return acc;
+      }
+      for (var i = 0; i < n; i++) {
+        final e = raw[i];
+        if (e is! int) throw const _BailoutException();
+        acc += (e * mul + add) & innerMask;
+      }
+      return acc;
+    }
+    if (op == '^') {
+      for (var i = 0; i < n; i++) {
+        final e = raw[i];
+        if (e is! int) throw const _BailoutException();
+        var t = e * mul + add;
+        if (hasInnerMask) t &= innerMask;
+        acc ^= t;
+        if (hasOuterMask) acc &= outerMask;
+      }
+      return acc;
+    }
+    for (var i = 0; i < n; i++) {
+      final e = raw[i];
+      if (e is! int) throw const _BailoutException();
+      var t = e * mul + add;
+      if (hasInnerMask) t &= innerMask;
+      acc -= t;
+      if (hasOuterMask) acc &= outerMask;
+    }
+    return acc;
   }
 
   /// Compiles single-pass unboxed `List<int>` reduction / collection-for methods
@@ -887,6 +1181,15 @@ class _FastSpecializer {
 
     String? listFieldName;
     _DirectInt2Fn? stepFn;
+    ({
+      String op,
+      int mul,
+      int add,
+      bool hasInnerMask,
+      int innerMask,
+      bool hasOuterMask,
+      int outerMask,
+    })? fastStep;
 
     // Case A1: `listField.forEach(methodName);`
     if (loopStmt is SExpressionStatement &&
@@ -904,6 +1207,7 @@ class _FastSpecializer {
           if (inl != null && accIsField && inl.fieldName == accName) {
             listFieldName = (inv.target as SSimpleIdentifier).name;
             stepFn = inl.step;
+            fastStep = inl.fastStep;
           }
         }
       }
@@ -928,7 +1232,8 @@ class _FastSpecializer {
         );
         if (step != null) {
           listFieldName = lName;
-          stepFn = step;
+          stepFn = step.step;
+          fastStep = step.fastStep;
         }
       }
     }
@@ -988,7 +1293,8 @@ class _FastSpecializer {
             );
             if (step != null) {
               listFieldName = lName;
-              stepFn = step;
+              stepFn = step.step;
+              fastStep = step.fastStep;
             }
           }
         }
@@ -1000,6 +1306,46 @@ class _FastSpecializer {
     final writeAcc = accIsField ? _makeFieldWriter(accName) : null;
     final initVal = accInit;
     final fn = stepFn;
+    final fs = fastStep;
+    if (fs != null) {
+      final fOp = fs.op;
+      final fMul = fs.mul;
+      final fAdd = fs.add;
+      final fHasIn = fs.hasInnerMask;
+      final fInM = fs.innerMask;
+      final fHasOut = fs.hasOuterMask;
+      final fOutM = fs.outerMask;
+      return (InterpretedInstance self) {
+        final raw0 = readList(self);
+        final raw = raw0 is BridgedInstance ? raw0.nativeObject : raw0;
+        if (raw is! List) throw const _BailoutException();
+        final acc = raw is List<int>
+            ? _runFastAccLoop(
+                raw,
+                initVal,
+                fOp,
+                fMul,
+                fAdd,
+                fHasIn,
+                fInM,
+                fHasOut,
+                fOutM,
+              )
+            : _runFastAccLoopDyn(
+                raw,
+                initVal,
+                fOp,
+                fMul,
+                fAdd,
+                fHasIn,
+                fInM,
+                fHasOut,
+                fOutM,
+              );
+        if (writeAcc != null) writeAcc(self, acc);
+        return acc;
+      };
+    }
     return (InterpretedInstance self) {
       final raw0 = readList(self);
       final raw = raw0 is BridgedInstance ? raw0.nativeObject : raw0;
@@ -1022,7 +1368,18 @@ class _FastSpecializer {
     };
   }
 
-  static _DirectInt2Fn? _extractLoopBodyStep(
+  static ({
+    _DirectInt2Fn step,
+    ({
+      String op,
+      int mul,
+      int add,
+      bool hasInnerMask,
+      int innerMask,
+      bool hasOuterMask,
+      int outerMask,
+    })? fastStep,
+  })? _extractLoopBodyStep(
     SAstNode body,
     String accName,
     bool accIsField,
@@ -1048,7 +1405,7 @@ class _FastSpecializer {
       if (args.length == 1 && _isItemExpr(args[0], itemVar, listName, idxVar)) {
         final inl = _tryInlineThisAccMethod(owner, expr.methodName!.name);
         if (inl != null && accIsField && inl.fieldName == accName) {
-          return inl.step;
+          return (step: inl.step, fastStep: inl.fastStep);
         }
       }
       return null;
@@ -1070,7 +1427,10 @@ class _FastSpecializer {
               itemSentinel,
             );
       if (rewritten == null) return null;
-      return _compileScalarIntExpr2(rewritten, accName, itemSentinel);
+      final step = _compileScalarIntExpr2(rewritten, accName, itemSentinel);
+      if (step == null) return null;
+      final fastStep = _matchAccStep(rewritten, accName, itemSentinel);
+      return (step: step, fastStep: fastStep);
     }
     return null;
   }
@@ -1165,6 +1525,7 @@ class _FastSpecializer {
     final srcField = (fe.iterable as SSimpleIdentifier).name;
     final mapFn = _compileScalarIntExpr1(el.body!, xName, null, () => (_) => 0);
     if (mapFn == null) return null;
+    final mapAffine = _matchAffine1(el.body!, xName);
 
     final accName = v1s[0].name?.name;
     final accInit = v1s[0].initializer != null ? _asIntLit(v1s[0].initializer!) : null;
@@ -1200,7 +1561,7 @@ class _FastSpecializer {
         rhsTarget != listLocal) {
       return null;
     }
-    final stepFn = _extractLoopBodyStep(
+    final stepRec = _extractLoopBodyStep(
       s2.body!,
       accName,
       false,
@@ -1209,9 +1570,54 @@ class _FastSpecializer {
       iName,
       owner,
     );
-    if (stepFn == null) return null;
+    if (stepRec == null) return null;
+    final stepFn = stepRec.step;
+    final fs = stepRec.fastStep;
 
     final readList = _makeFieldReader(srcField);
+    // When the intermediate list does not escape and both map & fold are pure
+    // affine+mask int expressions, fuse into a single zero-alloc, zero-closure loop!
+    if (mapAffine != null &&
+        fs != null &&
+        fs.mul == 1 &&
+        fs.add == 0 &&
+        !fs.hasInnerMask) {
+      final fOp = fs.op;
+      final mMul = mapAffine.mul;
+      final mAdd = mapAffine.add;
+      final mHasMask = mapAffine.hasMask;
+      final mMask = mapAffine.mask;
+      final fHasOut = fs.hasOuterMask;
+      final fOutM = fs.outerMask;
+      return (InterpretedInstance self) {
+        final raw0 = readList(self);
+        final raw = raw0 is BridgedInstance ? raw0.nativeObject : raw0;
+        if (raw is! List) throw const _BailoutException();
+        return raw is List<int>
+            ? _runFastAccLoop(
+                raw,
+                accInit,
+                fOp,
+                mMul,
+                mAdd,
+                mHasMask,
+                mMask,
+                fHasOut,
+                fOutM,
+              )
+            : _runFastAccLoopDyn(
+                raw,
+                accInit,
+                fOp,
+                mMul,
+                mAdd,
+                mHasMask,
+                mMask,
+                fHasOut,
+                fOutM,
+              );
+      };
+    }
     return (InterpretedInstance self) {
       final raw0 = readList(self);
       final raw = raw0 is BridgedInstance ? raw0.nativeObject : raw0;

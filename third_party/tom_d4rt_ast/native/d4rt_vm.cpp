@@ -8,10 +8,13 @@
 //      when `D4RT_VM_NO_JIT=1`), compiling bytecode directly to native machine
 //      code using hardware `call`/`bl`+`ret` and unboxed 64-bit registers.
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -145,7 +148,10 @@ enum Op : uint8_t {
   OP_LIST_LEN = 79,         // regs[a] = ((const int64_t*)regs[b])[-1]
   OP_LIST_COPY = 80,        // regs[a] = helper_list_copy(vm, regs[b])
   OP_CLASSID_JEQ = 81,      // 3-word: if (((const int64_t*)regs[a])[-1] == (int32_t)w1) pc = w2
-  OP_COUNT = 82
+  OP_LIST_SET_LEN = 82,     // ((int64_t*)regs[a])[-1] = regs[b]
+  OP_I64_SORT = 83,         // std::sort i64 list regs[a]; b=0 asc, b=1 desc
+  OP_I64_SORT_CMP = 84,     // 2-word: std::sort i64 list regs[a] using sub-fn w1; b=stride
+  OP_COUNT = 85
 };
 
 // Binary-op kinds for OP_OBJ_BINOP_* (index = opkind byte c).
@@ -320,6 +326,17 @@ static void helper_vec_add_all(VmState* vm, int64_t dst_addr, int64_t src_addr) 
   }
   std::memcpy(d->data + d->len, s->data, static_cast<size_t>(s->len) * sizeof(int64_t));
   d->len = need;
+}
+
+static void helper_i64_sort(int64_t list_addr, int64_t desc) {
+  auto* ptr = reinterpret_cast<int64_t*>(static_cast<intptr_t>(list_addr));
+  int64_t len = ptr[-1];
+  if (len <= 1) return;
+  if (desc) {
+    std::sort(ptr, ptr + len, [](int64_t a, int64_t b) { return a > b; });
+  } else {
+    std::sort(ptr, ptr + len);
+  }
 }
 
 // ============================================================================
@@ -935,6 +952,43 @@ OP_FN(op_classid_jeq) {
   DISPATCH_NEXT();
 }
 
+OP_FN(op_list_set_len) {
+  auto* arr = reinterpret_cast<int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  arr[-1] = regs[(ins >> 16) & 0xFF];
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_i64_sort) {
+  helper_i64_sort(regs[(ins >> 8) & 0xFF], (ins >> 16) & 0xFF);
+  DISPATCH_NEXT();
+}
+
+OP_FN(op_i64_sort_cmp) {
+  uint32_t target = *pc++;
+  auto* ptr = reinterpret_cast<int64_t*>(static_cast<intptr_t>(regs[(ins >> 8) & 0xFF]));
+  int64_t len = ptr[-1];
+  if (len > 1) {
+    uint32_t stride = (ins >> 16) & 0xFF;
+    int64_t* callee_regs = regs + stride;
+    const uint32_t* entry_pc = vm->code_base + target;
+    int32_t saved_sp = vm->sp;
+    vm->cs += saved_sp;
+    vm->sp = 0;
+    std::sort(ptr, ptr + len, [&](int64_t x, int64_t y) {
+      if (vm->error) return false;
+      callee_regs[0] = x;
+      callee_regs[1] = y;
+      const uint32_t* cpc = entry_pc;
+      uint32_t cins = *cpc++;
+      return kDispatch[cins & 0xFF](cins, cpc, callee_regs, consts, vm, kDispatch) < 0;
+    });
+    vm->cs -= saved_sp;
+    vm->sp = saved_sp;
+    if (vm->error) return 0;
+  }
+  DISPATCH_NEXT();
+}
+
 const Handler kDispatch[OP_COUNT] = {
     op_ret,           op_ret_void,      op_load_imm,     op_load_const,
     op_mov,           op_add,           op_sub,          op_mul,
@@ -957,6 +1011,7 @@ const Handler kDispatch[OP_COUNT] = {
     op_vec_set,       op_new_ptr_list,  op_obj_inc,      op_obj_binop_imm,
     op_obj_binop_reg, op_objget_jeq_imm, op_objget_jne_imm,
     op_list_len,      op_list_copy,     op_classid_jeq,
+    op_list_set_len,  op_i64_sort,      op_i64_sort_cmp,
 };
 
 // ============================================================================
@@ -966,16 +1021,36 @@ const Handler kDispatch[OP_COUNT] = {
 
 using JitEntryFn = int64_t (*)(int64_t* regs, const int64_t* consts, VmState* vm, void** jit_vtable);
 
+static void helper_i64_sort_cmp_jit(
+    VmState* vm,
+    int64_t list_addr,
+    int64_t* callee_regs,
+    const int64_t* consts,
+    void** jit_vtable,
+    JitEntryFn cmp_fn) {
+  auto* ptr = reinterpret_cast<int64_t*>(static_cast<intptr_t>(list_addr));
+  int64_t len = ptr[-1];
+  if (len <= 1) return;
+  std::sort(ptr, ptr + len, [&](int64_t x, int64_t y) {
+    if (vm->error) return false;
+    callee_regs[0] = x;
+    callee_regs[1] = y;
+    return cmp_fn(callee_regs, consts, vm, jit_vtable) < 0;
+  });
+}
+
 struct JitCacheEntry {
-  const uint32_t* code_key;
-  JitEntryFn fn;
-  void** jit_vtable;
-  size_t mmap_size;
-  bool failed;
+  std::atomic<int> state{0}; // 0=empty, 1=ready, 2=failed
+  const uint32_t* code_key = nullptr;
+  JitEntryFn fn = nullptr;
+  void** jit_vtable = nullptr;
+  size_t mmap_size = 0;
+  bool failed = false;
 };
 
 static constexpr size_t kJitCacheSize = 256;
-static JitCacheEntry g_jit_cache[kJitCacheSize] = {};
+static JitCacheEntry g_jit_cache[kJitCacheSize];
+static std::mutex g_jit_mutex;
 static int g_jit_enabled = -1; // -1 = uninit, 0 = disabled, 1 = enabled
 
 static bool is_jit_enabled() {
@@ -1075,8 +1150,25 @@ class X64Emitter {
   // mov [rbx + vm_reg*8], src (cache-aware for pooled src)
   void store_r(uint32_t vm_reg, uint8_t src) {
     if (is_pooled(src) && cacheVm_[src] == static_cast<int>(vm_reg)) return;  // already stored
+    static constexpr uint8_t kPool[6] = {RAX, RCX, R8, R9, R10, R11};
+    for (uint8_t h : kPool) {
+      if (h != src && cacheVm_[h] == static_cast<int>(vm_reg)) cacheVm_[h] = -1;
+    }
     rex_w(src, RBX); b(0x89); modrm_disp(src, RBX, static_cast<int32_t>(vm_reg * 8));
     if (is_pooled(src)) cacheVm_[src] = static_cast<int>(vm_reg);
+  }
+  // lea dst, [base + disp]
+  void lea_r_disp(uint8_t dst, uint8_t base, int32_t disp) {
+    cache_invalidate(dst);
+    rex_w(dst, base); b(0x8D); modrm_disp(dst, base, disp);
+  }
+  // lea dst, [rip + rel32]; returns patch_pos for rel32
+  size_t lea_rip_rel32(uint8_t dst) {
+    cache_invalidate(dst);
+    rex_w(dst, 0); b(0x8D); b(static_cast<uint8_t>(((dst & 7) << 3) | 5));
+    size_t p = buf.size();
+    u32(0);
+    return p;
   }
   // mov dst, [base + disp]
   void mov_r_m64(uint8_t dst, uint8_t base, int32_t disp) {
@@ -1248,123 +1340,142 @@ struct Reloc {
   uint32_t target_bc_pc;
 };
 
+struct CmpStubReloc {
+  size_t lea_patch_pos;
+  uint32_t target_bc_pc;
+};
+
 static JitCacheEntry* jit_compile_or_get(
     const uint32_t* code,
     int32_t code_len,
     const uint32_t* vtable,
+    int32_t vtable_stride,
     int32_t vtable_len) {
   size_t slot = (reinterpret_cast<uintptr_t>(code) >> 4) & (kJitCacheSize - 1);
+  // Lock-free fast-path lookup.
   for (size_t probe = 0; probe < 16; probe++) {
     JitCacheEntry& e = g_jit_cache[(slot + probe) & (kJitCacheSize - 1)];
+    int st = e.state.load(std::memory_order_acquire);
+    if (st == 0) break;
     if (e.code_key == code) return &e;
-    if (e.code_key == nullptr) {
-      e.code_key = code;
-      e.failed = true;
+  }
 
-      X64Emitter em;
-      std::vector<size_t> pc_to_off(static_cast<size_t>(code_len) + 1, 0);
-      std::vector<Reloc> relocs;
+  std::lock_guard<std::mutex> lock(g_jit_mutex);
+  for (size_t probe = 0; probe < 16; probe++) {
+    JitCacheEntry& e = g_jit_cache[(slot + probe) & (kJitCacheSize - 1)];
+    int st = e.state.load(std::memory_order_relaxed);
+    if (st != 0) {
+      if (e.code_key == code) return &e;
+      continue;
+    }
+    e.code_key = code;
+    e.failed = true;
 
-      // Prologue (System V AMD64: rdi=regs, rsi=consts, rdx=vm, rcx=jit_vtable)
-      // Push 5 callee-saved regs (odd count => rsp is 16-byte aligned for C calls!)
-      em.push_r(X64Emitter::RBX);
-      em.push_r(X64Emitter::R12);
-      em.push_r(X64Emitter::R13);
-      em.push_r(X64Emitter::R14);
-      em.push_r(X64Emitter::R15);
-      em.mov_r_r(X64Emitter::RBX, X64Emitter::RDI);
-      em.mov_r_r(X64Emitter::R12, X64Emitter::RSI);
-      em.mov_r_r(X64Emitter::R13, X64Emitter::RDX);
-      em.mov_r_r(X64Emitter::R14, X64Emitter::RCX);
-      // Save entry rsp into vm->jit_bailout_rsp
-      em.mov_m64_r(X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, jit_bailout_rsp)), X64Emitter::RSP);
-      // Call entry function at bc_pc = 0!
-      size_t entry_call = em.call_rel32();
-      relocs.push_back({entry_call, 0});
+    X64Emitter em;
+    std::vector<size_t> pc_to_off(static_cast<size_t>(code_len) + 1, 0);
+    std::vector<Reloc> relocs;
+    std::vector<CmpStubReloc> cmp_stubs;
 
-      // Epilogue (shared by normal return and bailout)
-      size_t epilogue_off = em.buf.size();
-      em.pop_r(X64Emitter::R15);
-      em.pop_r(X64Emitter::R14);
-      em.pop_r(X64Emitter::R13);
-      em.pop_r(X64Emitter::R12);
-      em.pop_r(X64Emitter::RBX);
-      em.ret();
+    // Prologue (System V AMD64: rdi=regs, rsi=consts, rdx=vm, rcx=jit_vtable)
+    // Push 5 callee-saved regs (odd count => rsp is 16-byte aligned for C calls!)
+    em.push_r(X64Emitter::RBX);
+    em.push_r(X64Emitter::R12);
+    em.push_r(X64Emitter::R13);
+    em.push_r(X64Emitter::R14);
+    em.push_r(X64Emitter::R15);
+    em.mov_r_r(X64Emitter::RBX, X64Emitter::RDI);
+    em.mov_r_r(X64Emitter::R12, X64Emitter::RSI);
+    em.mov_r_r(X64Emitter::R13, X64Emitter::RDX);
+    em.mov_r_r(X64Emitter::R14, X64Emitter::RCX);
+    // Save entry rsp into vm->jit_bailout_rsp
+    em.mov_m64_r(X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, jit_bailout_rsp)), X64Emitter::RSP);
+    // Call entry function at bc_pc = 0!
+    size_t entry_call = em.call_rel32();
+    relocs.push_back({entry_call, 0});
 
-      // Bailout stub: vm->error = 1; rsp = vm->jit_bailout_rsp; rax = 0; jmp epilogue
-      size_t bailout_off = em.buf.size();
-      // mov dword [r13 + offsetof(VmState, error)], 1
+    // Epilogue (shared by normal return and bailout)
+    size_t epilogue_off = em.buf.size();
+    em.pop_r(X64Emitter::R15);
+    em.pop_r(X64Emitter::R14);
+    em.pop_r(X64Emitter::R13);
+    em.pop_r(X64Emitter::R12);
+    em.pop_r(X64Emitter::RBX);
+    em.ret();
+
+    // Bailout stub: vm->error = 1; rsp = vm->jit_bailout_rsp; rax = 0; jmp epilogue
+    size_t bailout_off = em.buf.size();
+    // mov dword [r13 + offsetof(VmState, error)], 1
+    em.rex(false, 0, 0, X64Emitter::R13);
+    em.b(0xC7);
+    em.modrm_disp(0, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, error)));
+    em.u32(1);
+    em.mov_r_m64(X64Emitter::RSP, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, jit_bailout_rsp)));
+    em.mov_r_imm64(X64Emitter::RAX, 0);
+    size_t jmp_epi = em.jmp_rel32();
+    em.patch_i32(jmp_epi, static_cast<int32_t>(epilogue_off) - static_cast<int32_t>(jmp_epi + 4));
+
+    auto emit_check_err = [&]() {
+      // cmp dword [r13 + error], 0; jne bailout_off
       em.rex(false, 0, 0, X64Emitter::R13);
-      em.b(0xC7);
-      em.modrm_disp(0, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, error)));
-      em.u32(1);
-      em.mov_r_m64(X64Emitter::RSP, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, jit_bailout_rsp)));
-      em.mov_r_imm64(X64Emitter::RAX, 0);
-      size_t jmp_epi = em.jmp_rel32();
-      em.patch_i32(jmp_epi, static_cast<int32_t>(epilogue_off) - static_cast<int32_t>(jmp_epi + 4));
+      em.b(0x83);
+      em.modrm_disp(7, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, error)));
+      em.b(0);
+      size_t j = em.jcc_rel32(0x85); // jne
+      em.patch_i32(j, static_cast<int32_t>(bailout_off) - static_cast<int32_t>(j + 4));
+    };
 
-      auto emit_check_err = [&]() {
-        // cmp dword [r13 + error], 0; jne bailout_off
-        em.rex(false, 0, 0, X64Emitter::R13);
-        em.b(0x83);
-        em.modrm_disp(7, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, error)));
-        em.b(0);
-        size_t j = em.jcc_rel32(0x85); // jne
-        em.patch_i32(j, static_cast<int32_t>(bailout_off) - static_cast<int32_t>(j + 4));
+    // Pre-scan branch/call targets so the register cache can be flushed
+    // at every join point (target insn) during emission below. Lengths
+    // here must mirror the emission switch's operand consumption.
+    std::vector<char> isTarget(static_cast<size_t>(code_len) + 1, 0);
+    {
+      auto mark = [&](uint32_t t) {
+        if (t < static_cast<uint32_t>(code_len)) isTarget[t] = 1;
       };
-
-      // Pre-scan branch/call targets so the register cache can be flushed
-      // at every join point (target insn) during emission below. Lengths
-      // here must mirror the emission switch's operand consumption.
-      std::vector<char> isTarget(static_cast<size_t>(code_len) + 1, 0);
-      {
-        auto mark = [&](uint32_t t) {
-          if (t < static_cast<uint32_t>(code_len)) isTarget[t] = 1;
-        };
-        int32_t wpc = 0;
-        while (wpc < code_len) {
-          uint32_t wins = code[wpc];
-          uint8_t wop = wins & 0xFF;
-          int32_t wlen = 1;
-          switch (wop) {
-            case OP_JMP: mark(wins >> 16); break;
-            case OP_JLT: case OP_JLE: case OP_JGT: case OP_JGE: case OP_JEQ: case OP_JNE:
-            case OP_JLT_IMM: case OP_JLE_IMM: case OP_JGT_IMM: case OP_JGE_IMM:
-            case OP_JEQ_IMM: case OP_JNE_IMM: case OP_INC_JLT: case OP_INC_JLE:
-            case OP_ADD_REG_JLE: case OP_I64_GET_JLT: case OP_I64_GET_JGT:
-            case OP_U8_GET_JFALSE: case OP_U8_GET_JTRUE:
-            case OP_OBJGET_JEQ_IMM: case OP_OBJGET_JNE_IMM:
-            case OP_CALL_SUB_0: case OP_CALL_SUB_1:
-              if (wpc + 1 < code_len) mark(code[wpc + 1]);
-              wlen = 2;
-              break;
-            case OP_CALL_SELF_1: mark(0); break;
-            case OP_CALL_SELF_2: case OP_CALL_SELF_3: mark(0); wlen = 2; break;
-            case OP_CALL_SUB_2: case OP_CALL_SUB_3:
-              if (wpc + 1 < code_len) mark(code[wpc + 1] & 0xFFFF);
-              wlen = 2;
-              break;
-            case OP_CALL_SUB_N:
-              if (wpc + 1 < code_len) mark(code[wpc + 1]);
-              wlen = 4;
-              break;
-            case OP_CALL_VIRT_0: case OP_CALL_VIRT_1: case OP_CALL_VIRT_2:
-            case OP_OBJ_BINOP_IMM: case OP_OBJ_BINOP_REG:
-              wlen = 2;
-              break;
-            case OP_CLASSID_JEQ:
-              if (wpc + 2 < code_len) mark(code[wpc + 2]);
-              wlen = 3;
-              break;
-            default: break;
-          }
-          wpc += wlen;
+      int32_t wpc = 0;
+      while (wpc < code_len) {
+        uint32_t wins = code[wpc];
+        uint8_t wop = wins & 0xFF;
+        int32_t wlen = 1;
+        switch (wop) {
+          case OP_JMP: mark(wins >> 16); break;
+          case OP_JLT: case OP_JLE: case OP_JGT: case OP_JGE: case OP_JEQ: case OP_JNE:
+          case OP_JLT_IMM: case OP_JLE_IMM: case OP_JGT_IMM: case OP_JGE_IMM:
+          case OP_JEQ_IMM: case OP_JNE_IMM: case OP_INC_JLT: case OP_INC_JLE:
+          case OP_ADD_REG_JLE: case OP_I64_GET_JLT: case OP_I64_GET_JGT:
+          case OP_U8_GET_JFALSE: case OP_U8_GET_JTRUE:
+          case OP_OBJGET_JEQ_IMM: case OP_OBJGET_JNE_IMM:
+          case OP_CALL_SUB_0: case OP_CALL_SUB_1: case OP_I64_SORT_CMP:
+            if (wpc + 1 < code_len) mark(code[wpc + 1]);
+            wlen = 2;
+            break;
+          case OP_CALL_SELF_1: mark(0); break;
+          case OP_CALL_SELF_2: case OP_CALL_SELF_3: mark(0); wlen = 2; break;
+          case OP_CALL_SUB_2: case OP_CALL_SUB_3:
+            if (wpc + 1 < code_len) mark(code[wpc + 1] & 0xFFFF);
+            wlen = 2;
+            break;
+          case OP_CALL_SUB_N:
+            if (wpc + 1 < code_len) mark(code[wpc + 1]);
+            wlen = 4;
+            break;
+          case OP_CALL_VIRT_0: case OP_CALL_VIRT_1: case OP_CALL_VIRT_2:
+          case OP_OBJ_BINOP_IMM: case OP_OBJ_BINOP_REG:
+            wlen = 2;
+            break;
+          case OP_CLASSID_JEQ:
+            if (wpc + 2 < code_len) mark(code[wpc + 2]);
+            wlen = 3;
+            break;
+          default: break;
         }
-        if (vtable && vtable_len > 0) {
-          for (int32_t i = 0; i < vtable_len; i++) mark(vtable[i]);
-        }
-        mark(0);
+        wpc += wlen;
       }
+      if (vtable && vtable_len > 0) {
+        for (int32_t i = 0; i < vtable_len; i++) mark(vtable[i]);
+      }
+      mark(0);
+    }
 
       bool ok = true;
       int32_t pc = 0;
@@ -1485,11 +1596,42 @@ static JitCacheEntry* jit_compile_or_get(
             em.sub_r_imm32(X64Emitter::RAX, static_cast<int32_t>(c) - 128);
             em.store_r(a, X64Emitter::RAX);
             break;
-          case OP_MUL_IMM:
-            em.load_r(X64Emitter::RAX, b);
-            em.imul_r_r_imm32(X64Emitter::RAX, X64Emitter::RAX, static_cast<int32_t>(c) - 128);
+          case OP_MUL_IMM: {
+            int32_t imm = static_cast<int32_t>(c) - 128;
+            if (imm == 0) {
+              em.cache_invalidate(X64Emitter::RAX);
+              em.b(0x31); em.b(0xC0); // xor eax, eax
+            } else {
+              em.load_r(X64Emitter::RAX, b);
+              if (imm == 1) {
+                // no-op
+              } else if (imm == -1) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0xF7); em.b(0xD8); // neg rax
+              } else if (imm == 2) {
+                em.alu_r_r(0x01, X64Emitter::RAX, X64Emitter::RAX); // add rax, rax
+              } else if (imm == 3) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0x8D); em.b(0x04); em.b(0x40); // lea rax, [rax + rax*2]
+              } else if (imm == 4) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(2); // shl rax, 2
+              } else if (imm == 5) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0x8D); em.b(0x04); em.b(0x80); // lea rax, [rax + rax*4]
+              } else if (imm == 8) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0xC1); em.b(0xE0); em.b(3); // shl rax, 3
+              } else if (imm == 9) {
+                em.cache_invalidate(X64Emitter::RAX);
+                em.b(0x48); em.b(0x8D); em.b(0x04); em.b(0xC0); // lea rax, [rax + rax*8]
+              } else {
+                em.imul_r_r_imm32(X64Emitter::RAX, X64Emitter::RAX, imm);
+              }
+            }
             em.store_r(a, X64Emitter::RAX);
             break;
+          }
           case OP_AND_CONST:
             em.load_r(X64Emitter::RAX, b);
             em.mov_r_m64(X64Emitter::RCX, X64Emitter::R12, static_cast<int32_t>(c * 8));
@@ -1766,12 +1908,41 @@ static JitCacheEntry* jit_compile_or_get(
             break;
           }
           case OP_NEW_OBJ:
-            em.mov_r_r(X64Emitter::RDI, X64Emitter::R13);
-            em.mov_r_imm64(X64Emitter::RSI, b);
-            em.mov_r_imm64(X64Emitter::RDX, c);
-            em.call_abs(reinterpret_cast<void*>(helper_new_obj));
-            emit_check_err();
-            em.store_r(a, X64Emitter::RAX);
+            if (c <= 16) {
+              int32_t bytes = static_cast<int32_t>((c + 1) * 8);
+              em.mov_r_m64(X64Emitter::RAX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, arena_pos)));
+              em.add_r_imm32(X64Emitter::RAX, 7);
+              em.b(0x48); em.b(0x83); em.b(0xE0); em.b(0xF8); // and rax, -8
+              em.lea_r_disp(X64Emitter::RCX, X64Emitter::RAX, bytes);
+              em.rex_w(X64Emitter::RCX, X64Emitter::R13);
+              em.b(0x3B); // cmp rcx, [r13 + arena_cap]
+              em.modrm_disp(X64Emitter::RCX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, arena_cap)));
+              {
+                size_t j = em.jcc_rel32(0x87); // ja bailout
+                em.patch_i32(j, static_cast<int32_t>(bailout_off) - static_cast<int32_t>(j + 4));
+              }
+              em.mov_m64_r(X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, arena_pos)), X64Emitter::RCX);
+              em.rex_w(X64Emitter::RAX, X64Emitter::R13);
+              em.b(0x03); // add rax, [r13 + arena]
+              em.modrm_disp(X64Emitter::RAX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, arena)));
+              // mov qword [rax], class_id
+              em.b(0x48); em.b(0xC7); em.b(0x00); em.u32(b);
+              if (c > 0) {
+                em.b(0x31); em.b(0xD2); // xor edx, edx
+                for (uint32_t fi = 1; fi <= c; fi++) {
+                  em.mov_m64_r(X64Emitter::RAX, static_cast<int32_t>(fi * 8), X64Emitter::RDX);
+                }
+              }
+              em.add_r_imm32(X64Emitter::RAX, 8);
+              em.store_r(a, X64Emitter::RAX);
+            } else {
+              em.mov_r_r(X64Emitter::RDI, X64Emitter::R13);
+              em.mov_r_imm64(X64Emitter::RSI, b);
+              em.mov_r_imm64(X64Emitter::RDX, c);
+              em.call_abs(reinterpret_cast<void*>(helper_new_obj));
+              emit_check_err();
+              em.store_r(a, X64Emitter::RAX);
+            }
             break;
           case OP_OBJ_GET:
             em.load_r(X64Emitter::RCX, b);
@@ -1787,11 +1958,17 @@ static JitCacheEntry* jit_compile_or_get(
             uint32_t stride = code[pc++];
             em.load_r(X64Emitter::RAX, b); // obj
             em.mov_r_m64(X64Emitter::RCX, X64Emitter::RAX, -8); // classId
-            // imul rcx, [r13 + vtable_stride] (32-bit load)
-            em.rex(false, X64Emitter::RDX, 0, X64Emitter::R13);
-            em.b(0x8B);
-            em.modrm_disp(X64Emitter::RDX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, vtable_stride)));
-            em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
+            if (vtable_stride > 1) {
+              if ((vtable_stride & (vtable_stride - 1)) == 0) {
+                uint8_t sh = 0;
+                int32_t t = vtable_stride;
+                while (t > 1) { t >>= 1; sh++; }
+                em.cache_invalidate(X64Emitter::RCX);
+                em.b(0x48); em.b(0xC1); em.b(0xE1); em.b(sh); // shl rcx, sh
+              } else {
+                em.imul_r_r_imm32(X64Emitter::RCX, X64Emitter::RCX, vtable_stride);
+              }
+            }
             if (c != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(c));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
             em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
@@ -1810,10 +1987,17 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(X64Emitter::RAX, b); // obj
             em.load_r(X64Emitter::R8, c);  // arg0
             em.mov_r_m64(X64Emitter::RCX, X64Emitter::RAX, -8); // classId
-            em.rex(false, X64Emitter::RDX, 0, X64Emitter::R13);
-            em.b(0x8B);
-            em.modrm_disp(X64Emitter::RDX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, vtable_stride)));
-            em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
+            if (vtable_stride > 1) {
+              if ((vtable_stride & (vtable_stride - 1)) == 0) {
+                uint8_t sh = 0;
+                int32_t t = vtable_stride;
+                while (t > 1) { t >>= 1; sh++; }
+                em.cache_invalidate(X64Emitter::RCX);
+                em.b(0x48); em.b(0xC1); em.b(0xE1); em.b(sh); // shl rcx, sh
+              } else {
+                em.imul_r_r_imm32(X64Emitter::RCX, X64Emitter::RCX, vtable_stride);
+              }
+            }
             if (vslot != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(vslot));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
             em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
@@ -1835,10 +2019,17 @@ static JitCacheEntry* jit_compile_or_get(
             em.load_r(X64Emitter::R8, c);  // arg0
             em.load_r(X64Emitter::R9, a1); // arg1
             em.mov_r_m64(X64Emitter::RCX, X64Emitter::RAX, -8); // classId
-            em.rex(false, X64Emitter::RDX, 0, X64Emitter::R13);
-            em.b(0x8B);
-            em.modrm_disp(X64Emitter::RDX, X64Emitter::R13, static_cast<int32_t>(offsetof(VmState, vtable_stride)));
-            em.imul_r_r(X64Emitter::RCX, X64Emitter::RDX);
+            if (vtable_stride > 1) {
+              if ((vtable_stride & (vtable_stride - 1)) == 0) {
+                uint8_t sh = 0;
+                int32_t t = vtable_stride;
+                while (t > 1) { t >>= 1; sh++; }
+                em.cache_invalidate(X64Emitter::RCX);
+                em.b(0x48); em.b(0xC1); em.b(0xE1); em.b(sh); // shl rcx, sh
+              } else {
+                em.imul_r_r_imm32(X64Emitter::RCX, X64Emitter::RCX, vtable_stride);
+              }
+            }
             if (vslot != 0) em.add_r_imm32(X64Emitter::RCX, static_cast<int32_t>(vslot));
             em.mov_r_m64_idx8(X64Emitter::RDX, X64Emitter::R14, X64Emitter::RCX);
             em.cache_flush_all();  // frame base (rbx) changes: cached slots are frame-relative
@@ -1990,27 +2181,82 @@ static JitCacheEntry* jit_compile_or_get(
             relocs.push_back({em.jcc_rel32(0x84), target});
             break;
           }
+          case OP_LIST_SET_LEN:
+            em.load_r(X64Emitter::RCX, a);
+            em.load_r(X64Emitter::RAX, b);
+            em.mov_m64_r(X64Emitter::RCX, -8, X64Emitter::RAX);
+            break;
+          case OP_I64_SORT:
+            em.load_r(X64Emitter::RDI, a);
+            em.mov_r_imm64(X64Emitter::RSI, b);
+            em.call_abs(reinterpret_cast<void*>(helper_i64_sort));
+            break;
+          case OP_I64_SORT_CMP: {
+            uint32_t target = code[pc++];
+            em.mov_r_r(X64Emitter::RDI, X64Emitter::R13);
+            em.load_r(X64Emitter::RSI, a);
+            em.lea_r_disp(X64Emitter::RDX, X64Emitter::RBX, static_cast<int32_t>(b * 8));
+            em.mov_r_r(X64Emitter::RCX, X64Emitter::R12);
+            em.mov_r_r(X64Emitter::R8, X64Emitter::R14);
+            size_t lea_pos = em.lea_rip_rel32(X64Emitter::R9);
+            cmp_stubs.push_back({lea_pos, target});
+            em.call_abs(reinterpret_cast<void*>(helper_i64_sort_cmp_jit));
+            emit_check_err();
+            break;
+          }
           default:
             ok = false;
             break;
         }
       }
 
-      if (!ok) return &e;
+      if (!ok) {
+        e.state.store(2, std::memory_order_release);
+        return &e;
+      }
+
+      // Emit C-callable JitEntryFn stubs for OP_I64_SORT_CMP comparators.
+      for (const CmpStubReloc& cs : cmp_stubs) {
+        size_t stub_off = em.buf.size();
+        em.patch_i32(cs.lea_patch_pos, static_cast<int32_t>(stub_off) - static_cast<int32_t>(cs.lea_patch_pos + 4));
+        em.push_r(X64Emitter::RBX);
+        em.push_r(X64Emitter::R12);
+        em.push_r(X64Emitter::R13);
+        em.push_r(X64Emitter::R14);
+        em.push_r(X64Emitter::R15);
+        em.mov_r_r(X64Emitter::RBX, X64Emitter::RDI);
+        em.mov_r_r(X64Emitter::R12, X64Emitter::RSI);
+        em.mov_r_r(X64Emitter::R13, X64Emitter::RDX);
+        em.mov_r_r(X64Emitter::R14, X64Emitter::RCX);
+        relocs.push_back({em.call_rel32(), cs.target_bc_pc});
+        em.pop_r(X64Emitter::R15);
+        em.pop_r(X64Emitter::R14);
+        em.pop_r(X64Emitter::R13);
+        em.pop_r(X64Emitter::R12);
+        em.pop_r(X64Emitter::RBX);
+        em.ret();
+      }
 
       // Patch all relative branches & calls.
       for (const Reloc& r : relocs) {
-        if (r.target_bc_pc >= static_cast<uint32_t>(code_len)) return &e;
+        if (r.target_bc_pc >= static_cast<uint32_t>(code_len)) {
+          e.state.store(2, std::memory_order_release);
+          return &e;
+        }
         size_t target_off = pc_to_off[r.target_bc_pc];
         em.patch_i32(r.patch_pos, static_cast<int32_t>(target_off) - static_cast<int32_t>(r.patch_pos + 4));
       }
 
       size_t sz = (em.buf.size() + 4095) & ~size_t(4095);
       void* mem = mmap(nullptr, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-      if (mem == MAP_FAILED) return &e;
+      if (mem == MAP_FAILED) {
+        e.state.store(2, std::memory_order_release);
+        return &e;
+      }
       std::memcpy(mem, em.buf.data(), em.buf.size());
       if (mprotect(mem, sz, PROT_READ | PROT_EXEC) != 0) {
         munmap(mem, sz);
+        e.state.store(2, std::memory_order_release);
         return &e;
       }
 
@@ -2028,9 +2274,9 @@ static JitCacheEntry* jit_compile_or_get(
       e.jit_vtable = jvt;
       e.mmap_size = sz;
       e.failed = false;
+      e.state.store(1, std::memory_order_release);
       return &e;
     }
-  }
   return nullptr;
 }
 
@@ -2217,6 +2463,19 @@ class Arm64Emitter {
   void blr(uint32_t rn) { emit(0xD63F0000u | (rn << 5)); }
   void ret() { emit(0xD65F03C0u); }
 
+  void stur64(uint32_t rt, uint32_t rn, int32_t simm9) {
+    uint32_t imm9 = static_cast<uint32_t>(simm9) & 0x1FFu;
+    emit(0xF8000000u | (imm9 << 12) | (rn << 5) | rt);
+  }
+  size_t adr_placeholder(uint32_t rd) { size_t p = pos(); emit(0x10000000u | rd); return p; }
+  void patch_adr(size_t p, size_t target_idx) {
+    int32_t byte_diff = (static_cast<int32_t>(target_idx) - static_cast<int32_t>(p)) * 4;
+    uint32_t u = static_cast<uint32_t>(byte_diff);
+    uint32_t immlo = u & 3u;
+    uint32_t immhi = (u >> 2) & 0x7FFFFu;
+    code[p] = (code[p] & 0x9F00001Fu) | (immlo << 29) | (immhi << 5);
+  }
+
   void call_c_helper(void* fn) {
     stp_pre(X30, XZR, -16);
     mov_imm64(X12, reinterpret_cast<intptr_t>(fn));
@@ -2231,22 +2490,41 @@ struct Arm64Reloc {
   bool is_cond; // true => b.cond (19-bit), false => b/bl (26-bit)
 };
 
+struct Arm64CmpStubReloc {
+  size_t adr_idx;
+  uint32_t target_bc_pc;
+};
+
 static JitCacheEntry* jit_compile_or_get(
     const uint32_t* code,
     int32_t code_len,
     const uint32_t* vtable,
+    int32_t vtable_stride,
     int32_t vtable_len) {
+  (void)vtable_stride;
   size_t slot = (reinterpret_cast<uintptr_t>(code) >> 4) & (kJitCacheSize - 1);
   for (size_t probe = 0; probe < 16; probe++) {
     JitCacheEntry& e = g_jit_cache[(slot + probe) & (kJitCacheSize - 1)];
+    int st = e.state.load(std::memory_order_acquire);
+    if (st == 0) break;
     if (e.code_key == code) return &e;
-    if (e.code_key == nullptr) {
-      e.code_key = code;
-      e.failed = true;
+  }
 
-      Arm64Emitter em;
-      std::vector<size_t> pc_to_idx(static_cast<size_t>(code_len) + 1, 0);
-      std::vector<Arm64Reloc> relocs;
+  std::lock_guard<std::mutex> lock(g_jit_mutex);
+  for (size_t probe = 0; probe < 16; probe++) {
+    JitCacheEntry& e = g_jit_cache[(slot + probe) & (kJitCacheSize - 1)];
+    int st = e.state.load(std::memory_order_relaxed);
+    if (st != 0) {
+      if (e.code_key == code) return &e;
+      continue;
+    }
+    e.code_key = code;
+    e.failed = true;
+
+    Arm64Emitter em;
+    std::vector<size_t> pc_to_idx(static_cast<size_t>(code_len) + 1, 0);
+    std::vector<Arm64Reloc> relocs;
+    std::vector<Arm64CmpStubReloc> cmp_stubs;
 
       // Prologue (AAPCS64: x0=regs, x1=consts, x2=vm, x3=jit_vtable)
       em.stp_pre(Arm64Emitter::X29, Arm64Emitter::X30, -16);
@@ -2910,17 +3188,64 @@ static JitCacheEntry* jit_compile_or_get(
             relocs.push_back({em.bcond_placeholder(Arm64Emitter::COND_EQ), target, true});
             break;
           }
+          case OP_LIST_SET_LEN:
+            em.load_r(Arm64Emitter::X9, a);
+            em.load_r(Arm64Emitter::X10, b);
+            em.stur64(Arm64Emitter::X10, Arm64Emitter::X9, -8);
+            break;
+          case OP_I64_SORT:
+            em.load_r(Arm64Emitter::X0, a);
+            em.mov_imm64(Arm64Emitter::X1, b);
+            em.call_c_helper(reinterpret_cast<void*>(helper_i64_sort));
+            break;
+          case OP_I64_SORT_CMP: {
+            uint32_t target = code[pc++];
+            em.mov_r(Arm64Emitter::X0, Arm64Emitter::X21);
+            em.load_r(Arm64Emitter::X1, a);
+            em.add_imm(Arm64Emitter::X2, Arm64Emitter::X19, static_cast<int32_t>(b * 8));
+            em.mov_r(Arm64Emitter::X3, Arm64Emitter::X20);
+            em.mov_r(4, Arm64Emitter::X22); // X4 = jit_vtable
+            size_t adr_idx = em.adr_placeholder(5); // X5 = cmp_fn stub
+            cmp_stubs.push_back({adr_idx, target});
+            em.call_c_helper(reinterpret_cast<void*>(helper_i64_sort_cmp_jit));
+            emit_check_err();
+            break;
+          }
           default:
             ok = false;
             break;
         }
       }
 
-      if (!ok) return &e;
+      if (!ok) {
+        e.state.store(2, std::memory_order_release);
+        return &e;
+      }
+
+      // Emit C-callable JitEntryFn stubs for OP_I64_SORT_CMP comparators.
+      for (const Arm64CmpStubReloc& cs : cmp_stubs) {
+        size_t stub_idx = em.pos();
+        em.patch_adr(cs.adr_idx, stub_idx);
+        em.stp_pre(Arm64Emitter::X29, Arm64Emitter::X30, -16);
+        em.stp_pre(Arm64Emitter::X19, Arm64Emitter::X20, -16);
+        em.stp_pre(Arm64Emitter::X21, Arm64Emitter::X22, -16);
+        em.mov_r(Arm64Emitter::X19, Arm64Emitter::X0);
+        em.mov_r(Arm64Emitter::X20, Arm64Emitter::X1);
+        em.mov_r(Arm64Emitter::X21, Arm64Emitter::X2);
+        em.mov_r(Arm64Emitter::X22, Arm64Emitter::X3);
+        relocs.push_back({em.bl_placeholder(), cs.target_bc_pc, false});
+        em.ldp_post(Arm64Emitter::X21, Arm64Emitter::X22, 16);
+        em.ldp_post(Arm64Emitter::X19, Arm64Emitter::X20, 16);
+        em.ldp_post(Arm64Emitter::X29, Arm64Emitter::X30, 16);
+        em.ret();
+      }
 
       // Patch all relative branches & calls.
       for (const Arm64Reloc& r : relocs) {
-        if (r.target_bc_pc >= static_cast<uint32_t>(code_len)) return &e;
+        if (r.target_bc_pc >= static_cast<uint32_t>(code_len)) {
+          e.state.store(2, std::memory_order_release);
+          return &e;
+        }
         size_t target_idx = pc_to_idx[r.target_bc_pc];
         if (r.is_cond) {
           em.patch_b19(r.patch_idx, target_idx);
@@ -2934,7 +3259,10 @@ static JitCacheEntry* jit_compile_or_get(
 #if defined(__APPLE__)
       void* mem = mmap(nullptr, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
-      if (mem == MAP_FAILED) return &e;
+      if (mem == MAP_FAILED) {
+        e.state.store(2, std::memory_order_release);
+        return &e;
+      }
       pthread_jit_write_protect_np(0);
       std::memcpy(mem, em.code.data(), byte_len);
       pthread_jit_write_protect_np(1);
@@ -2942,10 +3270,14 @@ static JitCacheEntry* jit_compile_or_get(
 #else
       void* mem = mmap(nullptr, sz, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-      if (mem == MAP_FAILED) return &e;
+      if (mem == MAP_FAILED) {
+        e.state.store(2, std::memory_order_release);
+        return &e;
+      }
       std::memcpy(mem, em.code.data(), byte_len);
       if (mprotect(mem, sz, PROT_READ | PROT_EXEC) != 0) {
         munmap(mem, sz);
+        e.state.store(2, std::memory_order_release);
         return &e;
       }
       __builtin___clear_cache(static_cast<char*>(mem), static_cast<char*>(mem) + byte_len);
@@ -2965,9 +3297,9 @@ static JitCacheEntry* jit_compile_or_get(
       e.jit_vtable = jvt;
       e.mmap_size = sz;
       e.failed = false;
+      e.state.store(1, std::memory_order_release);
       return &e;
     }
-  }
   return nullptr;
 }
 #endif // D4RT_HAS_X64_JIT / D4RT_HAS_ARM64_JIT
@@ -2987,7 +3319,7 @@ static int64_t vm_run(
   // Code allocated via `d4rt_vm_alloc_code` stores a magic + word length right before `code`.
   if (is_jit_enabled() && code[-2] == 0xD470C0DEu) {
     int32_t code_len = static_cast<int32_t>(code[-1]);
-    JitCacheEntry* ce = jit_compile_or_get(code, code_len, vtable, vtable_len);
+    JitCacheEntry* ce = jit_compile_or_get(code, code_len, vtable, vtable_stride, vtable_len);
     if (ce && !ce->failed && ce->fn) {
       int64_t res = ce->fn(g_regs, consts, &vm, ce->jit_vtable);
       if (out_error) *out_error = vm.error;

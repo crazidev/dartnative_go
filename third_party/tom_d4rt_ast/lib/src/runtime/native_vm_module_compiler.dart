@@ -10,6 +10,7 @@ class NativeModuleFunction {
   final int vtableLen;
   final String? thisIntFieldName;
   final String? thisListFieldName;
+  final bool thisListMutated;
   final bool returnsVoid;
 
   // Monomorphic IC for optional `this` int field (e.g. `BinaryTreesBench.maxDepth`).
@@ -23,6 +24,9 @@ class NativeModuleFunction {
   int _icListSlot = -1;
   Object? _listBaseBuf;
   int _listBufCap = 0;
+  Int64List? _listBaseView;
+  Int64List? _listDataView;
+  int _listDataAddr = 0;
 
   NativeModuleFunction({
     required this.codePtr,
@@ -32,6 +36,7 @@ class NativeModuleFunction {
     this.vtableLen = 0,
     this.thisIntFieldName,
     this.thisListFieldName,
+    this.thisListMutated = true,
     this.returnsVoid = false,
   });
 
@@ -68,27 +73,33 @@ class NativeModuleFunction {
         while (cap < len + 1) {
           cap <<= 1;
         }
-        _listBaseBuf = NativeVmFfi.allocScratchI64(cap)!;
+        final base = NativeVmFfi.allocScratchI64(cap)!;
+        _listBaseBuf = base;
         _listBufCap = cap;
+        _listBaseView = NativeVmFfi.asI64View(base, cap);
+        final dataAddr = NativeVmFfi.pointerAddress(base) + 8;
+        _listDataAddr = dataAddr;
+        _listDataView = NativeVmFfi.asI64View(
+          NativeVmFfi.dataPtrFromAddress(dataAddr),
+          cap - 1,
+        );
       }
-      final base = _listBaseBuf!;
-      final baseAddr = NativeVmFfi.pointerAddress(base);
-      final dataAddr = baseAddr + 8;
-      final dataPtr = NativeVmFfi.dataPtrFromAddress(dataAddr);
       // Header word at data[-1] = length (read by OP_LIST_LEN).
-      NativeVmFfi.writeI64At(base, 0, len);
-      NativeVmFfi.copyListToI64(raw, dataPtr);
+      _listBaseView![0] = len;
+      NativeVmFfi.copyListToI64View(raw, _listDataView!, len);
       final res = NativeVmFfi.execVtable2(
         codePtr,
         constsPtr,
         vtablePtr,
         vtableStride,
         vtableLen,
-        dataAddr,
+        _listDataAddr,
         len,
       );
       if (NativeVmFfi.lastError != 0) throw const _BailoutException();
-      NativeVmFfi.copyI64ToList(dataPtr, raw);
+      if (thisListMutated) {
+        NativeVmFfi.copyI64ViewToList(_listDataView!, raw, len);
+      }
       return returnsVoid ? null : res;
     }
     int a0 = 0;
@@ -193,6 +204,7 @@ class _MFnTask {
   final List<_MType> paramTypes;
   final List<String> paramNames;
   final _MType returnType;
+  final SFunctionBody? customBody;
   int entryPc = -1;
   bool compiled = false;
 
@@ -207,6 +219,7 @@ class _MFnTask {
     required this.paramTypes,
     required this.paramNames,
     required this.returnType,
+    this.customBody,
   });
 }
 
@@ -316,6 +329,7 @@ class _NativeModuleCompiler {
   // of the two may be marshaled per entry module.
   String? _entryThisIntField;
   String? _entryThisListField;
+  bool _entryThisListMutated = false;
 
   // Per-function compilation state
   late _MFnTask _curFn;
@@ -1032,6 +1046,7 @@ class _NativeModuleCompiler {
       final savedCtorIdx = <int>[for (final c in _classes) c.ctorFnIdx];
       final savedIntField = _entryThisIntField;
       final savedListField = _entryThisListField;
+      final savedListMutated = _entryThisListMutated;
 
       _ins.clear();
       _consts.clear();
@@ -1040,6 +1055,7 @@ class _NativeModuleCompiler {
       _stridePatches.clear();
       _entryThisIntField = null;
       _entryThisListField = null;
+      _entryThisListMutated = false;
       for (final t in _fnTasks) {
         t.compiled = false;
         t.entryPc = -1;
@@ -1086,6 +1102,7 @@ class _NativeModuleCompiler {
         }
         _entryThisIntField = savedIntField;
         _entryThisListField = savedListField;
+        _entryThisListMutated = savedListMutated;
         _virtInlineEnabled = false;
       }
     }
@@ -1132,6 +1149,7 @@ class _NativeModuleCompiler {
       vtableLen: vtableLen,
       thisIntFieldName: _entryThisIntField,
       thisListFieldName: _entryThisListField,
+      thisListMutated: _entryThisListMutated,
       returnsVoid: returnsVoid,
     );
   }
@@ -1160,8 +1178,7 @@ class _NativeModuleCompiler {
     if (task.isCtor) {
       if (!_compileCtorBody(task)) return false;
     } else {
-      final mc = task.code!;
-      final body = mc.body;
+      final body = task.customBody ?? task.code?.body;
       if (body is SExpressionFunctionBody && body.expression != null) {
         final r = _compileExpr(body.expression!);
         if (r == null) return false;
@@ -1887,7 +1904,103 @@ class _NativeModuleCompiler {
     if (node is SInstanceCreationExpression) {
       return _compileInstanceCreation(node);
     }
+    if (node is SListLiteral) {
+      return _compileListLiteral(node);
+    }
     return null;
+  }
+
+  /// Lowers `<int>[for (final x in list) expr]` (and optional `if (cond) expr`)
+  /// into a tight C++ VM loop allocating a header-carrying i64 list.
+  _MExpr? _compileListLiteral(SListLiteral node) {
+    if (node.elements.length != 1) return null;
+    final elem = node.elements[0];
+    if (elem is! SForElement) return null;
+    final parts = elem.forLoopParts;
+    final body = elem.body;
+    if (parts is! SForEachPartsWithDeclaration || parts.isAwait) return null;
+    final varName = parts.loopVariable?.identifier?.name;
+    final iterNode = parts.iterable;
+    if (varName == null || iterNode == null || body == null) return null;
+
+    SAstNode? condNode;
+    SAstNode elemNode;
+    if (body is SIfElement) {
+      if (body.elseElement != null ||
+          body.condition == null ||
+          body.thenElement == null) {
+        return null;
+      }
+      condNode = body.condition;
+      elemNode = body.thenElement!;
+    } else if (body is SForElement) {
+      return null;
+    } else {
+      elemNode = body;
+    }
+
+    final src = _compileExpr(iterNode);
+    if (src == null || src.type.kind != _MTypeKind.listInt) return null;
+
+    final lenReg = _allocReg();
+    _emit(_nEncABC(_nopListLen, lenReg, src.reg, 0));
+    final zeroReg = _allocReg();
+    _emit(_nEncAsBx(_nopLoadImm, zeroReg, 0));
+    final dstReg = _allocReg();
+    _emit(_nEncABC(_nopNewI64List, dstReg, lenReg, zeroReg));
+    final idxReg = _allocReg();
+    _emit(_nEncAsBx(_nopLoadImm, idxReg, 0));
+    final outIdxReg = condNode != null ? _allocReg() : -1;
+    if (outIdxReg >= 0) {
+      _emit(_nEncAsBx(_nopLoadImm, outIdxReg, 0));
+    }
+
+    final jEmpty = _emitCond2Placeholder(_nopJge, idxReg, lenReg);
+    final loopStart = _ins.length;
+
+    _pushScope();
+    final xLoc = _declare(varName, _MType.int_);
+    _emit(_nEncABC(_nopI64Get, xLoc.reg, src.reg, idxReg));
+
+    void Function(int)? jSkip;
+    if (condNode != null) {
+      jSkip = _compileBranchIfFalse(condNode);
+      if (jSkip == null) {
+        _popScope();
+        return null;
+      }
+    }
+
+    final val = _compileExpr(elemNode);
+    if (val == null || !val.type.isInt) {
+      _popScope();
+      return null;
+    }
+    if (outIdxReg >= 0) {
+      _emit(_nEncABC(_nopI64Set, dstReg, outIdxReg, val.reg));
+      _emit(_nEncAsBx(_nopInc, outIdxReg, 1));
+    } else {
+      _emit(_nEncABC(_nopI64Set, dstReg, idxReg, val.reg));
+    }
+    _freeTemp(val);
+    _popScope();
+
+    if (jSkip != null) {
+      jSkip(_ins.length);
+    }
+    _emit(_nEncABC(_nopIncJlt, idxReg, lenReg, 1 + 128));
+    _emit(loopStart);
+
+    _patchWord(jEmpty, _ins.length);
+    if (outIdxReg >= 0) {
+      _emit(_nEncABC(_nopListSetLen, dstReg, outIdxReg, 0));
+    }
+
+    if (outIdxReg >= 0 && _nextReg == outIdxReg + 1) _nextReg--;
+    if (_nextReg == idxReg + 1) _nextReg--;
+    // Move dstReg down if zeroReg/lenReg were allocated before it? No, keep dstReg live.
+    _freeTemp(src);
+    return _MExpr(dstReg, _MType.listInt, true);
   }
 
   _MExpr _emitLoadInt(int v) {
@@ -2123,6 +2236,9 @@ class _NativeModuleCompiler {
       if (ix == null || !ix.type.isInt) return null;
       final rv = _compileExpr(rhs);
       if (rv == null) return null;
+      if (_curFn.fnIdx == 0 && _entryThisListField != null && t.reg == 0) {
+        _entryThisListMutated = true;
+      }
       _emit(_nEncABC(_nopI64Set, t.reg, ix.reg, rv.reg));
       _freeTemp(rv);
       _freeTemp(ix);
@@ -2242,6 +2358,9 @@ class _NativeModuleCompiler {
   }
 
   void _emitSubCall(int dstReg, int targetFnIdx, List<int> argRegs) {
+    if (_curFn.fnIdx == 0 && _entryThisListField != null && argRegs.contains(0)) {
+      _entryThisListMutated = true;
+    }
     final n = argRegs.length;
     if (n == 0) {
       _stridePatches.add((_ins.length, 16));
@@ -2446,9 +2565,90 @@ class _NativeModuleCompiler {
       }
     }
 
-    // 4. Instance method call (`obj.method(args...)`)
+    // 4. List<int> functional pipelines (`src.where(...).map(...).toList()` / `.fold(...)`)
+    if ((mName == 'toList' && args.isEmpty) ||
+        (mName == 'fold' && args.length == 2)) {
+      final pipeRes = _tryCompileListPipeline(node, mName, args);
+      if (pipeRes != null) return pipeRes;
+    }
+
+    // 5. Instance method call (`obj.method(args...)` / `list.sort(...)`)
     final recv = _compileExpr(node.target!);
-    if (recv == null || !recv.type.isObj) return null;
+    if (recv == null) return null;
+
+    if (recv.type.kind == _MTypeKind.listInt && mName == 'sort') {
+      if (_curFn.fnIdx == 0 && _entryThisListField != null && recv.reg == 0) {
+        _entryThisListMutated = true;
+      }
+      if (args.isEmpty) {
+        _emit(_nEncABC(_nopI64Sort, recv.reg, 0, 0));
+        _freeTemp(recv);
+        return const _MExpr(0, _MType.int_, false);
+      }
+      if (args.length == 1 && args[0] is SFunctionExpression) {
+        final fnExpr = args[0] as SFunctionExpression;
+        final params = fnExpr.parameters?.parameters ?? const <SFormalParameter>[];
+        final body = fnExpr.body;
+        if (params.length == 2 &&
+            params[0].isRequiredPositional &&
+            params[1].isRequiredPositional &&
+            body != null) {
+          final p0 = params[0].name?.name;
+          final p1 = params[1].name?.name;
+          if (p0 != null && p1 != null) {
+            // Fast path: `(a, b) => a.compareTo(b)` or `(a, b) => b.compareTo(a)`
+            if (body is SExpressionFunctionBody &&
+                body.expression is SMethodInvocation) {
+              final mi = body.expression as SMethodInvocation;
+              final mArgs = mi.argumentList?.arguments ?? const <SAstNode>[];
+              if (mi.methodName?.name == 'compareTo' &&
+                  mArgs.length == 1 &&
+                  mi.target is SSimpleIdentifier &&
+                  mArgs[0] is SSimpleIdentifier) {
+                final tName = (mi.target as SSimpleIdentifier).name;
+                final aName = (mArgs[0] as SSimpleIdentifier).name;
+                if (tName == p0 && aName == p1) {
+                  _emit(_nEncABC(_nopI64Sort, recv.reg, 0, 0));
+                  _freeTemp(recv);
+                  return const _MExpr(0, _MType.int_, false);
+                }
+                if (tName == p1 && aName == p0) {
+                  _emit(_nEncABC(_nopI64Sort, recv.reg, 1, 0));
+                  _freeTemp(recv);
+                  return const _MExpr(0, _MType.int_, false);
+                }
+              }
+            }
+            // General comparator closure: enqueue as 2-param int -> int task
+            // and invoke via OP_I64_SORT_CMP!
+            final cmpIdx = _fnTasks.length;
+            _fnTasks.add(
+              _MFnTask(
+                fnIdx: cmpIdx,
+                debugName: 'sort_cmp_$cmpIdx',
+                code: null,
+                ownerClass: _curFn.ownerClass,
+                env: _curFn.env,
+                isCtor: false,
+                paramTypes: const <_MType>[_MType.int_, _MType.int_],
+                paramNames: <String>[p0, p1],
+                returnType: _MType.int_,
+                customBody: body,
+              ),
+            );
+            _stridePatches.add((_ins.length, 16));
+            _emit(_nEncABC(_nopI64SortCmp, recv.reg, 0, 0));
+            _callPatches.add(_MCallPatch(_ins.length, cmpIdx, 0));
+            _emit(0);
+            _freeTemp(recv);
+            return const _MExpr(0, _MType.int_, false);
+          }
+        }
+      }
+      return null;
+    }
+
+    if (!recv.type.isObj) return null;
     final cls = recv.type.klass!;
     // Polymorphic dispatch if abstract class (e.g. `_Task.run(packet)`).
     if (cls.isAbstract) {
@@ -2497,6 +2697,206 @@ class _NativeModuleCompiler {
       _freeTemp(recv);
     }
     return res;
+  }
+
+  /// Lowers `List<int>` functional pipelines ending in `.toList()` or
+  /// `.fold(init, (acc, x) => ...)` with any number of chained `.where(...)`
+  /// and `.map(...)` stages into a single fused native VM loop.
+  _MExpr? _tryCompileListPipeline(
+    SMethodInvocation node,
+    String termName,
+    List<SAstNode> termArgs,
+  ) {
+    final stages = <(bool, String, SAstNode)>[];
+    SAstNode? cur = node.target;
+    while (cur is SMethodInvocation && cur.operator != '?.' && cur.target != null) {
+      final mn = cur.methodName?.name;
+      if (mn != 'where' && mn != 'map') break;
+      final sArgs = cur.argumentList?.arguments ?? const <SAstNode>[];
+      if (sArgs.length != 1 || sArgs[0] is! SFunctionExpression) return null;
+      final fn = sArgs[0] as SFunctionExpression;
+      final params = fn.parameters?.parameters ?? const <SFormalParameter>[];
+      final body = fn.body;
+      if (params.length != 1 ||
+          !params[0].isRequiredPositional ||
+          body is! SExpressionFunctionBody ||
+          body.expression == null) {
+        return null;
+      }
+      final pName = params[0].name?.name;
+      if (pName == null) return null;
+      stages.add((mn == 'where', pName, body.expression!));
+      cur = cur.target;
+    }
+    if (cur == null) return null;
+
+    // Validate `.fold(init, (acc, x) => expr)` closure up front.
+    String? foldAccName;
+    String? foldElemName;
+    SAstNode? foldBodyExpr;
+    if (termName == 'fold') {
+      if (termArgs[1] is! SFunctionExpression) return null;
+      final fn = termArgs[1] as SFunctionExpression;
+      final params = fn.parameters?.parameters ?? const <SFormalParameter>[];
+      final body = fn.body;
+      if (params.length != 2 ||
+          !params[0].isRequiredPositional ||
+          !params[1].isRequiredPositional ||
+          body is! SExpressionFunctionBody ||
+          body.expression == null) {
+        return null;
+      }
+      foldAccName = params[0].name?.name;
+      foldElemName = params[1].name?.name;
+      if (foldAccName == null || foldElemName == null) return null;
+      foldBodyExpr = body.expression!;
+    }
+
+    final snap = _snapInline();
+    final src = _compileExpr(cur);
+    if (src == null || src.type.kind != _MTypeKind.listInt) {
+      _restoreInline(snap);
+      return null;
+    }
+
+    final ordered = stages.reversed.toList();
+    final hasWhere = ordered.any((s) => s.$1);
+
+    if (termName == 'toList') {
+      final lenReg = _allocReg();
+      _emit(_nEncABC(_nopListLen, lenReg, src.reg, 0));
+      final zeroReg = _allocReg();
+      _emit(_nEncAsBx(_nopLoadImm, zeroReg, 0));
+      final dstReg = _allocReg();
+      _emit(_nEncABC(_nopNewI64List, dstReg, lenReg, zeroReg));
+      final idxReg = _allocReg();
+      _emit(_nEncAsBx(_nopLoadImm, idxReg, 0));
+      final outIdxReg = hasWhere ? _allocReg() : -1;
+      if (outIdxReg >= 0) {
+        _emit(_nEncAsBx(_nopLoadImm, outIdxReg, 0));
+      }
+      final curReg = _allocReg();
+
+      final jEmpty = _emitCond2Placeholder(_nopJge, idxReg, lenReg);
+      final loopStart = _ins.length;
+      _emit(_nEncABC(_nopI64Get, curReg, src.reg, idxReg));
+
+      final skipPatches = <void Function(int)>[];
+      for (final (isWhere, pName, expr) in ordered) {
+        _pushScope();
+        _scopes.last[pName] = _MLocal(pName, curReg, _MType.int_);
+        if (isWhere) {
+          final jFalse = _compileBranchIfFalse(expr);
+          _popScope();
+          if (jFalse == null) {
+            _restoreInline(snap);
+            return null;
+          }
+          skipPatches.add(jFalse);
+        } else {
+          final v = _compileExpr(expr);
+          _popScope();
+          if (v == null || !v.type.isInt) {
+            _restoreInline(snap);
+            return null;
+          }
+          if (v.reg != curReg) {
+            _emit(_nEncABC(_nopMov, curReg, v.reg, 0));
+          }
+          _freeTemp(v);
+        }
+      }
+
+      if (hasWhere) {
+        _emit(_nEncABC(_nopI64Set, dstReg, outIdxReg, curReg));
+        _emit(_nEncAsBx(_nopInc, outIdxReg, 1));
+      } else {
+        _emit(_nEncABC(_nopI64Set, dstReg, idxReg, curReg));
+      }
+
+      for (final p in skipPatches) {
+        p(_ins.length);
+      }
+      _emit(_nEncABC(_nopIncJlt, idxReg, lenReg, 1 + 128));
+      _emit(loopStart);
+
+      _patchWord(jEmpty, _ins.length);
+      if (hasWhere) {
+        _emit(_nEncABC(_nopListSetLen, dstReg, outIdxReg, 0));
+      }
+      _freeTemp(src);
+      return _MExpr(dstReg, _MType.listInt, true);
+    }
+
+    // `.fold(init, (acc, x) => expr)`
+    final initRes = _compileExpr(termArgs[0]);
+    if (initRes == null || !initRes.type.isInt) {
+      _restoreInline(snap);
+      return null;
+    }
+    final accReg = _allocReg();
+    _emit(_nEncABC(_nopMov, accReg, initRes.reg, 0));
+    _freeTemp(initRes);
+
+    final lenReg = _allocReg();
+    _emit(_nEncABC(_nopListLen, lenReg, src.reg, 0));
+    final idxReg = _allocReg();
+    _emit(_nEncAsBx(_nopLoadImm, idxReg, 0));
+    final curReg = _allocReg();
+
+    final jEmpty = _emitCond2Placeholder(_nopJge, idxReg, lenReg);
+    final loopStart = _ins.length;
+    _emit(_nEncABC(_nopI64Get, curReg, src.reg, idxReg));
+
+    final skipPatches = <void Function(int)>[];
+    for (final (isWhere, pName, expr) in ordered) {
+      _pushScope();
+      _scopes.last[pName] = _MLocal(pName, curReg, _MType.int_);
+      if (isWhere) {
+        final jFalse = _compileBranchIfFalse(expr);
+        _popScope();
+        if (jFalse == null) {
+          _restoreInline(snap);
+          return null;
+        }
+        skipPatches.add(jFalse);
+      } else {
+        final v = _compileExpr(expr);
+        _popScope();
+        if (v == null || !v.type.isInt) {
+          _restoreInline(snap);
+          return null;
+        }
+        if (v.reg != curReg) {
+          _emit(_nEncABC(_nopMov, curReg, v.reg, 0));
+        }
+        _freeTemp(v);
+      }
+    }
+
+    _pushScope();
+    _scopes.last[foldAccName!] = _MLocal(foldAccName, accReg, _MType.int_);
+    _scopes.last[foldElemName!] = _MLocal(foldElemName, curReg, _MType.int_);
+    final foldVal = _compileExpr(foldBodyExpr!);
+    _popScope();
+    if (foldVal == null || !foldVal.type.isInt) {
+      _restoreInline(snap);
+      return null;
+    }
+    if (foldVal.reg != accReg) {
+      _emit(_nEncABC(_nopMov, accReg, foldVal.reg, 0));
+    }
+    _freeTemp(foldVal);
+
+    for (final p in skipPatches) {
+      p(_ins.length);
+    }
+    _emit(_nEncABC(_nopIncJlt, idxReg, lenReg, 1 + 128));
+    _emit(loopStart);
+
+    _patchWord(jEmpty, _ins.length);
+    _freeTemp(src);
+    return _MExpr(accReg, _MType.int_, true);
   }
 
   _InlineSnap _snapInline() => _InlineSnap(

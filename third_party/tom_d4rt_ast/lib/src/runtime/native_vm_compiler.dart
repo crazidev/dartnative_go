@@ -83,6 +83,9 @@ const int _nopObjgetJneImm = 78;
 const int _nopListLen = 79;
 const int _nopListCopy = 80;
 const int _nopClassidJeq = 81;
+const int _nopListSetLen = 82;
+const int _nopI64Sort = 83;
+const int _nopI64SortCmp = 84;
 
 @pragma('vm:prefer-inline')
 int _nEncABC(int op, int a, int b, int c) =>
@@ -150,6 +153,8 @@ class NativeBytecodeFunction {
   // Reusable native scratch buffer for marshaling Dart `List<int>` args/fields.
   Object? _scratchBuf;
   int _scratchCap = 0;
+  Int64List? _scratchView;
+  int _scratchAddr = 0;
 
   // Monomorphic IC for `this` field lookup (normal or `late`).
   InterpretedClass? _icKlass;
@@ -172,9 +177,12 @@ class NativeBytecodeFunction {
     while (cap < len) {
       cap <<= 1;
     }
-    _scratchBuf = NativeVmFfi.allocScratchI64(cap)!;
+    final buf = NativeVmFfi.allocScratchI64(cap)!;
+    _scratchBuf = buf;
     _scratchCap = cap;
-    return _scratchBuf!;
+    _scratchView = NativeVmFfi.asI64View(buf, cap);
+    _scratchAddr = NativeVmFfi.pointerAddress(buf);
+    return buf;
   }
 
   Object? _readThisField(InterpretedInstance inst) {
@@ -212,12 +220,12 @@ class NativeBytecodeFunction {
       final raw = fv is BridgedInstance ? fv.nativeObject : fv;
       if (raw is! List) throw const _BailoutException();
       final len = raw.length;
-      final buf = _ensureScratch(len);
-      NativeVmFfi.copyListToI64(raw, buf);
+      _ensureScratch(len);
+      NativeVmFfi.copyListToI64View(raw, _scratchView!, len);
       final res = NativeVmFfi.exec2(
         codePtr,
         constsPtr,
-        NativeVmFfi.pointerAddress(buf),
+        _scratchAddr,
         len,
       );
       if (NativeVmFfi.lastError != 0) throw const _BailoutException();
@@ -232,7 +240,7 @@ class NativeBytecodeFunction {
       if (raw is! List) throw const _BailoutException();
       final len = raw.length;
       final buf = _ensureScratch(len);
-      NativeVmFfi.copyListToI64(raw, buf);
+      NativeVmFfi.copyListToI64View(raw, _scratchView!, len);
       final out = NativeVmFfi.execVec1AndCopyOut(codePtr, constsPtr, buf, len);
       if (NativeVmFfi.lastError != 0) throw const _BailoutException();
       return out;
@@ -264,17 +272,17 @@ class NativeBytecodeFunction {
       throw const _BailoutException();
     }
     final len = raw.length;
-    final buf = _ensureScratch(len);
-    NativeVmFfi.copyListToI64(raw, buf);
+    _ensureScratch(len);
+    NativeVmFfi.copyListToI64View(raw, _scratchView!, len);
     final res = NativeVmFfi.exec3(
       codePtr,
       constsPtr,
-      NativeVmFfi.pointerAddress(buf),
+      _scratchAddr,
       a1,
       a2,
     );
     if (NativeVmFfi.lastError != 0) throw const _BailoutException();
-    NativeVmFfi.copyI64ToList(buf, raw);
+    NativeVmFfi.copyI64ViewToList(_scratchView!, raw, len);
     return returnsVoid ? null : res;
   }
 }

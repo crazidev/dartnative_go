@@ -10,6 +10,9 @@ class NativeVmFfi {
   static Object? allocU32(Uint32List data) => null;
   static Object? allocI64(Int64List data) => null;
   static Object? allocScratchI64(int length) => null;
+  static Int64List asI64View(Object buf, int cap) => Int64List(0);
+  static void copyListToI64View(List src, Int64List view, int n) {}
+  static void copyI64ViewToList(Int64List view, List dst, int n) {}
   static void copyListToI64(List src, Object buf) {}
   static void copyI64ToList(Object buf, List dst) {}
   static List<int> execVec1AndCopyOut(

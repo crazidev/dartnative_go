@@ -260,14 +260,26 @@ class NativeVmFfi {
   }
 
   @pragma('vm:prefer-inline')
-  static void copyListToI64(List src, Object buf) {
-    final n = src.length;
-    final view = (buf as Pointer<Int64>).asTypedList(n);
+  static Int64List asI64View(Object buf, int cap) =>
+      (buf as Pointer<Int64>).asTypedList(cap);
+
+  @pragma('vm:prefer-inline')
+  static void copyListToI64View(List src, Int64List view, int n) {
     if (src is Int64List) {
-      view.setAll(0, src);
+      view.setRange(0, n, src);
     } else if (src is List<int>) {
-      for (var i = 0; i < n; i++) {
+      var i = 0;
+      final limit = n - 3;
+      while (i < limit) {
         view[i] = src[i];
+        view[i + 1] = src[i + 1];
+        view[i + 2] = src[i + 2];
+        view[i + 3] = src[i + 3];
+        i += 4;
+      }
+      while (i < n) {
+        view[i] = src[i];
+        i++;
       }
     } else {
       for (var i = 0; i < n; i++) {
@@ -277,16 +289,36 @@ class NativeVmFfi {
   }
 
   @pragma('vm:prefer-inline')
-  static void copyI64ToList(Object buf, List dst) {
-    final n = dst.length;
-    final view = (buf as Pointer<Int64>).asTypedList(n);
+  static void copyI64ViewToList(Int64List view, List dst, int n) {
     if (dst is Int64List) {
-      dst.setAll(0, view);
+      dst.setRange(0, n, view);
     } else {
-      for (var i = 0; i < n; i++) {
+      var i = 0;
+      final limit = n - 3;
+      while (i < limit) {
         dst[i] = view[i];
+        dst[i + 1] = view[i + 1];
+        dst[i + 2] = view[i + 2];
+        dst[i + 3] = view[i + 3];
+        i += 4;
+      }
+      while (i < n) {
+        dst[i] = view[i];
+        i++;
       }
     }
+  }
+
+  @pragma('vm:prefer-inline')
+  static void copyListToI64(List src, Object buf) {
+    final n = src.length;
+    copyListToI64View(src, (buf as Pointer<Int64>).asTypedList(n), n);
+  }
+
+  @pragma('vm:prefer-inline')
+  static void copyI64ToList(Object buf, List dst) {
+    final n = dst.length;
+    copyI64ViewToList((buf as Pointer<Int64>).asTypedList(n), dst, n);
   }
 
   @pragma('vm:prefer-inline')
