@@ -139,6 +139,29 @@ runs:
             print("Injected GoogleService-Info.plist CocoaPods script_phase into ios/Podfile")
         PY
 
+    # TODO: Remove this step once `group.com.beatcodestudio.dartnativego` is
+    # enabled on both App IDs and regenerated profiles are uploaded to Expo.
+    - name: Skip App Group entitlement for now
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import pathlib, plistlib
+
+        for rel in (
+            "ios/Runner/Runner.entitlements",
+            "ios/DartNativeWidgets/DartNativeWidgets.entitlements",
+        ):
+            p = pathlib.Path(rel)
+            if not p.is_file():
+                continue
+            with p.open("rb") as f:
+                data = plistlib.load(f)
+            if data.pop("com.apple.security.application-groups", None) is not None:
+                with p.open("wb") as f:
+                    plistlib.dump(data, f, fmt=plistlib.FMT_XML)
+                print(f"Stripped com.apple.security.application-groups from {rel}")
+        PY
+
     - name: Stamp version in pubspec.yaml
       run: |
         set -euo pipefail
