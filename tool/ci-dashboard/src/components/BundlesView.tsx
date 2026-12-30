@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, Input, PillFileInput, RadioCard, SegmentedToggle, fileToBase64 } from "./ui";
+import { authFetch } from "@/lib/firebase-client";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () => Promise<void> }) {
@@ -48,7 +49,7 @@ export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () =>
       if (!newCertFile) return setErr("Select a .p12 certificate file.");
       setBusy(true);
       try {
-        const res = await fetch("/api/credentials", {
+        const res = await authFetch("/api/credentials", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -75,7 +76,7 @@ export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () =>
       if (!newProfFile) return setErr("Select a .mobileprovision file.");
       setBusy(true);
       try {
-        const res = await fetch("/api/credentials", {
+        const res = await authFetch("/api/credentials", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -105,7 +106,7 @@ export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () =>
 
     setBusy(true);
     try {
-      const res = await fetch("/api/credentials", {
+      const res = await authFetch("/api/credentials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -135,7 +136,7 @@ export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () =>
 
   const saveAndroid = async () => {
     setBusy(true);
-    await fetch("/api/credentials", {
+    await authFetch("/api/credentials", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -312,7 +313,7 @@ export function BundlesView({ vault, onRefresh }: { vault: any; onRefresh: () =>
                   <div className="text-xs text-zinc-500 mt-0.5">{b.role === "extension" ? `Extension of ${b.parentBundleId}` : "Main iOS App"}</div>
                 </div>
                 <button
-                  onClick={async () => { await fetch(`/api/credentials?kind=bundle&id=${b.id}`, { method: "DELETE" }); await onRefresh(); }}
+                  onClick={async () => { await authFetch(`/api/credentials?kind=bundle&id=${b.id}`, { method: "DELETE" }); await onRefresh(); }}
                   className="p-1.5 rounded-full text-zinc-400 hover:text-red-600 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />

@@ -1,25 +1,21 @@
 import { NextResponse } from "next/server";
+import { requireOperatorAuth } from "@/lib/firebase-admin";
 import { createPullToken, readManifest, readVault, sanitizeVaultForClient, writeVault } from "@/lib/vault";
 
-export async function GET() {
-  const vault = readVault();
+export async function GET(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  const vault = await readVault();
   const manifest = readManifest();
-  return NextResponse.json({
-    vault: sanitizeVaultForClient(vault),
-    manifest,
-  });
+  return NextResponse.json({ vault: sanitizeVaultForClient(vault), manifest });
 }
 
 export async function POST(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   try {
     const body = (await req.json()) as {
-      action:
-        | "toggle_protect"
-        | "save_connections"
-        | "set_env"
-        | "delete_env"
-        | "create_token"
-        | "revoke_token";
+      action: "toggle_protect" | "save_connections" | "set_env" | "delete_env" | "create_token" | "revoke_token";
       protectCredentials?: boolean;
       connections?: {
         githubToken?: string;
@@ -37,11 +33,11 @@ export async function POST(req: Request) {
       tokenId?: string;
     };
 
-    const vault = readVault();
+    const vault = await readVault();
 
     if (body.action === "toggle_protect") {
       vault.protectCredentials = Boolean(body.protectCredentials);
-      writeVault(vault);
+      await writeVault(vault);
       return NextResponse.json({ ok: true, vault: sanitizeVaultForClient(vault) });
     }
 
@@ -54,25 +50,25 @@ export async function POST(req: Request) {
       if (c.expoToken) vault.connections.expoToken = c.expoToken.trim();
       if (c.expoProjectId !== undefined) vault.connections.expoProjectId = c.expoProjectId.trim();
       if (c.vaultPublicUrl !== undefined) vault.connections.vaultPublicUrl = c.vaultPublicUrl.trim();
-      writeVault(vault);
+      await writeVault(vault);
       return NextResponse.json({ ok: true, vault: sanitizeVaultForClient(vault) });
     }
 
     if (body.action === "set_env" && body.key) {
       vault.envs[body.key.trim()] = body.value ?? "";
-      writeVault(vault);
+      await writeVault(vault);
       return NextResponse.json({ ok: true, vault: sanitizeVaultForClient(vault) });
     }
 
     if (body.action === "delete_env" && body.key) {
       delete vault.envs[body.key.trim()];
-      writeVault(vault);
+      await writeVault(vault);
       return NextResponse.json({ ok: true, vault: sanitizeVaultForClient(vault) });
     }
 
     if (body.action === "create_token") {
       const scopes = body.scopes?.length ? body.scopes : ["test"];
-      const { plainToken, record } = createPullToken(vault, body.name || "CI Pull Token", scopes);
+      const { plainToken, record } = await createPullToken(vault, body.name || "CI Pull Token", scopes);
       return NextResponse.json({
         ok: true,
         plainToken,
@@ -84,7 +80,7 @@ export async function POST(req: Request) {
     if (body.action === "revoke_token" && body.tokenId) {
       const tok = vault.pullTokens.find((t) => t.id === body.tokenId);
       if (tok) tok.revoked = true;
-      writeVault(vault);
+      await writeVault(vault);
       return NextResponse.json({ ok: true, vault: sanitizeVaultForClient(vault) });
     }
 

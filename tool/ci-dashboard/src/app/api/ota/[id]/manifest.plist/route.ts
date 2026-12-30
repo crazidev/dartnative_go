@@ -3,11 +3,9 @@ import { readVault } from "@/lib/vault";
 
 export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const vault = readVault();
+  const vault = await readVault();
   const rec = vault.otaRecords.find((r) => r.id === id);
-  if (!rec) {
-    return new NextResponse("OTA manifest not found", { status: 404 });
-  }
+  if (!rec) return new NextResponse("OTA manifest not found", { status: 404 });
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const xml = `<?xml version="1.0" encoding="UTF-8"?>

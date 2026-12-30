@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Play, RefreshCw } from "lucide-react";
 import { Badge, Button, Input } from "./ui";
+import { authFetch } from "@/lib/firebase-client";
 
 const PRESETS = {
   github: [
@@ -39,7 +40,7 @@ export function WorkflowsView() {
   const [busy, setBusy] = useState(false);
 
   const loadRuns = async () => {
-    const res = await fetch("/api/workflows");
+    const res = await authFetch("/api/workflows");
     const data = await res.json();
     setRuns(data.runs || []);
   };
@@ -52,7 +53,7 @@ export function WorkflowsView() {
     setBusy(true);
     setStatus("");
     try {
-      const res = await fetch("/api/workflows", {
+      const res = await authFetch("/api/workflows", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: p, workflow: wf, ref, inputs }),

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireOperatorAuth } from "@/lib/firebase-admin";
 import {
   codemagicUpsertVar,
   expoUpsertEnv,
@@ -9,6 +10,8 @@ import {
 import { buildEffectiveEnvMap, readManifest, readVault } from "@/lib/vault";
 
 export async function POST(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   try {
     const body = (await req.json()) as {
       action: "audit" | "sync";
@@ -16,19 +19,16 @@ export async function POST(req: Request) {
       mode?: "bootstrap" | "full";
       bootstrapToken?: string;
     };
-    const vault = readVault();
+    const vault = await readVault();
     const manifest = readManifest();
     const effective = buildEffectiveEnvMap(vault);
-    if (body.bootstrapToken) {
-      effective.CI_VAULT_TOKEN = body.bootstrapToken;
-    }
+    if (body.bootstrapToken) effective.CI_VAULT_TOKEN = body.bootstrapToken;
 
     if (body.action === "audit") {
       let gh = { secrets: [] as string[], variables: [] as string[], error: "" };
       if (vault.connections.githubToken) {
         try {
-          const res = await githubListEnvKeys(vault.connections);
-          gh = { ...res, error: "" };
+          gh = { ...(await githubListEnvKeys(vault.connections)), error: "" };
         } catch (e) {
           gh.error = e instanceof Error ? e.message : String(e);
         }
@@ -65,7 +65,6 @@ export async function POST(req: Request) {
           results.push({ target: "github", key: entry.key, status: "error", detail: e instanceof Error ? e.message : String(e) });
         }
       }
-
       if (targets.includes("codemagic") && entry.codemagic && vault.connections.codemagicToken && vault.connections.codemagicAppId) {
         try {
           await codemagicUpsertVar(vault.connections, entry.key, val, entry.codemagic.group, entry.codemagic.secure);
@@ -74,7 +73,6 @@ export async function POST(req: Request) {
           results.push({ target: "codemagic", key: entry.key, status: "error", detail: e instanceof Error ? e.message : String(e) });
         }
       }
-
       if (targets.includes("eas") && entry.eas && vault.connections.expoToken) {
         try {
           await expoUpsertEnv(vault.connections, entry.key, val, entry.eas.environments, entry.eas.visibility);

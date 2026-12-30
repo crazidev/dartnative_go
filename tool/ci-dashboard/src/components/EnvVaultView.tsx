@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Copy, KeyRound, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge, Button, Input } from "./ui";
+import { authFetch } from "@/lib/firebase-client";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manifest: any; onRefresh: () => Promise<void> }) {
@@ -28,7 +29,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
   const saveConnections = async () => {
     setBusy(true);
     setMsg("");
-    await fetch("/api/vault", {
+    await authFetch("/api/vault", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -53,7 +54,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
   const saveEnv = async () => {
     if (!envKey.trim()) return;
     setBusy(true);
-    await fetch("/api/vault", {
+    await authFetch("/api/vault", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "set_env", key: envKey.trim(), value: envVal }),
@@ -65,7 +66,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
 
   const issueToken = async () => {
     setBusy(true);
-    const res = await fetch("/api/vault", {
+    const res = await authFetch("/api/vault", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "create_token", name: tokName, scopes: tokScopes }),
@@ -78,7 +79,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
 
   const runAudit = async () => {
     setBusy(true);
-    const res = await fetch("/api/sync", {
+    const res = await authFetch("/api/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "audit" }),
@@ -91,7 +92,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
   const runSync = async (mode: "bootstrap" | "full") => {
     setBusy(true);
     setSyncLog([]);
-    const res = await fetch("/api/sync", {
+    const res = await authFetch("/api/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "sync", mode, bootstrapToken: createdToken || undefined }),
@@ -186,7 +187,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
                   <Badge tone="error">Revoked</Badge>
                 ) : (
                   <Button size="sm" variant="ghost" onClick={async () => {
-                    await fetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke_token", tokenId: t.id }) });
+                    await authFetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke_token", tokenId: t.id }) });
                     await onRefresh();
                   }}>Revoke</Button>
                 )}
@@ -237,7 +238,7 @@ export function EnvVaultView({ vault, manifest, onRefresh }: { vault: any; manif
                   <td className="py-2.5 px-3"><Badge tone={r.github ? "success" : "neutral"}>{auditRows.length ? (r.github ? "Synced" : "Missing") : "Click Check Drift"}</Badge></td>
                   <td className="py-2.5 px-3 text-right">
                     <button onClick={async () => {
-                      await fetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete_env", key: r.key }) });
+                      await authFetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete_env", key: r.key }) });
                       await onRefresh();
                     }} className="text-zinc-400 hover:text-red-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                   </td>

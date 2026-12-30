@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Copy, Plus, Trash2, Upload } from "lucide-react";
 import { Badge, Button, Input, Modal, PillFileInput, RadioCard, Switch, fileToBase64 } from "./ui";
+import { authFetch } from "@/lib/firebase-client";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function CredentialsView({ vault, onRefresh }: { vault: any; onRefresh: () => Promise<void> }) {
@@ -46,7 +47,7 @@ export function CredentialsView({ vault, onRefresh }: { vault: any; onRefresh: (
     setBusy(true);
     setErr("");
     try {
-      const res = await fetch("/api/credentials", {
+      const res = await authFetch("/api/credentials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -63,12 +64,12 @@ export function CredentialsView({ vault, onRefresh }: { vault: any; onRefresh: (
   };
 
   const deleteCred = async (kind: string, id: string) => {
-    await fetch(`/api/credentials?kind=${kind}&id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    await authFetch(`/api/credentials?kind=${kind}&id=${encodeURIComponent(id)}`, { method: "DELETE" });
     await onRefresh();
   };
 
   const toggleProtect = async (next: boolean) => {
-    await fetch("/api/vault", {
+    await authFetch("/api/vault", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "toggle_protect", protectCredentials: next }),

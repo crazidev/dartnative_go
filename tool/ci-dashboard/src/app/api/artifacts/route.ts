@@ -1,18 +1,19 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
+import { requireOperatorAuth } from "@/lib/firebase-admin";
 import { codemagicListBuilds, githubListArtifacts } from "@/lib/providers";
 import { inspectIpaBuffer } from "@/lib/validators";
 import { readVault, writeVault } from "@/lib/vault";
 
-export async function GET() {
-  const vault = readVault();
+export async function GET(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  const vault = await readVault();
   const artifacts: Array<Record<string, unknown>> = [];
 
   if (vault.connections.githubToken) {
-    try {
-      artifacts.push(...(await githubListArtifacts(vault.connections)));
-    } catch {}
+    try { artifacts.push(...(await githubListArtifacts(vault.connections))); } catch {}
   }
   if (vault.connections.codemagicToken && vault.connections.codemagicAppId) {
     try {
@@ -38,6 +39,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   try {
     const body = (await req.json()) as {
       action: "inspect_ipa" | "create_ota";
@@ -51,12 +54,11 @@ export async function POST(req: Request) {
 
     if (body.action === "inspect_ipa" && body.ipaBase64) {
       const buf = Buffer.from(body.ipaBase64.replace(/\s+/g, ""), "base64");
-      const info = inspectIpaBuffer(buf);
-      return NextResponse.json({ ok: true, info });
+      return NextResponse.json({ ok: true, info: inspectIpaBuffer(buf) });
     }
 
     if (body.action === "create_ota" && body.ipaUrl) {
-      const vault = readVault();
+      const vault = await readVault();
       const record = {
         id: crypto.randomUUID(),
         ipaUrl: body.ipaUrl.trim(),
@@ -67,7 +69,7 @@ export async function POST(req: Request) {
       };
       vault.otaRecords.unshift(record);
       vault.otaRecords = vault.otaRecords.slice(0, 20);
-      writeVault(vault);
+      await writeVault(vault);
 
       const base = (vault.connections.vaultPublicUrl || body.origin || "https://localhost:3333").replace(/\/$/, "");
       const manifestUrl = `${base}/api/ota/${record.id}/manifest.plist`;

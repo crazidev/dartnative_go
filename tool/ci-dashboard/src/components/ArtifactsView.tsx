@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { Badge, Button, Input, PillFileInput, fileToBase64 } from "./ui";
+import { authFetch } from "@/lib/firebase-client";
 
 export function ArtifactsView() {
   const [artifacts, setArtifacts] = useState<Array<Record<string, unknown>>>([]);
@@ -15,7 +16,7 @@ export function ArtifactsView() {
   const [err, setErr] = useState("");
 
   const load = async () => {
-    const res = await fetch("/api/artifacts");
+    const res = await authFetch("/api/artifacts");
     const data = await res.json();
     setArtifacts(data.artifacts || []);
   };
@@ -28,7 +29,7 @@ export function ArtifactsView() {
     setErr("");
     setIpaName(file.name);
     const ipaBase64 = await fileToBase64(file);
-    const res = await fetch("/api/artifacts", {
+    const res = await authFetch("/api/artifacts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "inspect_ipa", ipaBase64 }),
@@ -42,7 +43,7 @@ export function ArtifactsView() {
 
   const generateOta = async () => {
     setErr("");
-    const res = await fetch("/api/artifacts", {
+    const res = await authFetch("/api/artifacts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

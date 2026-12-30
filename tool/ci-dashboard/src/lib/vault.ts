@@ -1,18 +1,22 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { getAdminDb, isCloudRuntime } from "./firebase-admin";
+import manifestJson from "./manifest.json";
 import type { DistributionType, ScopedPullToken, VaultData } from "./types";
 
 const DASHBOARD_DIR = process.cwd();
 const VAULT_FILE = path.join(DASHBOARD_DIR, ".ci-vault.enc");
 const KEY_FILE = path.join(DASHBOARD_DIR, ".ci-vault.key");
-const REPO_ROOT = path.resolve(DASHBOARD_DIR, "../..");
-const MANIFEST_PATH = path.join(REPO_ROOT, "tool/ci_env.manifest.json");
 
 function getMasterKey(): Buffer {
   const envKey = process.env.CI_VAULT_MASTER_KEY;
   if (envKey) {
     return crypto.createHash("sha256").update(envKey).digest();
+  }
+  if (isCloudRuntime()) {
+    const projectSeed = `${process.env.GOOGLE_CLOUD_PROJECT || "steady-daylight-63zd3"}:${process.env.K_SERVICE || "dngo-ci"}`;
+    return crypto.createHash("sha256").update(projectSeed).digest();
   }
   if (fs.existsSync(KEY_FILE)) {
     return Buffer.from(fs.readFileSync(KEY_FILE, "utf8").trim(), "hex");
@@ -20,6 +24,30 @@ function getMasterKey(): Buffer {
   const key = crypto.randomBytes(32);
   fs.writeFileSync(KEY_FILE, key.toString("hex"), { mode: 0o600 });
   return key;
+}
+
+function encryptVault(data: VaultData) {
+  const key = getMasterKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), "utf8"), cipher.final()]);
+  return {
+    iv: iv.toString("hex"),
+    tag: cipher.getAuthTag().toString("hex"),
+    data: encrypted.toString("hex"),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function decryptVault(raw: { iv: string; tag: string; data: string }): VaultData {
+  const key = getMasterKey();
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(raw.iv, "hex"));
+  decipher.setAuthTag(Buffer.from(raw.tag, "hex"));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(raw.data, "hex")),
+    decipher.final(),
+  ]).toString("utf8");
+  return { ...defaultVault(), ...JSON.parse(decrypted) };
 }
 
 export function defaultVault(): VaultData {
@@ -50,7 +78,14 @@ export function defaultVault(): VaultData {
   };
 }
 
-export function readVault(): VaultData {
+export async function readVault(): Promise<VaultData> {
+  if (isCloudRuntime()) {
+    const snap = await getAdminDb().collection("ci_vault").doc("primary").get();
+    if (!snap.exists) return defaultVault();
+    const raw = snap.data() as { iv?: string; tag?: string; data?: string } | undefined;
+    if (!raw?.iv || !raw?.tag || !raw?.data) return defaultVault();
+    return decryptVault({ iv: raw.iv, tag: raw.tag, data: raw.data });
+  }
   if (!fs.existsSync(VAULT_FILE)) {
     return defaultVault();
   }
@@ -59,55 +94,41 @@ export function readVault(): VaultData {
     tag: string;
     data: string;
   };
-  const key = getMasterKey();
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(raw.iv, "hex"));
-  decipher.setAuthTag(Buffer.from(raw.tag, "hex"));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(raw.data, "hex")),
-    decipher.final(),
-  ]).toString("utf8");
-  return { ...defaultVault(), ...JSON.parse(decrypted) };
+  return decryptVault(raw);
 }
 
-export function writeVault(data: VaultData): void {
-  const key = getMasterKey();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(JSON.stringify(data), "utf8"),
-    cipher.final(),
-  ]);
-  const payload = {
-    iv: iv.toString("hex"),
-    tag: cipher.getAuthTag().toString("hex"),
-    data: encrypted.toString("hex"),
-  };
+export async function writeVault(data: VaultData): Promise<void> {
+  const payload = encryptVault(data);
+  if (isCloudRuntime()) {
+    await getAdminDb().collection("ci_vault").doc("primary").set(payload);
+    return;
+  }
   fs.writeFileSync(VAULT_FILE, JSON.stringify(payload), { mode: 0o600 });
 }
 
-export function readManifest(): {
-  defaults: Record<string, string>;
-  scopes: Record<string, string[]>;
-  entries: Array<{
-    key: string;
-    aliases?: string[];
-    kind: "secret" | "variable";
-    encoding: string;
-    category: string;
-    description: string;
-    github: "secret" | "variable" | null;
-    codemagic: { group: string; secure: boolean } | null;
-    eas: { environments: string[]; visibility: string } | null;
-  }>;
-} {
-  return JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
+export function readManifest() {
+  return manifestJson as {
+    defaults: Record<string, string>;
+    scopes: Record<string, string[]>;
+    entries: Array<{
+      key: string;
+      aliases?: string[];
+      kind: "secret" | "variable";
+      encoding: string;
+      category: string;
+      description: string;
+      github: "secret" | "variable" | null;
+      codemagic: { group: string; secure: boolean } | null;
+      eas: { environments: string[]; visibility: string } | null;
+    }>;
+  };
 }
 
-export function createPullToken(
+export async function createPullToken(
   vault: VaultData,
   name: string,
   scopes: string[],
-): { plainToken: string; record: ScopedPullToken } {
+): Promise<{ plainToken: string; record: ScopedPullToken }> {
   const plainToken = `dngo_vt_${crypto.randomBytes(24).toString("base64url")}`;
   const tokenHash = crypto.createHash("sha256").update(plainToken).digest("hex");
   const record: ScopedPullToken = {
@@ -119,14 +140,13 @@ export function createPullToken(
     createdAt: new Date().toISOString(),
   };
   vault.pullTokens.unshift(record);
-  writeVault(vault);
+  await writeVault(vault);
   return { plainToken, record };
 }
 
 export function verifyPullToken(vault: VaultData, bearer: string): ScopedPullToken | null {
   const hash = crypto.createHash("sha256").update(bearer).digest("hex");
-  const tok = vault.pullTokens.find((t) => !t.revoked && t.tokenHash === hash);
-  return tok ?? null;
+  return vault.pullTokens.find((t) => !t.revoked && t.tokenHash === hash) ?? null;
 }
 
 export function buildEffectiveEnvMap(vault: VaultData): Record<string, string> {

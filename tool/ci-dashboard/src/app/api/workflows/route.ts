@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireOperatorAuth } from "@/lib/firebase-admin";
 import {
   codemagicListBuilds,
   codemagicTriggerBuild,
@@ -8,24 +9,20 @@ import {
 } from "@/lib/providers";
 import { readVault } from "@/lib/vault";
 
-export async function GET() {
-  const vault = readVault();
+export async function GET(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  const vault = await readVault();
   const runs: Array<Record<string, unknown>> = [];
   const errors: Record<string, string> = {};
 
   if (vault.connections.githubToken) {
-    try {
-      runs.push(...(await githubListRuns(vault.connections)));
-    } catch (e) {
-      errors.github = e instanceof Error ? e.message : String(e);
-    }
+    try { runs.push(...(await githubListRuns(vault.connections))); }
+    catch (e) { errors.github = e instanceof Error ? e.message : String(e); }
   }
   if (vault.connections.codemagicToken && vault.connections.codemagicAppId) {
-    try {
-      runs.push(...(await codemagicListBuilds(vault.connections)));
-    } catch (e) {
-      errors.codemagic = e instanceof Error ? e.message : String(e);
-    }
+    try { runs.push(...(await codemagicListBuilds(vault.connections))); }
+    catch (e) { errors.codemagic = e instanceof Error ? e.message : String(e); }
   }
 
   runs.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
@@ -33,6 +30,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireOperatorAuth(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   try {
     const body = (await req.json()) as {
       provider: "github" | "codemagic" | "eas";
@@ -40,7 +39,7 @@ export async function POST(req: Request) {
       ref?: string;
       inputs?: Record<string, string>;
     };
-    const vault = readVault();
+    const vault = await readVault();
     const ref = body.ref || "main";
     const inputs = body.inputs || {};
 

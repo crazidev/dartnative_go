@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "defaults": {
+    "APP_BUNDLE_ID_IOS": "com.beatcodestudio.dartnativego",
+    "APP_BUNDLE_ID_IOS_WIDGETS": "com.beatcodestudio.dartnativego.Widgets",
+    "APP_BUNDLE_ID_ANDROID": "com.beatcodestudio.dngo",
+    "ANDROID_COMPILE_SDK": "36",
+    "ANDROID_NDK_VERSION": "28.2.13676358",
+    "BUNDLETOOL_VERSION": "1.18.3",
+    "BUNDLETOOL_SHA256": "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29",
+    "DN_SDK_URL": "https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz",
+    "MACOS_RUNNER": "macos-15-intel",
+    "PLAY_DEFAULT_TRACK": "internal"
+  },
+  "scopes": {
+    "test": ["DN_LICENSE_KEY"],
+    "cli-publish": ["DN_LICENSE_KEY", "DN_PUBLISH_TOKEN"],
+    "codepush": [
+      "DN_LICENSE_KEY",
+      "DN_PUBLISH_TOKEN",
+      "GOOGLE_SERVICE_INFO_PLIST",
+      "GOOGLE_SERVICES_JSON"
+    ],
+    "ios-build": [
+      "DN_LICENSE_KEY",
+      "DN_PUBLISH_TOKEN",
+      "GOOGLE_SERVICE_INFO_PLIST",
+      "TELLING_API_KEY"
+    ],
+    "ios-appdrop": ["APPDROP_UPDATE_LINK", "APPDROP_MANAGE_KEY"],
+    "ios-sign-adhoc": [
+      "IOS_DISTRIBUTION_CERT_P12_BASE64",
+      "IOS_DISTRIBUTION_CERT_PASSWORD",
+      "IOS_ADHOC_PROFILE_APP_BASE64",
+      "IOS_ADHOC_PROFILE_WIDGETS_BASE64",
+      "APPLE_TEAM_ID"
+    ],
+    "ios-sign-dev": [
+      "IOS_DEVELOPMENT_CERT_P12_BASE64",
+      "IOS_DEVELOPMENT_CERT_PASSWORD",
+      "IOS_DEV_PROFILE_APP_BASE64",
+      "IOS_DEV_PROFILE_WIDGETS_BASE64",
+      "APPLE_TEAM_ID"
+    ],
+    "ios-sign-appstore": [
+      "IOS_DISTRIBUTION_CERT_P12_BASE64",
+      "IOS_DISTRIBUTION_CERT_PASSWORD",
+      "IOS_APPSTORE_PROFILE_APP_BASE64",
+      "IOS_APPSTORE_PROFILE_WIDGETS_BASE64",
+      "APP_STORE_CONNECT_KEY_ID",
+      "APP_STORE_CONNECT_ISSUER_ID",
+      "APP_STORE_CONNECT_API_KEY_P8_BASE64",
+      "APPLE_TEAM_ID"
+    ],
+    "ios-asc": [
+      "APP_STORE_CONNECT_KEY_ID",
+      "APP_STORE_CONNECT_ISSUER_ID",
+      "APP_STORE_CONNECT_API_KEY_P8_BASE64",
+      "APPLE_TEAM_ID"
+    ],
+    "android-build": [
+      "DN_LICENSE_KEY",
+      "DN_PUBLISH_TOKEN",
+      "GOOGLE_SERVICES_JSON",
+      "ANDROID_KEYSTORE_BASE64",
+      "ANDROID_KEYSTORE_PASSWORD",
+      "ANDROID_KEY_ALIAS",
+      "ANDROID_KEY_PASSWORD",
+      "TELLING_API_KEY"
+    ],
+    "android-play": ["PLAY_SERVICE_ACCOUNT_JSON"]
+  },
+  "entries": [
+    {
+      "key": "CI_VAULT_URL",
+      "kind": "variable",
+      "encoding": "raw",
+      "category": "broker",
+      "description": "HTTPS base URL of the CI Dashboard secret broker",
+      "github": "variable",
+      "codemagic": { "group": "dngo_secrets", "secure": false },
+      "eas": { "environments": ["production", "preview"], "visibility": "plaintext" }
+    },
+    {
+      "key": "CI_VAULT_TOKEN",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "broker",
+      "description": "Scoped pull token issued by the CI Dashboard",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "DN_LICENSE_KEY",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "dartnative",
+      "description": "DartNative license key (dnk_...)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "DN_PUBLISH_TOKEN",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "dartnative",
+      "description": "dartpub.dev Apps & CodePush publish token (dnp_...)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "TELLING_API_KEY",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "analytics",
+      "description": "Telling analytics project API key",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "GOOGLE_SERVICE_INFO_PLIST",
+      "kind": "secret",
+      "encoding": "base64_or_raw",
+      "fileEnv": "GOOGLE_SERVICE_INFO_PLIST_FILE",
+      "category": "firebase",
+      "description": "Firebase iOS GoogleService-Info.plist",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "GOOGLE_SERVICES_JSON",
+      "kind": "secret",
+      "encoding": "base64_or_raw",
+      "fileEnv": "GOOGLE_SERVICES_JSON_FILE",
+      "category": "firebase",
+      "description": "Firebase Android google-services.json",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "APPDROP_UPDATE_LINK",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "AppDrop share or update link (https://appdrop.app/d/<id>/manage#<key>)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "APPDROP_MANAGE_KEY",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "Optional AppDrop manage key when not embedded in APPDROP_UPDATE_LINK",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "APPLE_TEAM_ID",
+      "kind": "variable",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "10-character Apple Developer Team ID",
+      "github": "variable",
+      "codemagic": { "group": "dngo_secrets", "secure": false },
+      "eas": { "environments": ["production", "preview"], "visibility": "plaintext" }
+    },
+    {
+      "key": "IOS_DISTRIBUTION_CERT_P12_BASE64",
+      "aliases": ["IOS_DISTRIBUTION_CERT_P12"],
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_DISTRIBUTION_CERT_P12_FILE",
+      "category": "ios",
+      "description": "Apple Distribution .p12 certificate (base64)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_DISTRIBUTION_CERT_PASSWORD",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "Password for Apple Distribution .p12",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_DEVELOPMENT_CERT_P12_BASE64",
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_DEVELOPMENT_CERT_P12_FILE",
+      "category": "ios",
+      "description": "Apple Development .p12 certificate (base64)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_DEVELOPMENT_CERT_PASSWORD",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "Password for Apple Development .p12",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_APPSTORE_PROFILE_APP_BASE64",
+      "aliases": ["IOS_APPSTORE_PROFILE_APP"],
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_APPSTORE_PROFILE_APP_FILE",
+      "category": "ios",
+      "description": "App Store .mobileprovision for main app",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_APPSTORE_PROFILE_WIDGETS_BASE64",
+      "aliases": ["IOS_APPSTORE_PROFILE_WIDGETS"],
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_APPSTORE_PROFILE_WIDGETS_FILE",
+      "category": "ios",
+      "description": "App Store .mobileprovision for Widgets extension",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_ADHOC_PROFILE_APP_BASE64",
+      "aliases": ["IOS_ADHOC_PROFILE_APP"],
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_ADHOC_PROFILE_APP_FILE",
+      "category": "ios",
+      "description": "Ad Hoc .mobileprovision for main app",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_ADHOC_PROFILE_WIDGETS_BASE64",
+      "aliases": ["IOS_ADHOC_PROFILE_WIDGETS"],
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_ADHOC_PROFILE_WIDGETS_FILE",
+      "category": "ios",
+      "description": "Ad Hoc .mobileprovision for Widgets extension",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_DEV_PROFILE_APP_BASE64",
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_DEV_PROFILE_APP_FILE",
+      "category": "ios",
+      "description": "Development .mobileprovision for main app",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "IOS_DEV_PROFILE_WIDGETS_BASE64",
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "IOS_DEV_PROFILE_WIDGETS_FILE",
+      "category": "ios",
+      "description": "Development .mobileprovision for Widgets extension",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["preview"], "visibility": "secret" }
+    },
+    {
+      "key": "APP_STORE_CONNECT_KEY_ID",
+      "aliases": ["ASC_API_KEY_ID"],
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "App Store Connect API Key ID",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "APP_STORE_CONNECT_ISSUER_ID",
+      "aliases": ["ASC_API_ISSUER_ID"],
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "ios",
+      "description": "App Store Connect Issuer ID (UUID)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "APP_STORE_CONNECT_API_KEY_P8_BASE64",
+      "aliases": ["APP_STORE_CONNECT_API_KEY_P8", "ASC_API_KEY_P8"],
+      "kind": "secret",
+      "encoding": "base64_or_raw",
+      "fileEnv": "APP_STORE_CONNECT_API_KEY_P8_FILE",
+      "category": "ios",
+      "description": "App Store Connect .p8 private key",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "ANDROID_KEYSTORE_BASE64",
+      "kind": "secret",
+      "encoding": "base64_file",
+      "fileEnv": "ANDROID_KEYSTORE_FILE",
+      "category": "android",
+      "description": "Android release upload keystore (.jks, base64)",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "ANDROID_KEYSTORE_PASSWORD",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "android",
+      "description": "Android keystore storePassword",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "ANDROID_KEY_ALIAS",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "android",
+      "description": "Android signing key alias",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "ANDROID_KEY_PASSWORD",
+      "kind": "secret",
+      "encoding": "raw",
+      "category": "android",
+      "description": "Android signing key password",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production", "preview"], "visibility": "secret" }
+    },
+    {
+      "key": "PLAY_SERVICE_ACCOUNT_JSON",
+      "kind": "secret",
+      "encoding": "raw",
+      "fileEnv": "PLAY_SERVICE_ACCOUNT_JSON_FILE",
+      "category": "android",
+      "description": "Google Play Console service account JSON",
+      "github": "secret",
+      "codemagic": { "group": "dngo_secrets", "secure": true },
+      "eas": { "environments": ["production"], "visibility": "secret" }
+    },
+    {
+      "key": "MACOS_RUNNER",
+      "kind": "variable",
+      "encoding": "raw",
+      "category": "ci",
+      "description": "Default GitHub Actions macOS runner label",
+      "github": "variable",
+      "codemagic": null,
+      "eas": null
+    }
+  ]
+}
