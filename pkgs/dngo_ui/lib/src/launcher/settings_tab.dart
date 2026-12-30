@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dngo_api/host_api.dart';
+import 'package:native_bottomsheet/native_bottomsheet.dart';
 
 import '../devtool/agentic_control_section.dart';
+import '../devtool/host_devtool_button.dart';
 import '../theme/host_ui_theme.dart';
 import 'host_select_field.dart';
 import 'push_notification_page.dart';
@@ -42,8 +44,22 @@ class HostSettingsTab extends StatelessWidget {
   final bool remoteNotifications;
   final Function onToggleRemoteNotifications;
 
+  final bool showFloatingToolButton;
+  final Function onToggleShowFloatingToolButton;
+
+  final FloatingToolIcon floatingToolIcon;
+  final Function onSelectFloatingToolIcon;
+
   final bool shakeToShowDevtools;
   final Function onToggleShakeToShowDevtools;
+
+  final DevToolGestureAction doubleTapAction;
+  final DevToolGestureAction longPressAction;
+  final DevToolGestureAction tripleTapAction;
+  final Function onSelectDoubleTapAction;
+  final Function onSelectLongPressAction;
+  final Function onSelectTripleTapAction;
+  final Function onRunGestureAction;
 
   final List<String> statLabels;
   final List<String> statValues;
@@ -66,8 +82,19 @@ class HostSettingsTab extends StatelessWidget {
     required this.onToggleAgentBanner,
     required this.remoteNotifications,
     required this.onToggleRemoteNotifications,
+    required this.showFloatingToolButton,
+    required this.onToggleShowFloatingToolButton,
+    required this.floatingToolIcon,
+    required this.onSelectFloatingToolIcon,
     required this.shakeToShowDevtools,
     required this.onToggleShakeToShowDevtools,
+    required this.doubleTapAction,
+    required this.longPressAction,
+    required this.tripleTapAction,
+    required this.onSelectDoubleTapAction,
+    required this.onSelectLongPressAction,
+    required this.onSelectTripleTapAction,
+    required this.onRunGestureAction,
     required this.statLabels,
     required this.statValues,
   });
@@ -307,11 +334,21 @@ class HostSettingsTab extends StatelessWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       PageRoute(
-                        builder: (_) => ShakeDevToolsSettingsPage(
+                        builder: (_) => FloatingToolButtonSettingsPage(
                           theme: theme,
-                          initialEnabled: shakeToShowDevtools,
-                          onToggleShakeToShowDevtools:
-                              onToggleShakeToShowDevtools,
+                          initialShowButton: showFloatingToolButton,
+                          onToggleShowButton: onToggleShowFloatingToolButton,
+                          initialShakeEnabled: shakeToShowDevtools,
+                          onToggleShakeEnabled: onToggleShakeToShowDevtools,
+                          initialIcon: floatingToolIcon,
+                          onSelectIcon: onSelectFloatingToolIcon,
+                          doubleTapAction: doubleTapAction,
+                          longPressAction: longPressAction,
+                          tripleTapAction: tripleTapAction,
+                          onSelectDoubleTapAction: onSelectDoubleTapAction,
+                          onSelectLongPressAction: onSelectLongPressAction,
+                          onSelectTripleTapAction: onSelectTripleTapAction,
+                          onRunGestureAction: onRunGestureAction,
                         ),
                       ),
                     );
@@ -328,7 +365,7 @@ class HostSettingsTab extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              'Shake to Show DevTools',
+                              'Floating Button & Tool Menu',
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w500,
@@ -337,7 +374,7 @@ class HostSettingsTab extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            shakeToShowDevtools ? 'On' : 'Off',
+                            showFloatingToolButton ? 'On' : 'Off',
                             style: TextStyle(
                               fontSize: 14,
                               color: theme.mutedForeground,
@@ -647,37 +684,569 @@ class _KeepAwakeSettingsPageState extends State<KeepAwakeSettingsPage> {
   }
 }
 
-/// Full-screen Shake to Show DevTools settings page replacing the inline info
-/// dialog.
-class ShakeDevToolsSettingsPage extends StatefulWidget {
+/// Full-screen settings page for the Floating Tool Button and Tool Menu.
+///
+/// Smartly grouped into three sections:
+/// - **VISIBILITY**: Show Floating Tool Button & Shake to Show Tool Menu
+/// - **BUTTON ICON**: Gear, Tool, and Bug icon switcher
+/// - **GESTURES**: Double Tap, Long Press, and Triple Tap action pickers
+class FloatingToolButtonSettingsPage extends StatefulWidget {
   final HostUiThemeData theme;
-  final bool initialEnabled;
-  final Function onToggleShakeToShowDevtools;
+  final bool initialShowButton;
+  final Function onToggleShowButton;
+  final bool initialShakeEnabled;
+  final Function onToggleShakeEnabled;
+  final FloatingToolIcon initialIcon;
+  final Function onSelectIcon;
+  final DevToolGestureAction doubleTapAction;
+  final DevToolGestureAction longPressAction;
+  final DevToolGestureAction tripleTapAction;
+  final Function onSelectDoubleTapAction;
+  final Function onSelectLongPressAction;
+  final Function onSelectTripleTapAction;
+  final Function onRunGestureAction;
 
-  const ShakeDevToolsSettingsPage({
+  const FloatingToolButtonSettingsPage({
     super.key,
     required this.theme,
-    required this.initialEnabled,
-    required this.onToggleShakeToShowDevtools,
+    required this.initialShowButton,
+    required this.onToggleShowButton,
+    required this.initialShakeEnabled,
+    required this.onToggleShakeEnabled,
+    required this.initialIcon,
+    required this.onSelectIcon,
+    required this.doubleTapAction,
+    required this.longPressAction,
+    required this.tripleTapAction,
+    required this.onSelectDoubleTapAction,
+    required this.onSelectLongPressAction,
+    required this.onSelectTripleTapAction,
+    required this.onRunGestureAction,
   });
 
   @override
-  State<ShakeDevToolsSettingsPage> createState() =>
-      _ShakeDevToolsSettingsPageState();
+  State<FloatingToolButtonSettingsPage> createState() =>
+      _FloatingToolButtonSettingsPageState();
 }
 
-class _ShakeDevToolsSettingsPageState extends State<ShakeDevToolsSettingsPage> {
-  late bool _enabled;
+class _FloatingToolButtonSettingsPageState
+    extends State<FloatingToolButtonSettingsPage> {
+  late bool _showButton;
+  late bool _shakeEnabled;
+  late FloatingToolIcon _selectedIcon;
+  late DevToolGestureAction _doubleTapAction;
+  late DevToolGestureAction _longPressAction;
+  late DevToolGestureAction _tripleTapAction;
+  DNSheetController? _iconSheet;
 
   @override
   void initState() {
     super.initState();
-    _enabled = widget.initialEnabled;
+    _showButton = widget.initialShowButton;
+    _shakeEnabled = widget.initialShakeEnabled;
+    _selectedIcon = widget.initialIcon;
+    _doubleTapAction = widget.doubleTapAction;
+    _longPressAction = widget.longPressAction;
+    _tripleTapAction = widget.tripleTapAction;
   }
 
-  void _toggle(bool value) {
-    setState(() => _enabled = value);
-    widget.onToggleShakeToShowDevtools(value);
+  @override
+  void dispose() {
+    try {
+      _iconSheet?.dismiss();
+    } catch (_) {}
+    _iconSheet = null;
+    super.dispose();
+  }
+
+  Color get _iconGlyphColor => widget.theme.brightness == Brightness.dark
+      ? const Color(0xFFFFFFFF)
+      : const Color(0xFF000000);
+
+  void _toggleShowButton(bool value) {
+    final autoEnableShake = !value && !_shakeEnabled;
+    setState(() {
+      _showButton = value;
+      if (autoEnableShake) {
+        _shakeEnabled = true;
+      }
+    });
+    widget.onToggleShowButton(value);
+    if (autoEnableShake) {
+      widget.onToggleShakeEnabled(true);
+    }
+  }
+
+  void _toggleShake(bool value) {
+    setState(() => _shakeEnabled = value);
+    widget.onToggleShakeEnabled(value);
+  }
+
+  void _selectIcon(FloatingToolIcon icon) {
+    if (_selectedIcon == icon) return;
+    setState(() => _selectedIcon = icon);
+    widget.onSelectIcon(icon);
+  }
+
+  void _openIconPickerSheet() {
+    if (_iconSheet != null) return;
+    final theme = widget.theme;
+    _iconSheet = showBottomSheet(
+      context,
+      detents: const [DNSheetDetent.contentFit],
+      initialDetent: DNSheetDetent.contentFit,
+      showGrabber: true,
+      cornerRadius: isIOS26 ? null : 30,
+      backgroundColor: theme.popover,
+      builder: (ctx, controller) => _ButtonIconPickerSheet(
+        theme: theme,
+        selectedIcon: _selectedIcon,
+        onSelect: (icon) {
+          _selectIcon(icon);
+        },
+      ),
+      onDismissed: () {
+        _iconSheet = null;
+      },
+    );
+  }
+
+  void _openPicker({
+    required String title,
+    required DevToolGestureAction current,
+    required Function onSelected,
+  }) {
+    Navigator.of(context).push(
+      PageRoute(
+        builder: (_) => _GestureActionPickerPage(
+          theme: widget.theme,
+          title: title,
+          initialAction: current,
+          onSelect: onSelected,
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, HostUiThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
+          color: theme.mutedForeground,
+        ),
+      ),
+    );
+  }
+
+  Widget _cardContainer({
+    required HostUiThemeData theme,
+    required Widget child,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.secondary,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _switchRow({
+    required String label,
+    required bool value,
+    required Function onChanged,
+  }) {
+    final theme = widget.theme;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 58),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: theme.foreground,
+                ),
+              ),
+            ),
+            Switch(value: value, onChanged: (v) => onChanged(v)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _gestureRow({
+    required String label,
+    required DevToolGestureAction action,
+    required Function onTap,
+  }) {
+    final theme = widget.theme;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onTap(),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: theme.foreground,
+                  ),
+                ),
+              ),
+              Text(
+                devToolGestureActionLabel(action),
+                style: TextStyle(fontSize: 14, color: theme.mutedForeground),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                CupertinoIcons.chevron_right,
+                size: 17,
+                color: theme.mutedForeground,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    final scaffold = Scaffold(
+      backgroundColor: theme.background,
+      appBar: AppBar(
+        title: Text(
+          'Floating Button & Tool Menu',
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: theme.foreground,
+          ),
+        ),
+        backgroundColor: theme.background,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── VISIBILITY ──────────────────────────────────────────────────
+            _sectionHeader('VISIBILITY', theme),
+            const SizedBox(height: 8),
+            _cardContainer(
+              theme: theme,
+              child: Column(
+                children: [
+                  _switchRow(
+                    label: 'Show Floating Tool Button',
+                    value: _showButton,
+                    onChanged: _toggleShowButton,
+                  ),
+                  Divider(color: theme.border, height: 1, thickness: 1),
+                  _switchRow(
+                    label: 'Shake to Show Tool Menu',
+                    value: _shakeEnabled,
+                    onChanged: _toggleShake,
+                  ),
+                  Divider(color: theme.border, height: 1, thickness: 1),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _openIconPickerSheet,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 58),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Button Icon',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color: theme.foreground,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              floatingToolIconData(_selectedIcon),
+                              size: 22,
+                              color: _iconGlyphColor,
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 17,
+                              color: theme.mutedForeground,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Shake your phone while a project is open to open the Tool Menu — even when the Floating Tool Button is hidden. Turning the button off enables Shake automatically.',
+                style: TextStyle(fontSize: 13, color: theme.mutedForeground),
+              ),
+            ),
+
+            const SizedBox(height: 24),
+
+            // ── GESTURES ────────────────────────────────────────────────────
+            _sectionHeader('GESTURES', theme),
+            const SizedBox(height: 8),
+            _cardContainer(
+              theme: theme,
+              child: Column(
+                children: [
+                  _gestureRow(
+                    label: 'Double Tap',
+                    action: _doubleTapAction,
+                    onTap: () => _openPicker(
+                      title: 'Double Tap',
+                      current: _doubleTapAction,
+                      onSelected: (action) {
+                        setState(() => _doubleTapAction = action);
+                        widget.onSelectDoubleTapAction(action);
+                      },
+                    ),
+                  ),
+                  Divider(color: theme.border, height: 1, thickness: 1),
+                  _gestureRow(
+                    label: 'Long Press',
+                    action: _longPressAction,
+                    onTap: () => _openPicker(
+                      title: 'Long Press',
+                      current: _longPressAction,
+                      onSelected: (action) {
+                        setState(() => _longPressAction = action);
+                        widget.onSelectLongPressAction(action);
+                      },
+                    ),
+                  ),
+                  Divider(color: theme.border, height: 1, thickness: 1),
+                  _gestureRow(
+                    label: 'Triple Tap',
+                    action: _tripleTapAction,
+                    onTap: () => _openPicker(
+                      title: 'Triple Tap',
+                      current: _tripleTapAction,
+                      onSelected: (action) {
+                        setState(() => _tripleTapAction = action);
+                        widget.onSelectTripleTapAction(action);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Single tap opens the Tool Menu. Customize double tap, long press, and triple tap actions on the Floating Tool Button.',
+                style: TextStyle(fontSize: 13, color: theme.mutedForeground),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+
+    if (!_showButton) return scaffold;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        scaffold,
+        HostDevToolButton(
+          theme: theme,
+          isConnected: true,
+          showConnectionStatus: false,
+          icon: _selectedIcon,
+          topInset: Platform.isIOS ? 56.0 : 56.0,
+          bottomInset: Platform.isIOS ? 24.0 : 20.0,
+          onTap: () => widget.onRunGestureAction(
+            DevToolGestureAction.openDevTools,
+          ),
+          onDoubleTap: () => widget.onRunGestureAction(_doubleTapAction),
+          onLongPress: () => widget.onRunGestureAction(_longPressAction),
+          onTripleTap: () => widget.onRunGestureAction(_tripleTapAction),
+        ),
+      ],
+    );
+  }
+}
+
+class _ButtonIconPickerSheet extends StatefulWidget {
+  final HostUiThemeData theme;
+  final FloatingToolIcon selectedIcon;
+  final Function onSelect;
+
+  const _ButtonIconPickerSheet({
+    required this.theme,
+    required this.selectedIcon,
+    required this.onSelect,
+  });
+
+  @override
+  State<_ButtonIconPickerSheet> createState() => _ButtonIconPickerSheetState();
+}
+
+class _ButtonIconPickerSheetState extends State<_ButtonIconPickerSheet> {
+  late FloatingToolIcon _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.selectedIcon;
+  }
+
+  void _pick(FloatingToolIcon icon) {
+    if (_selected == icon) return;
+    setState(() => _selected = icon);
+    widget.onSelect(icon);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    final glyphColor = theme.brightness == Brightness.dark
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF000000);
+    final tileWidth = (MediaQuery.sizeOf(context).width - 32 - 24) / 3;
+    final tileHeight = tileWidth * (5 / 3);
+
+    return Container(
+      color: theme.popover,
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Choose Button Icon',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: theme.foreground,
+            ),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              for (var i = 0; i < kFloatingToolIcons.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _pick(kFloatingToolIcons[i]),
+                    child: Container(
+                      height: tileHeight,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: theme.secondary,
+                        borderRadius: BorderRadius.circular(18),
+                        border: _selected == kFloatingToolIcons[i]
+                            ? Border.all(color: theme.foreground, width: 1.5)
+                            : null,
+                      ),
+                      child: Stack(
+                        children: [
+                          Center(
+                            child: Icon(
+                              floatingToolIconData(kFloatingToolIcons[i]),
+                              size: 32,
+                              color: glyphColor,
+                            ),
+                          ),
+                          if (_selected == kFloatingToolIcons[i])
+                            Positioned(
+                              top: 10,
+                              right: 10,
+                              child: Icon(
+                                CupertinoIcons.checkmark_circle_fill,
+                                size: 22,
+                                color: theme.foreground,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+
+
+class _GestureActionPickerPage extends StatefulWidget {
+  final HostUiThemeData theme;
+  final String title;
+  final DevToolGestureAction initialAction;
+  final Function onSelect;
+
+  const _GestureActionPickerPage({
+    required this.theme,
+    required this.title,
+    required this.initialAction,
+    required this.onSelect,
+  });
+
+  @override
+  State<_GestureActionPickerPage> createState() =>
+      _GestureActionPickerPageState();
+}
+
+class _GestureActionPickerPageState extends State<_GestureActionPickerPage> {
+  late DevToolGestureAction _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialAction;
+  }
+
+  void _select(DevToolGestureAction action) {
+    if (_selected == action) return;
+    setState(() => _selected = action);
+    widget.onSelect(action);
   }
 
   @override
@@ -687,7 +1256,7 @@ class _ShakeDevToolsSettingsPageState extends State<ShakeDevToolsSettingsPage> {
       backgroundColor: theme.background,
       appBar: AppBar(
         title: Text(
-          'Shake to Show DevTools',
+          widget.title,
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -706,37 +1275,67 @@ class _ShakeDevToolsSettingsPageState extends State<ShakeDevToolsSettingsPage> {
                 color: theme.secondary,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 58),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Shake to Show DevTools',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: theme.foreground,
+              child: Column(
+                children: [
+                  for (var i = 0; i < kDevToolGestureActions.length; i++) ...[
+                    if (i > 0)
+                      Divider(color: theme.border, height: 1, thickness: 1),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _select(kDevToolGestureActions[i]),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 58),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      devToolGestureActionLabel(
+                                        kDevToolGestureActions[i],
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                        color: theme.foreground,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      devToolGestureActionDescription(
+                                        kDevToolGestureActions[i],
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: theme.mutedForeground,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Icon(
+                                _selected == kDevToolGestureActions[i]
+                                    ? CupertinoIcons.checkmark_circle_fill
+                                    : CupertinoIcons.circle,
+                                size: 21,
+                                color: _selected == kDevToolGestureActions[i]
+                                    ? theme.foreground
+                                    : theme.mutedForeground.withOpacity(0.45),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      Switch(value: _enabled, onChanged: _toggle),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                'Shake your phone while a project is open to open the DevTools sheet — even when the floating DevTools pill is hidden.',
-                style: TextStyle(fontSize: 13, color: theme.mutedForeground),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],

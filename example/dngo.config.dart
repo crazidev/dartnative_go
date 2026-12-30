@@ -13,12 +13,12 @@ DngoConfig get dngoConfig => DngoConfig(
       buildNumber: 1,
     ),
     icon: AppIcon(
-      source: 'assets/dn-logo.png',
+      source: 'assets/brand-logo.png',
       androidBackground: ColorValue('FF0000'),
       androidSafeZone: AdaptiveSafeZone.none,
     ),
     splash: SplashConfig(
-      image: 'assets/dn-logo.png',
+      image: 'assets/brand-logo.png',
       backgroundColor: ColorValue('#E4ECFF'),
     ),
   ),

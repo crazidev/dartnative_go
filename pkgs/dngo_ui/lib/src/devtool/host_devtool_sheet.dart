@@ -684,7 +684,7 @@ class _HostDevToolSheetState extends State<HostDevToolSheet>
                     children: [
                       Expanded(
                         child: Text(
-                          'Show Floating Devtool',
+                          'Show Floating Tool Button',
                           style: TextStyle(
                             color: theme.foreground,
                             fontSize: 15,

@@ -12,9 +12,9 @@ DngoConfig get dngoConfig => DngoConfig(
       android: 'com.beatcodestudio.dngo.ui',
     ),
     version: AppVersion(name: '1.1.0', buildNumber: 1),
-    icon: AppIcon(source: 'assets/dn-logo.png'),
+    icon: AppIcon(source: 'assets/brand-logo.png'),
     splash: SplashConfig(
-      image: 'assets/dn-logo.png',
+      image: 'assets/brand-logo.png',
       backgroundColor: ColorValue('#111113'),
     ),
   ),

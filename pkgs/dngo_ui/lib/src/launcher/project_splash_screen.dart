@@ -7,8 +7,8 @@ import '../theme/shadcn_theme.dart';
 /// Shown alone, centered, until the project's name, icon, and splash are known.
 const String fetchingProjectMetadataLabel = 'Fetching project metadata';
 
-/// Shown with the project branding while assets and the AST bundle finish.
-const String loadingProjectAssetsLabel = 'Loading assets & ASTs...';
+/// Shown with the project branding while the bundle and assets finish.
+const String loadingProjectAssetsLabel = 'Loading bundle & assets...';
 
 /// How long a launch keeps the fetching screen up while the splash image is
 /// downloaded into the image cache, after the manifest has loaded.
@@ -129,7 +129,7 @@ class ProjectSplashScreen extends StatelessWidget {
         cachePolicy: ImageCachePolicy.standard,
       );
     }
-    return Image.asset('assets/app-logo.png', width: 90, height: 90);
+    return const SizedBox(width: 90, height: 90);
   }
 
   /// Contrast foreground color computed from [background] luminance.

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "fingerprint": "-3c36f714f3d3e0ff",
+  "fingerprint": "483fb76699ccff93",
   "modules": [
     "package:dngo_ui/main.dart",
     "package:dngo_ui/src/devtool/agentic_control_section.dart",

@@ -12,14 +12,14 @@
   "astPending": false,
   "astModuleFingerprints": {
     "package:dngo_ui/main.dart": "1037bdf85e7f771",
-    "package:dngo_ui/src/launcher/host_launcher.dart": "5ee7a651d10db776",
+    "package:dngo_ui/src/launcher/host_launcher.dart": "4a0472ea2280e5bb",
     "package:dngo_ui/src/devtool/host_devtool_button.dart": "7590fe5094552ccc",
     "package:dngo_ui/src/theme/host_ui_theme.dart": "44c9b611597fa795",
     "package:dngo_ui/src/theme/shadcn_theme.dart": "-7539aec180d35794",
     "package:dngo_ui/src/theme/theme_storage.dart": "-2c8dfa11716d03c6",
     "package:dngo_ui/src/devtool/host_devtool_sheet.dart": "1283d81e17b3449a",
     "package:dngo_ui/src/devtool/agentic_control_section.dart": "1e72b3fc57bf4476",
-    "package:dngo_ui/src/launcher/launcher_app_bar.dart": "381fe0afb57e0b6b",
+    "package:dngo_ui/src/launcher/launcher_app_bar.dart": "83aa7475a94e19e",
     "package:dngo_ui/src/launcher/project_card.dart": "11466342da8b8370",
     "package:dngo_ui/src/launcher/recent_projects_list.dart": "5c48f589fe18a000",
     "package:dngo_ui/src/launcher/settings_tab.dart": "-21e5b48287df4699",
@@ -170,10 +170,10 @@
   "serverComponents": {},
   "build": {
     "generatedBy": "dngo build preview",
-    "builtAt": "2026-12-27T21:00:03.121064Z",
+    "builtAt": "2026-12-28T18:18:22.243707Z",
     "dngoVersion": "1.1.0",
     "entryPoint": "package:dngo_ui/main.dart",
     "moduleCount": 15,
-    "byteSize": 232713
+    "byteSize": 232802
   }
 }

@@ -22,6 +22,9 @@ dependencies:
   dartnative_firebase: ^1.0.0
   dartnative_permissions: ^1.0.0
   dartnative_camera: ^1.1.0
+  dartnative_media_picker: ^1.1.0
+  dartnative_notifications: ^1.0.0
+  dartnative_secure_storage: ^1.0.0
 
 dev_dependencies:
   lints: ^6.0.0
@@ -33,3 +36,9 @@ dartnative:
     - assets/brand-logo.png
     - assets/brand-logo-monochrome.png
     - assets/brand-logo-tinted.png
+
+flutter:
+  fonts:
+    - family: DartNativeGoIcons
+      fonts:
+        - asset: assets/fonts/DartNativeGoIcons.ttf

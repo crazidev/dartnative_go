@@ -4,45 +4,167 @@ import 'package:dartnative/dartnative.dart';
 
 import '../theme/host_ui_theme.dart';
 
-/// A floating, draggable DevTools pill that can be moved anywhere on screen.
+/// Icon choices for the Floating Tool Button.
+enum FloatingToolIcon { gear, tool, bug }
+
+const List<FloatingToolIcon> kFloatingToolIcons = [
+  FloatingToolIcon.gear,
+  FloatingToolIcon.tool,
+  FloatingToolIcon.bug,
+];
+
+String floatingToolIconLabel(FloatingToolIcon icon) {
+  switch (icon) {
+    case FloatingToolIcon.gear:
+      return 'Gear';
+    case FloatingToolIcon.tool:
+      return 'Tool';
+    case FloatingToolIcon.bug:
+      return 'Bug';
+  }
+}
+
+IconData floatingToolIconData(FloatingToolIcon icon) {
+  switch (icon) {
+    case FloatingToolIcon.gear:
+      return CupertinoIcons.gear_alt_fill;
+    case FloatingToolIcon.tool:
+      return Icons.handyman_rounded;
+    case FloatingToolIcon.bug:
+      return Icons.bug_report_rounded;
+  }
+}
+
+FloatingToolIcon floatingToolIconFromName(
+  String? name, {
+  FloatingToolIcon fallback = FloatingToolIcon.gear,
+}) {
+  if (name == null) return fallback;
+  for (final icon in kFloatingToolIcons) {
+    if (icon.name == name) return icon;
+  }
+  return fallback;
+}
+
+/// Actions that can be assigned to Floating Tool Button gestures.
+enum DevToolGestureAction {
+  none,
+  reload,
+  toggleTheme,
+  openDevTools,
+  goHome,
+  toggleVerbose,
+}
+
+const List<DevToolGestureAction> kDevToolGestureActions = [
+  DevToolGestureAction.none,
+  DevToolGestureAction.reload,
+  DevToolGestureAction.toggleTheme,
+  DevToolGestureAction.openDevTools,
+  DevToolGestureAction.goHome,
+  DevToolGestureAction.toggleVerbose,
+];
+
+String devToolGestureActionLabel(DevToolGestureAction action) {
+  switch (action) {
+    case DevToolGestureAction.none:
+      return 'None';
+    case DevToolGestureAction.reload:
+      return 'Reload';
+    case DevToolGestureAction.toggleTheme:
+      return 'Toggle Theme';
+    case DevToolGestureAction.openDevTools:
+      return 'Open Tool Menu';
+    case DevToolGestureAction.goHome:
+      return 'Go Home';
+    case DevToolGestureAction.toggleVerbose:
+      return 'Toggle Verbose Logs';
+  }
+}
+
+String devToolGestureActionDescription(DevToolGestureAction action) {
+  switch (action) {
+    case DevToolGestureAction.none:
+      return 'Do nothing for this gesture.';
+    case DevToolGestureAction.reload:
+      return 'Reload the currently running project.';
+    case DevToolGestureAction.toggleTheme:
+      return 'Cycle between System, Light, and Dark themes.';
+    case DevToolGestureAction.openDevTools:
+      return 'Open the Tool Menu bottom sheet.';
+    case DevToolGestureAction.goHome:
+      return 'Return to the DartNative Go home screen.';
+    case DevToolGestureAction.toggleVerbose:
+      return 'Turn verbose runtime logging on or off.';
+  }
+}
+
+DevToolGestureAction devToolGestureActionFromName(
+  String? name, {
+  DevToolGestureAction fallback = DevToolGestureAction.none,
+}) {
+  if (name == null) return fallback;
+  for (final action in kDevToolGestureActions) {
+    if (action.name == name) return action;
+  }
+  return fallback;
+}
+
+/// A floating, draggable Tool Button that can be moved anywhere on screen.
 ///
 /// Lives in this package (not the shell) so `dart_go start` can preview and
-/// hot-reload the DevTools UI. The shell embeds the same widget for a normal
-/// preview; a previewed UI that claims DevTools renders it instead.
+/// hot-reload the Tool Menu UI. The shell embeds the same widget for a normal
+/// preview; a previewed UI that claims Tool Menu renders it instead.
 ///
 /// Features:
 /// - Freeform positioning from pan gestures, following the finger 1:1.
-/// - Elastic edges: dragging past the safe area stretches the pill with
-///   resistance instead of stopping dead, and releasing springs it back to the
-///   nearest in-bounds position (keeping the release velocity).
+/// - Elastic edges: dragging past the safe area (or AppBar / bottom navbar
+///   insets) stretches the button with resistance instead of stopping dead, and
+///   releasing springs it back to the nearest in-bounds position (keeping the
+///   release velocity).
 /// - Always snaps to an edge: released anywhere in the middle of the screen,
-///   the pill springs to the closer side (left or right) instead of resting
+///   the button springs to the closer side (left or right) instead of resting
 ///   where it was dropped. Only the vertical position is kept, clamped to the
-///   safe area.
-/// - Clamps the resting position to the visible screen area and safe area
-///   insets, so a rotation or inset change cannot strand it off-screen.
-/// - Distinct tap vs. drag detection so taps open DevTools without accidental
-///   drags.
-/// - Can be minimized to an edge icon ('+') or expanded back to full pill.
+///   allowed bounds.
+/// - Distinct tap, double-tap, triple-tap, long-press, and drag detection.
+/// - Can be minimized to an edge icon ('+') or expanded back to full button.
 ///
-/// The pill positions itself against [MediaQuery] screen coordinates, so its
+/// The button positions itself against [MediaQuery] screen coordinates, so its
 /// parent must be a full-screen [Stack] — not a [Scaffold] body, whose origin
 /// sits below the app bar and would push the default bottom-right corner off
 /// the bottom edge.
 class HostDevToolButton extends StatefulWidget {
-  /// Palette resolved by the caller; the pill may sit above a route and cannot
+  /// Palette resolved by the caller; the button may sit above a route and cannot
   /// rely on the ambient [HostUiTheme] scope.
   final HostUiThemeData theme;
   final Function onTap;
+  final Function? onDoubleTap;
+  final Function? onLongPress;
+  final Function? onTripleTap;
   final bool isConnected;
   final bool showConnectionStatus;
+  final FloatingToolIcon icon;
+
+  /// Extra clearance below [MediaQuery.padding.top] (e.g. AppBar + large title)
+  /// so the button cannot rest over the navigation title.
+  final double topInset;
+
+  /// Extra clearance above [MediaQuery.padding.bottom] (e.g. bottom navbar)
+  /// so the button cannot rest over the tab bar.
+  final double bottomInset;
 
   const HostDevToolButton({
     super.key,
     required this.theme,
     required this.onTap,
+    this.onDoubleTap,
+    this.onLongPress,
+    this.onTripleTap,
     required this.isConnected,
     this.showConnectionStatus = true,
+    this.icon = FloatingToolIcon.gear,
+    this.topInset = 0,
+    this.bottomInset = 0,
   });
 
   @override
@@ -64,6 +186,16 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
   bool _isMinimized = false;
   Offset _dragDeltaAccumulator = Offset.zero;
 
+  /// Multi-tap and long-press gesture state.
+  int _tapCount = 0;
+  Timer? _tapTimer;
+  Timer? _longPressTimer;
+  bool _longPressFired = false;
+
+  /// Idle dimming state.
+  bool _isDimmed = false;
+  Timer? _dimTimer;
+
   /// Drives the spring-back after an out-of-bounds release; null when idle.
   Timer? _springTimer;
   Offset _springVelocity = Offset.zero;
@@ -73,27 +205,182 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
   Offset _maxBounds = const Offset(_margin, _margin);
 
   // Approximate dimensions for boundary clamping
-  static const double _pillWidth = 140.0;
-  static const double _pillHeight = 44.0;
+  static const double _pillWidth = 52.0;
+  static const double _pillHeight = 52.0;
   static const double _minimizedWidth = 36.0;
   static const double _minimizedHeight = 36.0;
   static const double _margin = 12.0;
 
+  /// Idle time before dimming the floating button (15s initially, then 5s).
+  static const Duration _initialDimDelay = Duration(seconds: 15);
+  static const Duration _dimDelay = Duration(seconds: 5);
+  static const double _dimmedOpacity = 0.45;
+
+  /// Window to wait for a subsequent tap before dispatching single/double tap.
+  /// Delays opening DevTools on single tap so double/triple taps are detected.
+  static const Duration _multiTapWindow = Duration(milliseconds: 380);
+
+  /// Hold duration before triggering the long-press action.
+  static const Duration _longPressDelay = Duration(milliseconds: 500);
+
+  /// Movement threshold before a touch becomes a drag and cancels tap/hold.
+  static const double _dragThreshold = 6.0;
+
   /// How far past a safe-area edge the pill can stretch while dragging.
   static const double _overshoot = 56.0;
 
-  /// Spring constants. Slightly under-damped, so the return settles with one
-  /// soft overshoot rather than snapping.
+  /// Spring constants. Slightly under-damped, so the return settles with a
+  /// crisp iOS-like spring rather than snapping dead.
   static const double _springStiffness = 240.0;
-  static const double _springDamping = 30.0;
+  static const double _springDamping = 24.0;
   static const double _springStep = 1 / 60;
   static const double _maxFling = 2400.0;
   static const Duration _springInterval = Duration(milliseconds: 16);
 
   @override
+  void initState() {
+    super.initState();
+    _scheduleDim(initial: true);
+  }
+
+  @override
   void dispose() {
+    _cancelDimTimer();
+    _cancelTapTimer();
+    _cancelLongPressTimer();
     _stopSpring();
     super.dispose();
+  }
+
+  void _cancelDimTimer() {
+    _dimTimer?.cancel();
+    _dimTimer = null;
+  }
+
+  void _scheduleDim({bool initial = false}) {
+    _cancelDimTimer();
+    _dimTimer = Timer(initial ? _initialDimDelay : _dimDelay, () {
+      if (!mounted || _isDragging) return;
+      setState(() => _isDimmed = true);
+    });
+  }
+
+  void _resetIdleTimer() {
+    if (_isDimmed && mounted) {
+      setState(() => _isDimmed = false);
+    }
+    _scheduleDim();
+  }
+
+  void _cancelTapTimer() {
+    _tapTimer?.cancel();
+    _tapTimer = null;
+    _tapCount = 0;
+  }
+
+  void _cancelLongPressTimer() {
+    _longPressTimer?.cancel();
+    _longPressTimer = null;
+  }
+
+  void _triggerHaptic({bool strong = false, bool heavy = false}) {
+    try {
+      if (heavy) {
+        HapticFeedback.heavyImpact();
+      } else if (strong) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.lightImpact();
+      }
+    } catch (_) {}
+  }
+
+  void _fireLongPress() {
+    if (_longPressFired ||
+        _isDragging ||
+        _dragDeltaAccumulator.distance > _dragThreshold) {
+      return;
+    }
+    _longPressFired = true;
+    _cancelLongPressTimer();
+    _cancelTapTimer();
+    _resetIdleTimer();
+    if (_isMinimized) {
+      setState(() {
+        _isMinimized = false;
+      });
+      return;
+    }
+    _triggerHaptic(strong: true);
+    widget.onLongPress?.call();
+  }
+
+  void _handleTapDown(TapDownDetails _) {
+    _resetIdleTimer();
+    _longPressFired = false;
+    _dragDeltaAccumulator = Offset.zero;
+    _cancelLongPressTimer();
+    _longPressTimer = Timer(_longPressDelay, () {
+      if (!mounted) return;
+      _fireLongPress();
+    });
+  }
+
+  void _handleTapUp(TapUpDetails _) {
+    _cancelLongPressTimer();
+  }
+
+  void _handleTapCancel() {
+    _cancelLongPressTimer();
+  }
+
+  void _handleTap() {
+    _cancelLongPressTimer();
+    if (_longPressFired) {
+      _longPressFired = false;
+      return;
+    }
+    _resetIdleTimer();
+    if (_isMinimized) {
+      _cancelTapTimer();
+      setState(() {
+        _isMinimized = false;
+      });
+      return;
+    }
+
+    _tapCount += 1;
+    _tapTimer?.cancel();
+    _tapTimer = null;
+
+    if (_tapCount >= 3) {
+      _tapCount = 0;
+      _triggerHaptic(heavy: true);
+      widget.onTripleTap?.call();
+      return;
+    }
+
+    _tapTimer = Timer(_multiTapWindow, () {
+      final count = _tapCount;
+      _tapCount = 0;
+      _tapTimer = null;
+      if (!mounted) return;
+      if (count == 1) {
+        _triggerHaptic();
+        widget.onTap();
+      } else if (count == 2) {
+        _triggerHaptic(strong: true);
+        if (widget.onDoubleTap != null) {
+          widget.onDoubleTap!();
+        } else {
+          widget.onTap();
+        }
+      }
+    });
+  }
+
+  void _handleLongPress() {
+    _fireLongPress();
   }
 
   @override
@@ -104,21 +391,29 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
     final targetWidth = _isMinimized ? _minimizedWidth : _pillWidth;
     final targetHeight = _isMinimized ? _minimizedHeight : _pillHeight;
 
-    _minBounds = Offset(_margin, padding.top + _margin);
+    final topBound = padding.top + widget.topInset + _margin;
+    final bottomLimit =
+        screenSize.height -
+        targetHeight -
+        padding.bottom -
+        widget.bottomInset -
+        _margin;
+
+    _minBounds = Offset(_margin, topBound);
     _maxBounds = Offset(
       (screenSize.width - targetWidth - _margin).clamp(
         _margin,
         double.infinity,
       ),
-      (screenSize.height - targetHeight - padding.bottom - _margin).clamp(
-        padding.top + _margin,
-        double.infinity,
-      ),
+      bottomLimit.clamp(topBound, double.infinity),
     );
 
     if (_position == null) {
-      // Default corner: bottom-right, just above the safe area.
-      _position = Offset(_maxBounds.dx, _maxBounds.dy - 20);
+      // Default corner: bottom-right, safely above the bottom navbar.
+      _position = Offset(
+        _maxBounds.dx,
+        (_maxBounds.dy - 16).clamp(_minBounds.dy, _maxBounds.dy),
+      );
     } else if (!_isDragging && _springTimer == null) {
       // A rotation or inset change may leave the resting spot out of bounds.
       _position = _clampToBounds(_position!);
@@ -131,7 +426,11 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
       top: currentPos.dy,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTapDown: _handleTapDown,
+        onTapUp: _handleTapUp,
+        onTapCancel: _handleTapCancel,
         onPanStart: (_) {
+          _resetIdleTimer();
           _stopSpring();
           _dragDeltaAccumulator = Offset.zero;
           _isDragging = false;
@@ -140,30 +439,32 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
         },
         onPanUpdate: (details) {
           _dragDeltaAccumulator = _dragDeltaAccumulator + details.delta;
-          if (_dragDeltaAccumulator.distance > 4.0) {
+          if (_dragDeltaAccumulator.distance > _dragThreshold) {
             _isDragging = true;
+            _cancelLongPressTimer();
+            _cancelTapTimer();
           }
           _rawPosition = _rawPosition + details.delta;
           setState(() {
-            // Elastic edges: past the safe area the pill keeps following the
-            // finger, but with increasing resistance instead of a hard stop.
+            // Elastic edges: past the allowed bounds the pill keeps following
+            // the finger, but with increasing resistance instead of a hard stop.
             _position = _rubberBand(_rawPosition);
           });
         },
         onPanEnd: (details) {
           _isDragging = false;
+          _longPressFired = false;
+          _cancelLongPressTimer();
+          _resetIdleTimer();
           _startSpring(details.velocity.pixelsPerSecond);
         },
-        onTap: () {
-          if (_isMinimized) {
-            setState(() {
-              _isMinimized = false;
-            });
-          } else {
-            widget.onTap();
-          }
-        },
-        child: _isMinimized ? _buildMinimizedPill() : _buildFullPill(),
+        onTap: _handleTap,
+        onLongPress: _handleLongPress,
+        child: AnimatedOpacity(
+          opacity: _isDimmed ? _dimmedOpacity : 1.0,
+          duration: const Duration(milliseconds: 300),
+          child: _isMinimized ? _buildMinimizedPill() : _buildFullPill(),
+        ),
       ),
     );
   }
@@ -310,70 +611,73 @@ class _HostDevToolButtonState extends State<HostDevToolButton> {
 
   Widget _buildFullPill() {
     final theme = widget.theme;
+    const haloColor = Color(0x4D8E8E93);
+
+    const double innerSize = _pillWidth - 10;
+    const double iconSize = 27.93;
+    final iconColor = theme.brightness == Brightness.dark
+        ? const Color(0xFFFFFFFF)
+        : const Color(0xFF000000);
+
+    final innerButton = Container(
+      width: innerSize,
+      height: innerSize,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Color(0xFF8E8E93),
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Center(
+        child: SizedBox(
+          width: iconSize,
+          height: iconSize,
+          child: Icon(
+            floatingToolIconData(widget.icon),
+            size: iconSize,
+            color: iconColor,
+          ),
+        ),
+      ),
+    );
+
+    if (isIOS26) {
+      return GlassEffectContainer(
+        borderRadius: BorderRadius.circular(100),
+        interactive: false,
+        brightness: theme.brightness,
+        tint: haloColor,
+        child: Container(
+          width: _pillWidth,
+          height: _pillHeight,
+          padding: const EdgeInsets.all(5),
+          child: innerButton,
+        ),
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      width: _pillWidth,
+      height: _pillHeight,
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: theme.card,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: theme.border, width: 0.8),
+        color: haloColor,
+        shape: BoxShape.circle,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x26000000),
+            color: Color(0x2E000000),
             blurRadius: 12,
             offset: Offset(0, 4),
           ),
         ],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.asset('assets/dn-logo.png', width: 22, height: 22),
-          const SizedBox(width: 8),
-          Text(
-            'DevTool',
-            style: TextStyle(
-              color: theme.cardForeground,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          if (widget.showConnectionStatus) ...[
-            const SizedBox(width: 6),
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: widget.isConnected
-                    ? const Color(0xFF34C759)
-                    : const Color(0xFFFF9500),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-          ] else
-            const SizedBox(width: 4),
-          // Minimize button
-          // GestureDetector(
-          //   behavior: HitTestBehavior.opaque,
-          //   onTap: () {
-          //     setState(() {
-          //       _isMinimized = true;
-          //     });
-          //   },
-          //   child: Container(
-          //     padding: const EdgeInsets.all(4),
-          //     child: Text(
-          //       '✕',
-          //       style: TextStyle(
-          //         color: theme.mutedForeground,
-          //         fontSize: 11,
-          //         fontWeight: FontWeight.bold,
-          //       ),
-          //     ),
-          //   ),
-          // ),
-        ],
-      ),
+      child: innerButton,
     );
   }
 

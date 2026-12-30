@@ -158,6 +158,18 @@ class _ProjectCardState extends State<ProjectCard> {
       widget.onPreviewDetected?.call(url);
     }
     if (_iconUrl.isNotEmpty && _fetchedUrl != _iconUrl) _fetchIcon();
+    final splashUrl = branding.splashUrl;
+    if (splashUrl != null &&
+        splashUrl.isNotEmpty &&
+        !ImageCache.isCached(splashUrl)) {
+      _preloadSplash(splashUrl);
+    }
+  }
+
+  Future<void> _preloadSplash(String url) async {
+    try {
+      await precacheImage(NetworkImage(url));
+    } catch (_) {}
   }
 
   void _setPressed(bool value) {
@@ -393,19 +405,21 @@ class _ProjectCardState extends State<ProjectCard> {
 class _ProjectManifest {
   final String? name;
   final String? iconUrl;
+  final String? splashUrl;
   final bool isPreview;
   const _ProjectManifest({
     this.name,
     this.iconUrl,
+    this.splashUrl,
     this.isPreview = false,
   });
 }
 
-/// Loads the display name, icon, and static preview flag from
+/// Loads the display name, icon, splash URL, and static preview flag from
 /// [serverUrl]/manifest.json.
 ///
-/// Relative icon paths are resolved against [serverUrl]. Returns null when
-/// the server does not answer with a DartNative manifest.
+/// Relative icon/splash paths are resolved against [serverUrl]. Returns null
+/// when the server does not answer with a DartNative manifest.
 ///
 /// The request stays on the calls that the interpreter already runs for
 /// guest images (`HttpClient.getUrl` / `close` / `await for`). Setting
@@ -438,15 +452,28 @@ Future<_ProjectManifest?> _readProjectManifest(String serverUrl) async {
     if (icon != null && icon.isNotEmpty && !icon.contains('://')) {
       icon = icon.startsWith('/') ? '$base$icon' : '$base/$icon';
     }
+    String? splash;
+    if (decoded['hasSplash'] != false) {
+      splash = decoded['splashUrl']?.toString();
+      if (splash != null && splash.isNotEmpty && !splash.contains('://')) {
+        splash = splash.startsWith('/') ? '$base$splash' : '$base/$splash';
+      }
+    }
     final assetHashes = decoded['assetHashes'];
     final isPreview = decoded['staticPreview'] == true ||
         (assetHashes is Map && assetHashes.isNotEmpty);
     if ((name == null || name.isEmpty) &&
         (icon == null || icon.isEmpty) &&
+        (splash == null || splash.isEmpty) &&
         !isPreview) {
       return null;
     }
-    return _ProjectManifest(name: name, iconUrl: icon, isPreview: isPreview);
+    return _ProjectManifest(
+      name: name,
+      iconUrl: icon,
+      splashUrl: splash,
+      isPreview: isPreview,
+    );
   } catch (_) {
     return null;
   } finally {
