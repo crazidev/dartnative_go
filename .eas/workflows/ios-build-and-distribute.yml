@@ -1,23 +1,30 @@
 name: iOS Build & Distribute
-run_name: "iOS ${{ inputs.target || 'all' }} (${{ github.ref_name || 'manual' }})"
+run_name: "iOS ${{ inputs.target || 'all' }}/${{ inputs.signing || 'eas' }} (${{ github.ref_name || 'manual' }})"
 
-# Builds DartNative Go iOS IPAs using Expo Workflows' `builder: xcode` job:
-#   * App Store IPA (`distribution: store`) -> uploaded to App Store Connect and
-#     submitted to TestFlight (internal and/or external testing).
-#   * Ad Hoc IPA (`distribution: internal`, `enterprise_provisioning: adhoc`) ->
-#     uploaded to Expo Internal Distribution for direct install on registered devices.
+# Builds DartNative Go iOS IPAs on Expo Workflows with two signing backends:
 #
-# Required Expo project setup (expo.dev):
-#   1. Credentials -> iOS:
-#      - App Store distribution cert + App Store profiles for:
-#          com.beatcodestudio.dartnativego
-#          com.beatcodestudio.dartnativego.Widgets
-#      - Ad Hoc distribution cert + Ad Hoc profiles for the same two bundle IDs.
-#      - App Store Connect API key configured for iOS submissions (and App Store
-#        Connect connection under Project settings -> General -> Connections).
-#   2. Environment variables (`production` for store builds, `preview` for ad hoc):
-#      - DN_LICENSE_KEY            (sensitive) DartNative license key
-#      - GOOGLE_SERVICE_INFO_PLIST (sensitive, optional) raw XML or base64 plist
+#   1. `signing: eas` (default) — Expo `builder: xcode` + Expo Credentials:
+#      * App Store IPA (`distribution: store`) -> uploaded to App Store Connect
+#        and submitted to TestFlight (`type: testflight` or `type: submit`).
+#      * Ad Hoc IPA (`distribution: internal`, `enterprise_provisioning: adhoc`)
+#        -> uploaded to Expo Internal Distribution for direct device install.
+#      Requires credentials on expo.dev -> Project -> Credentials -> iOS for BOTH
+#      Application Identifiers (add a second Application Identifier entry for the
+#      widget extension):
+#        - com.beatcodestudio.dartnativego
+#        - com.beatcodestudio.dartnativego.Widgets
+#      (each with App Store profiles for store builds and Ad-hoc profiles for adhoc).
+#
+#   2. `signing: env` (base64 env fallback) — Custom macOS job signing with the
+#      same base64 secrets used by .github/workflows/ios-resign.yml:
+#        - DN_LICENSE_KEY, GOOGLE_SERVICE_INFO_PLIST (optional)
+#        - IOS_DISTRIBUTION_CERT_P12, IOS_DISTRIBUTION_CERT_PASSWORD
+#        - IOS_APPSTORE_PROFILE_APP, IOS_APPSTORE_PROFILE_WIDGETS (App Store)
+#        - IOS_ADHOC_PROFILE_APP, IOS_ADHOC_PROFILE_WIDGETS (Ad Hoc)
+#        - ASC_API_KEY_ID, ASC_API_ISSUER_ID, ASC_API_KEY_P8 (App Store upload)
+#      Uploads signed IPAs as workflow artifacts (`eas/upload_artifact`), uploads
+#      App Store builds via `xcrun altool` (triggering `on.app_store_connect`),
+#      and optionally distributes to TestFlight groups in the same run.
 
 on:
   workflow_dispatch:
@@ -30,6 +37,14 @@ on:
           - testflight
           - adhoc
         default: all
+        required: false
+      signing:
+        description: 'Signing source: eas (Expo Credentials for both bundle IDs) or env (base64 cert/profile env vars)'
+        type: choice
+        options:
+          - eas
+          - env
+        default: eas
         required: false
       submit_mode:
         description: 'App Store upload mode: testflight (upload + distribute), submit (upload only; pair with on.app_store_connect), or none'
@@ -70,9 +85,10 @@ concurrency:
   group: ${{ workflow.filename }}-${{ github.ref || 'manual' }}
 
 jobs:
+  # --- Option 1: Expo-managed signing (`signing: eas`) ---
   build_ios_store:
     name: Build DartNative IPA (App Store)
-    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'testflight' }}
+    if: ${{ (inputs.signing || 'eas') == 'eas' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
     type: build
     environment: production
     params:
@@ -154,7 +170,7 @@ jobs:
 
   build_ios_adhoc:
     name: Build DartNative IPA (Ad Hoc / Internal)
-    if: ${{ (inputs.target || 'all') == 'all' || inputs.target == 'adhoc' }}
+    if: ${{ (inputs.signing || 'eas') == 'eas' && ((inputs.target || 'all') == 'all' || inputs.target == 'adhoc') }}
     type: build
     environment: preview
     params:
@@ -176,3 +192,37 @@ jobs:
             dn_release: '1.17.0'
             marketing_version: "${{ inputs.marketing_version || '' }}"
             build_number: "${{ inputs.build_number || '' }}"
+
+  # --- Option 2: Base64 env signing fallback (`signing: env`) ---
+  build_ios_store_env:
+    name: Build & Sign DartNative IPA (App Store, env fallback)
+    if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'testflight') }}
+    runs_on: macos-medium
+    environment: production
+    steps:
+      - uses: eas/checkout
+      - uses: ./.eas/functions/build-and-sign-dartnative-ios
+        with:
+          mode: app_store
+          dn_release: '1.17.0'
+          marketing_version: "${{ inputs.marketing_version || '' }}"
+          build_number: "${{ inputs.build_number || '' }}"
+          submit_mode: "${{ inputs.submit_mode || 'testflight' }}"
+          internal_group: "${{ inputs.internal_group || '' }}"
+          external_group: "${{ inputs.external_group || '' }}"
+          changelog: "${{ inputs.changelog || github.commit_message || '' }}"
+
+  build_ios_adhoc_env:
+    name: Build & Sign DartNative IPA (Ad Hoc, env fallback)
+    if: ${{ inputs.signing == 'env' && ((inputs.target || 'all') == 'all' || inputs.target == 'adhoc') }}
+    runs_on: macos-medium
+    environment: preview
+    steps:
+      - uses: eas/checkout
+      - uses: ./.eas/functions/build-and-sign-dartnative-ios
+        with:
+          mode: ad_hoc
+          dn_release: '1.17.0'
+          marketing_version: "${{ inputs.marketing_version || '' }}"
+          build_number: "${{ inputs.build_number || '' }}"
+          submit_mode: none

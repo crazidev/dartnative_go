@@ -1,0 +1,217 @@
+name: Build and Sign DartNative iOS (Base64 Env Fallback)
+
+inputs:
+  - name: mode
+    default_value: app_store
+  - name: dn_release
+    default_value: '1.17.0'
+  - name: marketing_version
+    default_value: ''
+  - name: build_number
+    default_value: auto
+  - name: submit_mode
+    default_value: testflight
+  - name: internal_group
+    default_value: ''
+  - name: external_group
+    default_value: ''
+  - name: changelog
+    default_value: ''
+
+runs:
+  steps:
+    - name: Validate base64 signing secrets
+      run: |
+        set -euo pipefail
+        MODE="${{ inputs.mode }}"
+        SUBMIT_MODE="${{ inputs.submit_mode }}"
+
+        missing=()
+        required=(DN_LICENSE_KEY IOS_DISTRIBUTION_CERT_P12 IOS_DISTRIBUTION_CERT_PASSWORD)
+        if [ "$MODE" = "ad_hoc" ]; then
+          required+=(IOS_ADHOC_PROFILE_APP IOS_ADHOC_PROFILE_WIDGETS)
+        elif [ "$MODE" = "app_store" ]; then
+          required+=(IOS_APPSTORE_PROFILE_APP IOS_APPSTORE_PROFILE_WIDGETS)
+          if [ "$SUBMIT_MODE" != "none" ]; then
+            required+=(ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8)
+          fi
+        else
+          echo "ERROR: Unknown mode '$MODE' (expected app_store or ad_hoc)." >&2
+          exit 1
+        fi
+
+        for var in "${required[@]}"; do
+          if [ -z "${!var:-}" ]; then
+            missing+=("$var")
+          fi
+        done
+        if [ "${#missing[@]}" -gt 0 ]; then
+          echo "ERROR: Missing Expo environment variables for mode=$MODE: ${missing[*]}" >&2
+          exit 1
+        fi
+
+    - name: Setup DartNative iOS toolchain
+      uses: ./.eas/functions/setup-dartnative-ios
+      with:
+        dn_release: "${{ inputs.dn_release }}"
+        marketing_version: "${{ inputs.marketing_version }}"
+        build_number: "${{ inputs.build_number }}"
+
+    - name: Build unsigned DartNative iOS release app
+      run: |
+        set -euo pipefail
+        export PATH="$HOME/zero/bin:$PATH"
+
+        ver_line="$(grep -E '^version:' pubspec.yaml | head -1 | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]*#.*$//')"
+        build_name="${ver_line%%+*}"
+        build_number="${ver_line#*+}"
+        [ "$build_number" = "$ver_line" ] && build_number="1"
+
+        echo "Building DartNative iOS release: $build_name ($build_number)"
+        dn build ios --release --no-codesign --no-tree-shake-icons \
+          --build-name "$build_name" --build-number "$build_number"
+
+    - name: Sign app and widgets extension from base64 env vars
+      run: |
+        set -euo pipefail
+        MODE="${{ inputs.mode }}"
+        app="build/ios/iphoneos/Runner.app"
+        test -d "$app"
+
+        if [ -f ios/Runner/GoogleService-Info.plist ]; then
+          cp ios/Runner/GoogleService-Info.plist "$app/GoogleService-Info.plist"
+          echo "Bundled GoogleService-Info.plist into $app"
+        fi
+
+        write_secret() {
+          case "$2" in
+            "<"*|-----BEGIN*) printf '%s' "$2" > "$1" ;;
+            *) printf '%s' "$2" | base64 -d > "$1" ;;
+          esac
+        }
+
+        if [ "$MODE" = "ad_hoc" ]; then
+          app_profile_val="$IOS_ADHOC_PROFILE_APP"
+          widgets_profile_val="$IOS_ADHOC_PROFILE_WIDGETS"
+        else
+          app_profile_val="$IOS_APPSTORE_PROFILE_APP"
+          widgets_profile_val="$IOS_APPSTORE_PROFILE_WIDGETS"
+        fi
+
+        tmp="$(mktemp -d "${TMPDIR:-/tmp}/dn-signing.XXXXXX")"
+        trap 'security delete-keychain "$tmp/signing.keychain-db" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+
+        write_secret "$tmp/distribution.p12" "$IOS_DISTRIBUTION_CERT_P12"
+        write_secret "$tmp/app.mobileprovision" "$app_profile_val"
+        write_secret "$tmp/widgets.mobileprovision" "$widgets_profile_val"
+
+        keychain="$tmp/signing.keychain-db"
+        kc_pass="dn-eas-$$"
+        security create-keychain -p "$kc_pass" "$keychain"
+        security set-keychain-settings -lut 21600 "$keychain"
+        security unlock-keychain -p "$kc_pass" "$keychain"
+        security import "$tmp/distribution.p12" -k "$keychain" \
+          -P "$IOS_DISTRIBUTION_CERT_PASSWORD" -T /usr/bin/codesign
+        security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$keychain"
+        security list-keychain -d user -s "$keychain"
+
+        identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)"
+        test -n "$identity" || { echo "ERROR: No codesigning identity in IOS_DISTRIBUTION_CERT_P12." >&2; exit 1; }
+        echo "Signing identity: $identity"
+
+        prep() {
+          security cms -D -i "$1" > "$tmp/$2.plist"
+          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$tmp/$2.plist" > "$tmp/$2.entitlements"
+          bid="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$tmp/$2.plist")"
+          bid="${bid#*.}"
+          if [ -z "$bid" ] || [[ "$bid" == *"*"* ]]; then
+            echo "ERROR: Profile $1 must target a concrete bundle ID, got '$bid'." >&2
+            exit 1
+          fi
+          printf '%s' "$bid"
+        }
+
+        APP_ID="$(prep "$tmp/app.mobileprovision" app)"
+        WIDGETS_ID="$(prep "$tmp/widgets.mobileprovision" widgets)"
+        APP_ID="$APP_ID" WIDGETS_ID="$WIDGETS_ID" APPEX_MAP="$tmp/appex-map.tsv" \
+          python3 .eas/scripts/patch_ios_bundle.py "$app"
+
+        sign() {
+          cp "$2" "$1/embedded.mobileprovision"
+          codesign --force --timestamp --sign "$identity" --entitlements "$tmp/$3.entitlements" "$1"
+        }
+        sign_libs() {
+          find "$1" \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+            while IFS= read -r -d '' f; do
+              codesign --force --timestamp --sign "$identity" "$f"
+            done
+        }
+
+        while IFS=$'\t' read -r appex kind; do
+          [ -n "$appex" ] || continue
+          sign_libs "$appex"
+          sign "$appex" "$tmp/$kind.mobileprovision" "$kind"
+        done < "$tmp/appex-map.tsv"
+
+        find "$app" -path '*.appex' -prune -o \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+          while IFS= read -r -d '' f; do
+            codesign --force --timestamp --sign "$identity" "$f"
+          done
+        sign "$app" "$tmp/app.mobileprovision" app
+        codesign --verify --deep --strict --verbose=2 "$app"
+
+        build_no="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")"
+        out_dir="build/ios/ipa-signed"
+        rm -rf "$out_dir"
+        mkdir -p "$out_dir/Payload"
+        cp -R "$app" "$out_dir/Payload/Runner.app"
+        ipa="$out_dir/dngo-${MODE}-${build_no}.ipa"
+        (cd "$out_dir" && ditto -c -k --sequesterRsrc --keepParent Payload "$(basename "$ipa")")
+        rm -rf "$out_dir/Payload"
+        ls -lh "$ipa"
+
+    - name: Upload signed IPA artifact
+      uses: eas/upload_artifact
+      with:
+        type: other
+        name: dngo-ios-${{ inputs.mode }}
+        path: build/ios/ipa-signed/*.ipa
+
+    - name: Upload to App Store Connect and distribute to TestFlight
+      if: ${{ inputs.mode == 'app_store' && inputs.submit_mode != 'none' }}
+      run: |
+        set -euo pipefail
+        SUBMIT_MODE="${{ inputs.submit_mode }}"
+        app="build/ios/iphoneos/Runner.app"
+        ipa="$(find build/ios/ipa-signed -maxdepth 1 -name '*.ipa' -type f | head -1)"
+        test -n "$ipa"
+
+        mkdir -p ~/.private_keys
+        key_path="$HOME/.private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
+        case "$ASC_API_KEY_P8" in
+          -----BEGIN*) printf '%s' "$ASC_API_KEY_P8" > "$key_path" ;;
+          *) printf '%s' "$ASC_API_KEY_P8" | base64 -d > "$key_path" ;;
+        esac
+        chmod 600 "$key_path"
+        trap 'rm -f "$key_path"' EXIT
+
+        bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+        version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+        build_no="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")"
+        echo "Uploading $(basename "$ipa") ($bundle_id $version build $build_no) to App Store Connect..."
+        xcrun altool --upload-app --type ios --file "$ipa" \
+          --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+
+        if [ "$SUBMIT_MODE" != "testflight" ]; then
+          echo "Upload complete; leaving TestFlight distribution to on.app_store_connect."
+          exit 0
+        fi
+
+        APP_BUNDLE_ID="$bundle_id" \
+        MARKETING_VERSION="$version" \
+        BUILD_VERSION="$build_no" \
+        KEY_PATH="$key_path" \
+        INTERNAL_GROUP="${{ inputs.internal_group }}" \
+        EXTERNAL_GROUP="${{ inputs.external_group }}" \
+        CHANGELOG="${{ inputs.changelog }}" \
+        python3 .eas/scripts/asc_testflight.py
