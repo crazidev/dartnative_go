@@ -36,7 +36,7 @@ The **preview app** is a native iOS and Android app you install once. The **CLI*
 
 You rebuild the preview app when the native surface changes. Everyday Dart edits skip Xcode and Gradle.
 
-**[DartNative Go (SDK 1.0-beta)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
+**[DartNative Go (SDK 1.0-beta2)](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta2) is the current release.** The preview app and the CLI ship together. Install the pair from that release so the plugin versions match.
 
 Two processes share the work.
 
@@ -80,7 +80,7 @@ DartNative Go is that environment for DartNative. It is a development sandbox fo
 
 ## Use
 
-Install the preview app and the CLI from the [current release](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta), or build the shell from this repository. Then point `dngo` at a DartNative project.
+Install the preview app and the CLI from the [current release](https://github.com/crazidev/dartnative_go/releases/tag/v1.0-beta2), or build the shell from this repository. Then point `dngo` at a DartNative project.
 
 ### Installation and updates
 
@@ -88,60 +88,57 @@ Install the preview app and the CLI from the [current release](https://github.co
 
 | Platform | Install / Update | Download |
 | :--- | :--- | :--- |
-| **iOS** | [Install with AppDrop](https://appdrop.app/d/5d4ci6urr3) | [`dngo-v1.0-beta-unsigned.ipa`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-unsigned.ipa) |
-| **Android** | Download and install the universal APK | [`dngo-v1.0-beta-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta/dngo-v1.0-beta-universal.apk) |
+| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) · [Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) | — |
+| **Android** | Download and install the universal APK | [`dngo-v1.0-beta2-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
 
-> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android).
+> **Updating:** Update via TestFlight or re-install using the AppDrop link (iOS), or install the new APK over your existing app (Android).
 
 #### 2. CLI
 
-**Install with DartNative (recommended):**
+The installer checks whether the DartNative SDK (`dn`) is installed (offering to install or skip it), configures global Dart tool paths on `PATH`, and installs the `dngo` CLI.
 
-```sh
-dn install dngo -g
-```
-
-Run commands directly with `dart run dngo:<command>` (or `dngo <command>`):
-
-```sh
-dart run dngo:start
-dart run dngo:doctor
-dart run dngo:update
-dart run dngo:version
-```
-
-Other supported entrypoints: `dngo:open`, `dngo:prebuild`, `dngo:prebuild_init`, `dngo:create`, `dngo:build`, `dngo:use`, and `dngo:help`.
-
-**Standalone binary install:**
-
-`1.0-beta` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
+`1.0-beta2` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
 
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta sh
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta2 sh
 ```
 
 **Windows PowerShell:**
 
 ```powershell
-$env:DNGO_VERSION='v1.0-beta'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+$env:DNGO_VERSION='v1.0-beta2'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 ```
+
+Run commands directly:
+
+```sh
+dngo start
+dngo doctor
+dngo update
+dngo version
+```
+
+<details>
+<summary>Version management &amp; updating</summary>
 
 **Install or switch to a specific version** (reuses cached versions):
 
 ```sh
-dngo use 1.0-beta
+dngo use 1.0-beta2
 dngo use --list
 ```
 
 **Update an existing installation:**
 
 ```sh
-dart run dngo:update   # or: dngo update
+dngo update
 ```
 
-Verify with `dngo version` (or `dart run dngo:version`).
+Verify with `dngo version`.
+
+</details>
 
 #### 3. Supported plugins
 

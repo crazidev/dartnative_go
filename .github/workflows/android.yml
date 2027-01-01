@@ -34,7 +34,7 @@ on:
         required: false
         type: string
       build_number:
-        description: Android versionCode (defaults to github.run_number)
+        description: Android versionCode (defaults to a monotonic UTC timestamp offset)
         required: false
         type: string
       build_name:
@@ -73,7 +73,7 @@ on:
   workflow_dispatch:
     inputs:
       build_number:
-        description: Android versionCode (defaults to github.run_number)
+        description: Android versionCode (defaults to a monotonic UTC timestamp offset)
         required: false
         type: string
       build_name:
@@ -110,9 +110,11 @@ concurrency:
 
 env:
   # Android `versionCode` is a 32-bit signed int (max 2,100,000,000 on Google
-  # Play). `github.run_id` exceeds Int32, so default to `github.run_number`,
-  # which stays small and increments monotonically on every workflow run.
-  BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+  # Play). `github.run_number` is per-workflow, so `release.yml` and
+  # `android.yml` can collide; when `inputs.build_number` is omitted, the
+  # `Validate build inputs` step computes `$(date -u +%s) - 1700000000`, which
+  # stays strictly monotonic across all workflows until year 2090.
+  BUILD_NUMBER: ${{ inputs.build_number }}
   BUILD_NAME: ${{ inputs.build_name }}
   # The SDK tarball. Its `.sha256` sidecar keys the SDK + engine cache.
   DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
@@ -145,7 +147,7 @@ jobs:
       aab_artifact: ${{ steps.aab.outputs.artifact_name }}
       aab_filename: ${{ steps.aab.outputs.filename }}
       signed: ${{ steps.signing.outputs.signed }}
-      build_number: ${{ env.BUILD_NUMBER }}
+      build_number: ${{ steps.inputs.outputs.build_number }}
       sdk_version: ${{ steps.sdk.outputs.sdk }}
 
     steps:
@@ -180,12 +182,18 @@ jobs:
           echo "Tagged release versionName: SDK $version"
 
       - name: Validate build inputs
+        id: inputs
         run: |
           set -euo pipefail
+          if [ -z "${BUILD_NUMBER:-}" ]; then
+            BUILD_NUMBER="$(( $(date -u +%s) - 1700000000 ))"
+          fi
           if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || [ "$BUILD_NUMBER" -lt 1 ] || [ "$BUILD_NUMBER" -gt 2100000000 ]; then
             echo "::error::BUILD_NUMBER ('$BUILD_NUMBER') must be an integer between 1 and 2100000000 for Android versionCode."
             exit 1
           fi
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Android versionCode: $BUILD_NUMBER"
           if [ -n "${BUILD_NAME:-}" ]; then
             echo "Android versionName override: $BUILD_NAME"
