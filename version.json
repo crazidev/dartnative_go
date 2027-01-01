@@ -1,6 +1,6 @@
 {
-  "tag": "v1.0-beta",
-  "version": "1.0-beta",
+  "tag": "v1.0-beta2",
+  "version": "1.0-beta2",
   "sdk_version": "1.0",
-  "dartnative_version": "1.10.1"
+  "dartnative_version": "1.17.0"
 }
