@@ -340,12 +340,25 @@ jobs:
             echo ""
             echo "### 2. DartNative Go (CLI)"
             echo ""
-            echo "**Install with Dart (recommended):**"
+            echo "**Install (macOS / Linux):**"
             echo '```sh'
-            echo "dart install dngo -g"
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | DNGO_VERSION=${TAG} sh"
+            else
+              echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh"
+            fi
             echo '```'
             echo ""
-            echo "Run commands directly with \`dngo <command>\` (or \`dart run dngo:<command>\`):"
+            echo "**Install (Windows PowerShell):**"
+            echo '```powershell'
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              echo "\$env:DNGO_VERSION='${TAG}'; irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex"
+            else
+              echo "irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex"
+            fi
+            echo '```'
+            echo ""
+            echo "Run commands directly:"
             echo '```sh'
             echo "dngo start"
             echo "dngo doctor"
@@ -354,17 +367,7 @@ jobs:
             echo '```'
             echo ""
             echo "<details>"
-            echo "<summary>Other installation options (standalone binary &amp; version switching)</summary>"
-            echo ""
-            echo "**Install (macOS / Linux):**"
-            echo '```sh'
-            echo "curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | sh"
-            echo '```'
-            echo ""
-            echo "**Install (Windows PowerShell):**"
-            echo '```powershell'
-            echo "irm https://raw.githubusercontent.com/${REPO}/main/install.ps1 | iex"
-            echo '```'
+            echo "<summary>Version management &amp; updating</summary>"
             echo ""
             echo "**Install or switch to a specific version (reuses cached versions):**"
             echo '```sh'
@@ -372,7 +375,7 @@ jobs:
             echo "dngo use --list"
             echo '```'
             echo ""
-            echo "**Update an existing installation:** re-run the install command for your platform, then verify with \`dngo version\`."
+            echo "**Update an existing installation:** run \`dngo update\` or re-run the install command for your platform, then verify with \`dngo version\`."
             echo ""
             echo "</details>"
             echo ""
