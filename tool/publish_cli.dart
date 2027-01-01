@@ -421,6 +421,8 @@ String? _readRawPubspecVersion(Directory repoRoot) {
         (raw.startsWith("'") && raw.endsWith("'"))) {
       raw = raw.substring(1, raw.length - 1);
     }
+    final plus = raw.indexOf('+');
+    if (plus != -1) raw = raw.substring(0, plus);
     return raw.isEmpty ? null : raw;
   }
   return null;
