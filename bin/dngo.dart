@@ -7,6 +7,7 @@ import 'package:dngo/src/cli/commands/deep_link_command.dart';
 import 'package:dngo/src/cli/commands/update_command.dart';
 import 'package:dngo/src/cli/commands/use_command.dart';
 import 'package:dngo/src/cli/diagnostics/dart_go_version.dart';
+import 'package:dngo/src/cli/diagnostics/dn_version_guard.dart';
 import 'package:dngo/src/cli/diagnostics/pubspec_validator.dart';
 import 'package:dngo/src/cli/server/server.dart';
 import 'package:dngo/src/prebuild/config.dart';
@@ -17,6 +18,10 @@ import 'package:dngo/src/prebuild/project_creator.dart';
 
 Future<void> main(List<String> args) async {
   final cli = DartGoCommandLine.parse(args);
+  final guard = await ensureSupportedDartNativeVersion(command: cli.command);
+  if (guard == DnVersionGuardOutcome.abort) {
+    return;
+  }
   switch (cli.command) {
     case DartGoCommand.help:
       _printHelp();

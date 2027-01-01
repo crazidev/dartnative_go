@@ -4,17 +4,16 @@
 #   curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
 #
 # Resolves the target `dngo` release and its required DartNative SDK version:
-# - If the DartNative SDK (`dn`) is not installed, automatically installs it
-#   and switches to the required version without prompting (unless DNGO_SKIP_DN=1).
-# - If another version of `dn` is already installed, prompts interactively
-#   whether to switch to the required version or keep the current one (or
-#   switches automatically in non-interactive shells unless DNGO_KEEP_DN_VERSION=1).
-# Ensures `~/zero/bin` and Dart's global executable directories (`Dart/install/bin`
-# for `dart install` and `.pub-cache/bin` for `pub global`) are on your PATH,
-# downloads and verifies the matching `dngo` archive from GitHub Releases,
-# caches it under ~/.dngo/versions/<tag>/dngo (so `dngo use <version>` can
-# switch back without re-downloading), activates it at ~/.dngo/bin/dngo, and
-# adds ~/.dngo/bin to your shell profile(s). Re-run any time to update.
+# - If the DartNative SDK (`dn`) is not installed, downloads and installs the
+#   required SDK version directly in a single pass without prompting (unless
+#   DNGO_SKIP_DN=1).
+# - If another version of `dn` is already installed, shows an interactive
+#   arrow-key selector to switch to the required version or keep the current
+#   one (or switches automatically in non-interactive shells unless
+#   DNGO_KEEP_DN_VERSION=1).
+# Configures PATH in your shell profile(s) (`~/.dngo/bin`, `~/zero/bin`, and
+# Dart's global bin directories), downloads and verifies `dngo`, caches it
+# under ~/.dngo/versions/<tag>/dngo, and activates ~/.dngo/bin/dngo.
 #
 # Keep POSIX sh — it is piped straight to `sh`.
 #
@@ -24,19 +23,35 @@
 #   DNGO_REPO             GitHub owner/repo (default: crazidev/dartnative_go)
 #   DNGO_SKIP_DN          Set to 1 or true to skip the DartNative SDK check/install/switch
 #   DNGO_KEEP_DN_VERSION  Set to 1 or true to keep an already-installed different `dn` version
+#   DNGO_VERBOSE          Set to 1 or true to stream sub-installer output
 #   DN_VERSION            Override the target DartNative SDK version (default: release's required version)
 #   DN_INSTALL_DIR        DartNative SDK root (default: ~/zero)
-#   DN_INSTALL_URL        DartNative SDK installer URL (default: https://cdn.dartnative.com/install.sh)
+#   DN_CDN                DartNative CDN base URL (default: https://cdn.dartnative.com)
+#   DN_INSTALL_URL        DartNative SDK installer URL (default: $DN_CDN/install.sh)
+#   DN_SDK_URL            Direct DartNative SDK archive URL override
 set -eu
 
 REPO="${DNGO_REPO:-crazidev/dartnative_go}"
 VERSION="${DNGO_VERSION:-latest}"
 DEST="${DNGO_INSTALL_DIR:-$HOME/.dngo}"
 DN_DEST="${DN_INSTALL_DIR:-$HOME/zero}"
-DN_INSTALL_URL="${DN_INSTALL_URL:-https://cdn.dartnative.com/install.sh}"
+DN_CDN="${DN_CDN:-https://cdn.dartnative.com}"
+DN_INSTALL_URL="${DN_INSTALL_URL:-$DN_CDN/install.sh}"
+VERBOSE=0
+case "${DNGO_VERBOSE:-}" in
+  1|true|TRUE|yes|YES) VERBOSE=1 ;;
+esac
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+pretty_path() {
+  case "$1" in
+    "$HOME")   printf '~' ;;
+    "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+    *)         printf '%s' "$1" ;;
+  esac
+}
 
 for tool in curl tar; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is required but not installed"
@@ -72,6 +87,10 @@ detect_user_shell() {
 
 SHELL="$(detect_user_shell)"
 export SHELL
+
+TMP_ROOT="$(mktemp -d)"
+cleanup() { rm -rf "$TMP_ROOT"; }
+trap cleanup EXIT INT TERM
 
 # Resolve the latest published GitHub release tag.
 resolve_latest_tag() {
@@ -121,7 +140,7 @@ detect_arch() {
   esac
 }
 
-# Read a simple top-level string field from JSON text using POSIX awk.
+# Read a simple string field from JSON text using POSIX awk.
 json_string_field() {
   field="$1"
   awk -v k="$field" '
@@ -135,7 +154,7 @@ json_string_field() {
   '
 }
 
-# Resolve the DartNative SDK version supported by the target `dngo` release tag.
+# Resolve the DartNative SDK version required by the target `dngo` release tag.
 resolve_supported_dn_version() {
   if [ -n "${DN_VERSION:-}" ]; then
     printf '%s' "$DN_VERSION"
@@ -159,6 +178,80 @@ resolve_supported_dn_version() {
   return 1
 }
 
+# Look up the engine pin for a DartNative release version from releases.json.
+lookup_dn_pin_for_release() {
+  target_ver="$1"
+  catalog_file="$2"
+  [ -r "$catalog_file" ] || return 1
+  awk -v target="$target_ver" '
+    {
+      if (index($0, "\"release\"") > 0) {
+        v = $0
+        sub(/.*"release"[[:space:]]*:[[:space:]]*"/, "", v)
+        sub(/".*/, "", v)
+        in_target = (v == target)
+      }
+      if (in_target && index($0, "\"pin\"") > 0) {
+        p = $0
+        sub(/.*"pin"[[:space:]]*:[[:space:]]*"/, "", p)
+        sub(/".*/, "", p)
+        print p
+        exit
+      }
+    }
+  ' "$catalog_file"
+}
+
+# Look up the release version matching an engine pin from releases.json.
+lookup_dn_release_for_pin() {
+  target_pin="$1"
+  catalog_file="$2"
+  [ -r "$catalog_file" ] || return 1
+  awk -v pin="$target_pin" '
+    {
+      if (index($0, "\"release\"") > 0) {
+        v = $0
+        sub(/.*"release"[[:space:]]*:[[:space:]]*"/, "", v)
+        sub(/".*/, "", v)
+        last_release = v
+      }
+      if (index($0, "\"pin\"") > 0) {
+        p = $0
+        sub(/.*"pin"[[:space:]]*:[[:space:]]*"/, "", p)
+        sub(/".*/, "", p)
+        if (p == pin && last_release != "") {
+          print last_release
+          exit
+        }
+      }
+    }
+  ' "$catalog_file"
+}
+
+# Resolve a direct versioned `dn-sdk.tar.gz` URL so fresh installs fetch the
+# required DartNative release in a single download (instead of latest + switch).
+DN_RESOLVED_PIN=""
+DN_RESOLVED_SDK_URL=""
+resolve_direct_dn_sdk() {
+  target_ver="$1"
+  if [ -n "${DN_SDK_URL:-}" ]; then
+    DN_RESOLVED_SDK_URL="$DN_SDK_URL"
+    return 0
+  fi
+  [ -n "$target_ver" ] || return 1
+  catalog="$TMP_ROOT/dn_releases.json"
+  curl -fsSL --retry 2 "$DN_CDN/dn_infra/releases.json" -o "$catalog" 2>/dev/null || return 1
+  pin="$(lookup_dn_pin_for_release "$target_ver" "$catalog" || true)"
+  [ -n "$pin" ] || return 1
+  by_pin="$(curl -fsSL --retry 2 "$DN_CDN/dn_infra/sdk/by-pin/${pin}.json" 2>/dev/null || true)"
+  [ -n "$by_pin" ] || return 1
+  archive="$(printf '%s\n' "$by_pin" | json_string_field archive || true)"
+  [ -n "$archive" ] || return 1
+  DN_RESOLVED_PIN="$pin"
+  DN_RESOLVED_SDK_URL="$DN_CDN/$archive"
+  return 0
+}
+
 resolve_dn_bin_dir() {
   if [ -x "$DN_DEST/bin/dn" ]; then
     printf '%s' "$DN_DEST/bin"
@@ -166,7 +259,6 @@ resolve_dn_bin_dir() {
   fi
   dn_cmd="$(command -v dn 2>/dev/null || true)"
   if [ -n "$dn_cmd" ] && [ -x "$dn_cmd" ]; then
-    # Resolve symlinks portably (macOS + Linux POSIX sh) to find <sdk>/bin.
     while [ -L "$dn_cmd" ]; do
       link_target="$(readlink "$dn_cmd" 2>/dev/null || true)"
       [ -n "$link_target" ] || break
@@ -184,27 +276,162 @@ resolve_dn_bin_dir() {
   return 1
 }
 
-resolve_dn_dart() {
-  dn_bin="$(resolve_dn_bin_dir 2>/dev/null || true)"
-  [ -n "$dn_bin" ] || return 1
-  if [ -x "$dn_bin/dart" ]; then
-    printf '%s' "$dn_bin/dart"
-    return 0
-  fi
-  if [ -x "$dn_bin/cache/dart-sdk/bin/dart" ]; then
-    printf '%s' "$dn_bin/cache/dart-sdk/bin/dart"
-    return 0
-  fi
-  return 1
-}
-
 current_dn_version() {
   dn_exe="$1"
+  dn_bin_dir="$(dirname "$dn_exe")"
+  dn_root="$(dirname "$dn_bin_dir")"
+
+  # Fast path: inspect local DartNative SDK metadata before spawning `dn`.
+  installed_pin=""
+  if [ -r "$dn_root/bin/internal/engine.version" ]; then
+    installed_pin="$(tr -d ' \t\r\n' < "$dn_root/bin/internal/engine.version" 2>/dev/null || true)"
+  fi
+  if [ -r "$dn_root/bin/cache/dartnative_release.json" ]; then
+    state_pin="$(json_string_field pin < "$dn_root/bin/cache/dartnative_release.json" || true)"
+    state_rel="$(json_string_field release < "$dn_root/bin/cache/dartnative_release.json" || true)"
+    if [ -n "$state_rel" ] && { [ -z "$installed_pin" ] || [ "$state_pin" = "$installed_pin" ]; }; then
+      printf '%s' "$state_rel"
+      return 0
+    fi
+  fi
+  if [ -n "$installed_pin" ]; then
+    if [ -r "$dn_root/bin/cache/dn_release_list.json" ]; then
+      cached_rel="$(lookup_dn_release_for_pin "$installed_pin" "$dn_root/bin/cache/dn_release_list.json" || true)"
+      if [ -n "$cached_rel" ]; then
+        printf '%s' "$cached_rel"
+        return 0
+      fi
+    fi
+    catalog="$TMP_ROOT/dn_releases.json"
+    if [ ! -r "$catalog" ]; then
+      curl -fsSL --retry 2 "$DN_CDN/dn_infra/releases.json" -o "$catalog" 2>/dev/null || true
+    fi
+    if [ -r "$catalog" ]; then
+      remote_rel="$(lookup_dn_release_for_pin "$installed_pin" "$catalog" || true)"
+      if [ -n "$remote_rel" ]; then
+        printf '%s' "$remote_rel"
+        return 0
+      fi
+    fi
+  fi
+
   ver="$("$dn_exe" releases 2>/dev/null | awk '/in use/ { print $1; exit }' || true)"
   if [ -z "$ver" ]; then
     ver="$("$dn_exe" --version 2>/dev/null | sed -n 's/^DartNative \([0-9][0-9A-Za-z._-]*\).*/\1/p' | head -n1 || true)"
   fi
   printf '%s' "$ver"
+}
+
+# Interactive arrow-key single-select menu over /dev/tty (POSIX sh).
+# Usage: prompt_select_two "Header" "Option 1" "Option 2"
+# Returns 0 for option 1, 1 for option 2.
+prompt_select_two() {
+  header="$1"
+  opt0="$2"
+  opt1="$3"
+
+  old_tty="$(stty -g < /dev/tty 2>/dev/null || true)"
+  if [ -z "$old_tty" ]; then
+    # Fallback when stty is unavailable on the tty.
+    printf '\n%s\n' "$header" > /dev/tty
+    printf '  1) %s\n  2) %s\n' "$opt0" "$opt1" > /dev/tty
+    while :; do
+      printf 'Select [1/2] (default: 1): ' > /dev/tty
+      if ! IFS= read -r choice < /dev/tty; then
+        return 0
+      fi
+      case "$choice" in
+        ""|1) return 0 ;;
+        2)    return 1 ;;
+        *)    printf '  Please enter 1 or 2.\n' > /dev/tty ;;
+      esac
+    done
+  fi
+
+  idx=0
+  render_menu() {
+    if [ "$idx" -eq 0 ]; then
+      printf '\033[2K\r  \033[1;36m❯ %s\033[0m\n' "$opt0" > /dev/tty
+      printf '\033[2K\r    \033[2m%s\033[0m\n' "$opt1" > /dev/tty
+    else
+      printf '\033[2K\r    \033[2m%s\033[0m\n' "$opt0" > /dev/tty
+      printf '\033[2K\r  \033[1;36m❯ %s\033[0m\n' "$opt1" > /dev/tty
+    fi
+  }
+
+  restore_tty() {
+    stty "$old_tty" < /dev/tty 2>/dev/null || true
+    printf '\033[?25h' > /dev/tty 2>/dev/null || true
+  }
+
+  trap 'restore_tty; cleanup; exit 130' INT TERM
+  stty -icanon -echo min 1 time 0 < /dev/tty 2>/dev/null
+  printf '\033[?25l' > /dev/tty
+  printf '\033[1;33m!\033[0m %s \033[2m(↑/↓, Enter)\033[0m\n' "$header" > /dev/tty
+  render_menu
+
+  while :; do
+    b1="$(dd bs=1 count=1 2>/dev/null < /dev/tty | od -An -tu1 | tr -d ' \n')"
+    case "$b1" in
+      ""|10|13) break ;;
+      3)
+        restore_tty
+        trap cleanup EXIT INT TERM
+        printf '\n' > /dev/tty
+        exit 130
+        ;;
+      49) idx=0; printf '\033[2A' > /dev/tty; render_menu; break ;;
+      50) idx=1; printf '\033[2A' > /dev/tty; render_menu; break ;;
+      107|75)
+        if [ "$idx" -ne 0 ]; then
+          idx=0
+          printf '\033[2A' > /dev/tty
+          render_menu
+        fi
+        ;;
+      106|74)
+        if [ "$idx" -ne 1 ]; then
+          idx=1
+          printf '\033[2A' > /dev/tty
+          render_menu
+        fi
+        ;;
+      27)
+        b2="$(dd bs=1 count=1 2>/dev/null < /dev/tty | od -An -tu1 | tr -d ' \n')"
+        if [ "$b2" = "91" ] || [ "$b2" = "79" ]; then
+          b3="$(dd bs=1 count=1 2>/dev/null < /dev/tty | od -An -tu1 | tr -d ' \n')"
+          if [ "$b3" = "65" ] && [ "$idx" -ne 0 ]; then
+            idx=0
+            printf '\033[2A' > /dev/tty
+            render_menu
+          elif [ "$b3" = "66" ] && [ "$idx" -ne 1 ]; then
+            idx=1
+            printf '\033[2A' > /dev/tty
+            render_menu
+          fi
+        fi
+        ;;
+    esac
+  done
+
+  restore_tty
+  trap cleanup EXIT INT TERM
+  return "$idx"
+}
+
+run_quiet_cmd() {
+  log_file="$TMP_ROOT/cmd.log"
+  if [ "$VERBOSE" -eq 1 ]; then
+    "$@"
+    return $?
+  fi
+  if "$@" >"$log_file" 2>&1; then
+    return 0
+  else
+    rc=$?
+    cat "$log_file" >&2
+    return "$rc"
+  fi
 }
 
 switch_dn_version() {
@@ -215,7 +442,7 @@ switch_dn_version() {
 
   cur="$(current_dn_version "$dn_exe")"
   if [ "$cur" = "$target" ]; then
-    say "▸ DartNative SDK (dn) already on required version $target"
+    say "✓ DartNative SDK $target ready"
     return 0
   fi
 
@@ -223,43 +450,35 @@ switch_dn_version() {
   if [ "$force_switch" -eq 0 ] && [ -n "$cur" ]; then
     case "${DNGO_KEEP_DN_VERSION:-}" in
       1|true|TRUE|yes|YES)
-        say "▸ keeping DartNative SDK $cur (DNGO_KEEP_DN_VERSION set)"
+        say "▸ Keeping DartNative SDK $cur (DNGO_KEEP_DN_VERSION set)"
         return 0
         ;;
     esac
     if ( : < /dev/tty ) 2>/dev/null; then
-      printf '\n' > /dev/tty
-      printf 'DartNative SDK %s is already installed, but dngo %s requires DartNative %s.\n' "$cur" "$VERSION" "$target" > /dev/tty
-      printf '  1) Switch DartNative SDK to %s (recommended)\n' "$target" > /dev/tty
-      printf '  2) Keep %s\n' "$cur" > /dev/tty
-      while :; do
-        printf 'Select an option [1/2] (default: 1): ' > /dev/tty
-        if ! IFS= read -r choice < /dev/tty; then
-          choice="1"
-        fi
-        case "$choice" in
-          ""|1) should_switch=1; break ;;
-          2)    should_switch=0; break ;;
-          *)    printf '  Please enter 1 or 2.\n' > /dev/tty ;;
-        esac
-      done
+      if prompt_select_two \
+        "DartNative $cur is installed, but dngo $VERSION requires $target" \
+        "Switch to DartNative $target (recommended)" \
+        "Keep DartNative $cur"; then
+        should_switch=1
+      else
+        should_switch=0
+      fi
     else
-      say "▸ DartNative SDK $cur is installed, but dngo $VERSION requires DartNative $target — switching automatically (set DNGO_KEEP_DN_VERSION=1 to keep $cur)"
+      say "▸ Switching DartNative SDK $cur → $target (set DNGO_KEEP_DN_VERSION=1 to keep $cur)..."
     fi
-  elif [ -n "$cur" ]; then
-    say "▸ switching DartNative SDK from $cur to required version $target..."
-  else
-    say "▸ switching DartNative SDK to required version $target..."
   fi
 
   if [ "$should_switch" -eq 1 ]; then
-    if "$dn_exe" use "$target"; then
-      say "▸ DartNative SDK switched to $target"
+    if [ "$force_switch" -eq 1 ] || [ -z "$cur" ] || ( : < /dev/tty ) 2>/dev/null; then
+      say "▸ Switching DartNative SDK to $target..."
+    fi
+    if run_quiet_cmd "$dn_exe" use "$target"; then
+      say "✓ DartNative SDK $target ready"
     else
-      say "▸ warning: could not switch DartNative SDK to $target (run: dn use $target)"
+      say "! warning: could not switch DartNative SDK to $target (run: dn use $target)"
     fi
   else
-    say "▸ keeping DartNative SDK $cur"
+    say "▸ Keeping DartNative SDK $cur"
   fi
 }
 
@@ -270,15 +489,17 @@ is_dn_installed() {
 maybe_install_dartnative() {
   case "${DNGO_SKIP_DN:-}" in
     1|true|TRUE|yes|YES)
-      say "▸ skipping DartNative SDK check (DNGO_SKIP_DN set)"
       return 0
       ;;
   esac
 
   if is_dn_installed; then
     dn_bin="$(resolve_dn_bin_dir)"
-    say "▸ DartNative SDK (dn) already installed at $dn_bin/dn"
-    switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 0
+    if [ -n "$DN_TARGET_VERSION" ]; then
+      switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 0
+    else
+      say "✓ DartNative SDK ready"
+    fi
     return 0
   fi
 
@@ -287,13 +508,50 @@ maybe_install_dartnative() {
     dn_label="DartNative SDK $DN_TARGET_VERSION"
   fi
 
-  say "▸ DartNative SDK (dn) not found — installing $dn_label (set DNGO_SKIP_DN=1 to skip)..."
-  curl -fsSL "$DN_INSTALL_URL" | sh
+  # Resolve the exact versioned SDK archive URL first so we install the required
+  # version in a single download instead of downloading latest and switching.
+  direct_resolved=0
+  if [ -n "$DN_TARGET_VERSION" ] && resolve_direct_dn_sdk "$DN_TARGET_VERSION"; then
+    direct_resolved=1
+  fi
+
+  say "▸ Installing $dn_label..."
+  dn_installer="$TMP_ROOT/dn_install.sh"
+  curl -fsSL "$DN_INSTALL_URL" -o "$dn_installer" || die "could not download DartNative installer from $DN_INSTALL_URL"
+  dn_log="$TMP_ROOT/dn_install.log"
+  if [ "$direct_resolved" -eq 1 ]; then
+    if [ "$VERBOSE" -eq 1 ]; then
+      DN_SDK_URL="$DN_RESOLVED_SDK_URL" DN_INSTALL_DIR="$DN_DEST" sh "$dn_installer" || die "DartNative SDK installation failed"
+    elif ! DN_SDK_URL="$DN_RESOLVED_SDK_URL" DN_INSTALL_DIR="$DN_DEST" sh "$dn_installer" >"$dn_log" 2>&1; then
+      cat "$dn_log" >&2
+      die "DartNative SDK installation failed"
+    fi
+  else
+    if [ "$VERBOSE" -eq 1 ]; then
+      DN_INSTALL_DIR="$DN_DEST" sh "$dn_installer" || die "DartNative SDK installation failed"
+    elif ! DN_INSTALL_DIR="$DN_DEST" sh "$dn_installer" >"$dn_log" 2>&1; then
+      cat "$dn_log" >&2
+      die "DartNative SDK installation failed"
+    fi
+  fi
+
   PATH="$PATH:$DN_DEST/bin"
   export PATH
   dn_bin="$(resolve_dn_bin_dir 2>/dev/null || true)"
   if [ -n "$dn_bin" ] && [ -x "$dn_bin/dn" ]; then
-    switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 1
+    # Verify whether the direct archive already matches the target pin so we
+    # never download or switch a second time.
+    installed_pin=""
+    if [ -r "$DN_DEST/bin/internal/engine.version" ]; then
+      installed_pin="$(tr -d ' \t\r\n' < "$DN_DEST/bin/internal/engine.version" 2>/dev/null || true)"
+    fi
+    if [ "$direct_resolved" -eq 1 ] && [ -n "$DN_RESOLVED_PIN" ] && [ "$installed_pin" = "$DN_RESOLVED_PIN" ]; then
+      say "✓ $dn_label installed"
+    elif [ -n "$DN_TARGET_VERSION" ]; then
+      switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 1
+    else
+      say "✓ $dn_label installed"
+    fi
   fi
 }
 
@@ -328,6 +586,21 @@ resolve_profiles() {
   esac
 }
 
+UPDATED_PROFILES=""
+record_updated_profile() {
+  p="$(pretty_path "$1")"
+  case ",$UPDATED_PROFILES," in
+    *",$p,"*) ;;
+    *)
+      if [ -z "$UPDATED_PROFILES" ]; then
+        UPDATED_PROFILES="$p"
+      else
+        UPDATED_PROFILES="$UPDATED_PROFILES, $p"
+      fi
+      ;;
+  esac
+}
+
 add_to_profiles() {
   dir="$1"
   comment="$2"
@@ -340,9 +613,7 @@ add_to_profiles() {
   for profile in $PROFILES; do
     if ! grep -Fq -- "$dir" "$profile" 2>/dev/null; then
       printf '\n# %s\n%s\n' "$comment" "$line" >> "$profile"
-      say "▸ added $dir to PATH in $profile"
-    else
-      say "▸ $dir already configured in $profile"
+      record_updated_profile "$profile"
     fi
   done
 }
@@ -376,7 +647,7 @@ else
   VERSION="$(normalize_tag "$VERSION")"
 fi
 
-# Fetch main's version.json once (used for supported DartNative fallback and
+# Fetch main's version.json once (used for required DartNative fallback and
 # SHA256SUMS.txt verification when installing the current release).
 MAIN_VERSION_JSON="$(curl -fsSL --retry 2 "https://raw.githubusercontent.com/${REPO}/main/version.json" 2>/dev/null || true)"
 MAIN_VERSION_TAG=""
@@ -388,17 +659,7 @@ DN_TARGET_VERSION="$(resolve_supported_dn_version 2>/dev/null || true)"
 
 maybe_install_dartnative
 
-# Resolve DartNative's own `dart` binary explicitly so stock Flutter or system
-# `dart` earlier on PATH is never picked by mistake.
 DN_BIN_DIR="$(resolve_dn_bin_dir 2>/dev/null || true)"
-DN_DART="$(resolve_dn_dart 2>/dev/null || true)"
-if [ -n "$DN_DART" ]; then
-  say "▸ detected DartNative Dart SDK at $DN_DART"
-  PATH_DART="$(command -v dart 2>/dev/null || true)"
-  if [ -n "$PATH_DART" ] && [ "$PATH_DART" != "$DN_DART" ]; then
-    say "▸ another dart is earlier on PATH ($PATH_DART); DartNative tools will use $DN_DART"
-  fi
-fi
 
 VERSION_DIR="$DEST/versions/$VERSION"
 CACHED_BIN="$VERSION_DIR/dngo"
@@ -407,40 +668,32 @@ ACTIVE_BIN="$BIN/dngo"
 
 mkdir -p "$VERSION_DIR" "$BIN"
 
-if [ -s "$CACHED_BIN" ]; then
-  say "▸ reusing cached dngo ($TARGET, $VERSION)"
-else
+if [ ! -s "$CACHED_BIN" ]; then
   ARCHIVE="dngo-${TARGET}.tar.gz"
   BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
   URL="${BASE_URL}/${ARCHIVE}"
 
-  TMP="$(mktemp -d)"
-  trap 'rm -rf "$TMP"' EXIT INT TERM
+  say "▸ Installing dngo $VERSION ($TARGET)..."
+  curl -fsSL --retry 3 "$URL" -o "$TMP_ROOT/$ARCHIVE" || die "download failed: $URL"
 
-  say "▸ downloading dngo ($TARGET, $VERSION)"
-  curl -fsSL --retry 3 "$URL" -o "$TMP/$ARCHIVE" || die "download failed: $URL"
-
-  # Verify the SHA-256 checksum from a per-asset `.sha256` sidecar or from the
-  # repo's `SHA256SUMS.txt` when installing the current release.
+  # Verify SHA-256 checksum from per-asset `.sha256` sidecar or `SHA256SUMS.txt`.
   want=""
-  if curl -fsSL --retry 2 "$URL.sha256" -o "$TMP/sum" 2>/dev/null; then
-    want="$(awk '{ print $1; exit }' "$TMP/sum")"
+  if curl -fsSL --retry 2 "$URL.sha256" -o "$TMP_ROOT/sum" 2>/dev/null; then
+    want="$(awk '{ print $1; exit }' "$TMP_ROOT/sum")"
   elif [ "$MAIN_VERSION_TAG" = "$VERSION" ] \
-    && curl -fsSL --retry 2 "https://raw.githubusercontent.com/${REPO}/main/SHA256SUMS.txt" -o "$TMP/sums" 2>/dev/null; then
-    want="$(awk -v f="$ARCHIVE" '$2 == f { print $1; exit }' "$TMP/sums")"
+    && curl -fsSL --retry 2 "https://raw.githubusercontent.com/${REPO}/main/SHA256SUMS.txt" -o "$TMP_ROOT/sums" 2>/dev/null; then
+    want="$(awk -v f="$ARCHIVE" '$2 == f { print $1; exit }' "$TMP_ROOT/sums")"
   fi
   if [ -n "$want" ]; then
-    got="$( { shasum -a 256 "$TMP/$ARCHIVE" 2>/dev/null || sha256sum "$TMP/$ARCHIVE"; } | awk '{ print $1 }' )"
+    got="$( { shasum -a 256 "$TMP_ROOT/$ARCHIVE" 2>/dev/null || sha256sum "$TMP_ROOT/$ARCHIVE"; } | awk '{ print $1 }' )"
     [ "$want" = "$got" ] || die "checksum mismatch — expected $want, got $got"
-    say "  checksum verified"
   fi
 
-  say "▸ caching in $VERSION_DIR"
-  mkdir -p "$TMP/x"
-  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x"
-  [ -f "$TMP/x/dngo/dngo" ] || die "unexpected archive layout (no dngo/dngo at the root)"
-  chmod +x "$TMP/x/dngo/dngo"
-  mv "$TMP/x/dngo/dngo" "$CACHED_BIN.tmp.$$"
+  mkdir -p "$TMP_ROOT/x"
+  tar -xzf "$TMP_ROOT/$ARCHIVE" -C "$TMP_ROOT/x"
+  [ -f "$TMP_ROOT/x/dngo/dngo" ] || die "unexpected archive layout (no dngo/dngo at the root)"
+  chmod +x "$TMP_ROOT/x/dngo/dngo"
+  mv "$TMP_ROOT/x/dngo/dngo" "$CACHED_BIN.tmp.$$"
   mv "$CACHED_BIN.tmp.$$" "$CACHED_BIN"
 
   if [ "$OS" = "macos" ] && command -v xattr >/dev/null 2>&1; then
@@ -458,21 +711,10 @@ if [ "$OS" = "macos" ] && command -v xattr >/dev/null 2>&1; then
   xattr -d com.apple.quarantine "$ACTIVE_BIN" 2>/dev/null || true
 fi
 
-case ":${PATH-}:" in
-  *":$BIN:"*) ON_PATH=1 ;;
-  *)          ON_PATH=0 ;;
-esac
-
-# Add to the user's shell rc file(s). A piped `| sh` runs in a subshell and
-# cannot export into the caller's session, so updating the rc file(s) is how
-# `dngo`, `dn`, and global Dart CLI tools survive the install.
+# Update shell profile(s) quietly with dngo, dn, and Dart global tool paths.
 PROFILES="$(resolve_profiles)"
-
-LINE="export PATH=\"$BIN:\$PATH\""
 add_to_profiles "$BIN" "DartNative Go (dngo)" prepend
 
-# Self-heal `~/zero/bin` on PATH whenever DartNative is installed (including
-# recovery from an interrupted prior install or manual SDK unpack).
 if [ -n "$DN_BIN_DIR" ]; then
   if has_other_flutter "$DN_BIN_DIR"; then
     add_to_profiles "$DN_BIN_DIR" "DartNative (dn)" append
@@ -481,22 +723,14 @@ if [ -n "$DN_BIN_DIR" ]; then
   fi
 fi
 
-# Ensure Dart's global executable directories are on PATH (`dart install` first,
-# ahead of legacy `dart pub global activate`).
 DART_INSTALL_BIN="$(resolve_dart_install_bin)"
 PUB_CACHE_BIN="${PUB_CACHE:-$HOME/.pub-cache}/bin"
 add_to_profiles "$DART_INSTALL_BIN" "Dart global tools (dart install)" append
 add_to_profiles "$PUB_CACHE_BIN" "Dart pub global tools" append
 
-say ""
-say "✓ dngo $VERSION ($TARGET) installed to $ACTIVE_BIN"
-say ""
-if [ "$ON_PATH" -eq 0 ]; then
-  say "  Open a new terminal (or run: $LINE), then:"
+say "✓ dngo $VERSION installed → $(pretty_path "$ACTIVE_BIN")"
+if [ -n "$UPDATED_PROFILES" ]; then
+  say "  Updated PATH in $UPDATED_PROFILES — open a new terminal and run: dngo version"
 else
-  say "▸ a terminal opened before this install keeps its old PATH: open a new one, or run $ACTIVE_BIN by path"
-  say "  Next:"
+  say "  Run: dngo version"
 fi
-say "    dngo version"
-say "    dngo use --list"
-say "    dngo start"
