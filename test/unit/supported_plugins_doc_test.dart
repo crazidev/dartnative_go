@@ -133,7 +133,7 @@ Map<String, Map<String, String>> _pluginTables(String markdown) {
         .map((cell) => cell.trim())
         .where((cell) => cell.isNotEmpty)
         .toList();
-    if (cells.length != 3) continue;
+    if (cells.length < 3 || cells.length > 4) continue;
     if (cells[0] == 'Plugin' || cells[0].startsWith(':-')) continue;
     final platforms = cells[2];
     expect(
