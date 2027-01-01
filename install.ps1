@@ -2,23 +2,26 @@
 #
 #   irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 #
-# Checks whether the DartNative SDK (`dn`) is installed (offering an interactive
-# choice to install or skip it, and installing automatically in non-interactive
-# shells unless $env:DNGO_SKIP_DN='1'), adds Dart's global executable directories
+# Resolves the target `dngo` release and its supported DartNative SDK version,
+# checks whether the DartNative SDK (`dn`) is installed (offering an interactive
+# choice to install or switch to the supported version, and installing/switching
+# automatically in non-interactive shells unless $env:DNGO_SKIP_DN='1'), ensures
+# `%USERPROFILE%\zero\bin` and Dart's global executable directories
 # (`%LOCALAPPDATA%\Dart\install\bin` for `dart install` and
-# `%LOCALAPPDATA%\Pub\Cache\bin` for `pub global`) to your User PATH, detects
-# your CPU architecture (x64 or arm64), downloads the matching `dngo` zip archive
-# from the unified DartNative Go GitHub Release (`v*`), caches it under
-# %USERPROFILE%\.dngo\versions\<tag>\dngo.exe (so `dngo use <version>` can switch
-# back without re-downloading), activates it at %USERPROFILE%\.dngo\bin\dngo.exe,
-# and adds %USERPROFILE%\.dngo\bin to your User PATH. Re-run any time to update.
+# `%LOCALAPPDATA%\Pub\Cache\bin` for `pub global`) are on your User PATH,
+# downloads and verifies the matching `dngo` zip archive from GitHub Releases,
+# caches it under %USERPROFILE%\.dngo\versions\<tag>\dngo.exe (so `dngo use`
+# can switch back without re-downloading), activates it at
+# %USERPROFILE%\.dngo\bin\dngo.exe, and adds %USERPROFILE%\.dngo\bin to your
+# User PATH. Re-run any time to update.
 #
 # Env overrides:
 #   $env:DNGO_INSTALL_DIR  Install root (default: $HOME\.dngo)
 #   $env:DNGO_VERSION      Release version/tag to install (default: latest, e.g. 1.0 or v1.0)
 #   $env:DNGO_REPO         GitHub owner/repo (default: crazidev/dartnative_go)
 #   $env:DNGO_FORCE        Set to "1" or "true" to re-download even when cached
-#   $env:DNGO_SKIP_DN      Set to "1" or "true" to skip the DartNative SDK check/install
+#   $env:DNGO_SKIP_DN      Set to "1" or "true" to skip the DartNative SDK check/install/switch
+#   $env:DN_VERSION        Override the target DartNative SDK version (default: release's supported version)
 #   $env:DN_INSTALL_DIR    DartNative SDK root (default: $HOME\zero)
 #   $env:DN_SDK_URL        DartNative SDK archive URL (default: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz)
 
@@ -83,6 +86,16 @@ function Resolve-DnBinDir {
   return $null
 }
 
+function Resolve-DnExe {
+  $dnBin = Resolve-DnBinDir
+  if (-not $dnBin) { return $null }
+  foreach ($name in @('dn.bat', 'dn.exe', 'dn')) {
+    $candidate = Join-Path $dnBin $name
+    if (Test-Path $candidate) { return $candidate }
+  }
+  return $null
+}
+
 function Resolve-DnDart {
   $dnBin = Resolve-DnBinDir
   if (-not $dnBin) { return $null }
@@ -93,8 +106,37 @@ function Resolve-DnDart {
   return $null
 }
 
-function Test-DnInstalled {
-  return [bool](Resolve-DnBinDir)
+function Get-CurrentDnVersion([string]$DnExe) {
+  if (-not $DnExe) { return $null }
+  try {
+    $lines = & $DnExe releases 2>$null
+    foreach ($line in $lines) {
+      if ($line -match 'in use' -and $line -match '^\s*([0-9][0-9A-Za-z._-]*)') {
+        return $Matches[1]
+      }
+    }
+  } catch {}
+  try {
+    $verOut = (& $DnExe --version 2>$null) -join "`n"
+    if ($verOut -match 'DartNative\s+([0-9][0-9A-Za-z._-]*)') {
+      return $Matches[1]
+    }
+  } catch {}
+  return $null
+}
+
+function Resolve-SupportedDnVersion {
+  if ($env:DN_VERSION) { return $env:DN_VERSION.Trim() }
+  try {
+    $lockText = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/$Version/dn_plugins.lock" -UseBasicParsing).Content
+    if ($lockText -match '(?m)^#\s*Built with DartNative\s+([0-9][0-9A-Za-z._-]*)\.') {
+      return $Matches[1]
+    }
+  } catch {}
+  if ($script:MainVersionMeta -and ($script:MainVersionMeta.tag -eq $Version) -and $script:MainVersionMeta.dartnative_version -and ($script:MainVersionMeta.dartnative_version -ne 'unknown')) {
+    return [string]$script:MainVersionMeta.dartnative_version
+  }
+  return $null
 }
 
 function Test-IsInteractive {
@@ -105,6 +147,55 @@ function Test-IsInteractive {
     return $false
   }
   return $true
+}
+
+function Switch-DnVersion {
+  param(
+    [Parameter(Mandatory = $true)][string]$DnExe,
+    [string]$Target,
+    [bool]$ForceSwitch = $false
+  )
+  if (-not $Target) { return }
+  $current = Get-CurrentDnVersion $DnExe
+  if ($current -eq $Target) {
+    Write-Host "▸ DartNative SDK (dn) already on supported version $Target"
+    return
+  }
+
+  $shouldSwitch = $true
+  if ((-not $ForceSwitch) -and $current -and (Test-IsInteractive)) {
+    Write-Host ""
+    Write-Host "DartNative SDK (dn) is currently on $current (dngo $Version supports DartNative $Target)."
+    Write-Host "  1) Switch DartNative SDK to $Target (recommended)"
+    Write-Host "  2) Keep $current"
+    while ($true) {
+      $choice = Read-Host "Select an option [1/2] (default: 1)"
+      if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim() -eq '1') {
+        $shouldSwitch = $true
+        break
+      }
+      if ($choice.Trim() -eq '2') {
+        $shouldSwitch = $false
+        break
+      }
+      Write-Host "  Please enter 1 or 2."
+    }
+  } elseif ($current) {
+    Write-Host "▸ switching DartNative SDK from $current to supported version $Target..."
+  } else {
+    Write-Host "▸ switching DartNative SDK to supported version $Target..."
+  }
+
+  if ($shouldSwitch) {
+    & $DnExe use $Target
+    if ($LASTEXITCODE -eq 0) {
+      Write-Host "▸ DartNative SDK switched to $Target"
+    } else {
+      Write-Warning "Could not switch DartNative SDK to $Target (run: dn use $Target)"
+    }
+  } else {
+    Write-Host "▸ keeping DartNative SDK $current"
+  }
 }
 
 function Install-DartNativeSdk {
@@ -163,10 +254,6 @@ function Install-DartNativeSdk {
       Write-Host "  kept the existing engine cache"
     }
 
-    $dnBinDir = Join-Path $DnDest 'bin'
-    $otherFlutter = Get-Command flutter -ErrorAction SilentlyContinue
-    $dnPathPos = if ($otherFlutter -and ($otherFlutter.Source -notlike "$dnBinDir*")) { 'Append' } else { 'Prepend' }
-    Add-UserPathEntry -Dir $dnBinDir -Position $dnPathPos
     Write-Host "✓ dn installed to $DnDest"
   } finally {
     if (Test-Path $tmpDir) {
@@ -181,18 +268,19 @@ function Invoke-MaybeInstallDartNative {
     return
   }
 
-  $existingBin = Resolve-DnBinDir
-  if ($existingBin) {
-    $dnExe = if (Test-Path (Join-Path $existingBin 'dn.bat')) { Join-Path $existingBin 'dn.bat' } else { Join-Path $existingBin 'dn' }
-    Write-Host "▸ DartNative SDK (dn) already installed at $dnExe"
+  $existingExe = Resolve-DnExe
+  if ($existingExe) {
+    Write-Host "▸ DartNative SDK (dn) already installed at $existingExe"
+    Switch-DnVersion -DnExe $existingExe -Target $script:DnTargetVersion -ForceSwitch:$false
     return
   }
 
+  $dnLabel = if ($script:DnTargetVersion) { "DartNative SDK $($script:DnTargetVersion)" } else { "DartNative SDK" }
   $shouldInstall = $true
   if (Test-IsInteractive) {
     Write-Host ""
     Write-Host "DartNative SDK (dn) is not installed."
-    Write-Host "  1) Install DartNative SDK (recommended)"
+    Write-Host "  1) Install $dnLabel (recommended)"
     Write-Host "  2) Skip (install dngo CLI only)"
     while ($true) {
       $choice = Read-Host "Select an option [1/2] (default: 1)"
@@ -207,11 +295,15 @@ function Invoke-MaybeInstallDartNative {
       Write-Host "  Please enter 1 or 2."
     }
   } else {
-    Write-Host "▸ DartNative SDK (dn) not found — installing automatically (set `$env:DNGO_SKIP_DN='1' to skip)"
+    Write-Host "▸ DartNative SDK (dn) not found — installing $dnLabel automatically (set `$env:DNGO_SKIP_DN='1' to skip)"
   }
 
   if ($shouldInstall) {
     Install-DartNativeSdk
+    $installedExe = Resolve-DnExe
+    if ($installedExe) {
+      Switch-DnVersion -DnExe $installedExe -Target $script:DnTargetVersion -ForceSwitch:$true
+    }
   } else {
     Write-Host "▸ skipping DartNative SDK installation"
   }
@@ -251,19 +343,6 @@ function Detect-Arch {
   }
 }
 
-Invoke-MaybeInstallDartNative
-
-# Resolve DartNative's own `dart` binary explicitly so stock Flutter or system
-# `dart` earlier on PATH is never picked by mistake.
-$DnDart = Resolve-DnDart
-if ($DnDart) {
-  Write-Host "▸ detected DartNative Dart SDK at $DnDart"
-  $pathDart = Get-Command dart -ErrorAction SilentlyContinue
-  if ($pathDart -and ($pathDart.Source -ine $DnDart)) {
-    Write-Host "▸ another dart is earlier on PATH ($($pathDart.Source)); DartNative tools will use $DnDart"
-  }
-}
-
 $Arch = Detect-Arch
 $Target = "windows-$Arch"
 
@@ -271,6 +350,27 @@ if ($Version -eq 'latest') {
   $Version = Resolve-LatestTag
 } else {
   $Version = Normalize-Tag $Version
+}
+
+$script:MainVersionMeta = $null
+try {
+  $script:MainVersionMeta = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$Repo/main/version.json" -UseBasicParsing
+} catch {}
+
+$script:DnTargetVersion = Resolve-SupportedDnVersion
+
+Invoke-MaybeInstallDartNative
+
+# Resolve DartNative's own `dart` binary explicitly so stock Flutter or system
+# `dart` earlier on PATH is never picked by mistake.
+$DnBinDir = Resolve-DnBinDir
+$DnDart = Resolve-DnDart
+if ($DnDart) {
+  Write-Host "▸ detected DartNative Dart SDK at $DnDart"
+  $pathDart = Get-Command dart -ErrorAction SilentlyContinue
+  if ($pathDart -and ($pathDart.Source -ine $DnDart)) {
+    Write-Host "▸ another dart is earlier on PATH ($($pathDart.Source)); DartNative tools will use $DnDart"
+  }
 }
 
 $VersionDir = Join-Path (Join-Path $Dest 'versions') $Version
@@ -296,20 +396,32 @@ if ((-not $Force) -and (Test-Path $CachedBin) -and ((Get-Item $CachedBin).Length
     Write-Host "▸ downloading dngo ($Target, $Version)"
     Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
 
-    # Verify SHA-256 checksum when published next to the archive.
+    # Verify SHA-256 checksum from per-asset sidecar or main's SHA256SUMS.txt
+    # when installing the current release.
+    $expected = $null
     $SumPath = Join-Path $TmpDir "$Archive.sha256"
     try {
       Invoke-WebRequest -Uri "$Url.sha256" -OutFile $SumPath -UseBasicParsing
       $expected = ((Get-Content -Path $SumPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    } catch {}
+    if (-not $expected -and $script:MainVersionMeta -and ($script:MainVersionMeta.tag -eq $Version)) {
+      try {
+        $sumsText = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/main/SHA256SUMS.txt" -UseBasicParsing).Content
+        foreach ($line in ($sumsText -split "`r?`n")) {
+          $parts = $line.Trim() -split '\s+', 2
+          if ($parts.Length -eq 2 -and $parts[1] -eq $Archive) {
+            $expected = $parts[0].ToLowerInvariant()
+            break
+          }
+        }
+      } catch {}
+    }
+    if ($expected) {
       $actual = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-      if ($expected -and ($expected -ne $actual)) {
+      if ($expected -ne $actual) {
         throw "Checksum mismatch — expected $expected, got $actual"
       }
       Write-Host "  checksum verified"
-    } catch {
-      if ($_.Exception.Message -like 'Checksum mismatch*') {
-        throw
-      }
     }
 
     Write-Host "▸ caching in $VersionDir"
@@ -341,9 +453,16 @@ if (Test-Path $ActiveBin) {
 Move-Item -Path $StagedBin -Destination $ActiveBin -Force
 Set-Content -Path $CurrentFile -Value $Version -Encoding ascii
 
-# Add dngo bin + Dart global executable directories (`dart install` ahead of
-# legacy `dart pub global activate`) to persistent User PATH.
+# Add dngo bin, DartNative bin (self-healing if already unpacked), and Dart
+# global executable directories (`dart install` ahead of legacy `pub global`)
+# to persistent User PATH.
 Add-UserPathEntry -Dir $BinDir -Position Prepend
+
+if ($DnBinDir) {
+  $otherFlutter = Get-Command flutter -ErrorAction SilentlyContinue
+  $dnPathPos = if ($otherFlutter -and ($otherFlutter.Source -notlike "$DnBinDir*")) { 'Append' } else { 'Prepend' }
+  Add-UserPathEntry -Dir $DnBinDir -Position $dnPathPos
+}
 
 $DartInstallBin = if ($env:DART_DATA_HOME) {
   Join-Path $env:DART_DATA_HOME 'install\bin'
