@@ -12,36 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0-beta2] - 2026-12-31
 
 ### Changed
-- **DartNative SDK upgraded to `1.17.0`** (from `1.10.1`), with regenerated native bridges and preview bundles.
-- **Updated plugins (15):**
-  - `dartnative_audio` (`1.0.3` → `1.1.1`)
-  - `dartnative_background` (`1.0.3` → `1.0.4`)
-  - `dartnative_compressor` (`1.0.2` → `1.1.0`)
-  - `dartnative_firebase` (`1.0.2` → `1.1.0`)
-  - `dartnative_hive` (`2.0.0` → `2.0.1`)
-  - `dartnative_lottie` (`1.3.4` → `1.3.5`)
-  - `dartnative_notifications` (`1.1.0` → `1.2.0`)
-  - `dartnative_path_provider` (`1.0.0` → `1.1.0`)
-  - `dartnative_secure_storage` (`1.0.0` → `1.1.0`)
-  - `dartnative_social_sign_in` (`1.0.3` → `1.1.1`)
-  - `dartnative_splash` (`1.0.3` → `1.0.4`)
-  - `dartnative_sqlite` (`1.0.0` → `1.2.0`)
-  - `dartnative_supertonic_tts` (`1.0.3` → `1.0.4`)
-  - `dartnative_video_player` (`1.3.3` → `1.4.1`)
-  - `native_bottomsheet` (`0.1.2` → `0.1.3`)
-- **Passes 92.3% of the Dart full test suite** (3,608 / 3,908 tests), including full `extension_methods` and `generic` coverage, patterns, dot shorthands, primary constructors, and enum hot-reload.
-- **Refreshed Host UI & Settings** with native bottom-sheet pickers and a cleaner layout.
+- Upgraded DartNative SDK from `1.10.1` to `1.17.0` with updated native bridges ([#47](https://github.com/crazidev/dartnative_go/pull/47))
+- Updated 15 plugins ([#43](https://github.com/crazidev/dartnative_go/pull/43), [#45](https://github.com/crazidev/dartnative_go/pull/45), [#47](https://github.com/crazidev/dartnative_go/pull/47)):
+  `dartnative_audio` (`1.0.3` → `1.1.1`), `dartnative_background` (`1.0.3` → `1.0.4`), `dartnative_compressor` (`1.0.2` → `1.1.0`), `dartnative_firebase` (`1.0.2` → `1.1.0`), `dartnative_hive` (`2.0.0` → `2.0.1`), `dartnative_lottie` (`1.3.4` → `1.3.5`), `dartnative_notifications` (`1.1.0` → `1.2.0`), `dartnative_path_provider` (`1.0.0` → `1.1.0`), `dartnative_secure_storage` (`1.0.0` → `1.1.0`), `dartnative_social_sign_in` (`1.0.3` → `1.1.1`), `dartnative_splash` (`1.0.3` → `1.0.4`), `dartnative_sqlite` (`1.0.0` → `1.2.0`), `dartnative_supertonic_tts` (`1.0.3` → `1.0.4`), `dartnative_video_player` (`1.3.3` → `1.4.1`), `native_bottomsheet` (`0.1.2` → `0.1.3`)
+- Passes 92.3% of the Dart full test suite (3,608 / 3,908 tests) ([#48](https://github.com/crazidev/dartnative_go/pull/48), [#50](https://github.com/crazidev/dartnative_go/pull/50), [#52](https://github.com/crazidev/dartnative_go/pull/52))
+- Refreshed host UI and Settings with native bottom-sheet pickers ([#47](https://github.com/crazidev/dartnative_go/pull/47), [#51](https://github.com/crazidev/dartnative_go/pull/51))
 
 ### Added
-- **Faster runtime with C++ VM & x64/ARM64 baseline JIT** — reaches **1.41× of native Dart AOT** overall on iPhone 13 Pro (App-Store-safe threaded C++ VM, no JIT; sorting at **0.74×**, up to **9.3× faster** than AOT on native list sort; loops/lists at **1.11×**; JSON at **1.20×**) and **0.7× of Dart JIT / 0.9× of Dart AOT** overall on Linux x64 with JIT enabled.
-- **Interactive Learn tab** with hands-on widget and plugin lessons inside the app.
-- **New branding & icons** — DartNative Go logo, light/dark/monochrome app icons, and adaptive splash screens.
-- **`dngo` CLI on `dartpub.dev`** — install globally with `dart install dngo -g`, run `dart run dngo:<command>`, and update with `dngo update`.
-- **Firebase push notifications & telemetry** — Go push tokens (`dgo_*`) with offline-resilient registration, Settings → Push Notifications, and Crashlytics error reporting.
-- **DevTools & dev server improvements** — Shake to Show DevTools, per-project floating pill toggle, and reverse-proxy / Cloudflare Tunnel & public `--host` support.
+- C++ VM and x64/ARM64 JIT: ~3.9x faster than v1.0-beta on iOS (~71% of native Dart AOT speed on iPhone 13 Pro without JIT) and ~11.6x faster on desktop with JIT (0.9x of Dart AOT / 0.7x of Dart JIT) ([#53](https://github.com/crazidev/dartnative_go/pull/53))
+- Interactive Learn tab with widget and plugin lessons ([#51](https://github.com/crazidev/dartnative_go/pull/51))
+- New brand logo, light/dark/monochrome app icons, and adaptive splash screens ([#49](https://github.com/crazidev/dartnative_go/pull/49))
+- Published `dngo` CLI to dartpub.dev (`dart install dngo -g`, `dngo:*` entrypoints, `dngo update`) ([#42](https://github.com/crazidev/dartnative_go/pull/42))
+- Firebase push notifications (`dgo_*` tokens) and Crashlytics error telemetry ([#47](https://github.com/crazidev/dartnative_go/pull/47))
+- Shake to Show DevTools, floating DevTools pill toggle, and proxy/tunnel & public `--host` dev-server support ([#22](https://github.com/crazidev/dartnative_go/pull/22))
 
 ### Fixed
-- Fixed iOS 26 push bottom-sheet styling, `EdgeInsets.only` compatibility, `SystemChrome` bridge export, and server annotation root lookup.
+- iOS 26 push sheet styling, `EdgeInsets.only` compatibility, `SystemChrome` bridge export, and server annotation root lookup ([#47](https://github.com/crazidev/dartnative_go/pull/47))
 
 ## [1.1.0] - 2026-12-27
 
