@@ -10,7 +10,7 @@ No Xcode, Android Studio, Gradle or CocoaPods installation just to preview your 
 
 Install the Go app, install the lightweight CLI, and start building.
 
-Inspired by [Expo Go](https://expo.dev), built for [DartNative](https://dartpub.dev).
+Built by DartNative, for [DartNative](https://dartnative.com).
 
 [Get Started](#get-started) · [Features](#features) · [Documentation](#documentation) · [Releases](https://github.com/crazidev/dartnative_go/releases)
 
