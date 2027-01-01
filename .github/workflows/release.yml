@@ -238,18 +238,24 @@ jobs:
           TESTFLIGHT_URL: ${{ inputs.testflight_url || 'https://testflight.apple.com/join/W8Z5AWfu' }}
           APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
           APK_FILENAME: ${{ needs.android.outputs.apk_filename }}
+          SIMULATOR_ARTIFACT: ${{ needs.ios.outputs.simulator_artifact }}
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
           mkdir -p dist out
 
           apk="dngo-${TAG}-universal.apk"
+          sim_zip="dngo-${TAG}-ios-simulator.zip"
           assets=()
 
           if [ "$IOS_RESULT" = "success" ]; then
             if [ -z "$APPDROP_URL" ]; then
               echo "::error::The iOS build did not return an AppDrop link."
               exit 1
+            fi
+            if [ -n "${SIMULATOR_ARTIFACT:-}" ] && [ -f "dist/${SIMULATOR_ARTIFACT}/dngo-ios-simulator.zip" ]; then
+              mv "dist/${SIMULATOR_ARTIFACT}/dngo-ios-simulator.zip" "out/$sim_zip"
+              assets+=("out/$sim_zip")
             fi
           elif [ -z "$APPDROP_URL" ]; then
             if [ -n "$INPUT_APPDROP_URL" ]; then

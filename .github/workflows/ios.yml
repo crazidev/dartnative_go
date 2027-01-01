@@ -61,6 +61,9 @@ on:
       sdk_version:
         description: Version AppDrop shows (tag without v on a release, otherwise the dn toolchain pin)
         value: ${{ jobs.build.outputs.sdk_version }}
+      simulator_artifact:
+        description: Actions artifact that holds the Simulator .app
+        value: ${{ jobs.build.outputs.simulator_artifact }}
   workflow_dispatch:
     inputs:
       label:
@@ -126,6 +129,7 @@ jobs:
       ipa_artifact: ${{ steps.ipa.outputs.artifact }}
       ipa_filename: ${{ steps.ipa.outputs.name }}
       sdk_version: ${{ steps.ipa.outputs.sdk }}
+      simulator_artifact: ${{ steps.simulator.outputs.artifact }}
 
     # Job-level so a step's `if:` can test it (`secrets` is not a valid context
     # in `if:`). Empty on fork PRs, which cannot read repository secrets.
@@ -552,8 +556,12 @@ jobs:
           set -euo pipefail
           app="build/ios/iphonesimulator/Runner.app"
           test -d "$app"
-          echo "path=$app" >> "$GITHUB_OUTPUT"
-          du -sh "$app"
+          zip_path="build/ios/dngo-ios-simulator.zip"
+          rm -f "$zip_path"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip_path"
+          echo "path=$zip_path" >> "$GITHUB_OUTPUT"
+          echo "artifact=dngo-simulator-${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          ls -lh "$zip_path"
 
       - name: Upload Simulator app
         if: ${{ inputs.skip_simulator != true }}

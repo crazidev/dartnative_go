@@ -64,7 +64,7 @@ Changes are delivered through hot reload while preserving application state.
 
 | Platform | Installation |
 | :--- | :--- |
-| iOS | [TestFlight](https://testflight.apple.com/join/W8Z5AWfu) (recommended)<br>[AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
+| iOS | [TestFlight](https://testflight.apple.com/join/W8Z5AWfu) (recommended)<br>[AppDrop](https://appdrop.app/d/p4x2dzkzfi)<br>[Download for Simulator](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-ios-simulator.zip) |
 | Android | [Download APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
 
 ### 2. Install the CLI
