@@ -2,13 +2,14 @@ name: Release
 
 # Unified app + CLI release. Push a tag such as `v1.0` or `v1.0.1`, or trigger
 # manually via `workflow_dispatch`:
-#   1. builds the unsigned iPhone IPA (`ios.yml`) and release-signed AAB plus
-#      universal APK packaged from that AAB (`android.yml`) in parallel —
-#      skipping either if its asset is already attached to the GitHub Release
-#      (draft or published) or skipped manually.
+#   1. builds the unsigned iPhone IPA (`ios.yml`, published to AppDrop) and
+#      release-signed AAB plus universal APK packaged from that AAB
+#      (`android.yml`, AAB uploaded to Google Play & workflow artifacts) in
+#      parallel — skipping either if already published or skipped manually.
 #   2. builds only the missing CLI archives (`cli.yml`) after app builds finish,
 #      combining linux-x64 and linux-arm64 onto one Linux runner.
-#   3. creates or updates the GitHub Release titled `DartNative Go (SDK <version>)`.
+#   3. creates or updates the GitHub Release titled `DartNative Go (SDK <version>)`,
+#      attaching only the universal APK and CLI archives.
 
 on:
   push:
@@ -55,6 +56,14 @@ on:
           - alpha
           - beta
           - production
+      testflight_url:
+        description: Optional TestFlight join URL override for iOS release notes
+        required: false
+        type: string
+      appdrop_url:
+        description: Optional AppDrop share URL override when iOS build is skipped
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -123,7 +132,7 @@ jobs:
           SKIP_CLI: ${{ inputs.skip_cli || false }}
         run: |
           set -euo pipefail
-          release_json="$(gh release view "$TAG" -R "$REPO" --json assets,isDraft 2>/dev/null || echo '{"assets":[],"isDraft":false}')"
+          release_json="$(gh release view "$TAG" -R "$REPO" --json assets,body,isDraft 2>/dev/null || echo '{"assets":[],"body":"","isDraft":false}')"
           export RELEASE_JSON="$release_json"
 
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -136,10 +145,9 @@ jobs:
 
           data = json.loads(os.environ["RELEASE_JSON"])
           existing = {a["name"] for a in data.get("assets", [])}
+          body = data.get("body") or ""
 
-          ipa_name = f"dngo-{tag}-unsigned.ipa"
           apk_name = f"dngo-{tag}-universal.apk"
-          aab_name = f"dngo-{tag}.aab"
           cli_map = [
               ("linux-arm64", "dngo-linux-arm64.tar.gz"),
               ("linux-x64", "dngo-linux-x64.tar.gz"),
@@ -149,10 +157,8 @@ jobs:
               ("windows-arm64", "dngo-windows-arm64.zip"),
           ]
 
-          run_ios = (not skip_ios) and (ipa_name not in existing)
-          run_android = (not skip_android) and (
-              apk_name not in existing or aab_name not in existing
-          )
+          run_ios = (not skip_ios) and ("https://appdrop.app/d/" not in body)
+          run_android = (not skip_android) and (apk_name not in existing)
           missing_cli = [name for name, asset in cli_map if asset not in existing]
           run_cli = (not skip_cli) and bool(missing_cli)
 
@@ -227,20 +233,17 @@ jobs:
           ANDROID_RESULT: ${{ needs.android.result }}
           CLI_RESULT: ${{ needs.cli.result }}
           APPDROP_URL: ${{ needs.ios.outputs.appdrop_url }}
-          IPA_ARTIFACT: ${{ needs.ios.outputs.ipa_artifact }}
-          IPA_FILENAME: ${{ needs.ios.outputs.ipa_filename }}
+          INPUT_APPDROP_URL: ${{ inputs.appdrop_url || '' }}
+          DEFAULT_APPDROP_URL: "https://appdrop.app/d/p4x2dzkzfi"
+          TESTFLIGHT_URL: ${{ inputs.testflight_url || 'https://testflight.apple.com/join/W8Z5AWfu' }}
           APK_ARTIFACT: ${{ needs.android.outputs.apk_artifact }}
           APK_FILENAME: ${{ needs.android.outputs.apk_filename }}
-          AAB_ARTIFACT: ${{ needs.android.outputs.aab_artifact }}
-          AAB_FILENAME: ${{ needs.android.outputs.aab_filename }}
           SIGNED: ${{ needs.android.outputs.signed }}
         run: |
           set -euo pipefail
           mkdir -p dist out
 
-          ipa="dngo-${TAG}-unsigned.ipa"
           apk="dngo-${TAG}-universal.apk"
-          aab="dngo-${TAG}.aab"
           assets=()
 
           if [ "$IOS_RESULT" = "success" ]; then
@@ -248,17 +251,14 @@ jobs:
               echo "::error::The iOS build did not return an AppDrop link."
               exit 1
             fi
-            ipa_src="dist/${IPA_ARTIFACT}/${IPA_FILENAME}"
-            if [ ! -f "$ipa_src" ]; then
-              echo "::error::IPA not found at $ipa_src"
-              find dist -type f -print
-              exit 1
-            fi
-            mv "$ipa_src" "out/$ipa"
-            assets+=("out/$ipa")
           elif [ -z "$APPDROP_URL" ]; then
-            existing_body="$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)"
-            APPDROP_URL="$(printf '%s' "$existing_body" | grep -oE 'https://appdrop\.app/d/[A-Za-z0-9_-]+' | head -n1 || true)"
+            if [ -n "$INPUT_APPDROP_URL" ]; then
+              APPDROP_URL="$INPUT_APPDROP_URL"
+            else
+              existing_body="$(gh release view "$TAG" -R "$REPO" --json body --jq .body 2>/dev/null || true)"
+              APPDROP_URL="$(printf '%s' "$existing_body" | grep -oE 'https://appdrop\.app/d/[A-Za-z0-9_-]+' | head -n1 || true)"
+              APPDROP_URL="${APPDROP_URL:-$DEFAULT_APPDROP_URL}"
+            fi
           fi
 
           if [ "$ANDROID_RESULT" = "success" ]; then
@@ -274,14 +274,6 @@ jobs:
             fi
             mv "$apk_src" "out/$apk"
             assets+=("out/$apk")
-            aab_src="dist/${AAB_ARTIFACT}/${AAB_FILENAME}"
-            if [ ! -f "$aab_src" ]; then
-              echo "::error::AAB not found at $aab_src"
-              find dist -type f -print
-              exit 1
-            fi
-            mv "$aab_src" "out/$aab"
-            assets+=("out/$aab")
           fi
 
           # Collect all newly built CLI archives.
@@ -301,7 +293,7 @@ jobs:
           (
             cd out
             sum_inputs=()
-            for file in "$ipa" "$apk" "$aab" dngo-*.tar.gz dngo-*.zip; do
+            for file in "$apk" dngo-*.tar.gz dngo-*.zip; do
               [ -f "$file" ] && sum_inputs+=("$file")
             done
             if [ "${#sum_inputs[@]}" -gt 0 ]; then
@@ -324,9 +316,9 @@ jobs:
           fi
 
           base_dl="https://github.com/${REPO}/releases/download/${TAG}"
-          ios_install="Download and install the unsigned IPA"
+          ios_install="[Install with TestFlight](${TESTFLIGHT_URL})"
           if [ -n "$APPDROP_URL" ]; then
-            ios_install="[Install with AppDrop](${APPDROP_URL})"
+            ios_install="${ios_install} · [Install with AppDrop](${APPDROP_URL})"
           fi
           {
             echo "## Release Summary"
@@ -341,13 +333,28 @@ jobs:
             echo ""
             echo "| Platform | Install / Update | Download |"
             echo "| :--- | :--- | :--- |"
-            echo "| **iOS** | ${ios_install} | [\`${ipa}\`](${base_dl}/${ipa}) |"
+            echo "| **iOS** | ${ios_install} | — |"
             echo "| **Android** | Download and install the universal APK | [\`${apk}\`](${base_dl}/${apk}) |"
-            echo "| **Android Play** | Signed App Bundle | [\`${aab}\`](${base_dl}/${aab}) |"
             echo ""
-            echo "> **Updating:** Re-install using the AppDrop link (iOS) or install the new APK over your existing app (Android)."
+            echo "> **Updating:** Update via TestFlight or re-install using the AppDrop link (iOS), or install the new APK over your existing app (Android)."
             echo ""
-            echo "### 2. DartNative Go (Server)"
+            echo "### 2. DartNative Go (CLI)"
+            echo ""
+            echo "**Install with Dart (recommended):**"
+            echo '```sh'
+            echo "dart install dngo -g"
+            echo '```'
+            echo ""
+            echo "Run commands directly with \`dngo <command>\` (or \`dart run dngo:<command>\`):"
+            echo '```sh'
+            echo "dngo start"
+            echo "dngo doctor"
+            echo "dngo update"
+            echo "dngo version"
+            echo '```'
+            echo ""
+            echo "<details>"
+            echo "<summary>Other installation options (standalone binary &amp; version switching)</summary>"
             echo ""
             echo "**Install (macOS / Linux):**"
             echo '```sh'
@@ -366,6 +373,8 @@ jobs:
             echo '```'
             echo ""
             echo "**Update an existing installation:** re-run the install command for your platform, then verify with \`dngo version\`."
+            echo ""
+            echo "</details>"
             echo ""
             if [ "$IS_MAJOR" = "true" ]; then
               echo "### 3. Supported Plugins"
@@ -477,6 +486,7 @@ jobs:
             echo ""
             echo "[$title]($url)"
             echo ""
+            echo "- TestFlight: ${TESTFLIGHT_URL}"
             echo "- AppDrop: ${APPDROP_URL:-skipped}"
             echo "- SDK: \`$SDK\`"
             echo "- iOS job: \`$IOS_RESULT\`"
