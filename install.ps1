@@ -284,7 +284,7 @@ function Switch-DnVersion {
     if (Test-IsInteractive) {
       $idx = Select-InteractiveOption `
         -Header "DartNative $current is installed, but dngo $Version requires $Target" `
-        -Options @("Switch to DartNative $Target (recommended)", "Keep DartNative $current")
+        -Options @("Switch to DartNative $Target (recommended)", "Keep DartNative $current (switch later)")
       $shouldSwitch = ($idx -eq 0)
     } else {
       Write-Host "▸ Switching DartNative SDK $current → $Target (set `$env:DNGO_KEEP_DN_VERSION='1' to keep $current)..."

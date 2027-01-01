@@ -458,7 +458,7 @@ switch_dn_version() {
       if prompt_select_two \
         "DartNative $cur is installed, but dngo $VERSION requires $target" \
         "Switch to DartNative $target (recommended)" \
-        "Keep DartNative $cur"; then
+        "Keep DartNative $cur (switch later)"; then
         should_switch=1
       else
         should_switch=0
