@@ -113,15 +113,7 @@ jobs:
           # archive (needed for `dart install 'dngo@{hosted: https://dartpub.dev}'`).
           plugin_build="$HOME/zero/packages/flutter_tools/lib/src/commands/plugin_build.dart"
           if [ -f "$plugin_build" ] && ! grep -q "childDirectory('bin')" "$plugin_build"; then
-            python3 - "$plugin_build" <<'PY'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-needle = "  _copyDir(ctx.directory.childDirectory('lib'), src.childDirectory('lib'));\n"
-insert = needle + "  final Directory binDir = ctx.directory.childDirectory('bin');\n  if (binDir.existsSync()) {\n    _copyDir(binDir, src.childDirectory('bin'));\n  }\n"
-assert needle in s, "Expected _copyDir(lib) line not found in plugin_build.dart"
-open(p, "w").write(s.replace(needle, insert, 1))
-PY
+            python3 -c "import sys; p=sys.argv[1]; s=open(p).read(); n=\"  _copyDir(ctx.directory.childDirectory('lib'), src.childDirectory('lib'));\n\"; ins=n+\"  final Directory binDir = ctx.directory.childDirectory('bin');\n  if (binDir.existsSync()) {\n    _copyDir(binDir, src.childDirectory('bin'));\n  }\n\"; assert n in s; open(p,'w').write(s.replace(n,ins,1))" "$plugin_build"
             rm -f "$HOME/zero/bin/cache/flutter_tools.snapshot" "$HOME/zero/bin/cache/flutter_tools.stamp"
           fi
           dn --version
