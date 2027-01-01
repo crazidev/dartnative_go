@@ -3256,7 +3256,7 @@ static JitCacheEntry* jit_compile_or_get(
 
       size_t byte_len = em.code.size() * sizeof(uint32_t);
       size_t sz = (byte_len + 4095) & ~size_t(4095);
-#if defined(__APPLE__)
+#if defined(__APPLE__) && TARGET_OS_OSX
       void* mem = mmap(nullptr, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
       if (mem == MAP_FAILED) {
