@@ -3,12 +3,14 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
 #
-# Resolves the target `dngo` release and its supported DartNative SDK version,
-# checks whether the DartNative SDK (`dn`) is installed (offering an interactive
-# choice to install/switch to the supported version, and installing/switching
-# automatically in non-interactive shells unless DNGO_SKIP_DN=1), ensures
-# `~/zero/bin` and Dart's global executable directories (`Dart/install/bin` for
-# `dart install` and `.pub-cache/bin` for `pub global`) are on your PATH,
+# Resolves the target `dngo` release and its required DartNative SDK version:
+# - If the DartNative SDK (`dn`) is not installed, automatically installs it
+#   and switches to the required version without prompting (unless DNGO_SKIP_DN=1).
+# - If another version of `dn` is already installed, prompts interactively
+#   whether to switch to the required version or keep the current one (or
+#   switches automatically in non-interactive shells unless DNGO_KEEP_DN_VERSION=1).
+# Ensures `~/zero/bin` and Dart's global executable directories (`Dart/install/bin`
+# for `dart install` and `.pub-cache/bin` for `pub global`) are on your PATH,
 # downloads and verifies the matching `dngo` archive from GitHub Releases,
 # caches it under ~/.dngo/versions/<tag>/dngo (so `dngo use <version>` can
 # switch back without re-downloading), activates it at ~/.dngo/bin/dngo, and
@@ -17,13 +19,14 @@
 # Keep POSIX sh — it is piped straight to `sh`.
 #
 # Env overrides:
-#   DNGO_INSTALL_DIR  Install root (default: ~/.dngo)
-#   DNGO_VERSION      Release version/tag to install (default: latest, e.g. 1.0 or v1.0)
-#   DNGO_REPO         GitHub owner/repo (default: crazidev/dartnative_go)
-#   DNGO_SKIP_DN      Set to 1 or true to skip the DartNative SDK check/install/switch
-#   DN_VERSION        Override the target DartNative SDK version (default: release's supported version)
-#   DN_INSTALL_DIR    DartNative SDK root (default: ~/zero)
-#   DN_INSTALL_URL    DartNative SDK installer URL (default: https://cdn.dartnative.com/install.sh)
+#   DNGO_INSTALL_DIR      Install root (default: ~/.dngo)
+#   DNGO_VERSION          Release version/tag to install (default: latest, e.g. 1.0 or v1.0)
+#   DNGO_REPO             GitHub owner/repo (default: crazidev/dartnative_go)
+#   DNGO_SKIP_DN          Set to 1 or true to skip the DartNative SDK check/install/switch
+#   DNGO_KEEP_DN_VERSION  Set to 1 or true to keep an already-installed different `dn` version
+#   DN_VERSION            Override the target DartNative SDK version (default: release's required version)
+#   DN_INSTALL_DIR        DartNative SDK root (default: ~/zero)
+#   DN_INSTALL_URL        DartNative SDK installer URL (default: https://cdn.dartnative.com/install.sh)
 set -eu
 
 REPO="${DNGO_REPO:-crazidev/dartnative_go}"
@@ -212,31 +215,41 @@ switch_dn_version() {
 
   cur="$(current_dn_version "$dn_exe")"
   if [ "$cur" = "$target" ]; then
-    say "▸ DartNative SDK (dn) already on supported version $target"
+    say "▸ DartNative SDK (dn) already on required version $target"
     return 0
   fi
 
   should_switch=1
-  if [ "$force_switch" -eq 0 ] && [ -n "$cur" ] && [ -t 1 ] && ( : < /dev/tty ) 2>/dev/null; then
-    say ""
-    say "DartNative SDK (dn) is currently on $cur (dngo $VERSION supports DartNative $target)."
-    say "  1) Switch DartNative SDK to $target (recommended)"
-    say "  2) Keep $cur"
-    while :; do
-      printf 'Select an option [1/2] (default: 1): ' > /dev/tty
-      if ! IFS= read -r choice < /dev/tty; then
-        choice="1"
-      fi
-      case "$choice" in
-        ""|1) should_switch=1; break ;;
-        2)    should_switch=0; break ;;
-        *)    say "  Please enter 1 or 2." ;;
-      esac
-    done
+  if [ "$force_switch" -eq 0 ] && [ -n "$cur" ]; then
+    case "${DNGO_KEEP_DN_VERSION:-}" in
+      1|true|TRUE|yes|YES)
+        say "▸ keeping DartNative SDK $cur (DNGO_KEEP_DN_VERSION set)"
+        return 0
+        ;;
+    esac
+    if ( : < /dev/tty ) 2>/dev/null; then
+      printf '\n' > /dev/tty
+      printf 'DartNative SDK %s is already installed, but dngo %s requires DartNative %s.\n' "$cur" "$VERSION" "$target" > /dev/tty
+      printf '  1) Switch DartNative SDK to %s (recommended)\n' "$target" > /dev/tty
+      printf '  2) Keep %s\n' "$cur" > /dev/tty
+      while :; do
+        printf 'Select an option [1/2] (default: 1): ' > /dev/tty
+        if ! IFS= read -r choice < /dev/tty; then
+          choice="1"
+        fi
+        case "$choice" in
+          ""|1) should_switch=1; break ;;
+          2)    should_switch=0; break ;;
+          *)    printf '  Please enter 1 or 2.\n' > /dev/tty ;;
+        esac
+      done
+    else
+      say "▸ DartNative SDK $cur is installed, but dngo $VERSION requires DartNative $target — switching automatically (set DNGO_KEEP_DN_VERSION=1 to keep $cur)"
+    fi
   elif [ -n "$cur" ]; then
-    say "▸ switching DartNative SDK from $cur to supported version $target..."
+    say "▸ switching DartNative SDK from $cur to required version $target..."
   else
-    say "▸ switching DartNative SDK to supported version $target..."
+    say "▸ switching DartNative SDK to required version $target..."
   fi
 
   if [ "$should_switch" -eq 1 ]; then
@@ -274,46 +287,13 @@ maybe_install_dartnative() {
     dn_label="DartNative SDK $DN_TARGET_VERSION"
   fi
 
-  should_install=1
-  if [ -t 1 ] && ( : < /dev/tty ) 2>/dev/null; then
-    say ""
-    say "DartNative SDK (dn) is not installed."
-    say "  1) Install $dn_label (recommended)"
-    say "  2) Skip (install dngo CLI only)"
-    while :; do
-      printf 'Select an option [1/2] (default: 1): ' > /dev/tty
-      if ! IFS= read -r choice < /dev/tty; then
-        choice="1"
-      fi
-      case "$choice" in
-        ""|1)
-          should_install=1
-          break
-          ;;
-        2)
-          should_install=0
-          break
-          ;;
-        *)
-          say "  Please enter 1 or 2."
-          ;;
-      esac
-    done
-  else
-    say "▸ DartNative SDK (dn) not found — installing $dn_label automatically (set DNGO_SKIP_DN=1 to skip)"
-  fi
-
-  if [ "$should_install" -eq 1 ]; then
-    say "▸ installing DartNative SDK..."
-    curl -fsSL "$DN_INSTALL_URL" | sh
-    PATH="$PATH:$DN_DEST/bin"
-    export PATH
-    dn_bin="$(resolve_dn_bin_dir 2>/dev/null || true)"
-    if [ -n "$dn_bin" ] && [ -x "$dn_bin/dn" ]; then
-      switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 1
-    fi
-  else
-    say "▸ skipping DartNative SDK installation"
+  say "▸ DartNative SDK (dn) not found — installing $dn_label (set DNGO_SKIP_DN=1 to skip)..."
+  curl -fsSL "$DN_INSTALL_URL" | sh
+  PATH="$PATH:$DN_DEST/bin"
+  export PATH
+  dn_bin="$(resolve_dn_bin_dir 2>/dev/null || true)"
+  if [ -n "$dn_bin" ] && [ -x "$dn_bin/dn" ]; then
+    switch_dn_version "$dn_bin/dn" "$DN_TARGET_VERSION" 1
   fi
 }
 

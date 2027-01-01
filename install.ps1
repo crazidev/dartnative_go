@@ -2,11 +2,13 @@
 #
 #   irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 #
-# Resolves the target `dngo` release and its supported DartNative SDK version,
-# checks whether the DartNative SDK (`dn`) is installed (offering an interactive
-# choice to install or switch to the supported version, and installing/switching
-# automatically in non-interactive shells unless $env:DNGO_SKIP_DN='1'), ensures
-# `%USERPROFILE%\zero\bin` and Dart's global executable directories
+# Resolves the target `dngo` release and its required DartNative SDK version:
+# - If the DartNative SDK (`dn`) is not installed, automatically installs it
+#   and switches to the required version without prompting (unless $env:DNGO_SKIP_DN='1').
+# - If another version of `dn` is already installed, prompts interactively
+#   whether to switch to the required version or keep the current one (or
+#   switches automatically in non-interactive shells unless $env:DNGO_KEEP_DN_VERSION='1').
+# Ensures `%USERPROFILE%\zero\bin` and Dart's global executable directories
 # (`%LOCALAPPDATA%\Dart\install\bin` for `dart install` and
 # `%LOCALAPPDATA%\Pub\Cache\bin` for `pub global`) are on your User PATH,
 # downloads and verifies the matching `dngo` zip archive from GitHub Releases,
@@ -16,14 +18,15 @@
 # User PATH. Re-run any time to update.
 #
 # Env overrides:
-#   $env:DNGO_INSTALL_DIR  Install root (default: $HOME\.dngo)
-#   $env:DNGO_VERSION      Release version/tag to install (default: latest, e.g. 1.0 or v1.0)
-#   $env:DNGO_REPO         GitHub owner/repo (default: crazidev/dartnative_go)
-#   $env:DNGO_FORCE        Set to "1" or "true" to re-download even when cached
-#   $env:DNGO_SKIP_DN      Set to "1" or "true" to skip the DartNative SDK check/install/switch
-#   $env:DN_VERSION        Override the target DartNative SDK version (default: release's supported version)
-#   $env:DN_INSTALL_DIR    DartNative SDK root (default: $HOME\zero)
-#   $env:DN_SDK_URL        DartNative SDK archive URL (default: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz)
+#   $env:DNGO_INSTALL_DIR      Install root (default: $HOME\.dngo)
+#   $env:DNGO_VERSION          Release version/tag to install (default: latest, e.g. 1.0 or v1.0)
+#   $env:DNGO_REPO             GitHub owner/repo (default: crazidev/dartnative_go)
+#   $env:DNGO_FORCE            Set to "1" or "true" to re-download even when cached
+#   $env:DNGO_SKIP_DN          Set to "1" or "true" to skip the DartNative SDK check/install/switch
+#   $env:DNGO_KEEP_DN_VERSION  Set to "1" or "true" to keep an already-installed different `dn` version
+#   $env:DN_VERSION            Override the target DartNative SDK version (default: release's required version)
+#   $env:DN_INSTALL_DIR        DartNative SDK root (default: $HOME\zero)
+#   $env:DN_SDK_URL            DartNative SDK archive URL (default: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz)
 
 $ErrorActionPreference = 'Stop'
 
@@ -32,6 +35,7 @@ $Version = if ($env:DNGO_VERSION) { $env:DNGO_VERSION } else { 'latest' }
 $Dest = if ($env:DNGO_INSTALL_DIR) { $env:DNGO_INSTALL_DIR } else { Join-Path $HOME '.dngo' }
 $Force = ($env:DNGO_FORCE -eq '1') -or ($env:DNGO_FORCE -eq 'true')
 $SkipDn = ($env:DNGO_SKIP_DN -eq '1') -or ($env:DNGO_SKIP_DN -eq 'true') -or ($env:DNGO_SKIP_DN -eq 'yes')
+$KeepDnVersion = ($env:DNGO_KEEP_DN_VERSION -eq '1') -or ($env:DNGO_KEEP_DN_VERSION -eq 'true') -or ($env:DNGO_KEEP_DN_VERSION -eq 'yes')
 $DnDest = if ($env:DN_INSTALL_DIR) { $env:DN_INSTALL_DIR } else { Join-Path $HOME 'zero' }
 $DnSdkUrl = if ($env:DN_SDK_URL) { $env:DN_SDK_URL } else { 'https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz' }
 
@@ -158,32 +162,40 @@ function Switch-DnVersion {
   if (-not $Target) { return }
   $current = Get-CurrentDnVersion $DnExe
   if ($current -eq $Target) {
-    Write-Host "▸ DartNative SDK (dn) already on supported version $Target"
+    Write-Host "▸ DartNative SDK (dn) already on required version $Target"
     return
   }
 
   $shouldSwitch = $true
-  if ((-not $ForceSwitch) -and $current -and (Test-IsInteractive)) {
-    Write-Host ""
-    Write-Host "DartNative SDK (dn) is currently on $current (dngo $Version supports DartNative $Target)."
-    Write-Host "  1) Switch DartNative SDK to $Target (recommended)"
-    Write-Host "  2) Keep $current"
-    while ($true) {
-      $choice = Read-Host "Select an option [1/2] (default: 1)"
-      if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim() -eq '1') {
-        $shouldSwitch = $true
-        break
+  if ((-not $ForceSwitch) -and $current) {
+    if ($KeepDnVersion) {
+      Write-Host "▸ keeping DartNative SDK $current (DNGO_KEEP_DN_VERSION set)"
+      return
+    }
+    if (Test-IsInteractive) {
+      Write-Host ""
+      Write-Host "DartNative SDK $current is already installed, but dngo $Version requires DartNative $Target."
+      Write-Host "  1) Switch DartNative SDK to $Target (recommended)"
+      Write-Host "  2) Keep $current"
+      while ($true) {
+        $choice = Read-Host "Select an option [1/2] (default: 1)"
+        if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim() -eq '1') {
+          $shouldSwitch = $true
+          break
+        }
+        if ($choice.Trim() -eq '2') {
+          $shouldSwitch = $false
+          break
+        }
+        Write-Host "  Please enter 1 or 2."
       }
-      if ($choice.Trim() -eq '2') {
-        $shouldSwitch = $false
-        break
-      }
-      Write-Host "  Please enter 1 or 2."
+    } else {
+      Write-Host "▸ DartNative SDK $current is installed, but dngo $Version requires DartNative $Target — switching automatically (set `$env:DNGO_KEEP_DN_VERSION='1' to keep $current)"
     }
   } elseif ($current) {
-    Write-Host "▸ switching DartNative SDK from $current to supported version $Target..."
+    Write-Host "▸ switching DartNative SDK from $current to required version $Target..."
   } else {
-    Write-Host "▸ switching DartNative SDK to supported version $Target..."
+    Write-Host "▸ switching DartNative SDK to required version $Target..."
   }
 
   if ($shouldSwitch) {
@@ -276,36 +288,11 @@ function Invoke-MaybeInstallDartNative {
   }
 
   $dnLabel = if ($script:DnTargetVersion) { "DartNative SDK $($script:DnTargetVersion)" } else { "DartNative SDK" }
-  $shouldInstall = $true
-  if (Test-IsInteractive) {
-    Write-Host ""
-    Write-Host "DartNative SDK (dn) is not installed."
-    Write-Host "  1) Install $dnLabel (recommended)"
-    Write-Host "  2) Skip (install dngo CLI only)"
-    while ($true) {
-      $choice = Read-Host "Select an option [1/2] (default: 1)"
-      if ([string]::IsNullOrWhiteSpace($choice) -or $choice.Trim() -eq '1') {
-        $shouldInstall = $true
-        break
-      }
-      if ($choice.Trim() -eq '2') {
-        $shouldInstall = $false
-        break
-      }
-      Write-Host "  Please enter 1 or 2."
-    }
-  } else {
-    Write-Host "▸ DartNative SDK (dn) not found — installing $dnLabel automatically (set `$env:DNGO_SKIP_DN='1' to skip)"
-  }
-
-  if ($shouldInstall) {
-    Install-DartNativeSdk
-    $installedExe = Resolve-DnExe
-    if ($installedExe) {
-      Switch-DnVersion -DnExe $installedExe -Target $script:DnTargetVersion -ForceSwitch:$true
-    }
-  } else {
-    Write-Host "▸ skipping DartNative SDK installation"
+  Write-Host "▸ DartNative SDK (dn) not found — installing $dnLabel (set `$env:DNGO_SKIP_DN='1' to skip)..."
+  Install-DartNativeSdk
+  $installedExe = Resolve-DnExe
+  if ($installedExe) {
+    Switch-DnVersion -DnExe $installedExe -Target $script:DnTargetVersion -ForceSwitch:$true
   }
 }
 
