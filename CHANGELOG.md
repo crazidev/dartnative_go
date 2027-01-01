@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0-beta2] - 2026-12-31
+
+### Changed
+- **DartNative SDK upgraded to `1.17.0`** (from `1.10.1`), with regenerated native bridges and preview bundles.
+- **Updated plugins (15):**
+  - `dartnative_audio` (`1.0.3` → `1.1.1`)
+  - `dartnative_background` (`1.0.3` → `1.0.4`)
+  - `dartnative_compressor` (`1.0.2` → `1.1.0`)
+  - `dartnative_firebase` (`1.0.2` → `1.1.0`)
+  - `dartnative_hive` (`2.0.0` → `2.0.1`)
+  - `dartnative_lottie` (`1.3.4` → `1.3.5`)
+  - `dartnative_notifications` (`1.1.0` → `1.2.0`)
+  - `dartnative_path_provider` (`1.0.0` → `1.1.0`)
+  - `dartnative_secure_storage` (`1.0.0` → `1.1.0`)
+  - `dartnative_social_sign_in` (`1.0.3` → `1.1.1`)
+  - `dartnative_splash` (`1.0.3` → `1.0.4`)
+  - `dartnative_sqlite` (`1.0.0` → `1.2.0`)
+  - `dartnative_supertonic_tts` (`1.0.3` → `1.0.4`)
+  - `dartnative_video_player` (`1.3.3` → `1.4.1`)
+  - `native_bottomsheet` (`0.1.2` → `0.1.3`)
+- **Dart SDK conformance raised to 92.3%** (3,608 / 3,908 tests), including full `extension_methods` and `generic` coverage, patterns, dot shorthands, primary constructors, and enum hot-reload.
+- **Refreshed Host UI & Settings** with native bottom-sheet pickers and a cleaner layout.
+
+### Added
+- **Faster runtime with C++ VM & x64/ARM64 baseline JIT** for faster guest code execution on device.
+- **Interactive Learn tab** with hands-on widget and plugin lessons inside the app.
+- **New branding & icons** — DartNative Go logo, light/dark/monochrome app icons, and adaptive splash screens.
+- **`dngo` CLI on `dartpub.dev`** — install globally with `dart install dngo -g`, run `dart run dngo:<command>`, and update with `dngo update`.
+- **Firebase push notifications & telemetry** — Go push tokens (`dgo_*`) with offline-resilient registration, Settings → Push Notifications, and Crashlytics error reporting.
+- **DevTools & dev server improvements** — Shake to Show DevTools, per-project floating pill toggle, and reverse-proxy / Cloudflare Tunnel & public `--host` support.
+
+### Fixed
+- Fixed iOS 26 push bottom-sheet styling, `EdgeInsets.only` compatibility, `SystemChrome` bridge export, and server annotation root lookup.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
