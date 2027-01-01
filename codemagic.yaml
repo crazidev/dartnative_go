@@ -192,11 +192,15 @@ workflows:
           print(f"Stamped pubspec.yaml version: {ver}+{build}")
           PY
           fi
+          dart_defines=()
+          if [ -n "${TELLING_API_KEY:-}" ]; then
+            dart_defines+=(--dart-define="TELLING_API_KEY=${TELLING_API_KEY}")
+          fi
           if [ "${USE_DN_BUILD:-false}" = "true" ]; then
             echo "Building with dn build ios (skipping CodePush release)"
-            dn build ios --release --no-codesign --no-tree-shake-icons --build-number "${BUILD_NUMBER:-1}"
+            dn build ios --release --no-codesign --no-tree-shake-icons --build-number "${BUILD_NUMBER:-1}" ${dart_defines[@]+"${dart_defines[@]}"}
           else
-            dn release ios
+            dn release ios ${dart_defines[@]+"${dart_defines[@]}"}
           fi
 
       # Codemagic already put the certificate in the keychain and the profiles
@@ -479,11 +483,15 @@ workflows:
           print(f"Stamped pubspec.yaml version: {ver}+{build}")
           PY
           fi
+          dart_defines=()
+          if [ -n "${TELLING_API_KEY:-}" ]; then
+            dart_defines+=(--dart-define="TELLING_API_KEY=${TELLING_API_KEY}")
+          fi
           if [ "${USE_DN_BUILD:-false}" = "true" ]; then
             echo "Building with dn build ios (skipping CodePush release)"
-            dn build ios --release --no-codesign --no-tree-shake-icons --build-number "${BUILD_NUMBER:-1}"
+            dn build ios --release --no-codesign --no-tree-shake-icons --build-number "${BUILD_NUMBER:-1}" ${dart_defines[@]+"${dart_defines[@]}"}
           else
-            dn release ios
+            dn release ios ${dart_defines[@]+"${dart_defines[@]}"}
           fi
 
       # Codemagic already put the certificate in the keychain and the profiles
@@ -664,6 +672,10 @@ workflows:
             echo "DN_PUBLISH_TOKEN is not set (add it to dngo_secrets)" >&2
             exit 1
           fi
-          dn patch ios
+          dart_defines=()
+          if [ -n "${TELLING_API_KEY:-}" ]; then
+            dart_defines+=(--dart-define="TELLING_API_KEY=${TELLING_API_KEY}")
+          fi
+          dn patch ios ${dart_defines[@]+"${dart_defines[@]}"}
 
 
