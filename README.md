@@ -86,29 +86,19 @@ Install the preview app and the CLI from the [current release](https://github.co
 
 #### 1. Preview app
 
-| Platform | Install / Update | Download |
-| :--- | :--- | :--- |
-| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) · [Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) | — |
-| **Android** | Download and install the universal APK | [`dngo-v1.0-beta2-universal.apk`](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
+| Platform | Install / Update |
+| :--- | :--- |
+| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) · [Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
+| **Android** | [Download universal APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
 
 > **Updating:** Update via TestFlight or re-install using the AppDrop link (iOS), or install the new APK over your existing app (Android).
 
 #### 2. CLI
 
-The installer checks whether the DartNative SDK (`dn`) is installed (offering to install or skip it), configures global Dart tool paths on `PATH`, and installs the `dngo` CLI.
-
-`1.0-beta2` is a pre-release, so the first install pins that version. Once a stable release is marked Latest, omit `DNGO_VERSION` and the same scripts install it.
-
-**macOS / Linux:**
+**Recommended — install with Dart** (works with both DartNative's `dart` and Flutter's `dart`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta2 sh
-```
-
-**Windows PowerShell:**
-
-```powershell
-$env:DNGO_VERSION='v1.0-beta2'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+dart install 'dngo@{hosted: https://dartpub.dev}'
 ```
 
 Run commands directly:
@@ -121,7 +111,21 @@ dngo version
 ```
 
 <details>
-<summary>Version management &amp; updating</summary>
+<summary>Standalone installer &amp; version management</summary>
+
+The standalone installer automatically installs the required DartNative SDK (`dn`) if missing, configures `PATH`, and installs the prebuilt `dngo` binary.
+
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | DNGO_VERSION=v1.0-beta2 sh
+```
+
+**Windows PowerShell:**
+
+```powershell
+$env:DNGO_VERSION='v1.0-beta2'; irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
+```
 
 **Install or switch to a specific version** (reuses cached versions):
 
@@ -144,59 +148,9 @@ Verify with `dngo version`.
 
 See the full compatibility table in [SUPPORTED_PLUGINS.md](SUPPORTED_PLUGINS.md).
 
-### Build from source
-
-Build the shell when you want a simulator or emulator build, a device you sign yourself, or a change that has not shipped yet.
-
-| Requirement | Notes |
-| :--- | :--- |
-| [DartNative CLI (`dn`)](https://dartpub.dev) | Fetches packages and builds the shell. Use `dn` for `pub`, `run`, and `build`. |
-| A DartNative license | Subscribe at [dartpub.dev/framework](https://dartpub.dev/framework), then `dn config --license-key dnk_...`. Per run, `dn run --dart-define=DN_LICENSE_KEY=dnk_...` also works. |
-| iOS | Xcode, and an iOS 16.1+ device or Simulator. |
-| Android | Android SDK, and a device or emulator on API 26+. |
-| Network | The phone and the computer on the same Wi-Fi. A QR code or a typed URL still works when the network blocks UDP broadcast. |
-
-```sh
-git clone https://github.com/crazidev/dartnative_go.git
-cd dartnative_go
-dn config --license-key dnk_...
-dn pub get
-dn run
-```
-
-That install is the shell. Run it again when native code or bridges change. Guest Dart reloads inside the shell you already have.
-
-Release artifacts from a checkout:
-
-```sh
-dn build appbundle --release --no-tree-shake-icons
-dn build apk --release --no-tree-shake-icons
-dn build ipa
-```
-
-Icon-font tree shaking stays off in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig). The sandbox creates `IconData` from code points while the guest runs, and a shaken font draws those icons as empty boxes. Keep the flag, and pass `--no-tree-shake-icons` on a release build you invoke yourself.
-
-How CI signs and publishes the IPA, AAB, and APK is in [docs/ci.md](docs/ci.md).
-
-**CLI from this checkout**
-
-The CLI is plain Dart. Compiling it needs no license key.
-
-```sh
-dart run tool/install_global.dart
-dngo version
-```
-
-Without a global install, from the repository root:
-
-```sh
-dart run bin/dngo.dart version
-dart run bin/dngo.dart start --project=example
-```
-
 ### Run a project
 
-With the shell installed and `dngo` on your PATH, serve any compatible DartNative project:
+With the preview app installed and `dngo` on your PATH, serve any compatible DartNative project:
 
 ```sh
 cd path/to/your_app
@@ -249,6 +203,56 @@ dngo start
 ```
 
 The command reference is [docs/cli.md](docs/cli.md). The long walkthrough, including hot reload on a device, is [docs/getting_started.md](docs/getting_started.md).
+
+## Build from source
+
+Only needed for development builds — when you want a simulator or emulator build, a device you sign yourself, or a change that has not shipped yet.
+
+| Requirement | Notes |
+| :--- | :--- |
+| [DartNative CLI (`dn`)](https://dartpub.dev) | Fetches packages and builds the shell. Use `dn` for `pub`, `run`, and `build`. |
+| A DartNative license | Subscribe at [dartpub.dev/framework](https://dartpub.dev/framework), then `dn config --license-key dnk_...`. Per run, `dn run --dart-define=DN_LICENSE_KEY=dnk_...` also works. |
+| iOS | Xcode, and an iOS 16.1+ device or Simulator. |
+| Android | Android SDK / Android Studio, and a device or emulator on API 26+. |
+| Network | The phone and the computer on the same Wi-Fi. A QR code or a typed URL still works when the network blocks UDP broadcast. |
+
+```sh
+git clone https://github.com/crazidev/dartnative_go.git
+cd dartnative_go
+dn config --license-key dnk_...
+dn pub get
+dn run
+```
+
+That install is the shell. Run it again when native code or bridges change. Guest Dart reloads inside the shell you already have.
+
+Release artifacts from a checkout:
+
+```sh
+dn build appbundle --release --no-tree-shake-icons
+dn build apk --release --no-tree-shake-icons
+dn build ipa
+```
+
+Icon-font tree shaking stays off in [`android/app/build.gradle.kts`](android/app/build.gradle.kts) and [`ios/DartNative/Release.xcconfig`](ios/DartNative/Release.xcconfig). The sandbox creates `IconData` from code points while the guest runs, and a shaken font draws those icons as empty boxes. Keep the flag, and pass `--no-tree-shake-icons` on a release build you invoke yourself.
+
+How CI signs and publishes the IPA, AAB, and APK is in [docs/ci.md](docs/ci.md).
+
+**CLI from this checkout**
+
+The CLI is plain Dart. Compiling it needs no license key.
+
+```sh
+dart run tool/install_global.dart
+dngo version
+```
+
+Without a global install, from the repository root:
+
+```sh
+dart run bin/dngo.dart version
+dart run bin/dngo.dart start --project=example
+```
 
 ## Documentation
 
