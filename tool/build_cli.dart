@@ -258,7 +258,7 @@ String _renderStagePubspec({
   deps.writeln('  tom_d4rt_ast: any');
 
   return '''
-name: dartnative_go
+name: dngo
 publish_to: none
 version: $version
 
