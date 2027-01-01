@@ -86,10 +86,10 @@ Install the preview app and the CLI from the [current release](https://github.co
 
 #### 1. Preview app
 
-| Platform | Install / Update |
-| :--- | :--- |
-| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) · [Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
-| **Android** | [Download universal APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
+| Platform | Recommended | Alternative |
+| :--- | :--- | :--- |
+| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) | [Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
+| **Android** | [Download universal APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) | — |
 
 > **Updating:** Update via TestFlight or re-install using the AppDrop link (iOS), or install the new APK over your existing app (Android).
 
