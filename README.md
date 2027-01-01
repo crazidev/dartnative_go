@@ -1,30 +1,8 @@
-<p align="center">
-  <img src="assets/brand-logo.png" width="120" alt="DartNative Go">
-</p>
+# DartNative Go
 
-<h1 align="center">DartNative Go</h1>
+### Build with DartNative. Preview instantly.
 
-<p align="center">
-  <strong>Build with DartNative. Preview instantly.</strong><br>
-  The fastest way to build and preview DartNative apps on real devices.
-</p>
-
-<p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-111111"></a>
-  <a href="https://github.com/crazidev/dartnative_go/releases"><img alt="Public beta" src="https://img.shields.io/badge/status-public%20beta-111111"></a>
-</p>
-
-<p align="center">
-  <a href="#get-started">Get Started</a>
-  &nbsp;·&nbsp;
-  <a href="#features">Features</a>
-  &nbsp;·&nbsp;
-  <a href="#documentation">Documentation</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/crazidev/dartnative_go/releases">Releases</a>
-</p>
-
----
+**The fastest way to build and preview DartNative apps on real devices.**
 
 DartNative Go is a prebuilt development app for running DartNative projects on iOS and Android without setting up a native development environment.
 
@@ -32,11 +10,15 @@ No Xcode, Android Studio, Gradle or CocoaPods installation just to preview your 
 
 Install the Go app, install the lightweight CLI, and start building.
 
-Inspired by [Expo Go](https://expo.dev/), built for [DartNative](https://dartpub.dev/).
+Inspired by [Expo Go](https://expo.dev), built for [DartNative](https://dartpub.dev).
+
+[Get Started](#get-started) · [Features](#features) · [Documentation](#documentation) · [Releases](https://github.com/crazidev/dartnative_go/releases)
+
+---
 
 ## Why DartNative Go?
 
-Native development shouldn’t require downloading gigabytes of tools and configuring complex build environments before you can preview your first screen.
+Native development shouldn't require downloading gigabytes of tools and configuring complex build environments before you can preview your first screen.
 
 DartNative Go removes that barrier.
 
@@ -82,37 +64,34 @@ Changes are delivered through hot reload while preserving application state.
 
 | Platform | Installation |
 | :--- | :--- |
-| **iOS** | [Install with TestFlight](https://testflight.apple.com/join/W8Z5AWfu) (recommended)<br>[Install with AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
-| **Android** | [Download APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
+| iOS | [TestFlight](https://testflight.apple.com/join/W8Z5AWfu) (recommended)<br>[AppDrop](https://appdrop.app/d/p4x2dzkzfi) |
+| Android | [Download APK](https://github.com/crazidev/dartnative_go/releases/download/v1.0-beta2/dngo-v1.0-beta2-universal.apk) |
 
 ### 2. Install the CLI
 
-**Using Dart:**
+Using Dart:
 
-```sh
+```bash
 dart install 'dngo@{hosted: https://dartpub.dev}'
 ```
 
-<details>
-<summary>Or use the standalone installer</summary>
+Or use the standalone installer:
 
-**macOS / Linux:**
+**macOS / Linux**
 
-```sh
+```bash
 curl -fsSL https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.sh | sh
 ```
 
-**Windows PowerShell:**
+**Windows PowerShell**
 
 ```powershell
 irm https://raw.githubusercontent.com/crazidev/dartnative_go/main/install.ps1 | iex
 ```
 
-</details>
-
 ### 3. Run your project
 
-```sh
+```bash
 cd my_app
 dngo doctor
 dngo start
@@ -135,11 +114,9 @@ Edit your Dart files and save to trigger hot reload.
 
 ## Development Workflows
 
-DartNative Go supports two workflows depending on your project’s requirements.
+DartNative Go supports two workflows depending on your project's requirements.
 
 ### 1. Prebuilt Go App (Recommended)
-
-*Default workflow*
 
 Use the prebuilt runtime for everyday development:
 
@@ -155,15 +132,14 @@ Your project must use plugin versions supported by the installed Go runtime. See
 
 ### 2. Development Build
 
-*Optional*
-
 Need custom native plugins, additional native dependencies or runtime modifications?
 
 Build DartNative Go from source to create your own development runtime.
 
-```sh
+```bash
 git clone https://github.com/crazidev/dartnative_go.git
 cd dartnative_go
+
 dn config --license-key dnk_...
 dn pub get
 dn run
@@ -175,12 +151,12 @@ This workflow requires the appropriate native development tools.
 
 When prebuild is enabled for your project, you can migrate from the shared Go runtime to a regular DartNative development application:
 
-```sh
+```bash
 dngo prebuild
 dn run
 ```
 
-The `prebuild` command synchronizes your native projects and plugin configurations, providing a migration path without manually recreating the native setup.
+The prebuild command synchronizes your native projects and plugin configurations, providing a migration path without manually recreating the native setup.
 
 See [Prebuild Documentation](docs/prebuild.md).
 
@@ -188,13 +164,13 @@ See [Prebuild Documentation](docs/prebuild.md).
 
 Generate a standalone preview bundle:
 
-```sh
+```bash
 dngo build preview
 ```
 
 Or generate and serve it locally:
 
-```sh
+```bash
 dngo build preview --serve
 ```
 
@@ -221,7 +197,7 @@ See the [CLI documentation](docs/cli.md) for all commands.
 - [Getting Started](docs/getting_started.md)
 - [CLI Reference](docs/cli.md)
 - [Supported Plugins](SUPPORTED_PLUGINS.md)
-- [Architecture](docs/architecture.md)
+- [Architecture](ARCHITECTURE.md)
 - [Hot Reload](docs/hot_reload.md)
 - [Prebuild](docs/prebuild.md)
 - [Static Preview](docs/preview_bundle.md)
@@ -236,10 +212,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Attribution
 
-Inspired by [Expo Go](https://expo.dev/).
+Inspired by [Expo Go](https://expo.dev).
 
-Built on [tom_d4rt](https://github.com/al-the-bear/tom_d4rt), with additional extensions and modifications.
+Built on [`tom_d4rt`](https://github.com/al-the-bear/tom_d4rt), with additional extensions and modifications.
 
 ## License
 
-[MIT](LICENSE) © 2026 Beatcode Studio.
+MIT © 2026 Beatcode Studio.
