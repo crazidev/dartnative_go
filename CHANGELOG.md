@@ -29,11 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `dartnative_supertonic_tts` (`1.0.3` → `1.0.4`)
   - `dartnative_video_player` (`1.3.3` → `1.4.1`)
   - `native_bottomsheet` (`0.1.2` → `0.1.3`)
-- **Dart SDK conformance raised to 92.3%** (3,608 / 3,908 tests), including full `extension_methods` and `generic` coverage, patterns, dot shorthands, primary constructors, and enum hot-reload.
+- **Passes 92.3% of the Dart full test suite** (3,608 / 3,908 tests), including full `extension_methods` and `generic` coverage, patterns, dot shorthands, primary constructors, and enum hot-reload.
 - **Refreshed Host UI & Settings** with native bottom-sheet pickers and a cleaner layout.
 
 ### Added
-- **Faster runtime with C++ VM & x64/ARM64 baseline JIT** for faster guest code execution on device.
+- **Faster runtime with C++ VM & x64/ARM64 baseline JIT** — reaches **1.41× of native Dart AOT** overall on iPhone 13 Pro (App-Store-safe threaded C++ VM, no JIT; sorting at **0.74×**, up to **9.3× faster** than AOT on native list sort; loops/lists at **1.11×**; JSON at **1.20×**) and **0.7× of Dart JIT / 0.9× of Dart AOT** overall on Linux x64 with JIT enabled.
 - **Interactive Learn tab** with hands-on widget and plugin lessons inside the app.
 - **New branding & icons** — DartNative Go logo, light/dark/monochrome app icons, and adaptive splash screens.
 - **`dngo` CLI on `dartpub.dev`** — install globally with `dart install dngo -g`, run `dart run dngo:<command>`, and update with `dngo update`.
