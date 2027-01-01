@@ -148,6 +148,7 @@ jobs:
           body = data.get("body") or ""
 
           apk_name = f"dngo-{tag}-universal.apk"
+          sim_name = f"dngo-{tag}-ios-simulator.zip"
           cli_map = [
               ("linux-arm64", "dngo-linux-arm64.tar.gz"),
               ("linux-x64", "dngo-linux-x64.tar.gz"),
@@ -157,7 +158,7 @@ jobs:
               ("windows-arm64", "dngo-windows-arm64.zip"),
           ]
 
-          run_ios = (not skip_ios) and ("https://appdrop.app/d/" not in body)
+          run_ios = (not skip_ios) and (("https://appdrop.app/d/" not in body) or (sim_name not in existing))
           run_android = (not skip_android) and (apk_name not in existing)
           missing_cli = [name for name, asset in cli_map if asset not in existing]
           run_cli = (not skip_cli) and bool(missing_cli)
