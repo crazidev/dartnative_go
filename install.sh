@@ -84,8 +84,47 @@ detect_arch() {
   esac
 }
 
+resolve_dn_bin_dir() {
+  if [ -x "$DN_DEST/bin/dn" ]; then
+    printf '%s' "$DN_DEST/bin"
+    return 0
+  fi
+  dn_cmd="$(command -v dn 2>/dev/null || true)"
+  if [ -n "$dn_cmd" ] && [ -x "$dn_cmd" ]; then
+    # Resolve symlinks portably (macOS + Linux POSIX sh) to find <sdk>/bin.
+    while [ -L "$dn_cmd" ]; do
+      link_target="$(readlink "$dn_cmd" 2>/dev/null || true)"
+      [ -n "$link_target" ] || break
+      case "$link_target" in
+        /*) dn_cmd="$link_target" ;;
+        *)  dn_cmd="$(dirname "$dn_cmd")/$link_target" ;;
+      esac
+    done
+    dn_dir="$(CDPATH= cd -- "$(dirname "$dn_cmd")" 2>/dev/null && pwd -P)"
+    if [ -n "$dn_dir" ] && [ -x "$dn_dir/dn" ]; then
+      printf '%s' "$dn_dir"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+resolve_dn_dart() {
+  dn_bin="$(resolve_dn_bin_dir 2>/dev/null || true)"
+  [ -n "$dn_bin" ] || return 1
+  if [ -x "$dn_bin/dart" ]; then
+    printf '%s' "$dn_bin/dart"
+    return 0
+  fi
+  if [ -x "$dn_bin/cache/dart-sdk/bin/dart" ]; then
+    printf '%s' "$dn_bin/cache/dart-sdk/bin/dart"
+    return 0
+  fi
+  return 1
+}
+
 is_dn_installed() {
-  command -v dn >/dev/null 2>&1 || [ -x "$DN_DEST/bin/dn" ]
+  resolve_dn_bin_dir >/dev/null 2>&1
 }
 
 maybe_install_dartnative() {
@@ -97,8 +136,8 @@ maybe_install_dartnative() {
   esac
 
   if is_dn_installed; then
-    dn_bin="$(command -v dn 2>/dev/null || printf '%s' "$DN_DEST/bin/dn")"
-    say "▸ DartNative SDK (dn) already installed at $dn_bin"
+    dn_bin="$(resolve_dn_bin_dir)"
+    say "▸ DartNative SDK (dn) already installed at $dn_bin/dn"
     return 0
   fi
 
@@ -134,7 +173,7 @@ maybe_install_dartnative() {
   if [ "$should_install" -eq 1 ]; then
     say "▸ installing DartNative SDK..."
     curl -fsSL "$DN_INSTALL_URL" | sh
-    PATH="$DN_DEST/bin:$PATH"
+    PATH="$PATH:$DN_DEST/bin"
     export PATH
   else
     say "▸ skipping DartNative SDK installation"
@@ -173,6 +212,17 @@ ARCH="$(detect_arch)"
 TARGET="${OS}-${ARCH}"
 
 maybe_install_dartnative
+
+# Resolve DartNative's own `dart` binary explicitly so stock Flutter or system
+# `dart` earlier on PATH is never picked by mistake.
+DN_DART="$(resolve_dn_dart 2>/dev/null || true)"
+if [ -n "$DN_DART" ]; then
+  say "▸ detected DartNative Dart SDK at $DN_DART"
+  PATH_DART="$(command -v dart 2>/dev/null || true)"
+  if [ -n "$PATH_DART" ] && [ "$PATH_DART" != "$DN_DART" ]; then
+    say "▸ another dart is earlier on PATH ($PATH_DART); DartNative tools will use $DN_DART"
+  fi
+fi
 
 if [ "$VERSION" = "latest" ]; then
   VERSION="$(resolve_latest_tag)"

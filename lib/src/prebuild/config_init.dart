@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:xml/xml.dart';
 import 'package:yaml/yaml.dart';
 
+import '../cli/diagnostics/dn_dart_locator.dart';
 import 'config.dart';
 import 'project_creator.dart' show renderConfig;
 
@@ -98,7 +99,12 @@ ProjectInspection initializeDngoConfig(
 
 void _formatConfig(File file) {
   try {
-    Process.runSync('dart', ['format', file.path]);
+    final dartExe = resolveDartNativeDart()!;
+    Process.runSync(
+      dartExe,
+      ['format', file.path],
+      runInShell: Platform.isWindows,
+    );
   } on Object {
     // Generating the file already succeeded; skip if dart format is unavailable.
   }

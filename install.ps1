@@ -62,10 +62,39 @@ function Add-UserPathEntry {
   }
 }
 
+function Resolve-DnBinDir {
+  $configuredBin = Join-Path $DnDest 'bin'
+  if ((Test-Path (Join-Path $configuredBin 'dn.bat')) -or (Test-Path (Join-Path $configuredBin 'dn'))) {
+    return $configuredBin
+  }
+  $dnCmd = Get-Command dn -ErrorAction SilentlyContinue
+  if ($dnCmd -and $dnCmd.Source) {
+    $item = Get-Item -Path $dnCmd.Source -ErrorAction SilentlyContinue
+    $resolvedPath = if ($item -and $item.Target) {
+      if ($item.Target -is [Array]) { $item.Target[0] } else { [string]$item.Target }
+    } else {
+      $dnCmd.Source
+    }
+    $dir = Split-Path -Parent $resolvedPath
+    if ($dir -and ((Test-Path (Join-Path $dir 'dn.bat')) -or (Test-Path (Join-Path $dir 'dn')))) {
+      return $dir
+    }
+  }
+  return $null
+}
+
+function Resolve-DnDart {
+  $dnBin = Resolve-DnBinDir
+  if (-not $dnBin) { return $null }
+  foreach ($rel in @('dart.bat', 'cache\dart-sdk\bin\dart.exe', 'dart')) {
+    $candidate = Join-Path $dnBin $rel
+    if (Test-Path $candidate) { return $candidate }
+  }
+  return $null
+}
+
 function Test-DnInstalled {
-  if (Get-Command dn -ErrorAction SilentlyContinue) { return $true }
-  $dnBin = Join-Path $DnDest 'bin'
-  return (Test-Path (Join-Path $dnBin 'dn.bat')) -or (Test-Path (Join-Path $dnBin 'dn'))
+  return [bool](Resolve-DnBinDir)
 }
 
 function Test-IsInteractive {
@@ -152,10 +181,10 @@ function Invoke-MaybeInstallDartNative {
     return
   }
 
-  if (Test-DnInstalled) {
-    $dnCmd = Get-Command dn -ErrorAction SilentlyContinue
-    $dnPath = if ($dnCmd) { $dnCmd.Source } else { Join-Path $DnDest 'bin\dn.bat' }
-    Write-Host "▸ DartNative SDK (dn) already installed at $dnPath"
+  $existingBin = Resolve-DnBinDir
+  if ($existingBin) {
+    $dnExe = if (Test-Path (Join-Path $existingBin 'dn.bat')) { Join-Path $existingBin 'dn.bat' } else { Join-Path $existingBin 'dn' }
+    Write-Host "▸ DartNative SDK (dn) already installed at $dnExe"
     return
   }
 
@@ -223,6 +252,17 @@ function Detect-Arch {
 }
 
 Invoke-MaybeInstallDartNative
+
+# Resolve DartNative's own `dart` binary explicitly so stock Flutter or system
+# `dart` earlier on PATH is never picked by mistake.
+$DnDart = Resolve-DnDart
+if ($DnDart) {
+  Write-Host "▸ detected DartNative Dart SDK at $DnDart"
+  $pathDart = Get-Command dart -ErrorAction SilentlyContinue
+  if ($pathDart -and ($pathDart.Source -ine $DnDart)) {
+    Write-Host "▸ another dart is earlier on PATH ($($pathDart.Source)); DartNative tools will use $DnDart"
+  }
+}
 
 $Arch = Detect-Arch
 $Target = "windows-$Arch"

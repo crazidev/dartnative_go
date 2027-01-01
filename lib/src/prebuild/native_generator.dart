@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:xml/xml.dart';
 
+import '../cli/diagnostics/dn_dart_locator.dart';
 import 'config.dart';
 import 'plugin_discovery.dart';
 import 'xml_text_editor.dart';
@@ -36,14 +37,16 @@ class DngoNativeGenerator {
     for (final platform in missing) {
       args.addAll(['--platforms', platform]);
     }
+    final dnExe = resolveDartNativeDn()!;
     final result = await Process.run(
-      'dn',
+      dnExe,
       args,
       workingDirectory: projectDir.path,
+      runInShell: Platform.isWindows,
     );
     if (result.exitCode != 0) {
       throw ProcessException(
-        'dn',
+        dnExe,
         args,
         result.stderr.toString(),
         result.exitCode,
@@ -51,13 +54,14 @@ class DngoNativeGenerator {
     }
     if (missing.contains('ios')) {
       final pubResult = await Process.run(
-        'dn',
+        dnExe,
         ['pub', 'get'],
         workingDirectory: projectDir.path,
+        runInShell: Platform.isWindows,
       );
       if (pubResult.exitCode != 0) {
         throw ProcessException(
-          'dn',
+          dnExe,
           ['pub', 'get'],
           pubResult.stderr.toString(),
           pubResult.exitCode,
@@ -1214,14 +1218,16 @@ $text''';
   Future<void> _ensureAdaptiveStudioCli() async {
     if (_hasExecutable('fas')) return;
     stdout.writeln('Activating flutter_adaptive_studio...');
+    final dartExe = resolveDartNativeDart()!;
     final activate = await Process.run(
-      'dart',
+      dartExe,
       ['pub', 'global', 'activate', 'flutter_adaptive_studio', '^0.28.15'],
       workingDirectory: Directory.systemTemp.path,
+      runInShell: Platform.isWindows,
     );
     if (activate.exitCode != 0 && !_hasExecutable('fas')) {
       throw ProcessException(
-        'dart',
+        dartExe,
         ['pub', 'global', 'activate', 'flutter_adaptive_studio', '^0.28.15'],
         activate.stderr.toString(),
         activate.exitCode,

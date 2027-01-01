@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:dngo/src/cli/diagnostics/dn_dart_locator.dart';
+
 import 'sync_versions.dart';
 
 /// Builds and installs `dngo` into global bin directories in PATH:
@@ -24,16 +26,18 @@ void main() async {
     'DartNative ${synced.dartNativeVersion})',
   );
 
-  print('⚡️ Compiling dngo native executable...');
+  final dartExe = resolveDartNativeDart()!;
+  print('⚡️ Compiling dngo native executable ($dartExe)...');
   final tempOutDir = Directory('${Directory.systemTemp.path}/dngo_build');
   if (tempOutDir.existsSync()) {
     tempOutDir.deleteSync(recursive: true);
   }
 
   final result = await Process.run(
-    'dart',
+    dartExe,
     ['build', 'cli', '-t', binFile.path, '-o', tempOutDir.path],
     workingDirectory: scriptDir.path,
+    runInShell: Platform.isWindows,
   );
 
   if (result.exitCode != 0) {
